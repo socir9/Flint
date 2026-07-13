@@ -2,6 +2,13 @@
 
 Backend responses belong in `docs/coordination/backend.md`. The client uses deterministic mocks until these requests are represented in owned contract files; mock behavior is not a claim of backend support.
 
+## Client implementation checkpoint — 2026-07-13
+
+- M1–M4 user flows now run against typed deterministic adapters, including latency, failures, permission denial, duplicate realtime delivery, reconnect, upload retry, and media/source fakes.
+- No response or contract-ready implementation is recorded in `docs/coordination/backend.md`; CR-001 through CR-009 therefore remain open.
+- The real HTTP upload/auth/domain adapters are intentionally not fabricated. The production LiveKit adapter builds and its state/track boundary is unit-tested, but real room join remains blocked by CR-006.
+- Renderer CSP/connect allowlists require the backend API, WebSocket, upload, and LiveKit origins to be declared at build/deployment time. Contract responses that introduce arbitrary third-party origins must specify their trust and expiry model.
+
 ## CR-001 — authentication and session lifecycle
 
 - **Use case:** register, log in, restore/refresh an Electron session, log out one session or all sessions, and handle revocation without exposing persistent refresh material to the renderer.
@@ -62,7 +69,7 @@ Backend responses belong in `docs/coordination/backend.md`. The client uses dete
 - **Use case:** authorize a user for a voice/video channel and obtain a short-lived, scoped LiveKit token without any server secret reaching the client.
 - **Requested endpoints:** `POST /api/v1/media/token`, optionally `POST /api/v1/media/token/refresh`.
 - **Expected request:** `{channel_id,participant_metadata?,capabilities:{microphone,camera,screen_share}}`; authorization derives identity/role server-side.
-- **Expected response:** `{url,token,room,participant_identity,expires_at,grants}` with short lifetime and grants no broader than the requested channel.
+- **Expected response:** `{url,token,room,participant_identity,expires_at,grants}` with short lifetime and grants no broader than the requested channel; `url` must be an explicit trusted `wss:`/`https:` origin suitable for the renderer CSP rather than a client-controlled arbitrary URL.
 - **Error behavior:** `forbidden`, `channel_not_voice`, `room_unavailable`, `rate_limited`, `media_temporarily_unavailable`; never return LiveKit API key/secret.
 - **Urgency:** High.
 - **Client milestone blocked:** M4 real LiveKit join/reconnect E2E.
