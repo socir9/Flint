@@ -187,6 +187,45 @@ TURN/TLS for networks where direct UDP fails. Token creation proves authorizatio
 microphone, screen, and system-audio success still require headless/synthetic media tests plus
 platform capability checks. System-audio capture is a desktop/platform concern.
 
+## Hardening, metrics, and retention
+
+HTTP request bodies are buffered only up to `ORBITCHAT_MAX_REQUEST_BODY_BYTES` (1 MiB by default)
+before validation; oversized fixed-length and chunked requests receive the normal
+`413 request_too_large` envelope and the connection is closed. API responses default to
+`Cache-Control: no-store`, a deny-by-default CSP, `nosniff`, no-referrer, and a camera/microphone/
+display-capture permissions policy. Production also emits HSTS and keeps interactive API docs
+disabled. Request logs use route templates rather than concrete IDs or invite codes, include safe
+method/status/latency/request-ID fields in JSON mode, and run through bearer/credential redaction.
+Message bodies, uploaded data, passwords, session tokens, media JWTs, and storage secrets are not
+logged.
+
+Process-local Prometheus text metrics are available at `GET /api/v1/metrics` only when
+`ORBITCHAT_METRICS_ENABLED=true` and `X-OrbitChat-Metrics-Token` exactly matches
+`ORBITCHAT_METRICS_TOKEN`. Production rejects a development or short metrics token. Metrics expose
+only method/status totals, in-flight requests, and aggregate duration; routes, resource IDs,
+invite codes, users, sessions, and message content are never labels. Scrape every API process and
+aggregate externally. This bounded registry is the current metrics integration point; an
+OpenTelemetry exporter may be added later without changing application services.
+
+Invitation create/preview/join operations have a Redis-backed per-user/action limit configured by
+`ORBITCHAT_INVITE_RATE_LIMIT_ATTEMPTS` and `ORBITCHAT_INVITE_RATE_LIMIT_WINDOW_SECONDS`. The check
+runs before invite lookup to resist enumeration and fails closed if Redis is unavailable.
+
+Run bounded retention as a separate scheduled job:
+
+```text
+python -m orbitchat.maintenance.cleanup --limit 1000
+```
+
+It deletes only published outbox events older than `ORBITCHAT_REALTIME_EVENT_RETENTION_DAYS`,
+expired media grants and inactive participant/webhook state older than
+`ORBITCHAT_MEDIA_EVENT_RETENTION_DAYS`, and never deletes pending outbox rows, active media
+participants, or webhook rows still referenced by active state. PostgreSQL row locks with
+`SKIP LOCKED` make overlapping workers safe. Continue scheduling
+`python -m orbitchat.uploads.cleanup` separately because that job also removes physical objects.
+Clients reconnecting behind the retained event floor receive explicit `resync_required` and must
+refresh REST state.
+
 ## Persistence decisions
 
 - UUIDv7 identifiers are RFC 9562 values stored as native PostgreSQL UUIDs. The local generator is

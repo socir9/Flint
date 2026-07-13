@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, cast
 
@@ -26,6 +27,8 @@ def _source_contract() -> dict[str, Any]:
 
 
 def test_source_openapi_is_valid_and_matches_implemented_routes() -> None:
+    source = OPENAPI_PATH.read_text(encoding="utf-8")
+    assert re.search(r"(?:^|\s)[&*][A-Za-z0-9_-]+", source, re.MULTILINE) is None
     contract = _source_contract()
     validate(contract)
     assert contract == build_contract()
@@ -80,6 +83,10 @@ def test_json_requests_and_responses_have_examples_and_security_schemes() -> Non
                 response_content = cast(dict[str, dict[str, Any]], response.get("content", {}))
                 for media in response_content.values():
                     assert "example" in media
+            if method in {"post", "put", "patch"} and operation.get("requestBody"):
+                too_large = cast(dict[str, Any], operation["responses"]["413"])
+                example = too_large["content"]["application/json"]["example"]
+                assert example["error"]["code"] == "request_too_large"
 
 
 def test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields() -> None:

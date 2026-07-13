@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.6.0
+  version: 0.7.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
 paths:
   /health/live:
@@ -85,8 +85,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -96,8 +96,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -107,8 +107,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -118,8 +118,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Username unavailable
@@ -129,8 +129,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Username unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /auth/login:
     post:
@@ -174,8 +185,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -185,8 +196,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -196,8 +207,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -207,8 +218,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /auth/refresh:
     post:
@@ -242,8 +264,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -253,8 +275,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -264,8 +286,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -275,8 +297,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - refreshCookie: []
@@ -297,8 +319,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -308,8 +330,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -319,8 +341,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -330,8 +352,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -352,8 +374,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -363,8 +385,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -374,8 +396,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -385,8 +407,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -419,8 +441,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -430,8 +452,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -441,8 +463,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -452,8 +474,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -484,8 +506,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -495,8 +517,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -506,8 +528,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -517,8 +539,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Session not found
@@ -528,8 +550,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Session not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /auth/change-password:
     post:
@@ -557,8 +579,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input or password policy failed
@@ -568,8 +590,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input or password policy failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Rate limit exceeded
@@ -579,8 +601,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Authentication dependency unavailable
@@ -590,8 +612,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Authentication dependency unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -627,8 +660,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -670,8 +703,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Invalid profile
@@ -681,8 +714,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Invalid profile
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -743,8 +787,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '400':
           content:
@@ -753,8 +797,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Bad Request
                   request_id: 019f5b20-0000-7000-8000-000000000001
           description: Bad Request
         '422':
@@ -764,8 +808,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Unprocessable Entity
                   request_id: 019f5b20-0000-7000-8000-000000000001
           description: Unprocessable Entity
   /users/{user_id}:
@@ -805,8 +849,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: User not found
@@ -816,8 +860,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: User not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Validation Error
@@ -856,8 +900,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -867,8 +911,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -878,8 +922,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -889,8 +933,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -900,8 +944,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -945,8 +989,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -956,8 +1000,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -967,8 +1011,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -978,8 +1022,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -989,8 +1033,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -1040,8 +1084,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1051,8 +1095,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1062,8 +1106,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1073,8 +1117,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1084,8 +1128,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -1138,8 +1193,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1149,8 +1204,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1160,8 +1215,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1171,8 +1226,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1182,8 +1237,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /friends/requests/{friend_request_id}/reject:
     post:
@@ -1234,8 +1289,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1245,8 +1300,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1256,8 +1311,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1267,8 +1322,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1278,8 +1333,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /friends/{friend_id}:
     delete:
@@ -1308,8 +1363,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1319,8 +1374,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1330,8 +1385,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1341,8 +1396,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1352,8 +1407,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /blocks:
     get:
@@ -1385,8 +1440,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1396,8 +1451,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1407,8 +1462,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1418,8 +1473,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1429,8 +1484,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -1461,8 +1516,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1472,8 +1527,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1483,8 +1538,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1494,8 +1549,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1505,8 +1560,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -1534,8 +1589,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1545,8 +1600,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1556,8 +1611,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1567,8 +1622,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1578,8 +1633,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /direct-conversations:
     get:
@@ -1613,8 +1668,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1624,8 +1679,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1635,8 +1690,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1646,8 +1701,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1657,8 +1712,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -1700,8 +1755,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1711,8 +1766,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1722,8 +1777,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1733,8 +1788,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1744,8 +1799,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -1790,8 +1856,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Relationship authorization denied
@@ -1801,8 +1867,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Relationship authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1812,8 +1878,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Relationship state conflict
@@ -1823,8 +1889,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Relationship state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1834,8 +1900,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers:
     get:
@@ -1867,8 +1933,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -1878,8 +1944,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1889,8 +1955,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -1900,8 +1966,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1911,8 +1977,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -1952,8 +2018,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -1963,8 +2029,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -1974,8 +2040,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -1985,8 +2051,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -1996,8 +2062,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -2040,8 +2117,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2051,8 +2128,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2062,8 +2139,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2073,8 +2150,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2084,8 +2161,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     patch:
       tags:
@@ -2132,8 +2209,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2143,8 +2220,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2154,8 +2231,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2165,8 +2242,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2176,8 +2253,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -2205,8 +2293,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2216,8 +2304,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2227,8 +2315,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2238,8 +2326,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2249,8 +2337,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members:
     get:
@@ -2298,8 +2386,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2309,8 +2397,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2320,8 +2408,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2331,8 +2419,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2342,8 +2430,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members/{member_id}:
     patch:
@@ -2404,8 +2492,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2415,8 +2503,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2426,8 +2514,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2437,8 +2525,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2448,8 +2536,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -2484,8 +2583,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2495,8 +2594,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2506,8 +2605,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2517,8 +2616,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2528,8 +2627,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/roles:
     get:
@@ -2572,8 +2671,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2583,8 +2682,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2594,8 +2693,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2605,8 +2704,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2616,8 +2715,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     post:
       tags:
@@ -2667,8 +2766,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2678,8 +2777,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2689,8 +2788,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2700,8 +2799,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2711,8 +2810,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /roles/{role_id}:
     patch:
@@ -2761,8 +2871,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2772,8 +2882,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2783,8 +2893,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2794,8 +2904,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2805,8 +2915,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -2834,8 +2955,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2845,8 +2966,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2856,8 +2977,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2867,8 +2988,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2878,8 +2999,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members/{member_id}/roles/{role_id}:
     put:
@@ -2922,8 +3043,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -2933,8 +3054,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -2944,8 +3065,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -2955,8 +3076,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -2966,8 +3087,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -3009,8 +3130,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3020,8 +3141,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3031,8 +3152,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3042,8 +3163,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3053,8 +3174,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/channels:
     get:
@@ -3100,8 +3221,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3111,8 +3232,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3122,8 +3243,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3133,8 +3254,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3144,8 +3265,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     post:
       tags:
@@ -3199,8 +3320,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3210,8 +3331,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3221,8 +3342,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3232,8 +3353,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3243,8 +3364,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}:
     get:
@@ -3289,8 +3421,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3300,8 +3432,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3311,8 +3443,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3322,8 +3454,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3333,8 +3465,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     patch:
       tags:
@@ -3385,8 +3517,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3396,8 +3528,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3407,8 +3539,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3418,8 +3550,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3429,8 +3561,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -3458,8 +3601,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3469,8 +3612,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3480,8 +3623,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3491,8 +3634,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3502,8 +3645,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/permission-overrides/{target_type}/{target_id}:
     put:
@@ -3564,8 +3707,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3575,8 +3718,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3586,8 +3729,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3597,8 +3740,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3608,8 +3751,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -3649,8 +3803,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3660,8 +3814,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3671,8 +3825,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3682,8 +3836,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3693,8 +3847,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/invites:
     post:
@@ -3752,8 +3906,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3763,8 +3917,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3774,8 +3928,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3785,8 +3939,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3796,8 +3950,41 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Invitation rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Invitation rate limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Invitation rate limiter unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Invitation rate limiter unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     get:
       tags:
@@ -3847,8 +4034,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3858,8 +4045,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3869,8 +4056,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3880,8 +4067,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3891,8 +4078,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /invites/{code}:
     get:
@@ -3941,8 +4128,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -3952,8 +4139,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -3963,8 +4150,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -3974,8 +4161,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -3985,8 +4172,30 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Invitation rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Invitation rate limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Invitation rate limiter unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Invitation rate limiter unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /invites/{code}/join:
     post:
@@ -4041,8 +4250,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -4052,8 +4261,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -4063,8 +4272,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -4074,8 +4283,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4085,8 +4294,30 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Invitation rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Invitation rate limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Invitation rate limiter unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Invitation rate limiter unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /invites/{invite_id}:
     delete:
@@ -4115,8 +4346,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Permission denied
@@ -4126,8 +4357,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Resource not found
@@ -4137,8 +4368,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Resource state conflict
@@ -4148,8 +4379,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Resource state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4159,8 +4390,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /direct-conversations/{conversation_id}/messages:
     get:
@@ -4239,8 +4470,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -4250,8 +4481,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -4261,8 +4492,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -4272,8 +4503,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -4283,8 +4514,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4294,8 +4525,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     post:
       tags:
@@ -4375,8 +4606,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -4386,8 +4617,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -4397,8 +4628,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -4408,8 +4639,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -4419,8 +4650,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4430,8 +4661,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
@@ -4470,6 +4701,17 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/messages:
     get:
       tags:
@@ -4547,8 +4789,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -4558,8 +4800,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -4569,8 +4811,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -4580,8 +4822,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -4591,8 +4833,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4602,8 +4844,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     post:
       tags:
@@ -4683,8 +4925,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -4694,8 +4936,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -4705,8 +4947,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -4716,8 +4958,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -4727,8 +4969,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4738,8 +4980,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
@@ -4778,6 +5020,17 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}:
     get:
       tags:
@@ -4840,8 +5093,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -4851,8 +5104,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -4862,8 +5115,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -4873,8 +5126,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -4884,8 +5137,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -4895,8 +5148,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
     patch:
       tags:
@@ -4967,8 +5220,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -4978,8 +5231,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -4989,8 +5242,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -5000,8 +5253,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -5011,8 +5264,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -5022,8 +5275,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -5051,8 +5315,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -5062,8 +5326,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -5073,8 +5337,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -5084,8 +5348,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -5095,8 +5359,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -5106,8 +5370,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/reactions:
     post:
@@ -5152,8 +5416,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -5163,8 +5427,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -5174,8 +5438,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -5185,8 +5449,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -5196,8 +5460,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -5207,8 +5471,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/reactions/{emoji}:
     delete:
@@ -5243,8 +5518,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -5254,8 +5529,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -5265,8 +5540,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -5276,8 +5551,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -5287,8 +5562,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -5298,8 +5573,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/read-state:
     put:
@@ -5347,8 +5622,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -5358,8 +5633,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -5369,8 +5644,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -5380,8 +5655,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -5391,8 +5666,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -5402,8 +5677,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /direct-conversations/{conversation_id}/read-state:
     put:
@@ -5451,8 +5737,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Invalid pagination cursor
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
@@ -5462,8 +5748,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Message authorization denied
@@ -5473,8 +5759,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Message authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Message or target not found
@@ -5484,8 +5770,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Message or target not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Idempotency or message-state conflict
@@ -5495,8 +5781,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
@@ -5506,8 +5792,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/prepare:
     post:
@@ -5567,8 +5864,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Upload target authorization denied
@@ -5578,8 +5875,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Upload target authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Upload not found
@@ -5589,8 +5886,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Upload not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Upload state conflict
@@ -5600,8 +5897,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Upload state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '410':
           description: Upload authorization expired
@@ -5611,8 +5908,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_failed
+                  message: Upload authorization expired
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Upload or quota limit exceeded
@@ -5622,8 +5919,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Upload validation failed
@@ -5633,8 +5930,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Upload validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Storage or scanner unavailable
@@ -5644,8 +5941,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -5709,8 +6006,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Upload target authorization denied
@@ -5720,8 +6017,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Upload target authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Upload not found
@@ -5731,8 +6028,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Upload not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Upload state conflict
@@ -5742,8 +6039,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Upload state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '410':
           description: Upload authorization expired
@@ -5753,8 +6050,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_failed
+                  message: Upload authorization expired
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Upload or quota limit exceeded
@@ -5764,8 +6061,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Upload validation failed
@@ -5775,8 +6072,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Upload validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Storage or scanner unavailable
@@ -5786,8 +6083,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/{upload_id}:
     get:
@@ -5842,8 +6139,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Upload target authorization denied
@@ -5853,8 +6150,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Upload target authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Upload not found
@@ -5864,8 +6161,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Upload not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Upload state conflict
@@ -5875,8 +6172,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Upload state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '410':
           description: Upload authorization expired
@@ -5886,8 +6183,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_failed
+                  message: Upload authorization expired
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Upload or quota limit exceeded
@@ -5897,8 +6194,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Upload validation failed
@@ -5908,8 +6205,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Upload validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Storage or scanner unavailable
@@ -5919,8 +6216,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
     delete:
       tags:
@@ -5948,8 +6245,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Upload target authorization denied
@@ -5959,8 +6256,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Upload target authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Upload not found
@@ -5970,8 +6267,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Upload not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Upload state conflict
@@ -5981,8 +6278,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Upload state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '410':
           description: Upload authorization expired
@@ -5992,8 +6289,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_failed
+                  message: Upload authorization expired
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Upload or quota limit exceeded
@@ -6003,8 +6300,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Upload validation failed
@@ -6014,8 +6311,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Upload validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Storage or scanner unavailable
@@ -6025,8 +6322,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/{upload_id}/content:
     get:
@@ -6064,8 +6361,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Upload target authorization denied
@@ -6075,8 +6372,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Upload target authorization denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Upload not found
@@ -6086,8 +6383,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Upload not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '409':
           description: Upload state conflict
@@ -6097,8 +6394,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: resource_conflict
+                  message: Upload state conflict
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '410':
           description: Upload authorization expired
@@ -6108,8 +6405,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_failed
+                  message: Upload authorization expired
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Upload or quota limit exceeded
@@ -6119,8 +6416,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Upload validation failed
@@ -6130,8 +6427,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Upload validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Storage or scanner unavailable
@@ -6141,8 +6438,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /media/token:
     post:
@@ -6184,8 +6481,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Authentication required
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '403':
           description: Media permission denied
@@ -6195,8 +6492,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: permission_denied
+                  message: Media permission denied
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '404':
           description: Media resource not found
@@ -6206,8 +6503,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: not_found
+                  message: Media resource not found
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Media token request invalid
@@ -6217,8 +6514,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: validation_failed
+                  message: Media token request invalid
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '429':
           description: Media token rate limit exceeded
@@ -6228,8 +6525,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: rate_limited
+                  message: Media token rate limit exceeded
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '503':
           description: Media authorization unavailable
@@ -6239,8 +6536,19 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: service_unavailable
+                  message: Media authorization unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
@@ -6276,8 +6584,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: invalid_request
+                  message: Malformed webhook payload
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Webhook authentication failed
@@ -6287,8 +6595,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: authentication_required
+                  message: Webhook authentication failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Webhook payload too large
@@ -6298,8 +6606,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_too_large
+                  message: Webhook payload too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '415':
           description: Webhook content type unsupported
@@ -6309,8 +6617,8 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
               example:
                 error:
-                  code: orbit-crew-2026
-                  message: Request could not be completed
+                  code: request_failed
+                  message: Webhook content type unsupported
                   request_id: 019f5b20-0000-7000-8000-000000000001
 components:
   schemas:

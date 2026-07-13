@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
 from anyio import CancelScope
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +42,83 @@ def test_readiness_checks_real_dependencies(integration_settings: Settings) -> N
             "storage": {"status": "ready", "detail": None},
         },
     }
+
+
+def test_request_size_security_headers_and_authenticated_metrics(
+    integration_settings: Settings,
+) -> None:
+    metrics_token = "test-metrics-token-with-at-least-32-characters"
+    settings = integration_settings.model_copy(
+        update={
+            "max_request_body_bytes": 64 * 1024,
+            "metrics_enabled": True,
+            "metrics_token": SecretStr(metrics_token),
+        }
+    )
+
+    def oversized_chunks() -> Iterator[bytes]:
+        yield b"x" * 40_000
+        yield b"y" * 40_000
+
+    with TestClient(create_app(settings)) as client:
+        hidden = client.get("/api/v1/metrics")
+        assert hidden.status_code == 404
+        content_length_rejected = client.post(
+            "/api/v1/auth/login",
+            content=b"x" * (64 * 1024 + 1),
+            headers={"Content-Type": "application/json", "X-Request-ID": "oversized-request"},
+        )
+        assert content_length_rejected.status_code == 413
+        assert content_length_rejected.json()["error"] == {
+            "code": "request_too_large",
+            "message": "Request body is too large",
+            "request_id": "oversized-request",
+        }
+        streamed_rejected = client.post(
+            "/api/v1/auth/login",
+            content=oversized_chunks(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert streamed_rejected.status_code == 413
+        assert streamed_rejected.headers["connection"] == "close"
+        assert streamed_rejected.headers["cache-control"] == "no-store"
+        assert streamed_rejected.headers["content-security-policy"] == (
+            "default-src 'none'; frame-ancestors 'none'"
+        )
+        assert streamed_rejected.headers["permissions-policy"] == (
+            "camera=(), microphone=(), display-capture=()"
+        )
+
+        metrics = client.get(
+            "/api/v1/metrics", headers={"X-OrbitChat-Metrics-Token": metrics_token}
+        )
+        assert metrics.status_code == 200
+        assert 'method="GET",status="404"} 1' in metrics.text
+        assert 'method="POST",status="413"} 2' in metrics.text
+        assert "path=" not in metrics.text
+
+
+def test_production_responses_enable_hsts_and_disable_interactive_docs() -> None:
+    settings = Settings(
+        environment="production",
+        jwt_secret="secure-jwt-value-with-at-least-32-characters",
+        privacy_hmac_secret="secure-privacy-value-with-at-least-32-characters",
+        minio_secret_key="secure-minio-value-with-at-least-32-characters",
+        minio_secure=True,
+        minio_public_secure=True,
+        malware_scanner_mode="clamav",
+        livekit_url="https://livekit.internal",
+        livekit_public_url="wss://livekit.example.test",
+        livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
+        realtime_publisher_enabled=False,
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/api/v1/health/live")
+        assert response.status_code == 200
+        assert response.headers["strict-transport-security"] == (
+            "max-age=31536000; includeSubDomains"
+        )
+        assert client.get("/api/docs").status_code == 404
 
 
 async def test_normalized_username_is_unique(database_session: AsyncSession) -> None:

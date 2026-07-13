@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.db.models import Invite, Permission
 from orbitchat.db.session import Database
@@ -412,3 +413,27 @@ def test_channel_validation_and_unauthenticated_community_routes(api_client: Tes
     )
     assert api_client.get("/api/v1/servers").status_code == 401
     assert api_client.get(f"/api/v1/servers/{server_id}/channels").status_code == 401
+
+
+def test_invite_join_abuse_is_rate_limited(integration_settings: Settings) -> None:
+    settings = integration_settings.model_copy(
+        update={"invite_rate_limit_attempts": 2, "invite_rate_limit_window_seconds": 60}
+    )
+    with TestClient(create_app(settings)) as client:
+        owner_token, _ = _account(client, "owner")
+        member_token, _ = _account(client, "member")
+        server_id = str(_server(client, owner_token)["id"])
+        invite = client.post(
+            f"/api/v1/servers/{server_id}/invites",
+            headers=authorization(owner_token),
+            json={},
+        )
+        assert invite.status_code == 201
+        join_url = f"/api/v1/invites/{invite.json()['code']}/join"
+        member_headers = authorization(member_token)
+        assert client.post(join_url, headers=member_headers).status_code == 200
+        assert client.post(join_url, headers=member_headers).status_code == 200
+        limited = client.post(join_url, headers=member_headers)
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "invite_rate_limited"
+        assert 1 <= int(limited.headers["Retry-After"]) <= 60

@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_format: Literal["human", "json"] = "human"
     log_level: str = "INFO"
+    max_request_body_bytes: int = Field(default=1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
+    metrics_enabled: bool = False
+    metrics_token: SecretStr = SecretStr("development-only-metrics-token-change-me")
 
     database_url: str = (
         "postgresql+asyncpg://orbitchat_dev:dev-only-password@postgres:5432/orbitchat_dev"
@@ -37,6 +40,8 @@ class Settings(BaseSettings):
 
     auth_rate_limit_attempts: int = Field(default=10, ge=1, le=100)
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    invite_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
+    invite_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     minio_endpoint: str = "minio:9000"
     minio_public_endpoint: str = "localhost:9000"
@@ -65,6 +70,7 @@ class Settings(BaseSettings):
     livekit_webhook_max_bytes: int = Field(default=256 * 1024, ge=1024, le=1024 * 1024)
     media_token_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
     media_token_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    media_event_retention_days: int = Field(default=7, ge=1, le=90)
 
     realtime_heartbeat_seconds: int = Field(default=25, ge=5, le=120)
     realtime_idle_timeout_seconds: int = Field(default=75, ge=15, le=300)
@@ -114,6 +120,13 @@ class Settings(BaseSettings):
             raise ValueError("production LiveKit URL must use HTTPS")
         if self.livekit_public_url.scheme not in {"wss", "https"}:
             raise ValueError("production public LiveKit URL must use TLS")
+        metrics_token = self.metrics_token.get_secret_value()
+        if self.metrics_enabled and (
+            "development-only" in metrics_token
+            or "change-me" in metrics_token
+            or len(metrics_token) < 32
+        ):
+            raise ValueError("production metrics require a strong authentication token")
         return self
 
 
