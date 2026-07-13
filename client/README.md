@@ -40,8 +40,8 @@ $env:CI='1'; $env:ELECTRON_TEST_MODE='1'; $env:PLAYWRIGHT_HTML_OPEN='never'
 npm run test:e2e:electron
 ```
 
-The digest-pinned `Dockerfile.e2e` uses Node 22.23.1, a non-root user, D-Bus, Xvfb, fake media, no
-host mounts, and a configured Chromium sandbox. A hardened invocation is:
+The digest-pinned `Dockerfile.e2e` uses Node 22.23.1 on Debian 13, a non-root user, D-Bus, Xvfb,
+fake media, no host mounts, and a configured Chromium sandbox. A hardened invocation is:
 
 ```powershell
 docker build --pull --no-cache -f Dockerfile.e2e -t orbitchat-client-e2e:local .
@@ -53,8 +53,11 @@ socket. Do not run visible Electron on the user's active session.
 
 ## Packaging
 
-`npm run dist:win` builds unsigned NSIS on Windows. `npm run dist:linux` builds Linux AppImage and
-deb targets in Linux. Publishing is disabled. The release artifact templates are:
+`npm run dist:win` builds unsigned NSIS on Windows. A manually dispatched protected CI run can use
+`npm run dist:win:signed` with `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`; that command requires a
+valid signing identity and must never receive credentials from repository files. `npm run
+dist:linux` builds Linux AppImage and deb targets in Linux. Publishing is disabled. The release
+artifact templates are:
 
 - `../dist/windows/OrbitChat-Setup-${version}.exe`
 - `../dist/linux/orbitchat_${version}_${arch}.deb`

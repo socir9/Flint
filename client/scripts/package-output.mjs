@@ -36,6 +36,8 @@ export function packagePaths(target, outputRoot = defaultOutputRoot) {
     artifactDirectory,
     unpackedDirectory,
     applicationArchive: path.join(unpackedDirectory, "resources", "app.asar"),
+    proprietaryLicense: path.join(unpackedDirectory, "resources", "LICENSE"),
+    thirdPartyNotices: path.join(unpackedDirectory, "resources", "THIRD_PARTY_NOTICES.md"),
     executablePath: path.join(unpackedDirectory, configuration.executable),
   };
 }
@@ -81,5 +83,7 @@ export async function verifyPackageOutput(target, outputRoot = defaultOutputRoot
 
   await requireNonEmptyFile(paths.executablePath, "unpacked application executable");
   await requireNonEmptyFile(paths.applicationArchive, "packaged application ASAR");
+  await requireNonEmptyFile(paths.proprietaryLicense, "packaged proprietary LICENSE");
+  await requireNonEmptyFile(paths.thirdPartyNotices, "packaged third-party notices");
   return artifacts;
 }
