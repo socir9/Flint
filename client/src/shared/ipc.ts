@@ -9,6 +9,7 @@ export const ipcChannels = {
   filesSave: "files:save",
   notificationShow: "notification:show",
   screenListSources: "screen:list-sources",
+  screenSelectSource: "screen:select-source",
   externalOpen: "external:open",
 } as const;
 
@@ -60,6 +61,12 @@ export const screenSourceRequestSchema = z
     thumbnailHeight: z.number().int().min(90).max(360).default(180),
   })
   .strict();
+export const screenSelectionRequestSchema = z
+  .object({
+    sourceId: z.string().trim().min(1).max(512),
+    systemAudioRequested: z.boolean(),
+  })
+  .strict();
 export const externalOpenRequestSchema = z
   .object({
     url: z
@@ -75,6 +82,7 @@ export type ReadFileChunkRequest = z.infer<typeof readFileChunkRequestSchema>;
 export type SaveFileRequest = z.infer<typeof saveFileRequestSchema>;
 export type NotificationRequest = z.infer<typeof notificationRequestSchema>;
 export type ScreenSourceRequest = z.infer<typeof screenSourceRequestSchema>;
+export type ScreenSelectionRequest = z.infer<typeof screenSelectionRequestSchema>;
 export type ExternalOpenRequest = z.infer<typeof externalOpenRequestSchema>;
 export type DesktopPlatform = "win32" | "linux" | "darwin" | "unknown";
 
@@ -120,5 +128,6 @@ export interface OrbitChatPlatformApi {
   saveFile(request: SaveFileRequest): Promise<SavedFileResult>;
   showNotification(request: NotificationRequest): Promise<boolean>;
   listScreenSources(request: ScreenSourceRequest): Promise<ScreenSourceSummary[]>;
+  selectScreenSource(request: ScreenSelectionRequest): Promise<boolean>;
   openExternal(request: ExternalOpenRequest): Promise<boolean>;
 }

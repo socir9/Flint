@@ -7,6 +7,7 @@ import {
   ipcMain,
   safeStorage,
   session,
+  webContents,
   type BrowserWindowConstructorOptions,
 } from "electron";
 
@@ -17,7 +18,12 @@ import {
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
 import { NativeServices } from "./native-services.js";
-import { isAllowedExternalUrl, isTrustedRendererUrl, shouldAllowDevTools } from "./security.js";
+import {
+  isAllowedExternalUrl,
+  isAllowedRendererPermission,
+  isTrustedRendererUrl,
+  shouldAllowDevTools,
+} from "./security.js";
 import { ProtectedTokenVault } from "./token-vault.js";
 import { FileVaultPersistence } from "./vault-persistence.js";
 
@@ -102,10 +108,47 @@ export async function createWindow(): Promise<BrowserWindow> {
 
 async function start(): Promise<void> {
   app.setAppUserModelId("com.orbitchat.desktop");
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-    callback(false),
+  session.defaultSession.setPermissionRequestHandler(
+    (webContents, permission, callback, details) => {
+      callback(
+        isAllowedRendererPermission({
+          permission,
+          requestingUrl: details.requestingUrl || webContents.getURL(),
+          isMainFrame: details.isMainFrame,
+          testMode,
+          trustedEntries,
+        }),
+      );
+    },
   );
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, _origin, details) =>
+    isAllowedRendererPermission({
+      permission,
+      requestingUrl: details.requestingUrl || webContents?.getURL() || "",
+      isMainFrame: details.isMainFrame,
+      testMode,
+      trustedEntries,
+    }),
+  );
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const frameUrl = request.frame?.url ?? "";
+    const requestingContents = request.frame ? webContents.fromFrame(request.frame) : undefined;
+    const trustedRequest = isAllowedRendererPermission({
+      permission: "display-capture",
+      requestingUrl: frameUrl,
+      isMainFrame: request.frame === requestingContents?.mainFrame,
+      testMode,
+      trustedEntries,
+    });
+    if (!trustedRequest || !request.userGesture) {
+      callback({});
+      return;
+    }
+    void nativeServices
+      .resolveDisplayMediaRequest(request)
+      .then(callback)
+      .catch(() => callback({}));
+  });
 
   registerIpcHandlers({
     ipcMain,

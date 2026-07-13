@@ -14,6 +14,7 @@ const browserFallback: OrbitChatPlatformApi = {
   saveFile: async () => ({ status: "saved" }),
   showNotification: async () => false,
   listScreenSources: async () => [],
+  selectScreenSource: async () => false,
   openExternal: async () => false,
 };
 

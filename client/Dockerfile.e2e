@@ -11,6 +11,7 @@ ENV CI=1 \
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates \
+      binutils \
       dbus-x11 \
       fonts-noto-color-emoji \
       fonts-noto-core \
@@ -33,6 +34,7 @@ RUN apt-get update \
       libxshmfence1 \
       libxss1 \
       xauth \
+      xz-utils \
       xvfb \
     && rm -rf /var/lib/apt/lists/*
 

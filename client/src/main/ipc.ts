@@ -8,6 +8,7 @@ import {
   notificationRequestSchema,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
+  screenSelectionRequestSchema,
   screenSourceRequestSchema,
   type AppInfo,
 } from "../shared/ipc.js";
@@ -65,6 +66,12 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   );
   handle(ipcChannels.screenListSources, (_event, payload) =>
     options.nativeServices.listScreenSources(parsePayload(screenSourceRequestSchema, payload)),
+  );
+  handle(ipcChannels.screenSelectSource, (event, payload) =>
+    options.nativeServices.selectScreenSource(
+      event.sender.id,
+      parsePayload(screenSelectionRequestSchema, payload),
+    ),
   );
   handle(ipcChannels.externalOpen, (_event, payload) =>
     options.nativeServices.openExternal(parsePayload(externalOpenRequestSchema, payload).url),
