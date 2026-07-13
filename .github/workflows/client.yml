@@ -266,9 +266,15 @@ jobs:
           sudo apt-get install --yes "$deb"
           test -x /usr/bin/orbitchat
           test -f /opt/OrbitChat/resources/app.asar
-          test -f /usr/share/applications/orbitchat.desktop
+          test -s /usr/share/applications/OrbitChat.desktop
+          if grep -Fq -- '--no-sandbox' /usr/share/applications/OrbitChat.desktop; then
+            echo 'Unconditional Chromium sandbox bypass found in installed desktop entry' >&2
+            exit 1
+          fi
           sudo apt-get remove --yes orbitchat-client
           test ! -e /usr/bin/orbitchat
+          test ! -e /usr/share/applications/OrbitChat.desktop
+          test ! -e /opt/OrbitChat/orbitchat
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
         with:

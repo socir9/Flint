@@ -267,3 +267,8 @@ Local commands and results on the final client changes:
 The signed path was not run because no production certificate was supplied. SmartScreen,
 installer UI, real devices/media, Windows system audio, Wayland/PipeWire, screen readers, and
 physical-machine install/upgrade/uninstall remain manual blockers; no claim above resolves them.
+
+Remote run `29285914772` confirmed that electron-builder installs the Debian desktop entry as
+`/usr/share/applications/OrbitChat.desktop` (preserving the product-name case). The lifecycle gate
+now verifies that exact packaged file, rejects an unconditional `--no-sandbox` flag, and confirms
+that the desktop entry, executable alternative, and installed application executable are removed.
