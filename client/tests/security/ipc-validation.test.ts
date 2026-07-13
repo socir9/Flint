@@ -6,6 +6,7 @@ import {
   filePickerRequestSchema,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
+  screenSelectionRequestSchema,
 } from "../../src/shared/ipc";
 import { parsePayload, ValidationError } from "../../src/shared/validation";
 
@@ -30,6 +31,8 @@ describe("IPC payload validation", () => {
     ],
     [externalOpenRequestSchema, { url: "javascript:alert(1)" }],
     [saveFileRequestSchema, { suggestedName: "../unsafe", bytes: new Uint8Array() }],
+    [screenSelectionRequestSchema, { sourceId: "", systemAudioRequested: true }],
+    [screenSelectionRequestSchema, { sourceId: "screen:1", systemAudioRequested: "yes" }],
   ] as const)("rejects malformed payloads", (schema: z.ZodType, payload: unknown) => {
     expect(() => parsePayload(schema, payload)).toThrow(ValidationError);
   });

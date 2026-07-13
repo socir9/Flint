@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { hasRemoteDebuggingArgument, rendererDevelopmentUrl } from "../../src/main/environment";
 import {
   isAllowedExternalUrl,
+  isAllowedRendererPermission,
   isTrustedRendererUrl,
   shouldAllowDevTools,
 } from "../../src/main/security";
@@ -32,6 +33,8 @@ describe("Electron security baseline", () => {
     expect(html).toContain("default-src 'self'");
     expect(html).toContain("object-src 'none'");
     expect(html).toContain("frame-src 'none'");
+    expect(html).toContain("wss://media.orbitchat.example");
+    expect(html).not.toContain("connect-src *");
     expect(html).not.toContain("'unsafe-eval'");
     expect(html).not.toContain("'unsafe-inline'");
   });
@@ -62,6 +65,29 @@ describe("Electron security baseline", () => {
     expect(shouldAllowDevTools(true, false)).toBe(false);
     expect(shouldAllowDevTools(false, true)).toBe(false);
     expect(shouldAllowDevTools(true, true)).toBe(false);
+  });
+
+  it("permits only trusted main-frame media requests outside test mode", () => {
+    const trustedEntries = new Set(["file:///opt/orbitchat/index.html"]);
+    const request = {
+      permission: "media",
+      requestingUrl: "file:///opt/orbitchat/index.html#/app/calls/voice",
+      isMainFrame: true,
+      testMode: false,
+      trustedEntries,
+    };
+    expect(isAllowedRendererPermission(request)).toBe(true);
+    expect(isAllowedRendererPermission({ ...request, permission: "display-capture" })).toBe(true);
+    expect(isAllowedRendererPermission({ ...request, permission: "speaker-selection" })).toBe(true);
+    expect(isAllowedRendererPermission({ ...request, permission: "notifications" })).toBe(false);
+    expect(isAllowedRendererPermission({ ...request, isMainFrame: false })).toBe(false);
+    expect(isAllowedRendererPermission({ ...request, testMode: true })).toBe(false);
+    expect(
+      isAllowedRendererPermission({
+        ...request,
+        requestingUrl: "file:///opt/orbitchat/foreign.html",
+      }),
+    ).toBe(false);
   });
 
   it("rejects production remote-debugging flags", () => {

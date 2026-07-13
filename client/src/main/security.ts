@@ -52,3 +52,15 @@ export function assertTrustedIpcSender(
 export function shouldAllowDevTools(isPackaged: boolean, testMode: boolean): boolean {
   return !isPackaged && !testMode;
 }
+
+export function isAllowedRendererPermission(input: {
+  permission: string;
+  requestingUrl: string;
+  isMainFrame: boolean;
+  testMode: boolean;
+  trustedEntries: ReadonlySet<string>;
+}): boolean {
+  if (input.testMode || !input.isMainFrame) return false;
+  if (!isTrustedRendererUrl(input.requestingUrl, input.trustedEntries)) return false;
+  return ["display-capture", "media", "speaker-selection"].includes(input.permission);
+}

@@ -3,7 +3,12 @@
   "productName": "OrbitChat",
   "version": "0.1.0",
   "description": "Original, accessible desktop community chat client",
-  "author": "OrbitChat contributors",
+  "author": {
+    "name": "OrbitChat contributors",
+    "email": "maintainers@orbitchat.example"
+  },
+  "homepage": "https://orbitchat.example",
+  "desktopName": "OrbitChat",
   "private": true,
   "type": "module",
   "main": "dist/electron/main/index.js",

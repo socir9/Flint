@@ -7,6 +7,7 @@ import { StartupView } from "./app/StartupView";
 import { ThemeBridge } from "./app/ThemeBridge";
 import { LiveAnnouncer } from "./components/LiveAnnouncer";
 import { ServiceProvider, createDefaultServices, type AppServices } from "./services/context";
+import { WorkspaceProvider } from "./state/workspace";
 
 const ApplicationRoutes = lazy(() => import("./app/ApplicationRoutes"));
 
@@ -31,18 +32,20 @@ export function App({ services, children }: AppProps) {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <ServiceProvider value={serviceValue}>
-          <HashRouter>
-            <ThemeBridge />
-            <a className="skip-link" href="#main-content">
-              Skip to conversation
-            </a>
-            <LiveAnnouncer />
-            {children ?? (
-              <Suspense fallback={<StartupView message="Preparing your workspace…" />}>
-                <ApplicationRoutes />
-              </Suspense>
-            )}
-          </HashRouter>
+          <WorkspaceProvider>
+            <HashRouter>
+              <ThemeBridge />
+              <a className="skip-link" href="#main-content">
+                Skip to conversation
+              </a>
+              <LiveAnnouncer />
+              {children ?? (
+                <Suspense fallback={<StartupView message="Preparing your workspace…" />}>
+                  <ApplicationRoutes />
+                </Suspense>
+              )}
+            </HashRouter>
+          </WorkspaceProvider>
         </ServiceProvider>
       </QueryClientProvider>
     </ErrorBoundary>

@@ -8,7 +8,10 @@ import {
   desktopCapturer,
   dialog,
   shell,
+  webContents,
   type NativeImage,
+  type DisplayMediaRequestHandlerHandlerRequest,
+  type Streams,
 } from "electron";
 
 import type {
@@ -18,6 +21,7 @@ import type {
   ReadFileChunkRequest,
   SaveFileRequest,
   SavedFileResult,
+  ScreenSelectionRequest,
   ScreenSourceRequest,
   ScreenSourceSummary,
 } from "../shared/ipc.js";
@@ -47,6 +51,10 @@ function thumbnailDataUrl(thumbnail: NativeImage): string {
 
 export class NativeServices {
   private readonly files = new Map<string, string>();
+  private readonly screenSelections = new Map<
+    number,
+    ScreenSelectionRequest & { expiresAt: number }
+  >();
 
   public constructor(private readonly testMode: boolean) {}
 
@@ -157,8 +165,53 @@ export class NativeServices {
       kind: classifySource(source.id),
       thumbnailDataUrl: thumbnailDataUrl(source.thumbnail),
       ...(source.display_id ? { displayId: source.display_id } : {}),
-      systemAudio: process.platform === "win32" ? "unknown" : "unavailable",
+      systemAudio: process.platform === "win32" ? "available" : "unavailable",
     }));
+  }
+
+  public async selectScreenSource(
+    webContentsId: number,
+    request: ScreenSelectionRequest,
+  ): Promise<boolean> {
+    const knownSource = this.testMode
+      ? request.sourceId === "screen:test:0" || request.sourceId === "window:test:0"
+      : (
+          await desktopCapturer.getSources({
+            types: ["screen", "window"],
+            thumbnailSize: { width: 0, height: 0 },
+          })
+        ).some((source) => source.id === request.sourceId);
+    if (!knownSource) return false;
+    this.screenSelections.set(webContentsId, {
+      ...request,
+      expiresAt: Date.now() + 30_000,
+    });
+    return true;
+  }
+
+  public async resolveDisplayMediaRequest(
+    request: DisplayMediaRequestHandlerHandlerRequest,
+  ): Promise<Streams> {
+    if (this.testMode || !request.frame || !request.userGesture || !request.videoRequested)
+      return {};
+    const requestingContents = webContents.fromFrame(request.frame);
+    if (!requestingContents) return {};
+    const webContentsId = requestingContents.id;
+    const selection = this.screenSelections.get(webContentsId);
+    this.screenSelections.delete(webContentsId);
+    if (!selection || selection.expiresAt < Date.now()) return {};
+    const sources = await desktopCapturer.getSources({
+      types: ["screen", "window"],
+      thumbnailSize: { width: 0, height: 0 },
+    });
+    const source = sources.find((candidate) => candidate.id === selection.sourceId);
+    if (!source) return {};
+    return {
+      video: { id: source.id, name: source.name },
+      ...(selection.systemAudioRequested && request.audioRequested && process.platform === "win32"
+        ? { audio: "loopback" as const }
+        : {}),
+    };
   }
 
   public async openExternal(url: string): Promise<boolean> {

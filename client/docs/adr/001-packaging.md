@@ -20,7 +20,7 @@ electron-builder directly supports Windows NSIS, Linux AppImage and deb targets;
 
 ## Decision
 
-Use electron-builder `26.15.3`, pinned in the lockfile. Keep packaging configuration in `client/electron-builder.yml`, keep publishing disabled, and provide unsigned/signed-ready configuration without credentials. Windows and Linux targets run only in their matching CI environments; Windows GUI/media testing remains separate from packaging.
+Use electron-builder `26.15.3`, pinned in the lockfile. Keep packaging configuration in `client/electron-builder.yml`, keep publishing disabled, and provide unsigned/signed-ready configuration without credentials. Pin the modern static AppImage toolset to `1.0.3`; it removes the legacy FUSE2 dependency and detects whether the host supports Chromium's sandbox instead of unconditionally launching with `--no-sandbox`. Windows and Linux targets run only in their matching CI environments; Windows GUI/media testing remains separate from packaging.
 
 ## Security and operational consequences
 
@@ -29,10 +29,11 @@ Use electron-builder `26.15.3`, pinned in the lockfile. Keep packaging configura
 - Signing configuration comes from CI environment/secrets later and is never committed.
 - Checksums are generated after builds.
 - Linux distribution support is limited to explicitly tested CI/container environments.
+- AppImage sandbox capability still depends on the target kernel's unprivileged-user-namespace support and must be reported as unavailable when the runtime cannot create its sandbox.
 - Tool upgrades require package smoke tests and a review of electron-builder release/security notes.
 
 ## Evidence
 
 - Electron security and packaging guidance: https://www.electronjs.org/docs/latest/tutorial/security and https://www.electronjs.org/docs/latest/tutorial/tutorial-packaging
-- electron-builder configuration and target docs: https://www.electron.build/configuration.html, https://www.electron.build/linux.html, https://www.electron.build/nsis.html, https://www.electron.build/appimage.html
+- electron-builder configuration and target docs: https://www.electron.build/configuration.html, https://www.electron.build/linux.html, https://www.electron.build/nsis.html, https://www.electron.build/appimage.html (including the `1.0.3` static toolset and sandbox-detection guidance)
 - Context7 source selection: official/high-reputation `/electron/electron` and `/electron-userland/electron-builder`, queried 2026-07-13.

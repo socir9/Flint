@@ -1,7 +1,45 @@
 import path from "node:path";
 import { writeFile } from "node:fs/promises";
 
-import { _electron as electron, expect, test } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+
+interface ColorEvidence {
+  width: number;
+  height: number;
+  samples: Array<[number, number, number]>;
+}
+
+async function inspectColorBars(
+  application: ElectronApplication,
+  imagePath: string,
+): Promise<ColorEvidence> {
+  return application.evaluate(({ nativeImage }, targetPath) => {
+    const image = nativeImage.createFromPath(targetPath);
+    const { width, height } = image.getSize();
+    const bitmap = image.toBitmap();
+    const samples = [0.07, 0.21, 0.35, 0.5, 0.64, 0.78, 0.93].map((fraction) => {
+      const x = Math.min(width - 1, Math.max(0, Math.floor(width * fraction)));
+      const y = Math.min(height - 1, Math.max(0, Math.floor(height * 0.5)));
+      const offset = (y * width + x) * 4;
+      return [bitmap[offset + 2] ?? 0, bitmap[offset + 1] ?? 0, bitmap[offset] ?? 0] as [
+        number,
+        number,
+        number,
+      ];
+    });
+    return { width, height, samples };
+  }, imagePath);
+}
+
+function expectNear(
+  actual: [number, number, number],
+  expected: [number, number, number],
+  tolerance = 38,
+) {
+  expected.forEach((channel, index) =>
+    expect(Math.abs((actual[index] ?? 0) - channel)).toBeLessThanOrEqual(tolerance),
+  );
+}
 
 test("starts a hidden secure window with deterministic native adapters", async ({
   browserName,
@@ -68,6 +106,19 @@ test("starts a hidden secure window with deterministic native adapters", async (
         keys: Object.keys(window.orbitChat).sort(),
         files,
         sources,
+        sourceSelected: await window.orbitChat.selectScreenSource({
+          sourceId: sources[0]?.id ?? "missing",
+          systemAudioRequested: false,
+        }),
+        chunk: files[0]
+          ? Array.from(
+              await window.orbitChat.readFileChunk({ id: files[0].id, offset: 0, length: 64 }),
+            )
+          : [],
+        saved: await window.orbitChat.saveFile({
+          suggestedName: "orbit-download.txt",
+          bytes: new TextEncoder().encode("deterministic download"),
+        }),
         notificationShown: await window.orbitChat.showNotification({
           title: "Test",
           body: "Hidden",
@@ -83,11 +134,66 @@ test("starts a hidden secure window with deterministic native adapters", async (
       "pickFiles",
       "readFileChunk",
       "saveFile",
+      "selectScreenSource",
       "showNotification",
     ]);
     expect(platform.files[0]?.name).toBe("orbit-note.txt");
     expect(platform.sources[0]?.name).toBe("Synthetic color bars");
+    expect(platform.sourceSelected).toBe(true);
+    expect(new TextDecoder().decode(new Uint8Array(platform.chunk))).toContain("OrbitChat");
+    expect(platform.saved).toEqual({ status: "saved" });
     expect(platform.notificationShown).toBe(false);
+
+    await page.evaluate(() => {
+      window.location.hash = "#/auth";
+    });
+    await page.locator(".auth-submit").click();
+    await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
+    await page.getByRole("link", { name: "Drift Lab" }).click();
+    await page.getByRole("link", { name: /Hush Room/u }).click();
+    await page.getByRole("button", { name: "Join room" }).click();
+    await expect(page.getByRole("button", { name: "Mute", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Camera on", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Camera off", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Call device settings" }).click();
+    await expect(page.getByRole("option", { name: "Synthetic microphone" })).toBeAttached();
+    await page.getByRole("button", { name: "Done" }).click();
+
+    await page.getByRole("button", { name: "Share screen" }).click();
+    const audioToggle = page.getByRole("checkbox", { name: "Share system audio" });
+    await expect(audioToggle).toBeDisabled();
+    const sourcePath = testInfo.outputPath("screen-source-color-bars.png");
+    await page.locator(".source-grid .synthetic-color-bars").screenshot({ path: sourcePath });
+    await page.getByRole("button", { name: "Start sharing" }).click();
+    await expect(page.getByText(/Video only/u)).toBeVisible();
+    const receivedPath = testInfo.outputPath("screen-received-color-bars.png");
+    await page.locator(".screen-share-stage > .synthetic-color-bars").screenshot({
+      path: receivedPath,
+    });
+
+    const sourceColors = await inspectColorBars(application, sourcePath);
+    const receivedColors = await inspectColorBars(application, receivedPath);
+    expect(sourceColors.width).toBeGreaterThanOrEqual(160);
+    expect(sourceColors.height).toBeGreaterThanOrEqual(90);
+    expect(receivedColors.width).toBeGreaterThanOrEqual(640);
+    expect(receivedColors.height).toBeGreaterThanOrEqual(300);
+    const expected: Array<[number, number, number]> = [
+      [237, 28, 36],
+      [34, 177, 76],
+      [63, 72, 204],
+      [255, 255, 255],
+      [0, 0, 0],
+      [136, 136, 136],
+      [128, 128, 128],
+    ];
+    sourceColors.samples.forEach((sample, index) => expectNear(sample, expected[index]!));
+    receivedColors.samples.forEach((sample, index) => expectNear(sample, expected[index]!));
+    receivedColors.samples.forEach((sample, index) =>
+      expectNear(sample, sourceColors.samples[index]!, 26),
+    );
+    expect(new Set(receivedColors.samples.flat()).size).toBeGreaterThan(8);
+    await page.getByRole("button", { name: "Stop sharing" }).click();
+    await expect(page.getByRole("button", { name: "Share screen" })).toBeVisible();
   } finally {
     await writeFile(testInfo.outputPath("electron-main.log"), mainLog.join(""), "utf8");
     await application.close();

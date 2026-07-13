@@ -12,14 +12,14 @@
 
 ### Milestones
 
-| Milestone | Planned client scope | Initial status |
-| --- | --- | --- |
-| M0 | Secure Electron main/preload/renderer boundary, design system, routing, adapters, validation, test tooling, Docker E2E | In progress |
-| M1 | Authentication, session restoration, relationships, profiles, settings | Planned |
-| M2 | Servers, channels, virtualized messaging, typed realtime/reconnect | Planned |
-| M3 | Attachments, native dialog boundaries, upload queue, voice messages | Planned |
-| M4 | Lazy LiveKit media adapter, device UI, video, screen share, synthetic color fixture | Planned |
-| M5 | Accessibility/performance hardening, CI, Windows/Linux packaging and final handoff | Planned |
+| Milestone | Planned client scope                                                                                                   | Initial status |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- | -------------- |
+| M0        | Secure Electron main/preload/renderer boundary, design system, routing, adapters, validation, test tooling, Docker E2E | In progress    |
+| M1        | Authentication, session restoration, relationships, profiles, settings                                                 | Planned        |
+| M2        | Servers, channels, virtualized messaging, typed realtime/reconnect                                                     | Planned        |
+| M3        | Attachments, native dialog boundaries, upload queue, voice messages                                                    | Planned        |
+| M4        | Lazy LiveKit media adapter, device UI, video, screen share, synthetic color fixture                                    | Planned        |
+| M5        | Accessibility/performance hardening, CI, Windows/Linux packaging and final handoff                                     | Planned        |
 
 ### Architectural assumptions
 
@@ -89,17 +89,17 @@ No milestone test result is recorded at kickoff. Results are added only after co
 
 All commands ran from `client/`; environment variables were set to `CI=1`, `ELECTRON_TEST_MODE=1`, and `PLAYWRIGHT_HTML_OPEN=never` for Playwright/Electron execution.
 
-| Command | Result |
-| --- | --- |
-| `npm run format:check` | PASS, 0 formatting findings |
-| `npm run lint` | PASS, 0 ESLint errors/warnings |
-| `npm run typecheck` | PASS, renderer and Electron TypeScript projects exited 0 |
-| `npm run test:coverage` | PASS, 6 files / 33 tests passed, 0 failed; statements 91/91, branches 47/47, functions 42/42, lines 81/81 (100% measured M0 business logic) |
-| `npm run test:e2e:renderer` | PASS, 2 passed / 0 failed in headless Chromium; responsive render, console cleanliness, keyboard focus, reduced motion |
-| `docker build --file Dockerfile.e2e --tag orbitchat-client-e2e:m0 .` | PASS; image ID `sha256:29e92e4dbc52df76b0031cbdd419d01b55bcb8d32adf8d11185e72dc6003eddb`, 927,655,284 bytes |
-| `docker create --name orbitchat-client-e2e-m0 --cap-add=SYS_ADMIN orbitchat-client-e2e:m0` then `docker start --attach orbitchat-client-e2e-m0` | PASS, 1 Electron test passed / 0 failed; hidden secure startup, preload surface, fake native file/screen/notification adapters, clean close |
-| `npm run pack` | PASS; Windows x64 unpacked package created headlessly; `release/win-unpacked/OrbitChat.exe` 225,448,960 bytes, SHA-256 `25D6BCB8B7855434CC77956EEC57FD7669A280AD052734E14D7F19AADAB54162` |
-| `npm audit --omit=dev --audit-level=high` and `npm audit --audit-level=high` | PASS, 0 reported vulnerabilities in each run |
+| Command                                                                                                                                         | Result                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run format:check`                                                                                                                          | PASS, 0 formatting findings                                                                                                                                                               |
+| `npm run lint`                                                                                                                                  | PASS, 0 ESLint errors/warnings                                                                                                                                                            |
+| `npm run typecheck`                                                                                                                             | PASS, renderer and Electron TypeScript projects exited 0                                                                                                                                  |
+| `npm run test:coverage`                                                                                                                         | PASS, 6 files / 33 tests passed, 0 failed; statements 91/91, branches 47/47, functions 42/42, lines 81/81 (100% measured M0 business logic)                                               |
+| `npm run test:e2e:renderer`                                                                                                                     | PASS, 2 passed / 0 failed in headless Chromium; responsive render, console cleanliness, keyboard focus, reduced motion                                                                    |
+| `docker build --file Dockerfile.e2e --tag orbitchat-client-e2e:m0 .`                                                                            | PASS; image ID `sha256:29e92e4dbc52df76b0031cbdd419d01b55bcb8d32adf8d11185e72dc6003eddb`, 927,655,284 bytes                                                                               |
+| `docker create --name orbitchat-client-e2e-m0 --cap-add=SYS_ADMIN orbitchat-client-e2e:m0` then `docker start --attach orbitchat-client-e2e-m0` | PASS, 1 Electron test passed / 0 failed; hidden secure startup, preload surface, fake native file/screen/notification adapters, clean close                                               |
+| `npm run pack`                                                                                                                                  | PASS; Windows x64 unpacked package created headlessly; `release/win-unpacked/OrbitChat.exe` 225,448,960 bytes, SHA-256 `25D6BCB8B7855434CC77956EEC57FD7669A280AD052734E14D7F19AADAB54162` |
+| `npm audit --omit=dev --audit-level=high` and `npm audit --audit-level=high`                                                                    | PASS, 0 reported vulnerabilities in each run                                                                                                                                              |
 
 Final automated assertion count: 36 passed, 0 failed (33 Vitest + 2 renderer E2E + 1 Electron E2E). The coverage report is scoped to exported/pure M0 business logic; Electron platform glue is covered by security/source assertions and container E2E rather than manufactured branch coverage.
 
@@ -114,7 +114,7 @@ Final automated assertion count: 36 passed, 0 failed (33 Vitest + 2 renderer E2E
 ### Docker and platform limitations
 
 - Docker base `node:22.16.0-bookworm-slim@sha256:048ed02c5fd52e86fda6fbd2f6a76cf0d4492fd6c6fee9e2c463ed5108da0e34` was verified through Docker Hub MCP. Runtime is non-root, Xvfb 1920×1080×24, D-Bus session, C.UTF-8/UTC, deterministic Noto fonts, and a root-owned mode-4755 Chromium sandbox helper.
-- The container requires `--cap-add=SYS_ADMIN` for Chromium namespace creation while keeping the sandbox enabled. It does not use `--no-sandbox`, `--privileged`, host display/audio/media/device mounts, or the Docker socket.
+- The M0 run used `--cap-add=SYS_ADMIN` while the sandbox setup was being established. The final M5 image passed the same hidden Electron flow without that capability, so it has been removed from the documented command and CI. No run uses `--no-sandbox`, `--privileged`, host display/audio/media/device mounts, or the Docker socket.
 - Windows unpacked packaging passed on the host without running the GUI. The NSIS installer, Linux packages, signing, Windows GUI/media, Linux media, and distribution compatibility remain M5/unverified.
 - No camera, microphone, screen, system audio, notification, external URL, or native host dialog was accessed during tests. M0 screen/file values were deterministic fakes.
 
@@ -122,3 +122,111 @@ Final automated assertion count: 36 passed, 0 failed (33 Vitest + 2 renderer E2E
 
 - No external skill was installed.
 - Context7 MCP supplied current official Electron, electron-builder, LiveKit client, and Playwright documentation. Docker Hub MCP verified the exact Node base tag/digest. No dynamic MCP server/profile or GitHub write was used; no Git remote/draft PR exists.
+
+## M1–M5 — mock-first desktop MVP and release preparation (2026-07-13)
+
+### Milestone status and commits
+
+- Implementation commit: `a7bdf03974486aaa8c421efdf6c0cc425130f125` (`feat(client): deliver mock-first desktop MVP`).
+- Verification/CI commit: `a347c3af456ed593197a009583f8521cfb34020b` (`test(client): cover desktop workflows and release gates`).
+- Performance commit: `8d1b078b15581d699e026d2a95393a8d3d70e3e5` (`perf(client): lazy-load settings and media routes`).
+- M1, M2, and M3 client behavior is complete against typed deterministic adapters. Real backend integration remains blocked by CR-001 through CR-005 and CR-007 through CR-009.
+- M4 production LiveKit/media-device code, device lifecycle, screen-source boundary, and video-only fallback are implemented and unit-tested. A real room, real devices, Windows loopback audio, and physical-compositor capture were not executed; CR-006 remains open.
+- M5 local quality, accessibility automation, performance measurement, Windows package build, Linux container package build, and isolated Electron E2E are complete. Remote GitHub Actions, signing, and dedicated-VM GUI/media validation remain unexecuted.
+- Android remains deferred. Portable domain, validation, realtime, and adapter contracts have no React DOM/Electron imports; Electron and LiveKit platform glue is isolated.
+
+### Completed screens and behavior
+
+All 30 planned screen/state surfaces exist in the deterministic client: startup/recovery; login; registration; friends; incoming requests; outgoing requests; user search; direct conversation; server list; server creation; invitation join; channel list; text channel; voice lobby/channel; video grid; screen-share focus; profile popover; member panel; message context menu; upload queue; voice recorder; connection-loss state; reconnection state; account/profile settings; appearance; accessibility; audio; video; notifications; and about/version.
+
+Messaging includes bounded virtual rendering, cursor-style older-history insertion with scroll anchoring, jump-to-latest/unread/date grouping, replies, reactions, mentions, edited/deleted states, attachment/audio tiles, optimistic nonce reconciliation, failed retry, copy/edit/delete actions, throttled typing, drag/drop and paste images, upload cancellation/retry, and deterministic voice recording/preview/playback. The typed realtime client validates envelope versions, tracks sequence/stream state, suppresses duplicate event IDs, requests resync on gaps, uses bounded exponential reconnect with jitter, supports cancellation/clean close, and does not log credentials.
+
+The media UI includes join/leave, mute, deafen, camera publication state, participant/quality/active-speaker states, device selection, browser microphone meter and camera preview boundaries, lazy LiveKit loading, track attachment/disposal, source-selected screen sharing, quality/frame-rate choices, focus mode, and truthful system-audio state. The deterministic adapters simulate latency, injected failure, permission denial, reconnect, duplicate events, fake devices, and color bars without touching host devices.
+
+### Design, accessibility, and performance
+
+- Original quiet-orbital visual system: calm ink/mineral dark default, light mode, four accents, consistent radii/spacing/type tokens, restrained surface depth, status shapes plus labels, and no copied branding/artwork/layout measurements.
+- Responsive rail/sidebar/workspace/member composition supports 720×560 minimum window sizing, high-DPI scaling through relative tokens, a narrow keyboard-operated sidebar drawer, and text scaling from 90% to 120%.
+- Semantic controls/landmarks, labeled status/media actions, visible high-contrast focus, focus trapping/restoration for dialogs and popovers, live-region connection announcements, non-color status cues, accessible upload/recording progress, OS and in-app reduced motion, and extra-contrast mode are implemented. Axe automation and keyboard E2E passed; a real screen reader was not executed.
+- Message and member lists are virtualized; media, calls, settings, conversations, and friends are route-lazy; stale requests/recording streams/tracks are cancelled or disposed; realtime avoids polling. The final default renderer JavaScript is 418.26 kB minified / 134.09 kB gzip plus 56.45 kB / 10.95 kB gzip CSS. React is the largest default chunk at 231.99 kB / 74.24 kB gzip; the initial workspace route is 23.05 kB / 6.84 kB gzip, settings 17.40 kB / 5.55 kB gzip, and call UI 13.74 kB / 4.33 kB gzip. The optional lazy LiveKit chunk is 507.94 kB / 131.97 kB gzip and absent from the default build. Real-device CPU/memory/startup profiling remains unexecuted.
+
+### Electron security and native boundaries
+
+- `contextIsolation: true`, `nodeIntegration: false`, renderer `sandbox: true`, `webSecurity: true`, insecure mixed content disabled, production/test devtools disabled, packaged remote-debugging arguments rejected, and a restrictive CSP without `unsafe-eval` or `unsafe-inline` script.
+- Navigation/new-window/webview creation is denied unless an HTTPS external URL matches the explicit allowlist; even allowed external links are opened only by the main-process adapter and are suppressed in test mode.
+- Every IPC request is Zod-validated and sender/main-frame checked. The frozen preload surface exposes ten named operations only and never exposes `ipcRenderer`, a generic invoke/send primitive, paths, filesystem APIs, or refresh-token plaintext.
+- Persistent refresh material is encrypted with Electron `safeStorage` and persisted by the main process. Renderer access is limited to status/store/clear semantics.
+- File selection returns opaque, expiring handles; bounded chunks cross IPC; save names/bytes are validated; downloads never auto-open or execute. Screen selections are source-validated, bound to the requesting webContents, expire after 30 seconds, and require a trusted main frame plus user gesture.
+- Test mode creates `show:false` windows and never calls `show()`, suppresses notifications/external URLs, uses fake dialogs/files/screen sources/devices, disables sounds/updater UI, and closes the Electron process cleanly.
+
+### Final exact verification ledger
+
+The following final commands exited 0 from `client/`. Playwright/Electron commands used `CI=1`, `ELECTRON_TEST_MODE=1`, and `PLAYWRIGHT_HTML_OPEN=never`.
+
+| Command                                                                                                                            | Final result                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `npm run format:check`                                                                                                             | PASS; all tracked client files matched Prettier                                                              |
+| `npm run lint`                                                                                                                     | PASS; 0 ESLint errors or warnings                                                                            |
+| `npm run typecheck`                                                                                                                | PASS; renderer and Electron TypeScript projects                                                              |
+| `npm audit --audit-level=high`                                                                                                     | PASS; 0 vulnerabilities reported                                                                             |
+| `npm run test:unit`                                                                                                                | PASS; 6 files, 44 passed, 0 failed                                                                           |
+| `npm run test:component`                                                                                                           | PASS; 2 files, 8 passed, 0 failed                                                                            |
+| `npm run test:a11y`                                                                                                                | PASS; 2 files, 4 passed, 0 failed                                                                            |
+| `npm run test:security`                                                                                                            | PASS; 3 files, 26 passed, 0 failed                                                                           |
+| `npm run test:coverage`                                                                                                            | PASS; 13 files, 82 passed, 0 failed                                                                          |
+| `npm run test:e2e:renderer`                                                                                                        | PASS; 5 passed, 0 failed in headless Chromium (7.1 s)                                                        |
+| `npm run build`                                                                                                                    | PASS; default production renderer/main/preload build                                                         |
+| `$env:VITE_MEDIA_ADAPTER='livekit'; npm run build:renderer`                                                                        | PASS; real media adapter and lazy LiveKit chunk built; Vite reported the expected >500 kB lazy-chunk warning |
+| `npm run dist:win`                                                                                                                 | PASS; unsigned Windows x64 NSIS installer plus unpacked ASAR produced (49.5 s)                               |
+| `npm run dist:linux` in `orbitchat-client-e2e:m5g`                                                                                 | PASS; AppImage and deb produced; metadata, ASAR, desktop entry, and checksums inspected                      |
+| `docker create --name orbitchat-client-e2e-final orbitchat-client-e2e:m5g` then `docker start --attach orbitchat-client-e2e-final` | PASS; 1 Electron E2E passed, 0 failed in Xvfb (30.1 s), without extra capability                             |
+
+The distinct final automated assertion count is 88 passed / 0 failed: 82 Vitest assertions, 5 renderer E2E workflows, and 1 Electron E2E workflow. Coverage is statements 96.17% (1082/1125), branches 88.83% (565/636), functions 96.67% (320/331), and lines 98.37% (971/987). Focused sequence/deduplication, reconnect timing, optimistic reconciliation, shared IPC validation, token vault, and shared validation modules each have 100% branch coverage. Platform-specific browser/Electron glue is verified by focused source/security tests and hidden process E2E rather than artificial branch coverage.
+
+### Package and artifact evidence
+
+- Windows: `client/release/OrbitChat-0.1.0-win-x64.exe`, 105,741,639 bytes, SHA-256 `67233206DC5520FE9DD347889F57E65CE97F4232465F1671DA7D0995A6ED00BE`; Authenticode status `NotSigned`; unpacked executable and `resources/app.asar` present. The artifact was never launched.
+- Linux: `client/artifacts/linux-package-final-20260713/OrbitChat-0.1.0-linux-x86_64.AppImage`, 128,034,681 bytes, SHA-256 `c1f0dccd8db372b3a34d8d72b0519a7791c27ce76290e7243b931f5b850b0e29`; deb 104,612,648 bytes, SHA-256 `2bcb0d7f29c342e63bf3d2aa229ae8d0a0165ac6668ea1de6dc62d58216862b1`. The AppImage extracted with `Exec=AppRun %U`, no unconditional `--no-sandbox`, ASAR present; deb metadata/content passed inspection.
+- Final Electron evidence: `client/artifacts/docker-electron-final-20260713/electron-e2e/`; Docker image `sha256:82d6e29edb326f2982d8f34890bac1137499f2a68a8a7ad3a36350f6b152435b`, 933,891,985 bytes.
+- Successful screen captures: `client/artifacts/screenshots/m1-friends.png`, `m2-direct-message.png`, `m2-text-channel.png`, `m4-call-grid.png`, `m5-appearance-light.png`, and `m5-narrow-desktop.png`; each was visually inspected.
+- Final color evidence: `screen-source-color-bars.png` and `screen-received-color-bars.png` under the final Electron result directory. Both were visually inspected; dimensions and seven representative regions passed automated tolerance checks, with no blank/black-only frame, obvious RGB swap, or grayscale conversion.
+- Coverage/report paths: `client/artifacts/coverage/`, `client/artifacts/renderer-e2e/report/`, and the final Electron `report/`. Successful runs retain screenshots/reports but not traces under the configured failure-only trace policy. The inspected initial color-regression trace is at `client/artifacts/docker-electron-m5-20260713/electron-e2e/results/secure-startup-starts-a-hi-5fe79-terministic-native-adapters/trace.zip`.
+- Preserved inspected diagnostics include the initial renderer switch/narrow-layout failures; the color-bar CSS regression in `docker-electron-m5-20260713`; and Linux package metadata, `xz`, and `ar` failures in `linux-package-failed-20260713`, `linux-package-xz-failed-20260713`, and `linux-package-ar-failed-20260713`. All corresponding causes were corrected before the final runs.
+
+### Platform, contract, and delivery limitations
+
+- Verified Linux GUI execution is Debian 12 container + Xvfb only. The AppImage/deb were structurally inspected, not launched on a physical distro. Ubuntu 24.04 is configured in CI but has not executed remotely. No broad distribution claim is made.
+- Windows packaging passed; Windows GUI, notifications, dialogs, camera, microphone, screen capture, loopback/system audio, installer UI, Start-menu entry, and uninstaller were not executed. The package is unsigned.
+- X11 evidence is synthetic Xvfb only. Wayland and PipeWire were not mounted or executed. Linux system audio is intentionally unavailable and shares video only. Windows audio loopback is implemented but unverified and is never shown active unless an audio track is actually published.
+- LiveKit room state/track publication/disposal and browser device services passed deterministic driver/unit tests, and the production adapter built. No real LiveKit service or remote track, camera, microphone, or device disappearance scenario was executed.
+- This statement was true at the M5 handoff commit. The later integration merge supplies backend M1–M3 contracts for CR-001–CR-004 and CR-007–CR-009; see the post-merge checkpoint below. CR-005 uploads and CR-006 media authorization remain open.
+- CI jobs are committed and required failures propagate, but GitHub Actions has not run. There is no Git remote, draft PR, or authorization/path to push; no PR was inspected or updated.
+- AppImage uses static toolset `1.0.3` and does not force-disable Chromium sandboxing. Runtime sandbox support still depends on target-kernel user namespaces.
+- No external skills were installed. Context7 MCP was used for current Electron/electron-builder/LiveKit/Playwright guidance, Docker Hub MCP verified the pinned Node base, and official electron-builder web documentation verified the static AppImage toolset. GitHub and Playwright MCP were not used; reproducible Playwright CLI suites supplied the test evidence.
+
+The client branch is ready for review as a deterministic desktop MVP and integration scaffold, but the full product definition of done is not met until real adapters/cross-service acceptance, uploads, media authorization, a real LiveKit environment, remote CI, signing, and dedicated Windows/Linux real-device checks above are completed.
+
+## Post-handoff integration merge — 2026-07-13
+
+- Merged `integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` into `agent/client` in merge commit `e029364b7f9d149a223c4746148a7ecff210aaf5` using Git's `ort` strategy. There were no conflicts and no client-owned source file changed in the merge.
+- The merge added OpenAPI `0.4.0`, canonical version-1 realtime client/error/envelope schemas, and backend M1–M3 implementation/coordination. CR-001–CR-004 and CR-007–CR-009 are now substantially answered, subject to the endpoint/event mappings recorded in `client-contract-requests.md`; CR-005 uploads and CR-006 media tokens remain open.
+- The renderer still selects deterministic domain/realtime adapters by default. No real HTTP/WebSocket adapter or cross-service client E2E was added or claimed by this synchronization step.
+- Integration coordination marks its M3 checkpoint unstable because an intermittent asyncpg connection-lifecycle teardown error made targeted backend acceptance runs non-deterministically exit `1`, despite later full suites passing. Client real-adapter acceptance should wait for a stable integration checkpoint or explicitly reproduce and account for that defect.
+
+### Post-merge client verification
+
+All commands ran after the merge and exited `0`:
+
+| Command                                                        | Result                                                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `npm run format:check`                                         | PASS                                                                                           |
+| `npm run lint`                                                 | PASS, 0 warnings/errors                                                                        |
+| `npm run typecheck`                                            | PASS                                                                                           |
+| `npm run test:unit`                                            | PASS, 44 passed / 0 failed                                                                     |
+| `npm run test:component`                                       | PASS, 8 passed / 0 failed                                                                      |
+| `npm run test:a11y`                                            | PASS, 4 passed / 0 failed                                                                      |
+| `npm run test:security`                                        | PASS, 26 passed / 0 failed                                                                     |
+| `npm run test:coverage`                                        | PASS, 82 passed / 0 failed; statements 96.17%, branches 88.83%, functions 96.67%, lines 98.37% |
+| `npm run test:e2e:renderer` with required headless environment | PASS, 5 passed / 0 failed in 6.5 s                                                             |
+
+The merge and verification left the worktree clean before this documentation reconciliation. Hidden Electron/package tests were not repeated because the merge changed only backend, contracts, root Compose, and shared coordination files; their pre-merge client-code evidence remains applicable.

@@ -1,0 +1,39 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { describe, expect, it } from "vitest";
+
+import { App } from "../../src/renderer/App";
+import { createMockServices } from "../../src/renderer/services/context";
+
+const wcag = {
+  runOnly: { type: "tag" as const, values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+  rules: { "color-contrast": { enabled: false } },
+};
+
+describe("workspace accessibility", () => {
+  it("has no automated WCAG A/AA violations on authentication", async () => {
+    window.location.hash = "#/auth";
+    const { container } = render(<App services={createMockServices()} />);
+    await screen.findByRole("heading", { name: "Sign in to your space" });
+    expect((await axe.run(container, wcag)).violations).toEqual([]);
+  });
+
+  it("has no automated WCAG A/AA violations in friends and call views", async () => {
+    window.location.hash = "#/auth";
+    const user = userEvent.setup();
+    const { container } = render(<App services={createMockServices()} />);
+    const submit = (await screen.findAllByRole("button", { name: /^Sign in$/u })).find((button) =>
+      button.classList.contains("auth-submit"),
+    )!;
+    await user.click(submit);
+    await screen.findByRole("heading", { name: /All friends/u });
+    expect((await axe.run(container, wcag)).violations).toEqual([]);
+
+    await user.click(screen.getByRole("link", { name: "Drift Lab" }));
+    await user.click(await screen.findByRole("link", { name: /Hush Room/u }));
+    await user.click(await screen.findByRole("button", { name: "Join room" }));
+    await screen.findByRole("button", { name: /^Mute$/u });
+    expect((await axe.run(container, wcag)).violations).toEqual([]);
+  });
+});

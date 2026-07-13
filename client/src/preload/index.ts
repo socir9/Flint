@@ -7,6 +7,7 @@ import {
   notificationRequestSchema,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
+  screenSelectionRequestSchema,
   screenSourceRequestSchema,
   type AppInfo,
   type ExternalOpenRequest,
@@ -17,6 +18,7 @@ import {
   type ReadFileChunkRequest,
   type SaveFileRequest,
   type SavedFileResult,
+  type ScreenSelectionRequest,
   type ScreenSourceRequest,
   type ScreenSourceSummary,
   type SessionStatus,
@@ -53,6 +55,11 @@ const api: OrbitChatPlatformApi = Object.freeze({
       ipcChannels.screenListSources,
       parsePayload(screenSourceRequestSchema, request),
     ) as Promise<ScreenSourceSummary[]>,
+  selectScreenSource: (request: ScreenSelectionRequest) =>
+    ipcRenderer.invoke(
+      ipcChannels.screenSelectSource,
+      parsePayload(screenSelectionRequestSchema, request),
+    ) as Promise<boolean>,
   openExternal: (request: ExternalOpenRequest) =>
     ipcRenderer.invoke(
       ipcChannels.externalOpen,

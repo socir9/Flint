@@ -1,0 +1,596 @@
+import type {
+  Attachment,
+  Channel,
+  ChatMessage,
+  CommunityServer,
+  ConversationSummary,
+  FriendRequest,
+  MediaDevice,
+  MediaToken,
+  MessagePage,
+  RealtimeConnectionState,
+  Session,
+  UploadItem,
+  UserProfile,
+  WorkspaceSnapshot,
+} from "../../domain/models";
+import type {
+  AuthenticationService,
+  ChannelsService,
+  ConversationsService,
+  FriendsService,
+  LoginInput,
+  MediaDevicesService,
+  MediaTokensService,
+  MessagesService,
+  RealtimeEvent,
+  RealtimeService,
+  RegistrationInput,
+  ScenarioControls,
+  SendMessageInput,
+  ServersService,
+  UploadRequest,
+  UploadsService,
+  UsersService,
+} from "../ports";
+import { createFixtureSnapshot, currentUser, people } from "./fixtures";
+
+export class MockServiceError extends Error {
+  public constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "MockServiceError";
+  }
+}
+
+export interface MockClientOptions {
+  latencyMs?: number;
+}
+
+const deterministicAvatar =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23087972'/%3E%3Cstop offset='1' stop-color='%2367e8ca'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='96' height='96' rx='28' fill='url(%23g)'/%3E%3Ccircle cx='48' cy='48' r='22' fill='none' stroke='%23fff' stroke-width='6'/%3E%3Ccircle cx='48' cy='48' r='5' fill='%23fff'/%3E%3Cpath d='M18 30c18-18 42-20 62-4' fill='none' stroke='%23fff' stroke-linecap='round' stroke-width='4' opacity='.8'/%3E%3C/svg%3E";
+
+export class DeterministicMockClient
+  implements
+    AuthenticationService,
+    UsersService,
+    FriendsService,
+    ConversationsService,
+    ServersService,
+    ChannelsService,
+    MessagesService,
+    UploadsService,
+    MediaTokensService,
+    MediaDevicesService,
+    RealtimeService,
+    ScenarioControls
+{
+  private readonly profile = structuredClone(currentUser);
+  private workspace = createFixtureSnapshot();
+  private session: Session | null = null;
+  private connectionState: RealtimeConnectionState = "idle";
+  private readonly failures = new Set<string>();
+  private readonly eventListeners = new Set<(event: RealtimeEvent) => void>();
+  private readonly stateListeners = new Set<(state: RealtimeConnectionState) => void>();
+  private readonly uploadItems: UploadItem[] = [];
+  private idCounter = 100;
+  private sequence = 80;
+  private readonly latencyMs: number;
+
+  public constructor(options: MockClientOptions = {}) {
+    this.latencyMs = options.latencyMs ?? 120;
+  }
+
+  private async pause(operation: string, multiplier = 1): Promise<void> {
+    await new Promise<void>((resolve) => setTimeout(resolve, this.latencyMs * multiplier));
+    if (this.failures.delete(operation)) {
+      throw new MockServiceError(
+        "simulated_failure",
+        "The deterministic scenario asked this operation to fail.",
+      );
+    }
+  }
+
+  private nextId(prefix: string): string {
+    this.idCounter += 1;
+    return `${prefix}-${this.idCounter}`;
+  }
+
+  private setConnectionState(state: RealtimeConnectionState): void {
+    this.connectionState = state;
+    this.stateListeners.forEach((listener) => listener(state));
+  }
+
+  private findMessage(messageId: string): { scopeId: string; index: number; message: ChatMessage } {
+    for (const [scopeId, messages] of Object.entries(this.workspace.messagesByScope)) {
+      const index = messages.findIndex((message) => message.id === messageId);
+      const found = messages[index];
+      if (found) return { scopeId, index, message: found };
+    }
+    throw new MockServiceError("not_found", "Message not found");
+  }
+
+  private replaceMessage(message: ChatMessage): ChatMessage {
+    const found = this.findMessage(message.id);
+    this.workspace.messagesByScope[found.scopeId]![found.index] = message;
+    return structuredClone(message);
+  }
+
+  private emit(type: string, data: Record<string, unknown>): void {
+    this.sequence += 1;
+    const event = { id: `event-${this.sequence}`, type, sequence: this.sequence, data };
+    this.eventListeners.forEach((listener) => listener(structuredClone(event)));
+  }
+
+  public snapshot(): WorkspaceSnapshot {
+    return structuredClone(this.workspace);
+  }
+
+  public uploads(): UploadItem[] {
+    return structuredClone(this.uploadItems);
+  }
+
+  public failNext(operation: string): void {
+    this.failures.add(operation);
+  }
+
+  public async restoreSession(): Promise<Session | null> {
+    await this.pause("auth.restore");
+    return this.session ? structuredClone(this.session) : null;
+  }
+
+  public async login(input: LoginInput): Promise<Session> {
+    await this.pause("auth.login");
+    if (!input.identifier.trim() || input.password !== "orbit-demo") {
+      throw new MockServiceError(
+        "invalid_credentials",
+        "We could not sign you in with those details.",
+      );
+    }
+    this.session = {
+      user: this.profile,
+      accessToken: "mock-access-token-not-persistent",
+      expiresAt: "2026-07-13T14:00:00.000Z",
+    };
+    return structuredClone(this.session);
+  }
+
+  public async register(input: RegistrationInput): Promise<Session> {
+    await this.pause("auth.register");
+    if (!input.email.includes("@") || input.username.length < 3 || input.password.length < 10) {
+      throw new MockServiceError(
+        "validation_failed",
+        "Review the highlighted registration details.",
+      );
+    }
+    this.session = {
+      user: { ...this.profile, username: input.username, displayName: input.displayName },
+      accessToken: "mock-registration-token-not-persistent",
+      expiresAt: "2026-07-13T14:00:00.000Z",
+    };
+    return structuredClone(this.session);
+  }
+
+  public async logout(): Promise<void> {
+    await this.pause("auth.logout");
+    this.session = null;
+  }
+
+  public async logoutAll(): Promise<void> {
+    await this.pause("auth.logout-all");
+    this.session = null;
+  }
+
+  public async getProfile(userId: string): Promise<UserProfile> {
+    await this.pause("users.get");
+    const user = [this.profile, ...people].find((candidate) => candidate.id === userId);
+    if (!user) throw new MockServiceError("not_found", "User not found");
+    return structuredClone(user);
+  }
+
+  public async updateProfile(
+    input: Pick<UserProfile, "displayName" | "bio" | "customStatus">,
+  ): Promise<UserProfile> {
+    await this.pause("users.update");
+    Object.assign(this.profile, input);
+    return structuredClone(this.profile);
+  }
+
+  public async updateAvatar(attachmentId: string): Promise<UserProfile> {
+    await this.pause("users.avatar");
+    if (!attachmentId.trim()) throw new MockServiceError("validation_failed", "Avatar is missing");
+    this.profile.avatarUrl = deterministicAvatar;
+    return structuredClone(this.profile);
+  }
+
+  public async searchUsers(query: string): Promise<UserProfile[]> {
+    await this.pause("users.search");
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return [];
+    return structuredClone(
+      people.filter((person) =>
+        `${person.displayName} ${person.username}`.toLowerCase().includes(normalized),
+      ),
+    );
+  }
+
+  public async listFriends(): Promise<UserProfile[]> {
+    await this.pause("friends.list");
+    return structuredClone(this.workspace.friends);
+  }
+
+  public async listRequests(): Promise<FriendRequest[]> {
+    await this.pause("friends.requests");
+    return structuredClone(this.workspace.requests);
+  }
+
+  public async sendRequest(userId: string): Promise<FriendRequest> {
+    await this.pause("friends.send");
+    const user = people.find((candidate) => candidate.id === userId);
+    if (!user) throw new MockServiceError("not_found", "User not found");
+    const existing = this.workspace.requests.find((request) => request.user.id === userId);
+    if (existing) return structuredClone(existing);
+    const request = {
+      id: this.nextId("request"),
+      direction: "outgoing" as const,
+      user,
+      createdAt: "2026-07-13T12:00:00.000Z",
+    };
+    this.workspace.requests.push(request);
+    this.emit("friend_request.created", { request });
+    return structuredClone(request);
+  }
+
+  public async acceptRequest(requestId: string): Promise<UserProfile> {
+    await this.pause("friends.accept");
+    const index = this.workspace.requests.findIndex(
+      (request) => request.id === requestId && request.direction === "incoming",
+    );
+    const request = this.workspace.requests[index];
+    if (!request) throw new MockServiceError("not_found", "Friend request not found");
+    this.workspace.requests.splice(index, 1);
+    this.workspace.friends.push(request.user);
+    this.emit("friend.updated", { user: request.user });
+    return structuredClone(request.user);
+  }
+
+  public async declineRequest(requestId: string): Promise<void> {
+    await this.pause("friends.decline");
+    this.workspace.requests = this.workspace.requests.filter((request) => request.id !== requestId);
+  }
+
+  public async cancelRequest(requestId: string): Promise<void> {
+    await this.pause("friends.cancel");
+    this.workspace.requests = this.workspace.requests.filter((request) => request.id !== requestId);
+  }
+
+  public async removeFriend(userId: string): Promise<void> {
+    await this.pause("friends.remove");
+    this.workspace.friends = this.workspace.friends.filter((friend) => friend.id !== userId);
+  }
+
+  public async listConversations(): Promise<ConversationSummary[]> {
+    await this.pause("conversations.list");
+    return structuredClone(this.workspace.conversations);
+  }
+
+  public async openOrCreate(userId: string): Promise<ConversationSummary> {
+    await this.pause("conversations.open");
+    const existing = this.workspace.conversations.find(
+      (conversation) => conversation.participant.id === userId,
+    );
+    if (existing) return structuredClone(existing);
+    const participant = people.find((person) => person.id === userId);
+    if (!participant) throw new MockServiceError("not_found", "User not found");
+    const conversation = {
+      id: this.nextId("dm"),
+      participant,
+      lastMessage: "Start a new conversation",
+      lastMessageAt: "2026-07-13T12:00:00.000Z",
+      unreadCount: 0,
+      muted: false,
+    };
+    this.workspace.conversations.unshift(conversation);
+    this.workspace.messagesByScope[conversation.id] = [];
+    return structuredClone(conversation);
+  }
+
+  public async markRead(conversationId: string, messageId: string): Promise<void> {
+    void messageId;
+    await this.pause("conversations.read");
+    const conversation = this.workspace.conversations.find(
+      (candidate) => candidate.id === conversationId,
+    );
+    if (conversation) conversation.unreadCount = 0;
+  }
+
+  public async listServers(): Promise<CommunityServer[]> {
+    await this.pause("servers.list");
+    return structuredClone(this.workspace.servers);
+  }
+
+  public async createServer(name: string): Promise<CommunityServer> {
+    await this.pause("servers.create");
+    const id = this.nextId("server");
+    const channelId = this.nextId("channel");
+    const server: CommunityServer = {
+      id,
+      name: name.trim(),
+      initials: name
+        .split(/\s+/u)
+        .map((part) => part[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase(),
+      accent: "sky",
+      members: [this.profile],
+      channels: [
+        {
+          id: channelId,
+          serverId: id,
+          name: "welcome",
+          kind: "text",
+          unreadCount: 0,
+          muted: false,
+          permissions: {
+            viewChannel: true,
+            sendMessages: true,
+            attachFiles: true,
+            manageMessages: true,
+            connectVoice: true,
+            shareVideo: true,
+            shareScreen: true,
+          },
+        },
+      ],
+    };
+    this.workspace.servers.push(server);
+    this.workspace.messagesByScope[channelId] = [];
+    return structuredClone(server);
+  }
+
+  public async joinInvitation(code: string): Promise<CommunityServer> {
+    await this.pause("servers.join");
+    if (code.trim().toUpperCase() !== "ORBIT-2026") {
+      throw new MockServiceError("invite_invalid", "That invitation is invalid or has expired.");
+    }
+    return this.createServer("Signal Commons");
+  }
+
+  public async listMembers(serverId: string): Promise<UserProfile[]> {
+    await this.pause("servers.members");
+    const server = this.workspace.servers.find((candidate) => candidate.id === serverId);
+    if (!server) throw new MockServiceError("not_found", "Server not found");
+    return structuredClone(server.members);
+  }
+
+  public async listChannels(serverId: string): Promise<Channel[]> {
+    await this.pause("channels.list");
+    const server = this.workspace.servers.find((candidate) => candidate.id === serverId);
+    return structuredClone(server?.channels ?? []);
+  }
+
+  public async listMessages(scopeId: string, cursor?: string): Promise<MessagePage> {
+    await this.pause("messages.list");
+    const items = this.workspace.messagesByScope[scopeId] ?? [];
+    if (cursor === "older") return { items: [] };
+    return {
+      items: structuredClone(items),
+      ...(items.length >= 50 ? { nextCursor: "older" } : {}),
+    };
+  }
+
+  public async sendMessage(input: SendMessageInput): Promise<ChatMessage> {
+    await this.pause("messages.send");
+    const existing = Object.values(this.workspace.messagesByScope)
+      .flat()
+      .find((message) => message.clientNonce === input.clientNonce);
+    if (existing) return structuredClone(existing);
+    const reply = input.replyToId ? this.findMessage(input.replyToId).message : undefined;
+    const message: ChatMessage = {
+      id: this.nextId("message"),
+      clientNonce: input.clientNonce,
+      scopeId: input.scopeId,
+      author: this.profile,
+      content: input.content,
+      createdAt: new Date(Date.UTC(2026, 6, 13, 12, this.idCounter % 60)).toISOString(),
+      ...(reply
+        ? {
+            replyTo: {
+              id: reply.id,
+              authorName: reply.author.displayName,
+              excerpt: reply.content.slice(0, 80),
+            },
+          }
+        : {}),
+      reactions: [],
+      attachments: (input.attachmentIds ?? []).map((id) => ({
+        id,
+        filename: "uploaded-file.txt",
+        contentType: "text/plain",
+        size: 128,
+        kind: "file" as const,
+      })),
+      delivery: "confirmed",
+    };
+    (this.workspace.messagesByScope[input.scopeId] ??= []).push(message);
+    this.emit("message.created", { message });
+    return structuredClone(message);
+  }
+
+  public async editMessage(messageId: string, content: string): Promise<ChatMessage> {
+    await this.pause("messages.edit");
+    const found = this.findMessage(messageId);
+    return this.replaceMessage({ ...found.message, content, editedAt: "2026-07-13T12:30:00.000Z" });
+  }
+
+  public async deleteMessage(messageId: string): Promise<ChatMessage> {
+    await this.pause("messages.delete");
+    const found = this.findMessage(messageId);
+    return this.replaceMessage({
+      ...found.message,
+      content: "",
+      deletedAt: "2026-07-13T12:31:00.000Z",
+      attachments: [],
+    });
+  }
+
+  public async toggleReaction(messageId: string, emoji: string): Promise<ChatMessage> {
+    await this.pause("messages.react");
+    const found = this.findMessage(messageId);
+    const reactions = [...found.message.reactions];
+    const index = reactions.findIndex((reaction) => reaction.emoji === emoji);
+    const existing = reactions[index];
+    if (existing?.reactedByMe) {
+      if (existing.count <= 1) reactions.splice(index, 1);
+      else reactions[index] = { ...existing, count: existing.count - 1, reactedByMe: false };
+    } else if (existing)
+      reactions[index] = { ...existing, count: existing.count + 1, reactedByMe: true };
+    else reactions.push({ emoji, count: 1, reactedByMe: true });
+    return this.replaceMessage({ ...found.message, reactions });
+  }
+
+  public async upload(
+    request: UploadRequest,
+    onProgress: (progress: number) => void,
+    signal: AbortSignal,
+  ): Promise<Attachment> {
+    await this.pause("uploads.start", 0.25);
+    const item: UploadItem = {
+      id: this.nextId("upload"),
+      name: request.name,
+      contentType: request.contentType,
+      size: request.size,
+      progress: 0,
+      status: "uploading",
+    };
+    this.uploadItems.push(item);
+    for (const progress of [0.15, 0.38, 0.68, 1]) {
+      if (signal.aborted) {
+        item.status = "cancelled";
+        throw new DOMException("Upload cancelled", "AbortError");
+      }
+      await this.pause("uploads.progress", 0.2);
+      item.progress = progress;
+      onProgress(progress);
+    }
+    const attachment: Attachment = {
+      id: this.nextId("attachment"),
+      filename: request.name,
+      contentType: request.contentType,
+      size: request.size,
+      kind:
+        request.purpose === "voice-message"
+          ? "voice"
+          : request.contentType.startsWith("image/")
+            ? "image"
+            : "file",
+      ...(request.purpose === "voice-message"
+        ? { durationMs: 6_400, waveform: [0.2, 0.5, 0.8, 0.4, 0.7, 0.3, 0.9, 0.5] }
+        : {}),
+    };
+    item.status = "completed";
+    item.attachment = attachment;
+    return structuredClone(attachment);
+  }
+
+  public async download(attachmentId: string): Promise<Uint8Array> {
+    void attachmentId;
+    await this.pause("uploads.download");
+    return new TextEncoder().encode("OrbitChat deterministic attachment\n");
+  }
+
+  public async getMediaToken(channelId: string): Promise<MediaToken> {
+    await this.pause("media.token");
+    return {
+      url: "wss://livekit.invalid",
+      token: "mock-scoped-token",
+      room: `channel-${channelId}`,
+      expiresAt: "2026-07-13T13:00:00.000Z",
+    };
+  }
+
+  public async listDevices(): Promise<MediaDevice[]> {
+    await this.pause("media.devices");
+    return [
+      { id: "fake-microphone", label: "Synthetic microphone", kind: "audioinput" },
+      { id: "fake-speaker", label: "Silent test output", kind: "audiooutput" },
+      { id: "fake-camera", label: "Color-bar camera", kind: "videoinput" },
+    ];
+  }
+
+  public async startMicrophoneTest(
+    deviceId: string | undefined,
+    onLevel: (level: number) => void,
+  ): Promise<{ kind: "synthetic"; stop: () => void }> {
+    void deviceId;
+    await this.pause("media.microphone-test");
+    onLevel(0.62);
+    return { kind: "synthetic", stop: () => onLevel(0) };
+  }
+
+  public async startCameraPreview(
+    deviceId: string | undefined,
+    element: HTMLVideoElement,
+  ): Promise<{ kind: "synthetic"; stop: () => void }> {
+    void deviceId;
+    void element;
+    await this.pause("media.camera-preview");
+    return { kind: "synthetic", stop: () => undefined };
+  }
+
+  public getState(): RealtimeConnectionState {
+    return this.connectionState;
+  }
+
+  public async connect(): Promise<void> {
+    this.setConnectionState("connecting");
+    await this.pause("realtime.connect");
+    this.setConnectionState("connected");
+  }
+
+  public async disconnect(): Promise<void> {
+    await this.pause("realtime.disconnect", 0.2);
+    this.setConnectionState("idle");
+  }
+
+  public async sendTyping(scopeId: string, typing: boolean): Promise<void> {
+    await this.pause("realtime.typing", 0.05);
+    this.sequence += 1;
+    const event: RealtimeEvent = {
+      id: this.nextId("typing"),
+      type: typing ? "typing.started" : "typing.stopped",
+      sequence: this.sequence,
+      data: { scopeId, userId: this.profile.id },
+    };
+    this.eventListeners.forEach((listener) => listener(event));
+  }
+
+  public subscribe(listener: (event: RealtimeEvent) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
+  }
+
+  public subscribeState(listener: (state: RealtimeConnectionState) => void): () => void {
+    this.stateListeners.add(listener);
+    listener(this.connectionState);
+    return () => this.stateListeners.delete(listener);
+  }
+
+  public async simulateReconnect(): Promise<void> {
+    this.setConnectionState("offline");
+    await this.pause("realtime.offline", 0.4);
+    this.setConnectionState("reconnecting");
+    await this.pause("realtime.reconnect", 0.4);
+    this.setConnectionState("connected");
+  }
+
+  public emitDuplicate(event: RealtimeEvent): void {
+    this.eventListeners.forEach((listener) => {
+      listener(structuredClone(event));
+      listener(structuredClone(event));
+    });
+  }
+}

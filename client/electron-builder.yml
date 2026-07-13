@@ -4,6 +4,8 @@ copyright: Copyright © 2026 OrbitChat contributors
 asar: true
 npmRebuild: false
 publish: []
+toolsets:
+  appimage: "1.0.3"
 directories:
   output: release
   buildResources: build
@@ -30,6 +32,8 @@ nsis:
   shortcutName: OrbitChat
   uninstallDisplayName: OrbitChat
 linux:
+  syncDesktopName: true
+  maintainer: OrbitChat contributors <maintainers@orbitchat.example>
   target:
     - target: AppImage
       arch: [x64]
@@ -50,6 +54,3 @@ linux:
 deb:
   priority: optional
   compression: xz
-protocols:
-  - name: OrbitChat links
-    schemes: [orbitchat]

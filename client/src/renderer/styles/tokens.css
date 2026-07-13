@@ -92,3 +92,18 @@
   --info: #1d5fa7;
   --shadow: 0 18px 45px rgb(44 57 84 / 16%);
 }
+
+:root[data-contrast="extra"][data-theme="dark"],
+:root[data-contrast="extra"]:not([data-theme="light"]) {
+  --border-subtle: #536583;
+  --border-strong: #8091ae;
+  --text-secondary: #d4dbea;
+  --text-muted: #b2bfd4;
+}
+
+:root[data-contrast="extra"][data-theme="light"] {
+  --border-subtle: #8b9bb4;
+  --border-strong: #65758e;
+  --text-secondary: #27364f;
+  --text-muted: #43536d;
+}
