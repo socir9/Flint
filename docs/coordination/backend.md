@@ -296,4 +296,4 @@ Milestone implementation commit: `6e999b22de989e02dfa7b779ac2bf491e02f6c22`.
 - Root Compose requests from M0 remain open with the integration owner. This branch did not change
   root/shared or client-owned files.
 
-Milestone implementation commit: pending atomic M2 commit.
+Milestone implementation commit: `e0d086a57b322ea404f74eed2d7bd926fc9338e8`.
