@@ -1,16 +1,17 @@
 # Known limitations
 
-Status: 2026-07-13, source checkpoint `169786b`.
+Status: 2026-07-13, integration release-readiness candidate.
 
 ## Release blockers
 
-- Docker Scout reports 1 critical/2 high findings in the production API and 1 critical/17 high in
-  the build-only client test image. `CVE-2026-12087` has no fixed Debian Perl version reported.
+- Docker Scout reports 0 critical/2 high Alpine SQLite findings in the production API and 1
+  critical/2 high Debian Perl findings in the build-only client E2E image. All five remaining
+  findings currently report no fixed distro package; none is waived.
 - The proprietary OrbitChat license is declared, but the pinned MinIO server/client (AGPL-3.0) and
   Redis 8 (RSALv2/SSPLv1/AGPLv3 choice) still require documented legal approval, replacement, or a
   commercial license before a proprietary release. See `THIRD_PARTY_NOTICES.md`.
-- The Windows installer is unsigned. No code-signing certificate or SmartScreen reputation exists.
-- There is no Git remote, PR, or remote CI state, so required hosted Windows/Linux gates are absent.
+- The Windows installer is unsigned. A protected manually requested signing path is implemented,
+  but no production certificate or SmartScreen reputation exists and the signed path has not run.
 - Normal sandboxed Ubuntu package launch was not verified in a VM. Docker Desktop blocked nested
   Chromium namespaces; only the explicitly `--no-sandbox` container smoke passed.
 - No real camera, microphone, desktop, system audio, notifications, screen reader, or physical
@@ -19,9 +20,9 @@ Status: 2026-07-13, source checkpoint `169786b`.
 
 ## Product and operations
 
-- Automated integration covers real HTTP, realtime v1 messaging, a direct-conversation primary
-  flow, refresh persistence, actual MinIO upload completion, restart recovery, and logout. It does
-  not cover every UI acceptance item listed in the product requirements.
+- Automated integration covers two users through real HTTP/realtime v1 messaging, a
+  direct-conversation primary flow, refresh persistence, actual MinIO upload completion, restart
+  recovery, and logout. It does not cover every UI acceptance item or a real two-party media track.
 - LiveKit authorization is fully backend-tested and client adapters are unit-tested, but no real
   two-participant SFU track was published/received in this environment.
 - Linux system-audio screen sharing is unsupported and must remain video-only. Windows system audio
