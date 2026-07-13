@@ -33,6 +33,7 @@
     "test:component": "vitest run tests/components",
     "test:a11y": "vitest run tests/accessibility",
     "test:security": "vitest run tests/security",
+    "test:packaging": "node --test scripts/package-output.test.mjs",
     "test:coverage": "vitest run --coverage",
     "test:release": "npm run contracts:check && npm run format:check && npm run lint && npm run typecheck && npm run test:coverage",
     "test:e2e:renderer": "playwright test --config playwright.renderer.config.ts",
@@ -41,8 +42,8 @@
     "icons": "node scripts/generate-icons.mjs",
     "pack": "npm run icons && npm run build && electron-builder --dir --publish never",
     "dist": "npm run icons && npm run build && electron-builder --publish never",
-    "dist:win": "npm run icons && npm run build && electron-builder --win nsis --publish never",
-    "dist:linux": "npm run icons && npm run build && electron-builder --linux AppImage deb --publish never"
+    "dist:win": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never && node scripts/verify-package-output.mjs windows",
+    "dist:linux": "npm run icons && npm run build && node scripts/prepare-package-output.mjs linux && electron-builder --linux AppImage deb --publish never && node scripts/verify-package-output.mjs linux"
   },
   "dependencies": {
     "@tanstack/react-query": "5.101.2",
