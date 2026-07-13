@@ -536,6 +536,16 @@ class StorageObject(UUIDPrimaryKeyMixin, Base):
     owner_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    server_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "community_servers.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_storage_objects_server_id_community_servers",
+        ),
+    )
+    scope_key: Mapped[str | None] = mapped_column(String(38))
     bucket: Mapped[str] = mapped_column(String(63), nullable=False)
     object_key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
     display_filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -556,12 +566,32 @@ class StorageObject(UUIDPrimaryKeyMixin, Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scan_result: Mapped[str | None] = mapped_column(String(64))
+    image_width: Mapped[int | None] = mapped_column(Integer)
+    image_height: Mapped[int | None] = mapped_column(Integer)
+    audio_duration_ms: Mapped[int | None] = mapped_column(Integer)
+    audio_codec: Mapped[str | None] = mapped_column(String(32))
+    waveform: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
 
     __table_args__ = (
         CheckConstraint("expected_size > 0", name="positive_expected_size"),
         CheckConstraint("actual_size IS NULL OR actual_size > 0", name="positive_actual_size"),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "(image_width IS NULL AND image_height IS NULL) OR "
+            "(image_width > 0 AND image_height > 0)",
+            name="complete_image_dimensions",
+        ),
+        CheckConstraint(
+            "audio_duration_ms IS NULL OR audio_duration_ms > 0",
+            name="positive_audio_duration",
+        ),
+        CheckConstraint(
+            "waveform IS NULL OR CASE WHEN json_typeof(waveform) = 'array' "
+            "THEN json_array_length(waveform) <= 256 ELSE false END",
+            name="storage_waveform_limit",
+        ),
         Index("ix_storage_objects_owner_state", "owner_id", "state", "created_at"),
+        Index("ix_storage_objects_server_state", "server_id", "state", "created_at"),
         Index("ix_storage_objects_expiry", "state", "expires_at"),
     )
 
@@ -579,11 +609,14 @@ class MessageAttachment(UUIDPrimaryKeyMixin, Base):
     content_type: Mapped[str] = mapped_column(String(127), nullable=False)
     size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     checksum_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
     image_width: Mapped[int | None] = mapped_column(Integer)
     image_height: Mapped[int | None] = mapped_column(Integer)
 
     __table_args__ = (
         CheckConstraint("size > 0", name="positive_size"),
+        CheckConstraint("position >= 0", name="nonnegative_position"),
+        UniqueConstraint("message_id", "position", name="uq_message_attachments_message_position"),
         CheckConstraint(
             "(image_width IS NULL AND image_height IS NULL) OR "
             "(image_width > 0 AND image_height > 0)",
@@ -604,12 +637,14 @@ class VoiceMessageMetadata(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     codec: Mapped[str] = mapped_column(String(32), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(127), nullable=False)
-    waveform: Mapped[list[int] | None] = mapped_column(JSON)
+    waveform: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
 
     __table_args__ = (
         CheckConstraint("duration_ms > 0", name="positive_duration"),
         CheckConstraint(
-            "waveform IS NULL OR json_array_length(waveform) <= 256", name="waveform_limit"
+            "waveform IS NULL OR CASE WHEN json_typeof(waveform) = 'array' "
+            "THEN json_array_length(waveform) <= 256 ELSE false END",
+            name="waveform_limit",
         ),
     )
 

@@ -39,16 +39,22 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     minio_endpoint: str = "minio:9000"
+    minio_public_endpoint: str = "localhost:9000"
     minio_access_key: str = "orbitchat_dev"
     minio_secret_key: SecretStr = SecretStr("development-only-minio-secret")
     minio_secure: bool = False
+    minio_public_secure: bool = False
     minio_bucket: str = "orbitchat"
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
-    download_url_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
     voice_max_bytes: int = Field(default=15 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
     voice_max_duration_ms: int = Field(default=10 * 60 * 1000, ge=1000, le=3_600_000)
     user_storage_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1)
+    server_storage_quota_bytes: int = Field(default=10 * 1024 * 1024 * 1024, ge=1)
+    malware_scanner_mode: Literal["development_allow", "clamav"] = "development_allow"
+    clamav_host: str = "clamav"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
     livekit_url: AnyHttpUrl = AnyHttpUrl("http://livekit:7880")
     livekit_api_key: str = "devkey"
@@ -95,6 +101,10 @@ class Settings(BaseSettings):
             raise ValueError("production secrets must contain at least 32 characters")
         if not self.minio_secure:
             raise ValueError("production object storage must use TLS")
+        if not self.minio_public_secure:
+            raise ValueError("production public object storage must use TLS")
+        if self.malware_scanner_mode != "clamav":
+            raise ValueError("production uploads require the ClamAV scanner")
         if self.livekit_url.scheme != "https":
             raise ValueError("production LiveKit URL must use HTTPS")
         return self

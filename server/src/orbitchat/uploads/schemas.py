@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from orbitchat.db.models import UploadPurpose, UploadState
+
+WaveformSample = Annotated[int, Field(ge=0, le=255)]
+
+
+class UploadPrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(
+        min_length=1,
+        max_length=512,
+        description="Display filename; the server sanitizes it and never uses it as an object key",
+    )
+    content_type: str = Field(
+        min_length=1,
+        max_length=127,
+        description="Claimed MIME type from the allowlist; bytes are inspected on completion",
+    )
+    size: int = Field(
+        gt=0, description="Exact byte length enforced by upload policy and completion"
+    )
+    checksum_sha256: str = Field(
+        pattern=r"^[0-9A-Fa-f]{64}$",
+        description="Hex SHA-256 digest verified before the upload becomes ready",
+    )
+    purpose: Literal[UploadPurpose.ATTACHMENT, UploadPurpose.VOICE_MESSAGE]
+    channel_id: UUID | None = Field(default=None, description="Authorized channel target")
+    conversation_id: UUID | None = Field(
+        default=None, description="Authorized direct-conversation target"
+    )
+
+    @model_validator(mode="after")
+    def exactly_one_target(self) -> Self:
+        if (self.channel_id is None) == (self.conversation_id is None):
+            raise ValueError("exactly one upload target is required")
+        return self
+
+
+class UploadCompleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    waveform: list[WaveformSample] | None = Field(
+        default=None,
+        max_length=256,
+        description="Optional client visualization samples; duration and codec are server-verified",
+    )
+
+
+class VoiceMetadataResponse(BaseModel):
+    duration_ms: int = Field(description="Server-verified audio duration in milliseconds")
+    codec: str = Field(description="Server-detected audio codec")
+    mime_type: str = Field(description="Server-detected audio MIME type")
+    waveform: list[int] | None = Field(description="Optional untrusted visualization samples")
+
+
+class UploadResponse(BaseModel):
+    id: UUID
+    state: UploadState
+    purpose: UploadPurpose
+    filename: str
+    claimed_content_type: str
+    detected_content_type: str | None
+    expected_size: int
+    actual_size: int | None
+    checksum_sha256: str | None
+    created_at: datetime
+    expires_at: datetime
+    completed_at: datetime | None
+    image_width: int | None
+    image_height: int | None
+    voice: VoiceMetadataResponse | None
+    download_path: str | None = Field(
+        description="Authenticated API download path when the upload is ready"
+    )
+
+
+class UploadPrepareResponse(UploadResponse):
+    upload_method: Literal["POST"] = "POST"
+    upload_url: str
+    upload_fields: dict[str, str] = Field(
+        description="Short-lived form fields sent unchanged with the file to upload_url"
+    )
+
+
+class MessageAttachmentResponse(BaseModel):
+    id: UUID
+    upload_id: UUID
+    position: int
+    filename: str
+    content_type: str
+    size: int
+    checksum_sha256: str
+    image_width: int | None
+    image_height: int | None
+    voice: VoiceMetadataResponse | None

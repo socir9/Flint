@@ -24,6 +24,7 @@ def integration_settings() -> Settings:
         environment="test",
         auth_rate_limit_attempts=50,
         realtime_publisher_enabled=False,
+        minio_public_endpoint="minio:9000",
     )
 
 
@@ -45,6 +46,7 @@ async def clean_integration_state(request: pytest.FixtureRequest) -> AsyncIterat
         environment="test",
         auth_rate_limit_attempts=50,
         realtime_publisher_enabled=False,
+        minio_public_endpoint="minio:9000",
     )
     database = Database(settings)
     table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)

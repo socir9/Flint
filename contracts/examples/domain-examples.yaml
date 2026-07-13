@@ -27,14 +27,38 @@ message:
   id: 019f5b20-0000-7000-8000-000000000050
   channel_id: 019f5b20-0000-7000-8000-000000000040
   content: Hello from orbit
-attachment:
+  attachment_ids:
+    - 019f5b20-0000-7000-8000-000000000060
+upload_prepare:
   id: 019f5b20-0000-7000-8000-000000000060
-  filename: example.txt
-  content_type: text/plain
+  state: pending
+  purpose: attachment
+  filename: orbit.png
+  claimed_content_type: image/png
+  expected_size: 68
+  checksum_sha256: null
+  upload_method: POST
+  upload_url: http://localhost:9000/orbitchat
+  upload_fields:
+    key: uploads/019f5b20-0000-7000-8000-000000000001/2026/07/13/example
+attachment:
+  id: 019f5b20-0000-7000-8000-000000000061
+  upload_id: 019f5b20-0000-7000-8000-000000000060
+  position: 0
+  filename: orbit.png
+  content_type: image/png
+  size: 68
+  checksum_sha256: 7f9a4c2a77be45a11aeb9d17751f6f7410eb3c4228c85663702845a98047f570
+  image_width: 1
+  image_height: 1
 voice_message:
-  id: 019f5b20-0000-7000-8000-000000000070
-  attachment_id: 019f5b20-0000-7000-8000-000000000060
+  upload_id: 019f5b20-0000-7000-8000-000000000070
+  purpose: voice_message
+  filename: recording.ogg
+  content_type: audio/ogg
   duration_ms: 1200
+  codec: opus
+  waveform: [0, 32, 128, 255]
 media_token:
   token: redacted
   room: srv_019f5b20000070008000000000000030_voice_019f5b20000070008000000000000040

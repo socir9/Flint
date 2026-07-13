@@ -36,6 +36,18 @@ def _string_example(name: str, schema: dict[str, Any]) -> str:
         "token_type": "Bearer",
         "request_id": UUID_EXAMPLE,
         "message": "Request could not be completed",
+        "filename": "orbit.png",
+        "content_type": "image/png",
+        "claimed_content_type": "image/png",
+        "detected_content_type": "image/png",
+        "checksum_sha256": "0" * 64,
+        "upload_method": "POST",
+        "upload_url": "http://localhost:9000/orbitchat",
+        "download_path": f"/api/v1/uploads/{UUID_EXAMPLE}/content",
+        "codec": "opus",
+        "mime_type": "audio/ogg",
+        "idempotency_key": "019f5b20-message-send-1",
+        "client_nonce": "optimistic-message-1",
     }
     if name in known:
         return known[name]
@@ -111,7 +123,7 @@ def build_contract() -> dict[str, Any]:
     generated = cast(dict[str, Any], create_app(Settings(environment="test")).openapi())
     generated["info"] = {
         **cast(dict[str, Any], generated["info"]),
-        "version": "0.4.0",
+        "version": "0.5.0",
         "description": "Versioned REST contract for the OrbitChat desktop MVP.",
     }
     generated["servers"] = [{"url": "/api/v1", "description": "Same-origin API"}]

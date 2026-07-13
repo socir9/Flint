@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from anyio import CancelScope
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +21,7 @@ pytestmark = pytest.mark.integration
 async def test_migration_is_at_expected_revision(integration_settings: Settings) -> None:
     database = Database(integration_settings)
     try:
-        assert await database.migration_revision() == "20260713_0001"
+        assert await database.migration_revision() == "20260713_0002"
     finally:
         await database.close()
 
@@ -33,6 +35,7 @@ def test_readiness_checks_real_dependencies(integration_settings: Settings) -> N
         "components": {
             "database": {"status": "ready", "detail": None},
             "redis": {"status": "ready", "detail": None},
+            "scanner": {"status": "ready", "detail": None},
             "storage": {"status": "ready", "detail": None},
         },
     }
@@ -96,3 +99,17 @@ async def test_friendship_requires_canonical_order(database_session: AsyncSessio
     database_session.add(Friendship(user_low_id=high, user_high_id=low, created_at=now))
     with pytest.raises(IntegrityError):
         await database_session.flush()
+
+
+async def test_anyio_cancelled_database_scope_returns_checked_out_connection(
+    integration_settings: Settings,
+) -> None:
+    database = Database(integration_settings)
+    try:
+        with CancelScope() as scope:
+            async with database.sessions() as session:
+                await session.execute(text("SELECT 1"))
+                scope.cancel()
+        assert database.engine.sync_engine.pool.checkedout() == 0
+    finally:
+        await database.close()

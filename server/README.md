@@ -23,9 +23,10 @@ pip-audit
 ```
 
 Production startup never calls `metadata.create_all`; migrations are an explicit deployment job.
-`GET /api/v1/health/ready` reports degraded until PostgreSQL is on revision `20260713_0001`, Redis
-responds, and the configured object-storage bucket exists. Unversioned health aliases exist only to
-preserve the bootstrap Compose probe and are excluded from OpenAPI.
+`GET /api/v1/health/ready` reports degraded until PostgreSQL is on revision `20260713_0002`, Redis
+responds, the configured object-storage bucket exists, and the malware scanner responds.
+Unversioned health aliases exist only to preserve the bootstrap Compose probe and are excluded from
+OpenAPI.
 
 ## Authentication and sessions
 
@@ -97,6 +98,53 @@ clean disconnect. Typing is authorized against the target on every command,
 throttled per device and scope, and automatically stopped. WebSocket queues are bounded and all
 disconnect paths clean up typing and device presence under a cancellation-shielded teardown.
 
+## Attachments and recorded voice messages
+
+Uploads use a target-bound, direct-to-S3 POST flow. A desktop client must:
+
+1. Call `POST /api/v1/uploads/prepare` with exactly one authorized channel or direct-conversation
+   ID, the exact byte length, SHA-256 digest, MIME type, filename, and purpose.
+2. Multipart-POST the file and every returned `upload_fields` entry unchanged to `upload_url`.
+   The policy expires, fixes the randomized object key and claimed MIME type, and accepts only the
+   prepared byte length. It contains short-lived signing material, never permanent MinIO
+   credentials.
+3. Call `POST /api/v1/uploads/{id}/complete`. The API independently stats and reads the object,
+   verifies length and checksum with a constant-time comparison, inspects bytes and image/audio
+   metadata, quarantines and scans it, then returns `ready` only after a clean verdict.
+4. Include up to ten ordered, ready `attachment_ids` in message creation. Every ID must be owned by
+   the author, prepared for that exact target, and unused. A recorded voice message is the sole
+   attachment on its message.
+5. Download through the authenticated `download_path`. The API rechecks message visibility and
+   returns attachment disposition, `nosniff`, sandbox CSP, and private/no-store headers. Object
+   storage is never a permanent public-read origin.
+
+Allowed general types are PDF, MP3, Ogg, WAV, WebM audio/video, MP4, GIF, JPEG, PNG, and UTF-8 plain
+text; SVG, HTML, executables, mismatched extensions, binary text, and unrecognized bytes fail
+closed. Voice messages are restricted to verified PCM WAV, Ogg Opus, or WebM Opus. Duration and
+codec come from the file; the optional 0–255 waveform is client-provided visualization data and is
+not treated as trusted media metadata. Images are dimension- and pixel-bounded. User and community
+quotas include pending/quarantined reservations, which prevents parallel prepares from bypassing
+the configured limits.
+
+`ORBITCHAT_MINIO_ENDPOINT` is the internal service-DNS endpoint used by the API;
+`ORBITCHAT_MINIO_PUBLIC_ENDPOINT` is the client-reachable signing endpoint. Production validates
+TLS for both. `ORBITCHAT_MALWARE_SCANNER_MODE=clamav` is mandatory in production. The ClamAV adapter
+uses the official NUL-framed `VERSIONCOMMANDS`/`INSTREAM` TCP protocol; port 3310 must remain on an
+internal authenticated network because clamd itself does not authenticate TCP clients. Configure
+ClamAV `StreamMaxLength` above OrbitChat's maximum upload size. Local development may explicitly
+use `development_allow`, whose clean verdict is labeled as such and is rejected by production
+configuration.
+
+Run `python -m orbitchat.uploads.cleanup --limit 100` as a recurring internal job to expire stale
+pending/quarantined objects and physically remove rejected, expired, message-deleted, or explicitly
+deleted objects. Physical deletion failures remain retryable. The current implementation buffers
+at most one configured upload in API memory during completion/scanning; streaming inspection is a
+future hardening option if limits are raised substantially.
+
+The locked MinIO SDK is 7.2.20. Its POST-policy signer still calls Python's deprecated
+`datetime.utcnow`; the adapter suppresses only that exact upstream warning around signing so the
+suite can retain `-W error` everywhere else.
+
 ## Persistence decisions
 
 - UUIDv7 identifiers are RFC 9562 values stored as native PostgreSQL UUIDs. The local generator is
@@ -114,7 +162,7 @@ disconnect paths clean up typing and device presence under a cancellation-shield
 
 ## Deployment boundaries
 
-Local MinIO may use the documented no-op scanner in later milestones. Production must connect the
-quarantine transition to a malware scanner. LiveKit production requires HTTPS/WSS, DNS, a routable
-public address, UDP firewall rules, and TURN where direct UDP is unavailable. Client screen/system
-audio capture remains platform capability, not a backend guarantee.
+Local MinIO may use the explicitly labeled development scanner; production configuration requires
+ClamAV before startup. LiveKit production requires HTTPS/WSS, DNS, a routable public address, UDP
+firewall rules, and TURN where direct UDP is unavailable. Client screen/system audio capture
+remains platform capability, not a backend guarantee.

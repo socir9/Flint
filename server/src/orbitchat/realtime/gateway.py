@@ -130,6 +130,11 @@ class RealtimeConnection:
                 )
                 await self.websocket.close(code=4409, reason="resync_required")
                 return
+            # A ready frame is a lifecycle barrier: after clients observe it they
+            # may immediately disconnect or reconnect. Finish database-backed
+            # initialization first so transport cancellation cannot interrupt a
+            # pool checkout that is still establishing the connection.
+            await self._set_initial_presence()
             await self._send_json(
                 self._control_event(
                     "connection.ready",
@@ -147,7 +152,6 @@ class RealtimeConnection:
                 self.highest_queued_sequence = event.sequence
                 self.last_sent_sequence = event.sequence
             self.initial_replay_done.set()
-            await self._set_initial_presence()
 
             tasks = {
                 subscriber,

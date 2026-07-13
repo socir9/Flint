@@ -10,12 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.adapters.redis import RedisAdapter
+from orbitchat.adapters.storage import StorageAdapter
 from orbitchat.auth.security import TokenError, decode_access_token
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.db.models import AccountState, DeviceSession, User
 from orbitchat.resources import ApplicationResources
+from orbitchat.uploads.scanner import MalwareScanner
 
 bearer = HTTPBearer(auto_error=False, scheme_name="bearerAuth")
 
@@ -38,6 +40,14 @@ def get_redis(request: Request) -> RedisAdapter:
     return get_resources(request).redis
 
 
+def get_storage(request: Request) -> StorageAdapter:
+    return get_resources(request).storage
+
+
+def get_scanner(request: Request) -> MalwareScanner:
+    return get_resources(request).scanner
+
+
 def get_request_id(request: Request) -> str:
     return str(request.state.request_id)
 
@@ -45,6 +55,8 @@ def get_request_id(request: Request) -> str:
 SessionDependency = Annotated[AsyncSession, Depends(get_session)]
 SettingsDependency = Annotated[Settings, Depends(get_settings)]
 RedisDependency = Annotated[RedisAdapter, Depends(get_redis)]
+StorageDependency = Annotated[StorageAdapter, Depends(get_storage)]
+ScannerDependency = Annotated[MalwareScanner, Depends(get_scanner)]
 RequestIdDependency = Annotated[str, Depends(get_request_id)]
 
 

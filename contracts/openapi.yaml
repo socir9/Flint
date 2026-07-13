@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.4.0
+  version: 0.5.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
 paths:
   /health/live:
@@ -4213,12 +4213,23 @@ paths:
                   created_at: '2026-07-13T10:00:00Z'
                   edited_at: '2026-07-13T10:00:00Z'
                   deleted_at: '2026-07-13T10:00:00Z'
-                  idempotency_key: example
-                  client_nonce: example
+                  idempotency_key: 019f5b20-message-send-1
+                  client_nonce: optimistic-message-1
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
                     created_at: '2026-07-13T10:00:00Z'
+                  attachments:
+                  - id: 019f5b20-0000-7000-8000-000000000001
+                    upload_id: 019f5b20-0000-7000-8000-000000000001
+                    position: 1
+                    filename: orbit.png
+                    content_type: image/png
+                    size: 1
+                    checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                    image_width: null
+                    image_height: null
+                    voice: null
                 next_cursor: example
         '400':
           description: Invalid pagination cursor
@@ -4317,8 +4328,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/MessageCreate'
-            example:
-              content: example
+            example: {}
       responses:
         '201':
           description: Successful Response
@@ -4336,12 +4346,27 @@ paths:
                 created_at: '2026-07-13T10:00:00Z'
                 edited_at: '2026-07-13T10:00:00Z'
                 deleted_at: '2026-07-13T10:00:00Z'
-                idempotency_key: example
-                client_nonce: example
+                idempotency_key: 019f5b20-message-send-1
+                client_nonce: optimistic-message-1
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
                   created_at: '2026-07-13T10:00:00Z'
+                attachments:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  upload_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  filename: orbit.png
+                  content_type: image/png
+                  size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform: null
         '400':
           description: Invalid pagination cursor
           content:
@@ -4424,12 +4449,27 @@ paths:
                 created_at: '2026-07-13T10:00:00Z'
                 edited_at: '2026-07-13T10:00:00Z'
                 deleted_at: '2026-07-13T10:00:00Z'
-                idempotency_key: example
-                client_nonce: example
+                idempotency_key: 019f5b20-message-send-1
+                client_nonce: optimistic-message-1
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
                   created_at: '2026-07-13T10:00:00Z'
+                attachments:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  upload_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  filename: orbit.png
+                  content_type: image/png
+                  size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform: null
   /channels/{channel_id}/messages:
     get:
       tags:
@@ -4481,12 +4521,23 @@ paths:
                   created_at: '2026-07-13T10:00:00Z'
                   edited_at: '2026-07-13T10:00:00Z'
                   deleted_at: '2026-07-13T10:00:00Z'
-                  idempotency_key: example
-                  client_nonce: example
+                  idempotency_key: 019f5b20-message-send-1
+                  client_nonce: optimistic-message-1
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
                     created_at: '2026-07-13T10:00:00Z'
+                  attachments:
+                  - id: 019f5b20-0000-7000-8000-000000000001
+                    upload_id: 019f5b20-0000-7000-8000-000000000001
+                    position: 1
+                    filename: orbit.png
+                    content_type: image/png
+                    size: 1
+                    checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                    image_width: null
+                    image_height: null
+                    voice: null
                 next_cursor: example
         '400':
           description: Invalid pagination cursor
@@ -4585,8 +4636,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/MessageCreate'
-            example:
-              content: example
+            example: {}
       responses:
         '201':
           description: Successful Response
@@ -4604,12 +4654,27 @@ paths:
                 created_at: '2026-07-13T10:00:00Z'
                 edited_at: '2026-07-13T10:00:00Z'
                 deleted_at: '2026-07-13T10:00:00Z'
-                idempotency_key: example
-                client_nonce: example
+                idempotency_key: 019f5b20-message-send-1
+                client_nonce: optimistic-message-1
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
                   created_at: '2026-07-13T10:00:00Z'
+                attachments:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  upload_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  filename: orbit.png
+                  content_type: image/png
+                  size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform: null
         '400':
           description: Invalid pagination cursor
           content:
@@ -4692,12 +4757,27 @@ paths:
                 created_at: '2026-07-13T10:00:00Z'
                 edited_at: '2026-07-13T10:00:00Z'
                 deleted_at: '2026-07-13T10:00:00Z'
-                idempotency_key: example
-                client_nonce: example
+                idempotency_key: 019f5b20-message-send-1
+                client_nonce: optimistic-message-1
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
                   created_at: '2026-07-13T10:00:00Z'
+                attachments:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  upload_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  filename: orbit.png
+                  content_type: image/png
+                  size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform: null
   /messages/{message_id}:
     get:
       tags:
@@ -4731,12 +4811,27 @@ paths:
                 created_at: '2026-07-13T10:00:00Z'
                 edited_at: '2026-07-13T10:00:00Z'
                 deleted_at: '2026-07-13T10:00:00Z'
-                idempotency_key: example
-                client_nonce: example
+                idempotency_key: 019f5b20-message-send-1
+                client_nonce: optimistic-message-1
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
                   created_at: '2026-07-13T10:00:00Z'
+                attachments:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  upload_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  filename: orbit.png
+                  content_type: image/png
+                  size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform: null
         '400':
           description: Invalid pagination cursor
           content:
@@ -4843,12 +4938,27 @@ paths:
                 created_at: '2026-07-13T10:00:00Z'
                 edited_at: '2026-07-13T10:00:00Z'
                 deleted_at: '2026-07-13T10:00:00Z'
-                idempotency_key: example
-                client_nonce: example
+                idempotency_key: 019f5b20-message-send-1
+                client_nonce: optimistic-message-1
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
                   created_at: '2026-07-13T10:00:00Z'
+                attachments:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  upload_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  filename: orbit.png
+                  content_type: image/png
+                  size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform: null
         '400':
           description: Invalid pagination cursor
           content:
@@ -5390,6 +5500,641 @@ paths:
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '422':
           description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/prepare:
+    post:
+      tags:
+      - uploads
+      summary: Prepare Upload
+      operationId: uploadsPrepare
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadPrepareRequest'
+            example:
+              filename: orbit.png
+              content_type: image/png
+              size: 1
+              checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+              purpose: attachment
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadPrepareResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                state: pending
+                purpose: attachment
+                filename: orbit.png
+                claimed_content_type: image/png
+                detected_content_type: image/png
+                expected_size: 1
+                actual_size: 1
+                checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                created_at: '2026-07-13T10:00:00Z'
+                expires_at: '2026-07-13T10:00:00Z'
+                completed_at: '2026-07-13T10:00:00Z'
+                image_width: 1
+                image_height: 1
+                voice:
+                  duration_ms: 1
+                  codec: opus
+                  mime_type: audio/ogg
+                  waveform:
+                  - 1
+                download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                upload_method: POST
+                upload_url: http://localhost:9000/orbitchat
+                upload_fields: {}
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /uploads/{upload_id}/complete:
+    post:
+      tags:
+      - uploads
+      summary: Complete Upload
+      operationId: uploadsComplete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadCompleteRequest'
+            example: {}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                state: pending
+                purpose: attachment
+                filename: orbit.png
+                claimed_content_type: image/png
+                detected_content_type: image/png
+                expected_size: 1
+                actual_size: 1
+                checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                created_at: '2026-07-13T10:00:00Z'
+                expires_at: '2026-07-13T10:00:00Z'
+                completed_at: '2026-07-13T10:00:00Z'
+                image_width: 1
+                image_height: 1
+                voice:
+                  duration_ms: 1
+                  codec: opus
+                  mime_type: audio/ogg
+                  waveform:
+                  - 1
+                download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}:
+    get:
+      tags:
+      - uploads
+      summary: Get Upload
+      operationId: uploadsGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                state: pending
+                purpose: attachment
+                filename: orbit.png
+                claimed_content_type: image/png
+                detected_content_type: image/png
+                expected_size: 1
+                actual_size: 1
+                checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                created_at: '2026-07-13T10:00:00Z'
+                expires_at: '2026-07-13T10:00:00Z'
+                completed_at: '2026-07-13T10:00:00Z'
+                image_width: 1
+                image_height: 1
+                voice:
+                  duration_ms: 1
+                  codec: opus
+                  mime_type: audio/ogg
+                  waveform:
+                  - 1
+                download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - uploads
+      summary: Delete Upload
+      operationId: uploadsDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/content:
+    get:
+      tags:
+      - uploads
+      summary: Download Upload
+      operationId: uploadsDownload
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '200':
+          description: Authorized attachment bytes
+          content:
+            application/json:
+              schema: {}
+              example: example
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
           content:
             application/json:
               schema:
@@ -6006,12 +6751,66 @@ components:
       - left
       - banned
       title: MembershipState
+    MessageAttachmentResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        upload_id:
+          type: string
+          format: uuid
+          title: Upload Id
+        position:
+          type: integer
+          title: Position
+        filename:
+          type: string
+          title: Filename
+        content_type:
+          type: string
+          title: Content Type
+        size:
+          type: integer
+          title: Size
+        checksum_sha256:
+          type: string
+          title: Checksum Sha256
+        image_width:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Image Width
+        image_height:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Image Height
+        voice:
+          anyOf:
+          - $ref: '#/components/schemas/VoiceMetadataResponse'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - upload_id
+      - position
+      - filename
+      - content_type
+      - size
+      - checksum_sha256
+      - image_width
+      - image_height
+      - voice
+      title: MessageAttachmentResponse
     MessageCreate:
       properties:
         content:
-          type: string
-          maxLength: 4000
-          minLength: 1
+          anyOf:
+          - type: string
+            maxLength: 4000
+            minLength: 1
+          - type: 'null'
           title: Content
         reply_to_id:
           anyOf:
@@ -6026,10 +6825,16 @@ components:
             minLength: 1
           - type: 'null'
           title: Client Nonce
+        attachment_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          maxItems: 10
+          title: Attachment Ids
+          description: Ordered ready upload IDs owned by the author and prepared for this target
       additionalProperties: false
       type: object
-      required:
-      - content
       title: MessageCreate
     MessageResponse:
       properties:
@@ -6095,6 +6900,11 @@ components:
             $ref: '#/components/schemas/ReactionResponse'
           type: array
           title: Reactions
+        attachments:
+          items:
+            $ref: '#/components/schemas/MessageAttachmentResponse'
+          type: array
+          title: Attachments
       type: object
       required:
       - id
@@ -6109,6 +6919,7 @@ components:
       - idempotency_key
       - client_nonce
       - reactions
+      - attachments
       title: MessageResponse
     MessageUpdate:
       properties:
@@ -6648,6 +7459,283 @@ components:
           title: Status Text
       type: object
       title: UpdateMeRequest
+    UploadCompleteRequest:
+      properties:
+        waveform:
+          anyOf:
+          - items:
+              type: integer
+              maximum: 255.0
+              minimum: 0.0
+            type: array
+            maxItems: 256
+          - type: 'null'
+          title: Waveform
+          description: Optional client visualization samples; duration and codec are server-verified
+      additionalProperties: false
+      type: object
+      title: UploadCompleteRequest
+    UploadPrepareRequest:
+      properties:
+        filename:
+          type: string
+          maxLength: 512
+          minLength: 1
+          title: Filename
+          description: Display filename; the server sanitizes it and never uses it as an object key
+        content_type:
+          type: string
+          maxLength: 127
+          minLength: 1
+          title: Content Type
+          description: Claimed MIME type from the allowlist; bytes are inspected on completion
+        size:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Size
+          description: Exact byte length enforced by upload policy and completion
+        checksum_sha256:
+          type: string
+          pattern: ^[0-9A-Fa-f]{64}$
+          title: Checksum Sha256
+          description: Hex SHA-256 digest verified before the upload becomes ready
+        purpose:
+          type: string
+          enum:
+          - attachment
+          - voice_message
+          title: Purpose
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+          description: Authorized channel target
+        conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Conversation Id
+          description: Authorized direct-conversation target
+      additionalProperties: false
+      type: object
+      required:
+      - filename
+      - content_type
+      - size
+      - checksum_sha256
+      - purpose
+      title: UploadPrepareRequest
+    UploadPrepareResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        state:
+          $ref: '#/components/schemas/UploadState'
+        purpose:
+          $ref: '#/components/schemas/UploadPurpose'
+        filename:
+          type: string
+          title: Filename
+        claimed_content_type:
+          type: string
+          title: Claimed Content Type
+        detected_content_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detected Content Type
+        expected_size:
+          type: integer
+          title: Expected Size
+        actual_size:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Actual Size
+        checksum_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Checksum Sha256
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+        image_width:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Image Width
+        image_height:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Image Height
+        voice:
+          anyOf:
+          - $ref: '#/components/schemas/VoiceMetadataResponse'
+          - type: 'null'
+        download_path:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Download Path
+          description: Authenticated API download path when the upload is ready
+        upload_method:
+          type: string
+          const: POST
+          title: Upload Method
+          default: POST
+        upload_url:
+          type: string
+          title: Upload Url
+        upload_fields:
+          additionalProperties:
+            type: string
+          type: object
+          title: Upload Fields
+          description: Short-lived form fields sent unchanged with the file to upload_url
+      type: object
+      required:
+      - id
+      - state
+      - purpose
+      - filename
+      - claimed_content_type
+      - detected_content_type
+      - expected_size
+      - actual_size
+      - checksum_sha256
+      - created_at
+      - expires_at
+      - completed_at
+      - image_width
+      - image_height
+      - voice
+      - download_path
+      - upload_url
+      - upload_fields
+      title: UploadPrepareResponse
+    UploadPurpose:
+      type: string
+      enum:
+      - attachment
+      - voice_message
+      - avatar
+      - server_icon
+      title: UploadPurpose
+    UploadResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        state:
+          $ref: '#/components/schemas/UploadState'
+        purpose:
+          $ref: '#/components/schemas/UploadPurpose'
+        filename:
+          type: string
+          title: Filename
+        claimed_content_type:
+          type: string
+          title: Claimed Content Type
+        detected_content_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detected Content Type
+        expected_size:
+          type: integer
+          title: Expected Size
+        actual_size:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Actual Size
+        checksum_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Checksum Sha256
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+        image_width:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Image Width
+        image_height:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Image Height
+        voice:
+          anyOf:
+          - $ref: '#/components/schemas/VoiceMetadataResponse'
+          - type: 'null'
+        download_path:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Download Path
+          description: Authenticated API download path when the upload is ready
+      type: object
+      required:
+      - id
+      - state
+      - purpose
+      - filename
+      - claimed_content_type
+      - detected_content_type
+      - expected_size
+      - actual_size
+      - checksum_sha256
+      - created_at
+      - expires_at
+      - completed_at
+      - image_width
+      - image_height
+      - voice
+      - download_path
+      title: UploadResponse
+    UploadState:
+      type: string
+      enum:
+      - pending
+      - quarantined
+      - ready
+      - rejected
+      - expired
+      - deleted
+      title: UploadState
     UserProfileResponse:
       properties:
         id:
@@ -6778,6 +7866,35 @@ components:
       - msg
       - type
       title: ValidationError
+    VoiceMetadataResponse:
+      properties:
+        duration_ms:
+          type: integer
+          title: Duration Ms
+          description: Server-verified audio duration in milliseconds
+        codec:
+          type: string
+          title: Codec
+          description: Server-detected audio codec
+        mime_type:
+          type: string
+          title: Mime Type
+          description: Server-detected audio MIME type
+        waveform:
+          anyOf:
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+          title: Waveform
+          description: Optional untrusted visualization samples
+      type: object
+      required:
+      - duration_ms
+      - codec
+      - mime_type
+      - waveform
+      title: VoiceMetadataResponse
   securitySchemes:
     bearerAuth:
       type: http

@@ -1,0 +1,489 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import hmac
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from minio.error import S3Error
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from orbitchat.adapters.storage import StorageAdapter, StorageResponse
+from orbitchat.audit.service import add_audit_event
+from orbitchat.auth.service import AuthContext
+from orbitchat.config import Settings
+from orbitchat.core.errors import ApiError
+from orbitchat.core.ids import uuid7
+from orbitchat.db.models import (
+    CommunityServer,
+    Message,
+    MessageAttachment,
+    StorageObject,
+    UploadPurpose,
+    UploadState,
+    User,
+)
+from orbitchat.messages.service import MessageScope, MessageService
+from orbitchat.uploads.scanner import MalwareScanner, ScanStatus
+from orbitchat.uploads.schemas import (
+    UploadCompleteRequest,
+    UploadPrepareRequest,
+    UploadPrepareResponse,
+    UploadResponse,
+    VoiceMetadataResponse,
+)
+from orbitchat.uploads.validation import (
+    UploadInspection,
+    UploadValidationError,
+    inspect_upload,
+    validate_claim,
+)
+
+COUNTED_QUOTA_STATES = (UploadState.PENDING, UploadState.QUARANTINED, UploadState.READY)
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizedDownload:
+    upload: StorageObject
+    response: StorageResponse
+
+
+class UploadService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        storage: StorageAdapter,
+        scanner: MalwareScanner,
+        settings: Settings,
+    ) -> None:
+        self.session = session
+        self.storage = storage
+        self.scanner = scanner
+        self.settings = settings
+
+    async def prepare(
+        self,
+        context: AuthContext,
+        payload: UploadPrepareRequest,
+        request_id: str,
+    ) -> UploadPrepareResponse:
+        try:
+            filename, content_type = validate_claim(
+                payload.filename, payload.content_type, payload.purpose
+            )
+        except UploadValidationError as exc:
+            raise ApiError(422, exc.code, exc.message) from exc
+        maximum_size = (
+            self.settings.voice_max_bytes
+            if payload.purpose is UploadPurpose.VOICE_MESSAGE
+            else self.settings.upload_max_bytes
+        )
+        if payload.size > maximum_size:
+            raise ApiError(413, "upload_too_large", "Upload exceeds the allowed size")
+        scope = await self._target_scope(context, payload)
+        await self._reserve_quota(context.user.id, scope, payload.size)
+        now = datetime.now(UTC)
+        upload_id = uuid7()
+        upload = StorageObject(
+            id=upload_id,
+            owner_id=context.user.id,
+            server_id=scope.channel.server_id if scope.channel is not None else None,
+            scope_key=scope.key,
+            bucket=self.settings.minio_bucket,
+            object_key=(f"uploads/{context.user.id}/{now:%Y/%m/%d}/{upload_id.hex}"),
+            display_filename=filename,
+            claimed_content_type=content_type,
+            detected_content_type=None,
+            expected_size=payload.size,
+            actual_size=None,
+            expected_checksum_sha256=payload.checksum_sha256.casefold(),
+            actual_checksum_sha256=None,
+            state=UploadState.PENDING,
+            purpose=payload.purpose,
+            created_at=now,
+            expires_at=now + timedelta(seconds=self.settings.upload_url_ttl_seconds),
+            completed_at=None,
+            deleted_at=None,
+            scan_result=None,
+            image_width=None,
+            image_height=None,
+            audio_duration_ms=None,
+            audio_codec=None,
+            waveform=None,
+        )
+        self.session.add(upload)
+        add_audit_event(
+            self.session,
+            action="upload.prepared",
+            request_id=request_id,
+            occurred_at=now,
+            actor_id=context.user.id,
+            session_id=context.session.id,
+            target_type="storage_object",
+            target_id=upload.id,
+            metadata_safe={"purpose": payload.purpose.value, "size": payload.size},
+        )
+        await self.session.commit()
+        try:
+            upload_url, upload_fields = await self.storage.presigned_post(
+                upload.object_key,
+                upload.claimed_content_type,
+                upload.expected_size,
+                self.settings.upload_url_ttl_seconds,
+            )
+        except (OSError, RuntimeError, ValueError, S3Error) as exc:
+            upload.state = UploadState.REJECTED
+            upload.scan_result = "prepare_failed"
+            await self.session.commit()
+            raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+        return UploadPrepareResponse(
+            **self._response(upload).model_dump(),
+            upload_url=upload_url,
+            upload_fields=upload_fields,
+        )
+
+    async def complete(
+        self,
+        context: AuthContext,
+        upload_id: UUID,
+        payload: UploadCompleteRequest,
+        request_id: str,
+    ) -> UploadResponse:
+        upload = await self._owned_for_update(context.user.id, upload_id)
+        if upload.state is UploadState.READY:
+            return self._response(upload)
+        if upload.state not in {UploadState.PENDING, UploadState.QUARANTINED}:
+            raise ApiError(409, "upload_not_completable", "Upload cannot be completed")
+        now = datetime.now(UTC)
+        if upload.state is UploadState.PENDING and upload.expires_at <= now:
+            upload.state = UploadState.EXPIRED
+            await self.session.commit()
+            await self._delete_physical(upload)
+            raise ApiError(410, "upload_expired", "Upload authorization has expired")
+        if payload.waveform is not None and upload.purpose is not UploadPurpose.VOICE_MESSAGE:
+            raise ApiError(422, "waveform_not_allowed", "Waveform is only valid for voice messages")
+        data = await self._verified_bytes(upload)
+        try:
+            inspection = inspect_upload(data, upload.claimed_content_type, upload.purpose)
+        except UploadValidationError as exc:
+            await self._reject(upload, exc.code)
+            raise ApiError(422, exc.code, exc.message) from exc
+        if (
+            inspection.audio_duration_ms is not None
+            and inspection.audio_duration_ms > self.settings.voice_max_duration_ms
+        ):
+            await self._reject(upload, "voice_duration_exceeded")
+            raise ApiError(422, "voice_duration_exceeded", "Voice message is too long")
+        self._record_inspection(upload, inspection, payload)
+        upload.state = UploadState.QUARANTINED
+        upload.scan_result = "pending"
+        upload.expires_at = max(
+            upload.expires_at,
+            datetime.now(UTC)
+            + timedelta(seconds=max(300, int(self.settings.clamav_timeout_seconds * 2))),
+        )
+        await self.session.commit()
+        try:
+            verdict = await self.scanner.scan(data)
+        except (OSError, ConnectionError, TimeoutError) as exc:
+            raise ApiError(503, "scanner_unavailable", "Upload scanner is unavailable") from exc
+        upload = await self._owned_for_update(context.user.id, upload_id)
+        if upload.state is UploadState.READY:
+            return self._response(upload)
+        if upload.state is not UploadState.QUARANTINED or upload.scan_result != "pending":
+            raise ApiError(409, "upload_not_completable", "Upload cannot be completed")
+        if verdict.status is ScanStatus.INFECTED:
+            upload.state = UploadState.REJECTED
+            upload.scan_result = verdict.detail[:64]
+            await self.session.commit()
+            await self._delete_physical(upload)
+            raise ApiError(422, "malware_detected", "Upload was rejected by the safety scanner")
+        completed_at = datetime.now(UTC)
+        upload.state = UploadState.READY
+        upload.scan_result = verdict.detail[:64]
+        upload.completed_at = completed_at
+        add_audit_event(
+            self.session,
+            action="upload.completed",
+            request_id=request_id,
+            occurred_at=completed_at,
+            actor_id=context.user.id,
+            session_id=context.session.id,
+            target_type="storage_object",
+            target_id=upload.id,
+            metadata_safe={
+                "content_type": upload.detected_content_type,
+                "size": upload.actual_size,
+            },
+        )
+        await self.session.commit()
+        return self._response(upload)
+
+    async def get(self, user_id: UUID, upload_id: UUID) -> UploadResponse:
+        upload = await self._authorized(user_id, upload_id)
+        return self._response(upload)
+
+    async def download(self, user_id: UUID, upload_id: UUID) -> AuthorizedDownload:
+        upload = await self._authorized(user_id, upload_id)
+        if upload.state is not UploadState.READY:
+            raise ApiError(404, "upload_not_found", "Upload not found")
+        try:
+            response = await self.storage.get(upload.object_key)
+        except (S3Error, OSError, RuntimeError) as exc:
+            raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+        return AuthorizedDownload(upload=upload, response=response)
+
+    async def delete(self, context: AuthContext, upload_id: UUID, request_id: str) -> None:
+        upload = await self._owned_for_update(context.user.id, upload_id)
+        if upload.state is UploadState.DELETED:
+            return
+        attached = await self.session.scalar(
+            select(MessageAttachment.id).where(MessageAttachment.storage_object_id == upload.id)
+        )
+        if attached is not None:
+            raise ApiError(409, "upload_in_use", "Attached uploads are deleted with their message")
+        now = datetime.now(UTC)
+        upload.state = UploadState.DELETED
+        add_audit_event(
+            self.session,
+            action="upload.deleted",
+            request_id=request_id,
+            occurred_at=now,
+            actor_id=context.user.id,
+            session_id=context.session.id,
+            target_type="storage_object",
+            target_id=upload.id,
+        )
+        await self.session.commit()
+        await self._delete_physical(upload)
+
+    async def cleanup_abandoned(self, *, limit: int = 100) -> int:
+        now = datetime.now(UTC)
+        uploads = list(
+            (
+                await self.session.scalars(
+                    select(StorageObject)
+                    .where(
+                        StorageObject.deleted_at.is_(None),
+                        or_(
+                            StorageObject.state.in_(
+                                (UploadState.REJECTED, UploadState.EXPIRED, UploadState.DELETED)
+                            ),
+                            (
+                                StorageObject.state.in_(
+                                    (UploadState.PENDING, UploadState.QUARANTINED)
+                                )
+                                & (StorageObject.expires_at <= now)
+                            ),
+                        ),
+                    )
+                    .order_by(StorageObject.created_at, StorageObject.id)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+        )
+        for upload in uploads:
+            if upload.state in {UploadState.PENDING, UploadState.QUARANTINED}:
+                upload.state = UploadState.EXPIRED
+        await self.session.commit()
+        deleted = 0
+        for upload in uploads:
+            if await self._delete_physical(upload):
+                deleted += 1
+        return deleted
+
+    async def _target_scope(
+        self, context: AuthContext, payload: UploadPrepareRequest
+    ) -> MessageScope:
+        messages = MessageService(self.session, self.settings)
+        if payload.channel_id is not None:
+            return await messages.channel_scope(
+                context.user.id, payload.channel_id, interactive=True
+            )
+        if payload.conversation_id is not None:
+            return await messages.direct_scope(
+                context.user.id, payload.conversation_id, interactive=True
+            )
+        raise ApiError(422, "upload_target_required", "Upload target is required")
+
+    async def _reserve_quota(self, user_id: UUID, scope: MessageScope, size: int) -> None:
+        user = await self.session.scalar(select(User).where(User.id == user_id).with_for_update())
+        if user is None:  # pragma: no cover - authenticated user invariant
+            raise RuntimeError("upload owner is unavailable")
+        user_usage = int(
+            await self.session.scalar(
+                select(func.coalesce(func.sum(StorageObject.expected_size), 0)).where(
+                    StorageObject.owner_id == user_id,
+                    StorageObject.state.in_(COUNTED_QUOTA_STATES),
+                )
+            )
+            or 0
+        )
+        if user_usage + size > self.settings.user_storage_quota_bytes:
+            raise ApiError(413, "user_storage_quota_exceeded", "User storage quota exceeded")
+        if scope.channel is None:
+            return
+        server = await self.session.scalar(
+            select(CommunityServer)
+            .where(CommunityServer.id == scope.channel.server_id)
+            .with_for_update()
+        )
+        if server is None:  # pragma: no cover - channel foreign key invariant
+            raise RuntimeError("upload server is unavailable")
+        server_usage = int(
+            await self.session.scalar(
+                select(func.coalesce(func.sum(StorageObject.expected_size), 0)).where(
+                    StorageObject.server_id == server.id,
+                    StorageObject.state.in_(COUNTED_QUOTA_STATES),
+                )
+            )
+            or 0
+        )
+        if server_usage + size > self.settings.server_storage_quota_bytes:
+            raise ApiError(413, "server_storage_quota_exceeded", "Server storage quota exceeded")
+
+    async def _owned_for_update(self, owner_id: UUID, upload_id: UUID) -> StorageObject:
+        upload = await self.session.scalar(
+            select(StorageObject).where(StorageObject.id == upload_id).with_for_update()
+        )
+        if upload is None or upload.owner_id != owner_id:
+            raise ApiError(404, "upload_not_found", "Upload not found")
+        return upload
+
+    async def _authorized(self, user_id: UUID, upload_id: UUID) -> StorageObject:
+        upload = await self.session.get(StorageObject, upload_id)
+        if upload is None:
+            raise ApiError(404, "upload_not_found", "Upload not found")
+        if upload.owner_id == user_id:
+            return upload
+        message = await self.session.scalar(
+            select(Message)
+            .join(MessageAttachment, MessageAttachment.message_id == Message.id)
+            .where(MessageAttachment.storage_object_id == upload.id)
+        )
+        if message is None:
+            raise ApiError(404, "upload_not_found", "Upload not found")
+        await MessageService(self.session, self.settings).scope_for_message(
+            user_id, message, interactive=False
+        )
+        return upload
+
+    async def _verified_bytes(self, upload: StorageObject) -> bytes:
+        try:
+            stat = await self.storage.stat(upload.object_key)
+        except S3Error as exc:
+            if exc.code in {"NoSuchKey", "NoSuchObject"}:
+                raise ApiError(
+                    409, "upload_object_missing", "Uploaded object is not available"
+                ) from exc
+            raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+        if stat.size != upload.expected_size:
+            upload.actual_size = stat.size
+            await self._reject(upload, "size_mismatch")
+            raise ApiError(422, "size_mismatch", "Uploaded size does not match preparation")
+        try:
+            response = await self.storage.get(upload.object_key)
+        except (S3Error, OSError, RuntimeError) as exc:
+            raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+        data = await self._read_bounded(response, upload.expected_size)
+        checksum = hashlib.sha256(data).hexdigest()
+        upload.actual_size = len(data)
+        upload.actual_checksum_sha256 = checksum
+        if len(data) != upload.expected_size:
+            await self._reject(upload, "size_mismatch")
+            raise ApiError(422, "size_mismatch", "Uploaded size does not match preparation")
+        if not hmac.compare_digest(checksum, upload.expected_checksum_sha256):
+            await self._reject(upload, "checksum_mismatch")
+            raise ApiError(422, "checksum_mismatch", "Uploaded checksum does not match preparation")
+        return data
+
+    @staticmethod
+    async def _read_bounded(response: StorageResponse, expected_size: int) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            while True:
+                chunk = await asyncio.to_thread(
+                    response.read, min(64 * 1024, expected_size + 1 - total)
+                )
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > expected_size:
+                    break
+        finally:
+            with contextlib.suppress(OSError, RuntimeError):
+                response.close()
+            with contextlib.suppress(OSError, RuntimeError):
+                response.release_conn()
+        return b"".join(chunks)
+
+    @staticmethod
+    def _record_inspection(
+        upload: StorageObject,
+        inspection: UploadInspection,
+        payload: UploadCompleteRequest,
+    ) -> None:
+        upload.detected_content_type = inspection.content_type
+        upload.image_width = inspection.image_width
+        upload.image_height = inspection.image_height
+        upload.audio_duration_ms = inspection.audio_duration_ms
+        upload.audio_codec = inspection.audio_codec
+        upload.waveform = payload.waveform
+
+    async def _reject(self, upload: StorageObject, reason: str) -> None:
+        upload.state = UploadState.REJECTED
+        upload.scan_result = reason[:64]
+        await self.session.commit()
+        await self._delete_physical(upload)
+
+    async def _delete_physical(self, upload: StorageObject) -> bool:
+        try:
+            await self.storage.delete(upload.object_key)
+        except S3Error as exc:
+            if exc.code not in {"NoSuchKey", "NoSuchObject"}:
+                return False
+        except (OSError, RuntimeError):
+            return False
+        upload.deleted_at = datetime.now(UTC)
+        await self.session.commit()
+        return True
+
+    @staticmethod
+    def _response(upload: StorageObject) -> UploadResponse:
+        voice = None
+        if upload.audio_duration_ms is not None and upload.audio_codec is not None:
+            voice = VoiceMetadataResponse(
+                duration_ms=upload.audio_duration_ms,
+                codec=upload.audio_codec,
+                mime_type=upload.detected_content_type or upload.claimed_content_type,
+                waveform=upload.waveform,
+            )
+        return UploadResponse(
+            id=upload.id,
+            state=upload.state,
+            purpose=upload.purpose,
+            filename=upload.display_filename,
+            claimed_content_type=upload.claimed_content_type,
+            detected_content_type=upload.detected_content_type,
+            expected_size=upload.expected_size,
+            actual_size=upload.actual_size,
+            checksum_sha256=upload.actual_checksum_sha256,
+            created_at=upload.created_at,
+            expires_at=upload.expires_at,
+            completed_at=upload.completed_at,
+            image_width=upload.image_width,
+            image_height=upload.image_height,
+            voice=voice,
+            download_path=(
+                f"/api/v1/uploads/{upload.id}/content"
+                if upload.state is UploadState.READY
+                else None
+            ),
+        )
