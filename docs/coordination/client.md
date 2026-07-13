@@ -230,3 +230,40 @@ All commands ran after the merge and exited `0`:
 | `npm run test:e2e:renderer` with required headless environment | PASS, 5 passed / 0 failed in 6.5 s                                                             |
 
 The merge and verification left the worktree clean before this documentation reconciliation. Hidden Electron/package tests were not repeated because the merge changed only backend, contracts, root Compose, and shared coordination files; their pre-merge client-code evidence remains applicable.
+
+## 2026-07-13 — release security, signing, and package lifecycle stabilization
+
+- The Linux Electron image moved from pinned Node 22.23.1/Debian 12 to pinned Debian 13. The app is
+  built before global npm is removed, and Playwright is invoked directly with Node. The unused
+  optional Squirrel/WiX target is also removed; OrbitChat packages Windows only with NSIS.
+- A clean Docker Scout 1.22.0 scan improved from 1 critical/17 high findings to 1 critical/2 high.
+  The 15 cleared highs were the Debian 12 Xorg/NSS set, global npm sigstore/picomatch, and unused
+  WiX files. Final image `7a5d06e72af0…` retains only Debian Perl CVE-2026-12087,
+  CVE-2026-48959, and CVE-2026-48962 in layer `sha256:3edb2192497a…`; Scout reports no fixed
+  Debian version. They remain unwaived release blockers.
+- The Windows workflow now has an explicit manual `sign_windows` input. Normal push/PR/manual runs
+  build unsigned; only a manually requested path receives protected `WIN_CSC_LINK` and
+  `WIN_CSC_KEY_PASSWORD` secrets, uses `forceCodeSigning`, and requires a valid Authenticode
+  result. Missing credentials fail without printing them. No certificate/key/password was created
+  or committed.
+- Shared package verification now requires non-empty `LICENSE` and `THIRD_PARTY_NOTICES.md` beside
+  the ASAR. Windows and Linux workflows exercise package structure plus silent install/uninstall;
+  the Linux checks also extract AppImage/deb notices.
+
+Local commands and results on the final client changes:
+
+| Command                                                 | Result                                                                                                     |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| locked install, contracts, Prettier, ESLint, TypeScript | PASS                                                                                                       |
+| unit/component/accessibility/security suites            | PASS: 50/8/4/26                                                                                            |
+| package regression tests                                | PASS: 4/4                                                                                                  |
+| coverage                                                | PASS: 88 tests; 94.24% statements, 85.08% branches, 95.20% functions, 96.71% lines                         |
+| renderer E2E                                            | PASS: 5/5                                                                                                  |
+| final hardened Electron/Xvfb E2E                        | PASS: 1/1 in 30.4 seconds                                                                                  |
+| unsigned Windows NSIS                                   | PASS: 106,244,373-byte `.exe`, `NotSigned`, silent custom-path install/uninstall, packaged notices present |
+| Linux AppImage/deb                                      | PASS: real non-empty packages, extraction/content checks, notice checks, deb install/remove lifecycle      |
+| npm audit at high threshold                             | PASS: 0 vulnerabilities                                                                                    |
+
+The signed path was not run because no production certificate was supplied. SmartScreen,
+installer UI, real devices/media, Windows system audio, Wayland/PipeWire, screen readers, and
+physical-machine install/upgrade/uninstall remain manual blockers; no claim above resolves them.
