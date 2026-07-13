@@ -12,6 +12,8 @@ with 64 GiB visible RAM. These are local observations, not reference-hardware re
   MinIO 229.5 MiB/0.06%, LiveKit 22.52 MiB/0.13%. `docker stats --no-stream` was used.
 - Production renderer real-stack flow (registration/login, refresh reload, WebSocket, friendship,
   message, PNG upload, logout): 1/1 in 7.3 s after API restart.
+- Final Windows packaged process reached input-idle in 0.98 s and remained running for the hidden
+  smoke. This is process readiness under test mode, not measured time to a visually usable login.
 - Renderer E2E: 5/5 in 6.8 s. Hidden host Electron E2E: 1/1 in 33.7 s; hardened Linux container
   Electron E2E: 1/1 in 30.8 s. These are suite durations, not cold usable-startup metrics.
 - Final renderer build: default chunks include React 231.99 kB/74.24 kB gzip and state 116.75

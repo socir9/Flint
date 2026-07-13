@@ -60,12 +60,12 @@ mock-selector regression test restored the unchanged 85% threshold. Neither fail
 
 ## Packaging
 
-- Windows NSIS: `I:\orbi chat\dist\windows\OrbitChat-Setup-0.1.0-rc.0.exe`, 106,235,306 bytes,
-  SHA-256 `75D753175B4404BD0613EB44743906ED02A042F506E386DADF7D11314B652656`, Authenticode
-  `NotSigned`. Silent install, hidden packaged startup, and silent uninstall passed on Windows 11
-  Pro. SmartScreen/visible shortcuts were not tested.
-- Linux deb: `I:\orbi chat\dist\linux\orbitchat_0.1.0-rc.0_amd64.deb`, 105,165,492 bytes,
-  SHA-256 `C464538D3D75FD874DFFD84C06E3A735A32C9D69FA7C569414274E7D4D2C3D28`.
+- Windows NSIS: `I:\orbi chat\dist\windows\OrbitChat-Setup-0.1.0-rc.0.exe`, 106,235,374 bytes,
+  SHA-256 `738D3655FF13A8A98AB3A4AB40840980AAF1A1797D31CE9F246B1F3BE4CE6CA1`, Authenticode
+  `NotSigned`. Silent install, hidden packaged startup (input-idle in 0.98 s), and silent uninstall
+  passed on Windows 11 Pro. SmartScreen/visible shortcuts were not tested.
+- Linux deb: `I:\orbi chat\dist\linux\orbitchat_0.1.0-rc.0_amd64.deb`, 105,165,372 bytes,
+  SHA-256 `8F7EF2D9974C62A7FA539474FD5FB4891E8F46A872A98BE6A4052AE5DB50BD5B`.
   Ubuntu 24.04 container metadata, dependencies, desktop entry, icon, install, uninstall, and
   reinstall passed. The app stayed alive for the 20 s Xvfb smoke only with `--no-sandbox` because
   Docker Desktop denied Chromium nested namespaces; a normal sandboxed VM launch did not pass.
