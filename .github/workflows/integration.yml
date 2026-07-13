@@ -1,5 +1,21 @@
 name: Integration
-on: [pull_request]
+
+on:
+  pull_request:
+  push:
+    branches: [integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DISABLE_TELEMETRY: "1"
+
 jobs:
   compose-validation:
     runs-on: ubuntu-latest
