@@ -7,6 +7,13 @@ name = "orbitchat-server"
 version = "0.1.0"
 description = "OrbitChat modular-monolith API and realtime backend"
 readme = "README.md"
+authors = [{ name = "Michał" }]
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
+classifiers = [
+  "License :: Other/Proprietary License",
+  "Private :: Do Not Upload",
+]
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.18,<2",

@@ -1,5 +1,8 @@
 # OrbitChat backend
 
+**License:** Proprietary — All Rights Reserved. See [LICENSE](LICENSE). Third-party dependencies
+retain their own licenses as documented in the repository root `THIRD_PARTY_NOTICES.md`.
+
 Production-oriented FastAPI modular monolith for OrbitChat. The runtime owns REST and WebSocket
 authorization, durable chat state, realtime synchronization, S3-compatible upload policy, and
 LiveKit token/webhook integration. LiveKit remains the only media/SFU plane.
