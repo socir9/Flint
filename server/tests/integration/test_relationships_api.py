@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 
+from orbitchat.config import Settings
+from orbitchat.db.models import FriendRequest, FriendRequestState, Friendship, UserBlock
+from orbitchat.db.session import Database
+from orbitchat.relationships.service import canonical_friendship
 from tests.helpers import authorization, register
 
 pytestmark = pytest.mark.integration
@@ -57,6 +63,13 @@ def test_friend_request_lifecycle_and_direct_conversation_authorization(
         ).status_code
         == 409
     )
+    already_friends = api_client.post(
+        "/api/v1/friends/requests",
+        headers=alice_headers,
+        json={"recipient_id": bob_me["id"]},
+    )
+    assert already_friends.status_code == 409
+    assert already_friends.json()["error"]["code"] == "already_friends"
 
     alice_friends = api_client.get("/api/v1/friends", headers=alice_headers).json()["items"]
     bob_friends = api_client.get("/api/v1/friends", headers=bob_headers).json()["items"]
@@ -81,6 +94,11 @@ def test_friend_request_lifecycle_and_direct_conversation_authorization(
     )
     assert duplicate.status_code == 201
     assert duplicate.json()["id"] == conversation_id
+    fetched = api_client.get(
+        f"/api/v1/direct-conversations/{conversation_id}", headers=alice_headers
+    )
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == conversation_id
     assert (
         len(api_client.get("/api/v1/direct-conversations", headers=bob_headers).json()["items"])
         == 1
@@ -94,6 +112,9 @@ def test_friend_request_lifecycle_and_direct_conversation_authorization(
 
     removed = api_client.delete(f"/api/v1/friends/{bob_me['id']}", headers=alice_headers)
     assert removed.status_code == 204
+    removed_again = api_client.delete(f"/api/v1/friends/{bob_me['id']}", headers=alice_headers)
+    assert removed_again.status_code == 404
+    assert removed_again.json()["error"]["code"] == "friendship_not_found"
     denied = api_client.post(
         "/api/v1/direct-conversations",
         headers=alice_headers,
@@ -139,6 +160,13 @@ def test_rejection_block_cleanup_and_privacy(api_client: TestClient) -> None:
     )
     assert blocked_request.status_code == 409
     assert blocked_request.json()["error"]["code"] == "relationship_blocked"
+    blocked_conversation = api_client.post(
+        "/api/v1/direct-conversations",
+        headers=alice_headers,
+        json={"participant_id": bob_id},
+    )
+    assert blocked_conversation.status_code == 409
+    assert blocked_conversation.json()["error"]["code"] == "relationship_blocked"
     assert api_client.post(f"/api/v1/blocks/{bob_id}", headers=alice_headers).status_code == 204
     assert api_client.delete(f"/api/v1/blocks/{bob_id}", headers=alice_headers).status_code == 204
     assert api_client.delete(f"/api/v1/blocks/{bob_id}", headers=alice_headers).status_code == 404
@@ -174,3 +202,48 @@ def test_relationship_routes_require_authentication(api_client: TestClient) -> N
     assert api_client.get("/api/v1/friends").status_code == 401
     assert api_client.get("/api/v1/blocks").status_code == 401
     assert api_client.get("/api/v1/direct-conversations").status_code == 401
+
+
+async def test_friend_acceptance_rechecks_block_state_before_commit(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    alice_token, _, _ = register(api_client, "alice")
+    bob_token, _, _ = register(api_client, "bob")
+    alice_headers = authorization(alice_token)
+    bob_headers = authorization(bob_token)
+    alice_id = api_client.get("/api/v1/users/me", headers=alice_headers).json()["id"]
+    bob_id = api_client.get("/api/v1/users/me", headers=bob_headers).json()["id"]
+    request = api_client.post(
+        "/api/v1/friends/requests",
+        headers=alice_headers,
+        json={"recipient_id": bob_id},
+    ).json()
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            session.add(
+                UserBlock(
+                    blocker_id=UUID(bob_id),
+                    blocked_id=UUID(alice_id),
+                    created_at=datetime.now(UTC),
+                )
+            )
+            await session.commit()
+
+        blocked = api_client.post(
+            f"/api/v1/friends/requests/{request['id']}/accept", headers=bob_headers
+        )
+        assert blocked.status_code == 409
+        assert blocked.json()["error"]["code"] == "relationship_blocked"
+
+        async with database.sessions() as session:
+            stored_request = await session.get(FriendRequest, UUID(request["id"]))
+            low, high = canonical_friendship(UUID(alice_id), UUID(bob_id))
+            friendship = await session.get(Friendship, (low, high))
+            assert stored_request is not None
+            assert stored_request.state is FriendRequestState.PENDING
+            assert stored_request.responded_at is None
+            assert friendship is None
+    finally:
+        await database.close()

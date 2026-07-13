@@ -891,3 +891,27 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   combined branch-aware coverage increased **96.62% -> 96.71%**, partial branch locations
   decreased **74 -> 71**, and 55 files are completely covered. Media service and room parsing now
   have complete statement and branch coverage.
+
+### Group 5 — relationship conflicts, profile absence, and search defenses
+
+- Added real database assertions for already-friends requests, repeated friendship removal,
+  successful direct-conversation retrieval, blocked conversation creation, and accepting a request
+  after an independently persisted block. The last case remains pending, creates no friendship,
+  and returns `relationship_blocked`.
+- Added deterministic commit-conflict tests proving friend-request creation and acceptance both
+  roll back and translate uniqueness races into their stable `friend_request_pending` and
+  `already_friends` identifiers. A missing joined user/profile summary returns only
+  `user_not_found`.
+- Added profile update coverage for explicit nullable preference input, missing-profile read/update
+  failure with no recreated state, normalized-too-short search, malformed correctly signed cursor,
+  and text normalization callbacks. No production, migration, API/realtime contract, exclusion, or
+  client change was required.
+- Exact focused commands: relationship/user fault unit files — 4 passed; three new PostgreSQL API
+  cases — 3 passed; complete relationship and user API files — 10 passed; combined targeted branch
+  run — **14 passed, 319 statements and 60 branches at 100%**.
+- Aggregate progress run: **168 passed, 0 failed, 0 skipped** in 86.94 seconds;
+  statement coverage increased **97.80% -> 98.18%** (18 newly executed statements; 86 remain),
+  branch coverage increased **90.86% -> 92.10%** (11 newly executed outcomes), combined
+  branch-aware coverage increased **96.71% -> 97.22%**, partial branch locations decreased
+  **71 -> 60**, and 58 files are completely covered. Relationship and user modules now have
+  complete statement and branch coverage.

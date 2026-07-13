@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
+from orbitchat.config import Settings
+from orbitchat.core.pagination import encode_cursor
+from orbitchat.db.models import UserProfile
+from orbitchat.db.session import Database
 from tests.helpers import authorization, register
 
 pytestmark = pytest.mark.integration
@@ -33,6 +40,13 @@ def test_profile_read_and_update(api_client: TestClient) -> None:
         json={"display_name": "   "},
     )
     assert empty_display.status_code == 422
+    unchanged_preference = api_client.patch(
+        "/api/v1/users/me",
+        headers=authorization(access_token),
+        json={"presence_preference": None},
+    )
+    assert unchanged_preference.status_code == 200
+    assert unchanged_preference.json()["presence_preference"] == "friends"
 
 
 def test_get_user_and_cursor_search(api_client: TestClient) -> None:
@@ -73,6 +87,25 @@ def test_get_user_and_cursor_search(api_client: TestClient) -> None:
     assert bad_cursor.json()["error"]["code"] == "invalid_cursor"
 
 
+def test_search_rejects_short_query_and_malformed_signed_cursor(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    access_token, _, _ = register(api_client, "alice")
+    headers = authorization(access_token)
+    short = api_client.get("/api/v1/users/search", headers=headers, params={"q": "  "})
+    assert short.status_code == 422
+    assert short.json()["error"]["code"] == "search_query_too_short"
+
+    malformed = encode_cursor({"username": "bob", "id": "not-a-uuid"}, integration_settings)
+    invalid = api_client.get(
+        "/api/v1/users/search",
+        headers=headers,
+        params={"q": "bob", "cursor": malformed},
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["code"] == "invalid_cursor"
+
+
 def test_missing_user_and_unauthenticated_profile(api_client: TestClient) -> None:
     access_token, _, _ = register(api_client)
     missing = api_client.get(
@@ -81,3 +114,33 @@ def test_missing_user_and_unauthenticated_profile(api_client: TestClient) -> Non
     )
     assert missing.status_code == 404
     assert api_client.get("/api/v1/users/me").status_code == 401
+
+
+async def test_missing_profile_fails_read_and_update_closed(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    access_token, _, _ = register(api_client, "profileless")
+    headers = authorization(access_token)
+    user_id = api_client.get("/api/v1/users/me", headers=headers).json()["id"]
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            await session.execute(delete(UserProfile).where(UserProfile.user_id == UUID(user_id)))
+            await session.commit()
+
+        missing_read = api_client.get("/api/v1/users/me", headers=headers)
+        missing_update = api_client.patch(
+            "/api/v1/users/me", headers=headers, json={"bio": "must not persist"}
+        )
+        assert (missing_read.status_code, missing_read.json()["error"]["code"]) == (
+            500,
+            "profile_missing",
+        )
+        assert (missing_update.status_code, missing_update.json()["error"]["code"]) == (
+            500,
+            "profile_missing",
+        )
+        async with database.sessions() as session:
+            assert await session.get(UserProfile, UUID(user_id)) is None
+    finally:
+        await database.close()
