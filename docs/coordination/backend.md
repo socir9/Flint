@@ -211,4 +211,4 @@ Milestone implementation commit: `57fa3de6679a147576499c014035b6d722b2e06f`.
 - Root Compose corrections and LiveKit-version update remain integration-owner work as recorded in
   M0. No root/shared or client-owned file was modified.
 
-Milestone implementation commit: pending atomic M1 commit.
+Milestone implementation commit: `6e999b22de989e02dfa7b779ac2bf491e02f6c22`.
