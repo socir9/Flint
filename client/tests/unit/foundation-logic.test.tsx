@@ -21,6 +21,7 @@ afterEach(() => {
     theme: "dark",
     accent: "mint",
     reducedMotion: false,
+    extraContrast: false,
     textScale: 1,
   });
   useUiStore.setState({ announcement: "" });
@@ -50,6 +51,9 @@ describe("M0 portable foundation logic", () => {
     await expect(
       api.listScreenSources({ thumbnailWidth: 320, thumbnailHeight: 180 }),
     ).resolves.toEqual([]);
+    await expect(
+      api.selectScreenSource({ sourceId: "screen:test", systemAudioRequested: false }),
+    ).resolves.toBe(false);
     await expect(api.openExternal({ url: "https://orbitchat.example" })).resolves.toBe(false);
   });
 
@@ -57,7 +61,7 @@ describe("M0 portable foundation logic", () => {
     const injected = { marker: true } as unknown as OrbitChatPlatformApi;
     window.orbitChat = injected;
     expect(platformApi()).toBe(injected);
-    expect(createDefaultServices()).toEqual({ platform: injected });
+    expect(createDefaultServices().platform).toBe(injected);
   });
 
   it("provides services to consumers and rejects a missing provider", () => {
@@ -74,11 +78,13 @@ describe("M0 portable foundation logic", () => {
     preferences.setTheme("light");
     preferences.setAccent("violet");
     preferences.setReducedMotion(true);
+    preferences.setExtraContrast(true);
     preferences.setTextScale(2);
     expect(usePreferences.getState()).toMatchObject({
       theme: "light",
       accent: "violet",
       reducedMotion: true,
+      extraContrast: true,
       textScale: 1.35,
     });
     usePreferences.getState().setTextScale(0.1);

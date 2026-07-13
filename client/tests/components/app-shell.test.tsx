@@ -1,10 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "../../src/renderer/App";
 
 describe("application foundation", () => {
+  beforeEach(() => {
+    window.location.hash = "#/welcome";
+  });
+
   it("renders the original product foundation", async () => {
     render(<App />);
     expect(

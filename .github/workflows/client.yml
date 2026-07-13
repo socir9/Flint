@@ -1,13 +1,223 @@
 name: Client
-on: [pull_request, push]
+
+on:
+  pull_request:
+    paths:
+      - "client/**"
+      - ".github/workflows/client.yml"
+      - "docs/coordination/client*.md"
+  push:
+    branches: [agent/client, integration]
+    paths:
+      - "client/**"
+      - ".github/workflows/client.yml"
+      - "docs/coordination/client*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "1"
+  ELECTRON_TEST_MODE: "1"
+  PLAYWRIGHT_HTML_OPEN: never
+  DISABLE_TELEMETRY: "1"
+
 jobs:
-  smoke:
-    runs-on: ubuntu-latest
-    defaults: {run: {working-directory: client}}
+  quality:
+    name: Quality, tests, and coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: client
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: {node-version: '22'}
-      - run: npm install
-      - run: npm run typecheck
-      - run: npm test
+        with:
+          node-version: 22.16.0
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Validate locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify formatting
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: TypeScript
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Component tests
+        run: npm run test:component
+      - name: Accessibility checks
+        run: npm run test:a11y
+      - name: Electron security tests
+        run: npm run test:security
+      - name: Coverage gate
+        run: npm run test:coverage
+      - name: Production build
+        run: npm run build
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+      - name: Upload coverage and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-quality-evidence
+          path: |
+            client/artifacts/coverage
+            client/artifacts/**/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  renderer-e2e:
+    name: Linux renderer E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Install pinned Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run headless renderer workflows
+        run: npm run test:e2e:renderer
+      - name: Upload renderer E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-e2e-evidence
+          path: |
+            client/artifacts/renderer-e2e
+            client/artifacts/screenshots
+          if-no-files-found: warn
+          retention-days: 14
+
+  electron-e2e:
+    name: Linux Electron E2E under Xvfb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned isolated E2E image
+        run: docker build --file client/Dockerfile.e2e --tag orbitchat-client-e2e:${{ github.sha }} client
+      - name: Run hidden Electron with deterministic devices
+        run: |
+          docker create --name orbitchat-client-e2e orbitchat-client-e2e:${{ github.sha }}
+          docker start --attach orbitchat-client-e2e
+      - name: Copy Electron evidence from container
+        if: always()
+        run: |
+          mkdir -p client/artifacts/electron-container
+          docker cp orbitchat-client-e2e:/app/artifacts/. client/artifacts/electron-container/ || true
+          docker rm -f orbitchat-client-e2e || true
+      - name: Upload Electron evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-xvfb-evidence
+          path: client/artifacts/electron-container
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-package:
+    name: Windows build and NSIS smoke test
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Build unsigned signing-ready installer
+        run: npm run dist:win
+      - name: Smoke-check and checksum Windows artifacts
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release -Filter 'OrbitChat-*-win-*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer not produced' }
+          if (-not (Test-Path release/win-unpacked/OrbitChat.exe)) { throw 'Unpacked executable not produced' }
+          if (-not (Test-Path release/win-unpacked/resources/app.asar)) { throw 'Packaged application ASAR not produced' }
+          $signature = Get-AuthenticodeSignature $installer.FullName
+          "Status=$($signature.Status)`nStatusMessage=$($signature.StatusMessage)" | Set-Content release/SIGNING_STATUS.txt
+          Get-ChildItem release -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path | Split-Path -Leaf)" } | Set-Content release/SHA256SUMS.txt
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbitchat-windows-unsigned
+          path: |
+            client/release/*.exe
+            client/release/SHA256SUMS.txt
+            client/release/SIGNING_STATUS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-package:
+    name: Ubuntu AppImage and deb smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Install deterministic package inspection tools
+        run: sudo apt-get update && sudo apt-get install --yes binutils xz-utils
+      - name: Build Linux packages
+        run: npm run dist:linux
+      - name: Smoke-check and checksum Linux artifacts
+        run: |
+          appimage="$(find release -maxdepth 1 -name 'OrbitChat-*-linux-*.AppImage' -print -quit)"
+          deb="$(find release -maxdepth 1 -name 'OrbitChat-*-linux-*.deb' -print -quit)"
+          test -n "$appimage"
+          test -n "$deb"
+          chmod +x "$appimage"
+          "$appimage" --appimage-extract >/dev/null
+          test -f squashfs-root/resources/app.asar
+          desktop="$(find squashfs-root -maxdepth 1 -name '*.desktop' -print -quit)"
+          test -n "$desktop"
+          grep -Fxq 'Exec=AppRun %U' "$desktop"
+          if grep -Fq -- '--no-sandbox' "$desktop"; then
+            echo 'Unconditional Chromium sandbox bypass found in AppImage desktop entry' >&2
+            exit 1
+          fi
+          dpkg-deb --field "$deb" Package Version Architecture Maintainer Homepage > release/DEB_METADATA.txt
+          dpkg-deb --contents "$deb" > release/DEB_CONTENTS.txt
+          grep -Fq './opt/OrbitChat/resources/app.asar' release/DEB_CONTENTS.txt
+          cd release
+          sha256sum *.AppImage *.deb > SHA256SUMS.txt
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbitchat-linux-unsigned
+          path: |
+            client/release/*.AppImage
+            client/release/*.deb
+            client/release/SHA256SUMS.txt
+            client/release/DEB_METADATA.txt
+            client/release/DEB_CONTENTS.txt
+          if-no-files-found: error
+          retention-days: 14
