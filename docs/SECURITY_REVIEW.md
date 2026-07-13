@@ -1,7 +1,8 @@
 # Security review
 
-Review date: 2026-07-13. Source checkpoint: `169786b`. Result: **FAIL** because critical/high image
-findings remain and the project has no declared distribution license.
+Review date: 2026-07-13. Source checkpoint: `362df3f` plus the pending proprietary-license commit.
+Result: **FAIL** because critical/high image findings and unresolved MinIO/Redis distribution-license
+obligations remain. OrbitChat itself is now explicitly proprietary and all rights reserved.
 
 ## Verified controls
 
@@ -23,14 +24,22 @@ only through environment variables.
 - `npm audit --omit=dev --audit-level=high` and full `npm audit --audit-level=high`: 0 findings.
 - `pip-audit --progress-spinner off --skip-editable`: 0 known dependency findings; only the local
   non-PyPI `orbitchat-server` package was skipped.
-- Gitleaks latest scanned 41 commits and the current tree with redaction. It reported 4 history
-  candidates in OpenAPI examples/export code and 21 tree candidates in the same generated examples
-  plus ignored packaged test fixtures. Review found only synthetic example/test values and no
-  private-key/cloud-key markers. Reports are `artifacts/security/gitleaks-*.json`.
-- Node production dependencies: MIT 22, Apache-2.0 4, dual Apache/BSD 1, ISC 1, 0BSD 1, BSD-3 1;
-  only OrbitChat itself is `UNLICENSED`. Python dependencies have recognized permissive/MPL/PSF
-  metadata; only local `orbitchat-server` is `UNKNOWN`. A project license must be chosen by its
-  owners before distribution.
+- Gitleaks latest scanned all 46 commits with `--all` and full redaction. Eight history candidates
+  were limited to the development-only metrics placeholder and synthetic OpenAPI access-token
+  examples. Each candidate's introducing commit and context were reviewed; no actual credential,
+  private key, GitHub token, or production secret was found. Their exact non-secret fingerprints
+  are documented in `.gitleaksignore` so future/new candidates still fail the scan.
+- The npm lock contains 640 unique third-party packages and no missing license fields. The backend
+  test image exposes 101 third-party Python distributions with recognized license metadata; the
+  only previously missing entry was the local OrbitChat package, now declared
+  `LicenseRef-Proprietary`. Language dependencies are permissive or MPL-2.0; no strong-copyleft
+  npm/Python library was found.
+- Image SPDX inventories were generated for the backend runtime, client build image, PostgreSQL,
+  Redis, MinIO, MinIO Client, and LiveKit under ignored `artifacts/license-review/`. Base images
+  include GPL/LGPL components whose notices/source obligations must be preserved. More materially,
+  MinIO and MinIO Client are AGPL-3.0 and Redis 8 is tri-licensed RSALv2/SSPLv1/AGPLv3. Their use in
+  a proprietary distribution needs legal approval, replacement, or commercial licensing before
+  release. See `THIRD_PARTY_NOTICES.md`.
 
 ## Container findings
 
@@ -55,6 +64,7 @@ high findings remain unresolved.
 ## Release requirements
 
 Do not release until a reviewed base removes or an authorized risk owner formally accepts every
-critical/high finding, fixable build dependencies are upgraded, Scout is rerun, the project license
-is declared, Windows artifacts are Authenticode-signed, and production TLS/ClamAV/TURN/secret
-management is validated. The present review is not a penetration test.
+critical/high finding, fixable build dependencies are upgraded, Scout is rerun, the MinIO/Redis
+license posture is approved or replaced, third-party notices are packaged, Windows artifacts are
+Authenticode-signed, and production TLS/ClamAV/TURN/secret management is validated. The present
+review is not a penetration test or legal opinion.

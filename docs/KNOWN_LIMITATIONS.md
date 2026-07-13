@@ -6,7 +6,9 @@ Status: 2026-07-13, source checkpoint `169786b`.
 
 - Docker Scout reports 1 critical/2 high findings in the production API and 1 critical/17 high in
   the build-only client test image. `CVE-2026-12087` has no fixed Debian Perl version reported.
-- OrbitChat has no declared project license; npm marks it UNLICENSED and Python UNKNOWN.
+- The proprietary OrbitChat license is declared, but the pinned MinIO server/client (AGPL-3.0) and
+  Redis 8 (RSALv2/SSPLv1/AGPLv3 choice) still require documented legal approval, replacement, or a
+  commercial license before a proprietary release. See `THIRD_PARTY_NOTICES.md`.
 - The Windows installer is unsigned. No code-signing certificate or SmartScreen reputation exists.
 - There is no Git remote, PR, or remote CI state, so required hosted Windows/Linux gates are absent.
 - Normal sandboxed Ubuntu package launch was not verified in a VM. Docker Desktop blocked nested

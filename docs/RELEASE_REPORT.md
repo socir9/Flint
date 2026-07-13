@@ -83,8 +83,9 @@ without cache as `orbitchat-api:0.1.0-rc.0` image `19bcc2e7…`, non-root `10001
 remained 1 critical/2 high. The final test image is `cdf8ec13…` on pinned Node 22.23.1. npm/pip
 audits reported 0 known ecosystem findings and Gitleaks candidates were reviewed synthetic
 examples. Docker Scout remains red; the client build image has 1 critical/17 high.
-`CVE-2026-12087` is in essential Debian Perl with no fix reported. OrbitChat has no declared
-license. See `SECURITY_REVIEW.md`.
+`CVE-2026-12087` is in essential Debian Perl with no fix reported. OrbitChat is now explicitly
+proprietary, but MinIO/Redis third-party distribution obligations remain unresolved. See
+`SECURITY_REVIEW.md` and `../THIRD_PARTY_NOTICES.md`.
 
 Accessibility automation, keyboard, focus, reduced-motion, and security flows passed. No real
 screen reader/high-contrast/manual 200% review ran. Only fake/synthetic media was used; no host
@@ -93,8 +94,8 @@ is unsupported; Windows system audio is unverified. Actual measurements and omis
 `PERFORMANCE_REPORT.md`.
 
 There is no configured Git remote, PR, or remote CI evidence. Required hosted Windows/Linux,
-signing, zero-critical/high image, license, real-device, manual accessibility, and reference
-performance gates remain incomplete. Final merge authorization is required after resolution; no
-merge tool was used.
+signing, zero-critical/high image, third-party license approval, real-device, manual accessibility,
+and reference performance gates remain incomplete. Final merge authorization is required after
+resolution; no merge tool was used.
 
 Release decision: **BLOCKED — NOT READY TO MERGE INTO MAIN**.

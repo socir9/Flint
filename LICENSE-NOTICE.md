@@ -1,3 +1,7 @@
-# License pending
+# License
 
-No open-source license has been selected. All rights reserved until the project owner chooses and adds a license.
+OrbitChat is **Proprietary — All Rights Reserved**. The repository's terms are in
+[LICENSE](LICENSE). No open-source license is granted for OrbitChat itself.
+
+Third-party software retains its own licenses and notices. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

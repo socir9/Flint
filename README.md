@@ -10,8 +10,9 @@ Release candidate `0.1.0-rc.0` is integrated and functionally validated, but is 
 The real production-mode renderer passed HTTP, realtime v1 messaging, upload, refresh persistence,
 restart recovery, and logout against the isolated server. The remaining blockers are recorded in
 [the release report](docs/RELEASE_REPORT.md), notably unresolved critical/high container findings,
-an undeclared project license, unsigned Windows code, absent remote CI, and unperformed real-device
-media/manual accessibility tests. Do not merge to `main` or distribute the artifacts yet.
+unresolved MinIO/Redis third-party licensing review, unsigned Windows code, absent remote CI, and
+unperformed real-device media/manual accessibility tests. Do not merge to `main` or distribute the
+artifacts yet.
 
 ## Repository layout
 
@@ -84,3 +85,12 @@ see [building](docs/BUILDING.md). Artifacts are placed at
 - [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [Manual media checklist](docs/MANUAL_MEDIA_TESTS.md)
 - [Android roadmap](docs/MOBILE_PLAN.md)
+
+## License
+
+**Proprietary — All Rights Reserved.** OrbitChat is proprietary and confidential; no open-source
+license is granted for this project. See [LICENSE](LICENSE) for the controlling terms.
+
+Third-party dependencies retain their own licenses and notices. The inventory, attribution, and
+strong-copyleft release blockers are documented in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
