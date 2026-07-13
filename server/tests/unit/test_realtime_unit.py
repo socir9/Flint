@@ -31,7 +31,11 @@ def _event(sequence: int) -> RealtimeEvent:
 
 
 def _context() -> Any:
-    return SimpleNamespace(user=SimpleNamespace(id=uuid7()), session=SimpleNamespace(id=uuid7()))
+    return SimpleNamespace(
+        user=SimpleNamespace(id=uuid7()),
+        session=SimpleNamespace(id=uuid7()),
+        claims=SimpleNamespace(exp=int(datetime.now(UTC).timestamp()) + 3600),
+    )
 
 
 def test_realtime_event_registry_and_command_validation() -> None:
@@ -361,7 +365,25 @@ async def test_typing_timer_replacement_stop_errors_and_missing_timer(
     send_error = AsyncMock()
     monkeypatch.setattr(connection, "_send_error", send_error)
     await connection._typing_stop(ClientCommand(op="typing.stop", channel_id=channel_id))
-    send_error.assert_awaited_once_with("typing_denied", "Typing denied")
+    send_error.assert_awaited_once_with("typing_denied", "Typing denied", request_id=None)
+
+
+async def test_token_expiry_sends_error_and_closes() -> None:
+    socket = SimpleNamespace(send_json=AsyncMock(), close=AsyncMock())
+    context = _context()
+    context.claims.exp = int(datetime.now(UTC).timestamp())
+    connection = RealtimeConnection(
+        cast(Any, socket),
+        cast(Any, None),
+        Settings(environment="test"),
+        context,
+        after=0,
+    )
+
+    await connection._token_expiry_guard()
+
+    assert socket.send_json.await_args.args[0]["code"] == "token_expired"
+    socket.close.assert_awaited_once_with(code=4401, reason="token_expired")
 
 
 async def test_typing_timeout_handles_removed_and_newly_unauthorized_targets(

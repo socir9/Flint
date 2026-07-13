@@ -156,6 +156,7 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
       size: Math.max(1024, Math.round(preview.durationMs * 4)),
       contentType: preview.format.split(";")[0] ?? "audio/webm",
       purpose: "voice-message",
+      targetId: scopeId,
       ...(recordedBlob.current
         ? { source: { kind: "blob" as const, blob: recordedBlob.current } }
         : {}),

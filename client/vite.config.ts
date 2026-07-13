@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: "src/renderer",
   plugins: [react()],
   base: "./",
@@ -30,4 +30,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
-});
+  ...(mode === "test"
+    ? { define: { "import.meta.env.VITE_SERVICE_MODE": JSON.stringify("mock") } }
+    : {}),
+}));

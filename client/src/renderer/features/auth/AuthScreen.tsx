@@ -113,7 +113,7 @@ export function AuthScreen() {
                     autoComplete="username"
                     minLength={3}
                     name="username"
-                    pattern="[a-zA-Z0-9._-]+"
+                    pattern="[a-zA-Z0-9._]+"
                     placeholder="your.handle"
                     required
                   />

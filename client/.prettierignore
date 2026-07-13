@@ -4,3 +4,5 @@ release
 artifacts
 build/icons
 package-lock.json
+src/renderer/generated/openapi.ts
+src/renderer/generated/realtime.ts

@@ -86,6 +86,7 @@ class ClientCommand(BaseModel):
     status: PresenceStatus | None = None
     channel_id: UUID | None = None
     conversation_id: UUID | None = None
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def fields_match_operation(self) -> Self:

@@ -1,4 +1,4 @@
-import type { RealtimeEnvelopeContract } from "../../generated/contract";
+import type { RealtimeEnvelope } from "../../generated/realtime";
 
 export type SequenceResult =
   | { kind: "applied"; sequence: number }
@@ -22,7 +22,7 @@ export class EventSequencer {
     this.highestSequence = initialSequence;
   }
 
-  public process(event: RealtimeEnvelopeContract): SequenceResult {
+  public process(event: RealtimeEnvelope): SequenceResult {
     if (event.version !== 1) return { kind: "unsupported-version", version: Number(event.version) };
     if (this.seenIds.has(event.event_id) || event.sequence <= this.highestSequence) {
       return { kind: "duplicate", sequence: event.sequence };

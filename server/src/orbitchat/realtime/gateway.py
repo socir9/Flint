@@ -31,6 +31,8 @@ from orbitchat.resources import ApplicationResources
 from orbitchat.typing.service import TypingService, TypingTarget
 
 router = APIRouter()
+REALTIME_SUBPROTOCOL = "orbitchat.v1"
+REALTIME_TOKEN_PROTOCOL_PREFIX = "orbitchat.token."
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,12 +88,14 @@ class RealtimeConnection:
         context: AuthContext,
         *,
         after: int,
+        subprotocol: str | None = None,
     ) -> None:
         self.websocket = websocket
         self.resources = resources
         self.settings = settings
         self.context = context
         self.after = after
+        self.subprotocol = subprotocol
         self.outgoing: asyncio.Queue[RealtimeEvent] = asyncio.Queue(
             maxsize=settings.realtime_queue_size
         )
@@ -108,7 +112,7 @@ class RealtimeConnection:
         self.send_lock = asyncio.Lock()
 
     async def run(self) -> None:
-        await self.websocket.accept()
+        await self.websocket.accept(subprotocol=self.subprotocol)
         subscriber = asyncio.create_task(self._redis_listener(), name="realtime-redis-listener")
         try:
             await asyncio.wait_for(self.subscription_ready.wait(), timeout=5)
@@ -159,6 +163,7 @@ class RealtimeConnection:
                 asyncio.create_task(self._receiver(), name="realtime-receiver"),
                 asyncio.create_task(self._heartbeat_sender(), name="realtime-heartbeat"),
                 asyncio.create_task(self._slow_consumer_guard(), name="realtime-backpressure"),
+                asyncio.create_task(self._token_expiry_guard(), name="realtime-token-expiry"),
             }
             done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
@@ -278,13 +283,22 @@ class RealtimeConnection:
                 return
             except (WebSocketDisconnect, ClosedResourceError, EndOfStream):
                 return
+            except json.JSONDecodeError:
+                await self._send_error("invalid_json", "Realtime command must be valid JSON")
+                continue
             try:
                 command = ClientCommand.model_validate(payload)
             except ValidationError as exc:
+                request_id: str | None = None
+                if isinstance(payload, dict):
+                    candidate = cast(dict[str, object], payload).get("request_id")
+                    if isinstance(candidate, str):
+                        request_id = candidate
                 await self._send_error(
                     "invalid_command",
                     "Realtime command is invalid",
                     {"errors": exc.errors(include_input=False)},
+                    request_id=request_id,
                 )
                 continue
             await self._handle_command(command)
@@ -293,7 +307,11 @@ class RealtimeConnection:
         if command.op == "ack":
             sequence = cast(int, command.sequence)
             if sequence > self.last_sent_sequence:
-                await self._send_error("invalid_ack", "Cannot acknowledge an unseen sequence")
+                await self._send_error(
+                    "invalid_ack",
+                    "Cannot acknowledge an unseen sequence",
+                    request_id=command.request_id,
+                )
                 return
             self.last_acknowledged_sequence = max(self.last_acknowledged_sequence, sequence)
             return
@@ -306,7 +324,11 @@ class RealtimeConnection:
         if command.op == "presence.update":
             status = cast(PresenceStatus, command.status)
             if status is PresenceStatus.OFFLINE:
-                await self._send_error("invalid_presence", "Offline is derived from disconnect")
+                await self._send_error(
+                    "invalid_presence",
+                    "Offline is derived from disconnect",
+                    request_id=command.request_id,
+                )
                 return
             async with self.resources.database.sessions() as session:
                 await PresenceService(session, self.resources.redis, self.settings).set(
@@ -329,7 +351,7 @@ class RealtimeConnection:
                     conversation_id=command.conversation_id,
                 )
             except ApiError as exc:
-                await self._send_error(exc.code, exc.message)
+                await self._send_error(exc.code, exc.message, request_id=command.request_id)
                 return
             await service.start(self.context, target)
         old_timer = self.typing_timers.pop(target.key, None)
@@ -350,7 +372,7 @@ class RealtimeConnection:
                     conversation_id=command.conversation_id,
                 )
             except ApiError as exc:
-                await self._send_error(exc.code, exc.message)
+                await self._send_error(exc.code, exc.message, request_id=command.request_id)
                 return
             await service.stop(self.context, target)
         timer = self.typing_timers.pop(target.key, None)
@@ -405,13 +427,24 @@ class RealtimeConnection:
             return
         await self.websocket.close(code=4408, reason="slow_consumer")
 
+    async def _token_expiry_guard(self) -> None:
+        delay = max(0.0, self.context.claims.exp - datetime.now(UTC).timestamp())
+        await asyncio.sleep(delay)
+        await self._send_error("token_expired", "Access token expired")
+        await self.websocket.close(code=4401, reason="token_expired")
+
     async def _send_error(
-        self, code: str, message: str, details: dict[str, Any] | None = None
+        self,
+        code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+        *,
+        request_id: str | None = None,
     ) -> None:
         error = RealtimeError(
             code=code,
             message=message,
-            request_id=str(uuid7()),
+            request_id=request_id or str(uuid7()),
             details=details,
         )
         await self._send_json(error.model_dump(mode="json", exclude_none=True))
@@ -449,8 +482,25 @@ async def realtime_endpoint(websocket: WebSocket) -> None:
     resources = cast(ApplicationResources, websocket.app.state.resources)
     settings = cast(Settings, websocket.app.state.settings)
     authorization = websocket.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.casefold() != "bearer" or not token:
+    scheme, _, header_token = authorization.partition(" ")
+    offered_protocols = [
+        value.strip()
+        for value in websocket.headers.get("sec-websocket-protocol", "").split(",")
+        if value.strip()
+    ]
+    token_protocol = next(
+        (value for value in offered_protocols if value.startswith(REALTIME_TOKEN_PROTOCOL_PREFIX)),
+        None,
+    )
+    subprotocol_token = (
+        token_protocol.removeprefix(REALTIME_TOKEN_PROTOCOL_PREFIX) if token_protocol else ""
+    )
+    token = header_token if scheme.casefold() == "bearer" else subprotocol_token
+    accepted_subprotocol = REALTIME_SUBPROTOCOL if subprotocol_token else None
+    if subprotocol_token and REALTIME_SUBPROTOCOL not in offered_protocols:
+        await websocket.close(code=4406, reason="unsupported_protocol")
+        return
+    if not token:
         await websocket.close(code=4401, reason="authentication_required")
         return
     try:
@@ -466,7 +516,14 @@ async def realtime_endpoint(websocket: WebSocket) -> None:
         except ApiError:
             await websocket.close(code=4401, reason="authentication_failed")
             return
-    connection = RealtimeConnection(websocket, resources, settings, context, after=after)
+    connection = RealtimeConnection(
+        websocket,
+        resources,
+        settings,
+        context,
+        after=after,
+        subprotocol=accepted_subprotocol,
+    )
     with contextlib.suppress(
         asyncio.CancelledError,
         WebSocketDisconnect,

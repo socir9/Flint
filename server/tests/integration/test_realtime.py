@@ -238,6 +238,33 @@ def test_websocket_rejects_invalid_auth_cursor_and_requests_resync(
     ):
         pass
     assert invalid.value.code == 4401
+    with realtime_client.websocket_connect(
+        "/api/v1/realtime?after=0",
+        subprotocols=["orbitchat.v1", f"orbitchat.token.{token}"],
+    ) as browser_socket:
+        assert browser_socket.accepted_subprotocol == "orbitchat.v1"
+        assert browser_socket.receive_json()["type"] == "connection.ready"
+        browser_socket.send_text("{")
+        _receive_error(browser_socket, "invalid_json")
+        browser_socket.send_json({"op": "unknown", "request_id": "unknown-command"})
+        error = _receive_error(browser_socket, "invalid_command")
+        assert error["request_id"] == "unknown-command"
+        browser_socket.send_json({"op": "unknown", "request_id": 5})
+        uncorrelated = _receive_error(browser_socket, "invalid_command")
+        assert isinstance(uncorrelated["request_id"], str)
+        assert uncorrelated["request_id"] != "5"
+        browser_socket.send_json([])
+        non_object = _receive_error(browser_socket, "invalid_command")
+        assert isinstance(non_object["request_id"], str)
+    with (
+        pytest.raises(WebSocketDisconnect) as protocol,
+        realtime_client.websocket_connect(
+            "/api/v1/realtime",
+            subprotocols=["orbitchat.v2", f"orbitchat.token.{token}"],
+        ),
+    ):
+        pass
+    assert protocol.value.code == 4406
     with (
         pytest.raises(WebSocketDisconnect) as cursor,
         realtime_client.websocket_connect(

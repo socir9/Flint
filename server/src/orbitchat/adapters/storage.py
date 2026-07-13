@@ -31,12 +31,14 @@ class StorageAdapter:
             access_key=settings.minio_access_key,
             secret_key=settings.minio_secret_key.get_secret_value(),
             secure=settings.minio_secure,
+            region=settings.minio_region,
         )
         self.public_client = Minio(
             settings.minio_public_endpoint,
             access_key=settings.minio_access_key,
             secret_key=settings.minio_secret_key.get_secret_value(),
             secure=settings.minio_public_secure,
+            region=settings.minio_region,
         )
 
     def _bucket_exists(self) -> bool:

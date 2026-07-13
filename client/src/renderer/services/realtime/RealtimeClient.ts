@@ -1,5 +1,11 @@
-import { realtimeEnvelopeSchema, type RealtimeEnvelopeContract } from "../../generated/contract";
 import type { RealtimeConnectionState } from "../../domain/models";
+import {
+  REALTIME_SUBPROTOCOL,
+  REALTIME_TOKEN_PROTOCOL_PREFIX,
+  type RealtimeCommand,
+  type RealtimeEnvelope,
+} from "../../generated/realtime";
+import { realtimeEnvelopeSchema, realtimeErrorSchema } from "../../generated/realtime-runtime";
 import type { RealtimeEvent } from "../ports";
 import {
   canReconnect,
@@ -43,20 +49,23 @@ const browserScheduler: RealtimeScheduler = {
 export interface RealtimeClientOptions {
   url: string;
   token: () => Promise<string>;
-  socketFactory?: (url: string) => SocketLike;
+  socketFactory?: (url: string, protocols: string[]) => SocketLike;
   scheduler?: RealtimeScheduler;
   random?: () => number;
   reconnectPolicy?: ReconnectPolicy;
   heartbeatMs?: number;
   initialSequence?: number;
   onResyncRequired?: (expected: number, received: number) => void;
+  targetKind?: (scopeId: string) => "channel" | "conversation";
+  normalizeEvent?: (event: RealtimeEnvelope) => RealtimeEnvelope;
+  requestId?: () => string;
 }
 
 export class RealtimeClient {
   private readonly sequencer: EventSequencer;
   private readonly scheduler: RealtimeScheduler;
   private readonly reconnectPolicy: ReconnectPolicy;
-  private readonly socketFactory: (url: string) => SocketLike;
+  private readonly socketFactory: (url: string, protocols: string[]) => SocketLike;
   private readonly random: () => number;
   private readonly heartbeatMs: number;
   private socket: SocketLike | null = null;
@@ -73,7 +82,8 @@ export class RealtimeClient {
     this.sequencer = new EventSequencer(options.initialSequence ?? 0);
     this.scheduler = options.scheduler ?? browserScheduler;
     this.reconnectPolicy = options.reconnectPolicy ?? defaultReconnectPolicy;
-    this.socketFactory = options.socketFactory ?? ((url) => new WebSocket(url));
+    this.socketFactory =
+      options.socketFactory ?? ((url, protocols) => new WebSocket(url, protocols));
     this.random = options.random ?? Math.random;
     this.heartbeatMs = options.heartbeatMs ?? 20_000;
   }
@@ -120,7 +130,11 @@ export class RealtimeClient {
 
   public sendTyping(scopeId: string, typing: boolean): Promise<void> {
     if (this.socket?.readyState === 1) {
-      this.socket.send(JSON.stringify({ type: "typing", scope_id: scopeId, typing }));
+      const target = this.options.targetKind?.(scopeId) ?? "conversation";
+      this.sendCommand({
+        op: typing ? "typing.start" : "typing.stop",
+        ...(target === "channel" ? { channel_id: scopeId } : { conversation_id: scopeId }),
+      });
     }
     return Promise.resolve();
   }
@@ -136,14 +150,17 @@ export class RealtimeClient {
       return;
     }
     if (this.stopped || generation !== this.generation) return;
-    const socket = this.socketFactory(this.options.url);
+    const url = new URL(this.options.url);
+    url.searchParams.set("after", String(this.sequencer.cursor));
+    const socket = this.socketFactory(url.toString(), [
+      REALTIME_SUBPROTOCOL,
+      `${REALTIME_TOKEN_PROTOCOL_PREFIX}${token}`,
+    ]);
     this.socket = socket;
 
     const onOpen = () => {
       if (socket !== this.socket || this.stopped) return;
       this.attempt = 0;
-      this.setState("connected");
-      socket.send(JSON.stringify({ type: "auth", token, cursor: this.sequencer.cursor }));
       this.scheduleHeartbeat(socket);
     };
     const onMessage = (event: MessageEvent<unknown>) => this.handleMessage(socket, event.data);
@@ -170,20 +187,28 @@ export class RealtimeClient {
     } catch {
       return;
     }
+    const parsedError = realtimeErrorSchema.safeParse(parsedRaw);
+    if (parsedError.success) return;
     const parsed = realtimeEnvelopeSchema.safeParse(parsedRaw);
     if (!parsed.success) return;
-    const result = this.sequencer.process(parsed.data);
+    const event = this.options.normalizeEvent?.(parsed.data) ?? parsed.data;
+    if (event.sequence === 0) {
+      if (event.type === "connection.ready") this.setState("connected");
+      this.dispatch(event);
+      return;
+    }
+    const result = this.sequencer.process(event);
     if (result.kind === "gap") {
       this.options.onResyncRequired?.(result.expected, result.received);
-      socket.send(JSON.stringify({ type: "resume", last_sequence: this.sequencer.cursor }));
+      socket.close(4001, "sequence gap");
       return;
     }
     if (result.kind !== "applied") return;
-    this.dispatch(parsed.data);
-    socket.send(JSON.stringify({ type: "ack", sequence: result.sequence }));
+    this.dispatch(event);
+    this.sendCommand({ op: "ack", sequence: result.sequence });
   }
 
-  private dispatch(envelope: RealtimeEnvelopeContract): void {
+  private dispatch(envelope: RealtimeEnvelope): void {
     const event: RealtimeEvent = {
       id: envelope.event_id,
       type: envelope.type,
@@ -197,10 +222,20 @@ export class RealtimeClient {
     this.cancelHeartbeat();
     this.heartbeatTimer = this.scheduler.setTimeout(() => {
       if (socket === this.socket && !this.stopped && socket.readyState === 1) {
-        socket.send(JSON.stringify({ type: "ping", cursor: this.sequencer.cursor }));
+        this.sendCommand({ op: "heartbeat" });
         this.scheduleHeartbeat(socket);
       }
     }, this.heartbeatMs);
+  }
+
+  private sendCommand(command: RealtimeCommand): void {
+    if (this.socket?.readyState !== 1) return;
+    this.socket.send(
+      JSON.stringify({
+        ...command,
+        request_id: this.options.requestId?.() ?? crypto.randomUUID(),
+      }),
+    );
   }
 
   private scheduleReconnect(generation: number): void {

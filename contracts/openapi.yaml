@@ -7654,6 +7654,7 @@ components:
           type: string
           maxLength: 32
           minLength: 3
+          pattern: ^[A-Za-z0-9_.]+$
           title: Username
           examples:
           - ada.lovelace

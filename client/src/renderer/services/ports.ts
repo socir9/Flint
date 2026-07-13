@@ -93,6 +93,7 @@ export interface UploadRequest {
   contentType: string;
   size: number;
   purpose: "attachment" | "avatar" | "voice-message";
+  targetId?: string;
   source?: { kind: "native-handle"; handleId: string } | { kind: "blob"; blob: Blob };
 }
 

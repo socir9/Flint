@@ -4,7 +4,17 @@ import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/**", "release/**", "artifacts/**", "node_modules/**", "build/icons/**"] },
+  {
+    ignores: [
+      "dist/**",
+      "release/**",
+      "artifacts/**",
+      "node_modules/**",
+      "build/icons/**",
+      "src/renderer/generated/openapi.ts",
+      "src/renderer/generated/realtime.ts",
+    ],
+  },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
@@ -36,6 +46,7 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         Buffer: "readonly",
+        process: "readonly",
         URL: "readonly",
       },
     },

@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     minio_secure: bool = False
     minio_public_secure: bool = False
     minio_bucket: str = "orbitchat"
+    minio_region: str = "us-east-1"
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
     voice_max_bytes: int = Field(default=15 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)

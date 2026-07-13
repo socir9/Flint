@@ -80,23 +80,37 @@ function validEnvelope(sequence: number, eventId = `event-${sequence}`) {
   });
 }
 
+function readyEnvelope() {
+  return JSON.stringify({
+    version: 1,
+    event_id: "connection-ready",
+    type: "connection.ready",
+    sequence: 0,
+    occurred_at: "2026-07-13T12:00:00.000Z",
+    data: { current_sequence: 4 },
+  });
+}
+
 describe("typed realtime client", () => {
   it("authenticates, heartbeats, validates, sequences, acknowledges, and resynchronizes", async () => {
     const sockets: FakeSocket[] = [];
     const scheduler = new ManualScheduler();
     const resync = vi.fn();
+    const handshakes: Array<{ url: string; protocols: string[] }> = [];
     const client = new RealtimeClient({
       url: "wss://chat.example/realtime",
       token: async () => "scoped-access-token",
-      socketFactory: () => {
+      socketFactory: (url, protocols) => {
         const socket = new FakeSocket();
         sockets.push(socket);
+        handshakes.push({ url, protocols });
         return socket;
       },
       scheduler,
       heartbeatMs: 1_000,
       initialSequence: 4,
       onResyncRequired: resync,
+      requestId: () => "request-1",
     });
     const states: string[] = [];
     const events: string[] = [];
@@ -111,38 +125,46 @@ describe("typed realtime client", () => {
     await client.connect();
     expect(sockets).toHaveLength(1);
     const socket = sockets[0]!;
+    expect(handshakes).toEqual([
+      {
+        url: "wss://chat.example/realtime?after=4",
+        protocols: ["orbitchat.v1", "orbitchat.token.scoped-access-token"],
+      },
+    ]);
     socket.emit("open");
-    expect(client.getState()).toBe("connected");
-    expect(JSON.parse(socket.sent[0]!)).toEqual({
-      type: "auth",
-      token: "scoped-access-token",
-      cursor: 4,
-    });
+    expect(client.getState()).toBe("connecting");
+    expect(socket.sent).toEqual([]);
     expect(scheduler.size).toBe(1);
     scheduler.runNext();
-    expect(JSON.parse(socket.sent[1]!)).toEqual({ type: "ping", cursor: 4 });
+    expect(JSON.parse(socket.sent[0]!)).toEqual({ op: "heartbeat", request_id: "request-1" });
+
+    socket.emit("message", readyEnvelope());
+    expect(client.getState()).toBe("connected");
 
     socket.emit("message", "not-json");
     socket.emit("message", JSON.stringify({ invalid: true }));
     socket.emit("message", validEnvelope(5));
-    expect(events).toEqual(["event-5"]);
+    expect(events).toEqual(["connection-ready", "event-5"]);
     expect(client.cursor).toBe(5);
-    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "ack", sequence: 5 });
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({
+      op: "ack",
+      sequence: 5,
+      request_id: "request-1",
+    });
     socket.emit("message", validEnvelope(5));
-    expect(events).toHaveLength(1);
-    socket.emit("message", validEnvelope(8));
-    expect(resync).toHaveBeenCalledWith(6, 8);
-    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "resume", last_sequence: 5 });
+    expect(events).toHaveLength(2);
     await client.sendTyping("dm-niko", true);
     expect(JSON.parse(socket.sent.at(-1)!)).toEqual({
-      type: "typing",
-      scope_id: "dm-niko",
-      typing: true,
+      op: "typing.start",
+      conversation_id: "dm-niko",
+      request_id: "request-1",
     });
+    socket.emit("message", validEnvelope(8));
+    expect(resync).toHaveBeenCalledWith(6, 8);
+    expect(socket.closes).toContainEqual({ code: 4001, reason: "sequence gap" });
     unsubscribeEvent();
     unsubscribeState();
     await client.disconnect();
-    expect(socket.closes).toContainEqual({ code: 1000, reason: "client shutdown" });
     expect(client.getState()).toBe("idle");
     expect(states).toEqual(["idle", "connecting", "connected"]);
   });
@@ -164,6 +186,7 @@ describe("typed realtime client", () => {
     });
     await client.connect();
     sockets[0]!.emit("open");
+    sockets[0]!.emit("message", readyEnvelope());
     // Remove the heartbeat so the next scheduled callback is the reconnect.
     sockets[0]!.emit("close");
     expect(client.getState()).toBe("reconnecting");
@@ -172,6 +195,8 @@ describe("typed realtime client", () => {
     await Promise.resolve();
     expect(sockets).toHaveLength(2);
     sockets[1]!.emit("open");
+    expect(client.getState()).toBe("reconnecting");
+    sockets[1]!.emit("message", readyEnvelope());
     expect(client.getState()).toBe("connected");
     sockets[0]!.emit("message", validEnvelope(1));
     expect(client.cursor).toBe(0);

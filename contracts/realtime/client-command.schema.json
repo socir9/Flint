@@ -13,6 +13,7 @@
     "status": {"enum": ["online", "idle", "dnd", "invisible", "offline"]},
     "channel_id": {"type": "string", "format": "uuid"},
     "conversation_id": {"type": "string", "format": "uuid"}
+    ,"request_id": {"type": "string", "minLength": 1, "maxLength": 128}
   },
   "oneOf": [
     {

@@ -16,7 +16,7 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   webServer: {
-    command: "npm run build:renderer && npm run preview",
+    command: "npm run build:renderer:test && npm run preview",
     url: "http://127.0.0.1:5173",
     reuseExistingServer: false,
     stdout: "pipe",

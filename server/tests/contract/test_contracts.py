@@ -114,7 +114,7 @@ def test_realtime_command_and_error_schemas_enforce_protocol_shapes() -> None:
     validator = Draft202012Validator(
         command_schema, format_checker=Draft202012Validator.FORMAT_CHECKER
     )
-    validator.validate({"op": "ack", "sequence": 42})
+    validator.validate({"op": "ack", "sequence": 42, "request_id": "request-42"})
     validator.validate({"op": "typing.start", "channel_id": str(uuid7())})
     assert list(validator.iter_errors({"op": "ack"}))
     assert list(

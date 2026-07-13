@@ -10,7 +10,12 @@ from orbitchat.auth.security import normalize_username
 
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=32, examples=["ada.lovelace"])
+    username: str = Field(
+        min_length=3,
+        max_length=32,
+        pattern=r"^[A-Za-z0-9_.]+$",
+        examples=["ada.lovelace"],
+    )
     display_name: str = Field(min_length=1, max_length=64, examples=["Ada"])
     password: SecretStr = Field(min_length=12, max_length=1024)
     device_name: str = Field(min_length=1, max_length=100, examples=["Ada's laptop"])

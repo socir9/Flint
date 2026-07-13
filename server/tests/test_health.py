@@ -32,5 +32,5 @@ def test_configured_origin_receives_only_the_explicit_cors_policy() -> None:
 
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == ("https://desktop.orbitchat.example")
-    assert "access-control-allow-credentials" not in response.headers
+    assert response.headers["access-control-allow-credentials"] == "true"
     assert "GET" in response.headers["access-control-allow-methods"]

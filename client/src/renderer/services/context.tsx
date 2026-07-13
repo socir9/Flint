@@ -5,7 +5,10 @@ import { DeterministicMockClient } from "./mock/DeterministicMockClient";
 import { DeterministicCallAdapter } from "./mock/DeterministicCallAdapter";
 import { BrowserMediaDevicesService } from "./livekit/BrowserMediaDevicesService";
 import { LiveKitCallAdapter } from "./livekit/LiveKitCallAdapter";
+import { ApiClient } from "./api/ApiClient";
 import { platformApi } from "./platform";
+import { RealtimeClient } from "./realtime/RealtimeClient";
+import { resolveServiceMode } from "./service-mode";
 import type {
   AuthenticationService,
   CallService,
@@ -42,13 +45,41 @@ export interface AppServices {
 const ServicesContext = createContext<AppServices | null>(null);
 
 export function createDefaultServices(): AppServices {
-  const mock = new DeterministicMockClient();
-  const services = createMockServices(mock, new DeterministicCallAdapter(120));
-  if (import.meta.env.VITE_MEDIA_ADAPTER !== "livekit") return services;
+  if (
+    resolveServiceMode({
+      MODE: import.meta.env.MODE,
+      PROD: import.meta.env.PROD,
+      VITE_SERVICE_MODE: import.meta.env.VITE_SERVICE_MODE ?? "",
+    }) === "mock"
+  ) {
+    const mock = new DeterministicMockClient();
+    return createMockServices(mock, new DeterministicCallAdapter(120));
+  }
+  const platform = platformApi();
+  const api = new ApiClient({
+    baseUrl: import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1/",
+    platform,
+  });
+  const realtime = new RealtimeClient({
+    url: api.realtimeUrl(),
+    token: () => api.realtimeToken(),
+    targetKind: (scopeId) => api.realtimeTargetKind(scopeId),
+    normalizeEvent: (event) => api.normalizeRealtimeEvent(event),
+  });
   return {
-    ...services,
-    calls: new LiveKitCallAdapter(services.mediaTokens, services.platform),
+    platform,
+    auth: api,
+    users: api,
+    friends: api,
+    conversations: api,
+    servers: api,
+    channels: api,
+    messages: api,
+    uploads: api,
+    mediaTokens: api,
+    realtime,
     mediaDevices: new BrowserMediaDevicesService(),
+    calls: new LiveKitCallAdapter(api, platform),
   };
 }
 

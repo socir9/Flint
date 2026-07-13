@@ -59,6 +59,7 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
         size: file.size,
         contentType: file.type || "application/octet-stream",
         purpose: "attachment",
+        targetId: scopeId,
         ...(file.source ? { source: file.source } : {}),
       });
       if (attachment) setAttachments((current) => [...current, attachment]);

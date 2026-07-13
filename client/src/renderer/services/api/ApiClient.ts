@@ -1,0 +1,761 @@
+import type { components } from "../../generated/openapi";
+import type { RealtimeEnvelope } from "../../generated/realtime";
+import type {
+  Attachment,
+  Channel,
+  ChatMessage,
+  CommunityServer,
+  ConversationSummary,
+  FriendRequest,
+  MediaToken,
+  MessagePage,
+  Session,
+  UserProfile,
+} from "../../domain/models";
+import type { OrbitChatPlatformApi } from "../../../shared/ipc";
+import type {
+  AuthenticationService,
+  ChannelsService,
+  ConversationsService,
+  FriendsService,
+  LoginInput,
+  MediaTokensService,
+  MessagesService,
+  RegistrationInput,
+  SendMessageInput,
+  ServersService,
+  UploadRequest,
+  UploadsService,
+  UsersService,
+} from "../ports";
+
+type Schemas = components["schemas"];
+type AuthResponse = Schemas["AuthResponse"];
+type UserResponse = Schemas["UserResponse"];
+type UserProfileResponse = Schemas["UserProfileResponse"];
+type FriendRequestResponse = Schemas["FriendRequestResponse"];
+type DirectConversationResponse = Schemas["DirectConversationResponse"];
+type ServerResponse = Schemas["ServerResponse"];
+type ServerMemberResponse = Schemas["ServerMemberResponse"];
+type ChannelResponse = Schemas["ChannelResponse"];
+type MessageResponse = Schemas["MessageResponse"];
+type UploadResponse = Schemas["UploadResponse"];
+type UploadPrepareResponse = Schemas["UploadPrepareResponse"];
+type ErrorEnvelope = Schemas["ErrorEnvelope"];
+
+export class ApiClientError extends Error {
+  public constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string,
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+  }
+}
+
+function initials(value: string): string {
+  return (
+    value
+      .split(/\s+/u)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toLocaleUpperCase() ?? "")
+      .join("") || "OC"
+  );
+}
+
+function profileFromUser(user: UserResponse | UserProfileResponse): UserProfile {
+  const profile = user as Partial<UserProfileResponse>;
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.display_name,
+    initials: initials(user.display_name),
+    bio: profile.bio ?? "",
+    status: "online",
+    ...(profile.status_text ? { customStatus: profile.status_text } : {}),
+  };
+}
+
+function defaultPermissions() {
+  return {
+    viewChannel: true,
+    sendMessages: true,
+    attachFiles: true,
+    manageMessages: false,
+    connectVoice: true,
+    shareVideo: true,
+    shareScreen: true,
+  };
+}
+
+function channelFromResponse(channel: ChannelResponse): Channel {
+  return {
+    id: channel.id,
+    serverId: channel.server_id,
+    name: channel.name,
+    kind: channel.type === "voice" ? "voice" : "text",
+    ...(channel.topic ? { topic: channel.topic } : {}),
+    unreadCount: 0,
+    muted: false,
+    permissions: defaultPermissions(),
+  };
+}
+
+function attachmentFromUpload(upload: UploadResponse): Attachment {
+  const contentType = upload.detected_content_type ?? upload.claimed_content_type;
+  return {
+    id: upload.id,
+    filename: upload.filename,
+    contentType,
+    size: upload.actual_size ?? upload.expected_size,
+    kind: upload.voice
+      ? "voice"
+      : contentType.startsWith("image/")
+        ? "image"
+        : contentType.startsWith("audio/")
+          ? "audio"
+          : "file",
+    ...(upload.voice ? { durationMs: upload.voice.duration_ms } : {}),
+    ...(upload.voice?.waveform ? { waveform: [...upload.voice.waveform] } : {}),
+  };
+}
+
+export interface ApiClientOptions {
+  baseUrl: string;
+  platform: OrbitChatPlatformApi;
+  fetchImplementation?: typeof fetch;
+}
+
+export class ApiClient
+  implements
+    AuthenticationService,
+    UsersService,
+    FriendsService,
+    ConversationsService,
+    ServersService,
+    ChannelsService,
+    MessagesService,
+    UploadsService,
+    MediaTokensService
+{
+  private readonly baseUrl: URL;
+  private readonly fetchImplementation: typeof fetch;
+  private accessToken: string | null = null;
+  private session: Session | null = null;
+  private readonly profileCache = new Map<string, UserProfile>();
+  private readonly conversationIds = new Set<string>();
+  private readonly channelIds = new Set<string>();
+  private readonly cursors = new Map<string, string>();
+  private readonly messages = new Map<string, ChatMessage>();
+
+  public constructor(private readonly options: ApiClientOptions) {
+    const normalized = options.baseUrl.endsWith("/") ? options.baseUrl : `${options.baseUrl}/`;
+    this.baseUrl = new URL(normalized);
+    if (!/^https?:$/u.test(this.baseUrl.protocol))
+      throw new Error("API URL must use HTTP or HTTPS.");
+    this.fetchImplementation =
+      options.fetchImplementation ?? ((input, init) => globalThis.fetch(input, init));
+  }
+
+  public realtimeUrl(): string {
+    const url = new URL("realtime", this.baseUrl);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    return url.toString();
+  }
+
+  public realtimeTargetKind(scopeId: string): "channel" | "conversation" {
+    return this.channelIds.has(scopeId) ? "channel" : "conversation";
+  }
+
+  public normalizeRealtimeEvent(event: RealtimeEnvelope): RealtimeEnvelope {
+    if (
+      !["message.created", "message.updated", "message.deleted", "reaction.updated"].includes(
+        event.type,
+      )
+    )
+      return event;
+    const candidate = event.data.message;
+    if (!candidate || typeof candidate !== "object") return event;
+    const response = candidate as Partial<MessageResponse>;
+    const scopeId = response.channel_id ?? response.direct_conversation_id;
+    if (!scopeId || typeof response.id !== "string" || typeof response.author_id !== "string")
+      return event;
+    const author = this.profileCache.get(response.author_id) ?? {
+      id: response.author_id,
+      username: "unknown",
+      displayName: "Unknown user",
+      initials: "?",
+      bio: "",
+      status: "offline" as const,
+    };
+    return {
+      ...event,
+      data: {
+        ...event.data,
+        message: this.mapMessageResponse(response as MessageResponse, author),
+      },
+    };
+  }
+
+  public async realtimeToken(): Promise<string> {
+    if (!this.accessToken) await this.refresh();
+    if (!this.accessToken) throw new Error("No authenticated OrbitChat session is available.");
+    return this.accessToken;
+  }
+
+  public async restoreSession(): Promise<Session | null> {
+    try {
+      return await this.refresh();
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 401) return null;
+      throw error;
+    }
+  }
+
+  public async login(input: LoginInput): Promise<Session> {
+    const response = await this.request<AuthResponse>("auth/login", {
+      method: "POST",
+      body: {
+        username: input.identifier,
+        password: input.password,
+        device_name: "OrbitChat Desktop",
+      },
+      retryAuthentication: false,
+    });
+    return this.acceptAuthentication(response);
+  }
+
+  public async register(input: RegistrationInput): Promise<Session> {
+    const response = await this.request<AuthResponse>("auth/register", {
+      method: "POST",
+      body: {
+        username: input.username,
+        display_name: input.displayName,
+        password: input.password,
+        device_name: "OrbitChat Desktop",
+      },
+      retryAuthentication: false,
+    });
+    return this.acceptAuthentication(response);
+  }
+
+  public async logout(): Promise<void> {
+    await this.request<void>("auth/logout", { method: "POST" });
+    this.clearAuthentication();
+  }
+
+  public async logoutAll(): Promise<void> {
+    await this.request<void>("auth/logout-all", { method: "POST" });
+    this.clearAuthentication();
+  }
+
+  public async getProfile(userId: string): Promise<UserProfile> {
+    const cached = this.profileCache.get(userId);
+    if (cached) return cached;
+    const response = await this.request<UserResponse>(`users/${encodeURIComponent(userId)}`);
+    return this.cacheProfile(profileFromUser(response));
+  }
+
+  public async updateProfile(
+    input: Pick<UserProfile, "displayName" | "bio" | "customStatus">,
+  ): Promise<UserProfile> {
+    const response = await this.request<UserProfileResponse>("users/me", {
+      method: "PATCH",
+      body: {
+        display_name: input.displayName,
+        bio: input.bio,
+        status_text: input.customStatus ?? null,
+      },
+    });
+    return this.cacheProfile(profileFromUser(response));
+  }
+
+  public updateAvatar(attachmentId: string): Promise<UserProfile> {
+    void attachmentId;
+    return Promise.reject(
+      new Error("Avatar updates are not yet supported by the server contract."),
+    );
+  }
+
+  public async searchUsers(query: string): Promise<UserProfile[]> {
+    const response = await this.request<{ items: UserResponse[] }>(
+      `users/search?q=${encodeURIComponent(query)}`,
+    );
+    return response.items.map((item) => this.cacheProfile(profileFromUser(item)));
+  }
+
+  public async listFriends(): Promise<UserProfile[]> {
+    const response = await this.request<{ items: Array<{ user: UserResponse }> }>("friends");
+    return response.items.map((item) => this.cacheProfile(profileFromUser(item.user)));
+  }
+
+  public async listRequests(): Promise<FriendRequest[]> {
+    const response = await this.request<{ items: FriendRequestResponse[] }>("friends/requests");
+    return response.items
+      .filter((item) => item.state === "pending")
+      .map((item) => ({
+        id: item.id,
+        direction: item.direction,
+        user: this.cacheProfile(
+          profileFromUser(item.direction === "incoming" ? item.sender : item.recipient),
+        ),
+        createdAt: item.created_at,
+      }));
+  }
+
+  public async sendRequest(userId: string): Promise<FriendRequest> {
+    return this.friendRequest(
+      await this.request<FriendRequestResponse>("friends/requests", {
+        method: "POST",
+        body: { recipient_id: userId },
+      }),
+    );
+  }
+
+  public async acceptRequest(requestId: string): Promise<UserProfile> {
+    const response = await this.request<FriendRequestResponse>(
+      `friends/requests/${encodeURIComponent(requestId)}/accept`,
+      { method: "POST" },
+    );
+    const currentId = this.session?.user.id;
+    return this.cacheProfile(
+      profileFromUser(response.sender.id === currentId ? response.recipient : response.sender),
+    );
+  }
+
+  public async declineRequest(requestId: string): Promise<void> {
+    await this.request(`friends/requests/${encodeURIComponent(requestId)}/reject`, {
+      method: "POST",
+    });
+  }
+
+  public cancelRequest(requestId: string): Promise<void> {
+    void requestId;
+    return Promise.reject(
+      new Error("Cancelling outgoing friend requests is not supported by the server contract."),
+    );
+  }
+
+  public async removeFriend(userId: string): Promise<void> {
+    await this.request(`friends/${encodeURIComponent(userId)}`, { method: "DELETE" });
+  }
+
+  public async listConversations(): Promise<ConversationSummary[]> {
+    const response = await this.request<{ items: DirectConversationResponse[] }>(
+      "direct-conversations",
+    );
+    return response.items.map((item) => this.conversationFromResponse(item));
+  }
+
+  public async openOrCreate(userId: string): Promise<ConversationSummary> {
+    return this.conversationFromResponse(
+      await this.request<DirectConversationResponse>("direct-conversations", {
+        method: "POST",
+        body: { participant_id: userId },
+      }),
+    );
+  }
+
+  public async markRead(conversationId: string, messageId: string): Promise<void> {
+    await this.request(`direct-conversations/${encodeURIComponent(conversationId)}/read-state`, {
+      method: "PUT",
+      body: { last_read_message_id: messageId },
+    });
+  }
+
+  public async listServers(): Promise<CommunityServer[]> {
+    const response = await this.request<{ items: ServerResponse[] }>("servers");
+    return Promise.all(response.items.map((item) => this.serverFromResponse(item)));
+  }
+
+  public async createServer(name: string): Promise<CommunityServer> {
+    return this.serverFromResponse(
+      await this.request<ServerResponse>("servers", { method: "POST", body: { name } }),
+    );
+  }
+
+  public async joinInvitation(code: string): Promise<CommunityServer> {
+    const response = await this.request<{ server: ServerResponse }>(
+      `invites/${encodeURIComponent(code)}/join`,
+      { method: "POST" },
+    );
+    return this.serverFromResponse(response.server);
+  }
+
+  public async listMembers(serverId: string): Promise<UserProfile[]> {
+    const response = await this.request<{ items: ServerMemberResponse[] }>(
+      `servers/${encodeURIComponent(serverId)}/members`,
+    );
+    return response.items.map((item) => this.cacheProfile(profileFromUser(item.user)));
+  }
+
+  public async listChannels(serverId: string): Promise<Channel[]> {
+    const response = await this.request<{ items: ChannelResponse[] }>(
+      `servers/${encodeURIComponent(serverId)}/channels`,
+    );
+    return response.items
+      .filter((item) => item.type !== "category")
+      .map((item) => {
+        this.channelIds.add(item.id);
+        return channelFromResponse(item);
+      });
+  }
+
+  public async listMessages(scopeId: string, cursor?: string): Promise<MessagePage> {
+    const base = this.messageScopePath(scopeId);
+    const selectedCursor = cursor === "older" ? this.cursors.get(scopeId) : cursor;
+    const response = await this.request<{ items: MessageResponse[]; next_cursor: string | null }>(
+      `${base}?limit=50${selectedCursor ? `&cursor=${encodeURIComponent(selectedCursor)}` : ""}`,
+    );
+    if (response.next_cursor) this.cursors.set(scopeId, response.next_cursor);
+    const items = await Promise.all(response.items.map((item) => this.messageFromResponse(item)));
+    return { items, ...(response.next_cursor ? { nextCursor: response.next_cursor } : {}) };
+  }
+
+  public async sendMessage(input: SendMessageInput): Promise<ChatMessage> {
+    return this.messageFromResponse(
+      await this.request<MessageResponse>(this.messageScopePath(input.scopeId), {
+        method: "POST",
+        headers: { "Idempotency-Key": input.clientNonce },
+        body: {
+          content: input.content || null,
+          client_nonce: input.clientNonce,
+          reply_to_id: input.replyToId ?? null,
+          attachment_ids: input.attachmentIds ?? [],
+        },
+      }),
+    );
+  }
+
+  public async editMessage(messageId: string, content: string): Promise<ChatMessage> {
+    return this.messageFromResponse(
+      await this.request<MessageResponse>(`messages/${encodeURIComponent(messageId)}`, {
+        method: "PATCH",
+        body: { content },
+      }),
+    );
+  }
+
+  public async deleteMessage(messageId: string): Promise<ChatMessage> {
+    return this.messageFromResponse(
+      await this.request<MessageResponse>(`messages/${encodeURIComponent(messageId)}`, {
+        method: "DELETE",
+      }),
+    );
+  }
+
+  public async toggleReaction(messageId: string, emoji: string): Promise<ChatMessage> {
+    const current = this.messages.get(messageId);
+    const reacted = current?.reactions.some((item) => item.emoji === emoji && item.reactedByMe);
+    await this.request(
+      `messages/${encodeURIComponent(messageId)}/reactions${reacted ? `/${encodeURIComponent(emoji)}` : ""}`,
+      { method: reacted ? "DELETE" : "POST", ...(reacted ? {} : { body: { emoji } }) },
+    );
+    return this.messageFromResponse(
+      await this.request<MessageResponse>(`messages/${encodeURIComponent(messageId)}`),
+    );
+  }
+
+  public async upload(
+    request: UploadRequest,
+    onProgress: (progress: number) => void,
+    signal: AbortSignal,
+  ): Promise<Attachment> {
+    if (!request.targetId) throw new Error("Uploads require an active conversation or channel.");
+    if (!request.source) throw new Error("The selected file is no longer available.");
+    const blob = await this.readUploadSource(request);
+    if (blob.size !== request.size) throw new Error("The selected file changed before upload.");
+    const checksum = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    const checksumHex = [...new Uint8Array(checksum)]
+      .map((value) => value.toString(16).padStart(2, "0"))
+      .join("");
+    const target = this.realtimeTargetKind(request.targetId);
+    const prepared = await this.request<UploadPrepareResponse>("uploads/prepare", {
+      method: "POST",
+      body: {
+        filename: request.name,
+        content_type: request.contentType,
+        size: request.size,
+        checksum_sha256: checksumHex,
+        purpose: request.purpose === "voice-message" ? "voice_message" : "attachment",
+        ...(target === "channel"
+          ? { channel_id: request.targetId }
+          : { conversation_id: request.targetId }),
+      },
+    });
+    await this.uploadToStorage(prepared, blob, request.name, onProgress, signal);
+    const completed = await this.request<UploadResponse>(
+      `uploads/${encodeURIComponent(prepared.id)}/complete`,
+      { method: "POST", body: {} },
+    );
+    onProgress(1);
+    return attachmentFromUpload(completed);
+  }
+
+  public async download(attachmentId: string): Promise<Uint8Array> {
+    const response = await this.rawRequest(`uploads/${encodeURIComponent(attachmentId)}/content`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  public async getMediaToken(channelId: string): Promise<MediaToken> {
+    const response = await this.request<Schemas["MediaTokenResponse"]>("media/token", {
+      method: "POST",
+      body: {
+        resource_type: "voice_channel",
+        resource_id: channelId,
+        publish_sources: ["microphone", "camera", "screen_share", "screen_share_audio"],
+      },
+    });
+    return {
+      url: response.server_url,
+      token: response.participant_token,
+      room: response.room_name,
+      expiresAt: response.expires_at,
+    };
+  }
+
+  private async refresh(): Promise<Session> {
+    const response = await this.request<AuthResponse>("auth/refresh", {
+      method: "POST",
+      retryAuthentication: false,
+    });
+    return this.acceptAuthentication(response);
+  }
+
+  private async acceptAuthentication(response: AuthResponse): Promise<Session> {
+    this.accessToken = response.access_token;
+    const me = await this.request<UserProfileResponse>("users/me", { retryAuthentication: false });
+    const user = this.cacheProfile(profileFromUser(me));
+    this.session = {
+      user,
+      accessToken: response.access_token,
+      expiresAt: new Date(Date.now() + response.expires_in * 1000).toISOString(),
+    };
+    return this.session;
+  }
+
+  private clearAuthentication(): void {
+    this.accessToken = null;
+    this.session = null;
+    this.profileCache.clear();
+  }
+
+  private cacheProfile(profile: UserProfile): UserProfile {
+    this.profileCache.set(profile.id, profile);
+    return profile;
+  }
+
+  private friendRequest(response: FriendRequestResponse): FriendRequest {
+    return {
+      id: response.id,
+      direction: response.direction,
+      user: this.cacheProfile(
+        profileFromUser(response.direction === "incoming" ? response.sender : response.recipient),
+      ),
+      createdAt: response.created_at,
+    };
+  }
+
+  private conversationFromResponse(response: DirectConversationResponse): ConversationSummary {
+    this.conversationIds.add(response.id);
+    const currentId = this.session?.user.id;
+    const participant =
+      response.participants.find((item) => item.id !== currentId) ?? response.participants[0];
+    if (!participant) throw new Error("Conversation has no participant.");
+    return {
+      id: response.id,
+      participant: this.cacheProfile(profileFromUser(participant)),
+      lastMessage: "No messages yet",
+      lastMessageAt: response.last_activity_at,
+      unreadCount: 0,
+      muted: false,
+    };
+  }
+
+  private async serverFromResponse(response: ServerResponse): Promise<CommunityServer> {
+    const [channels, members] = await Promise.all([
+      this.listChannels(response.id),
+      this.listMembers(response.id),
+    ]);
+    return {
+      id: response.id,
+      name: response.name,
+      initials: initials(response.name),
+      accent: "mint",
+      channels,
+      members,
+    };
+  }
+
+  private messageScopePath(scopeId: string): string {
+    return this.channelIds.has(scopeId)
+      ? `channels/${encodeURIComponent(scopeId)}/messages`
+      : `direct-conversations/${encodeURIComponent(scopeId)}/messages`;
+  }
+
+  private async messageFromResponse(response: MessageResponse): Promise<ChatMessage> {
+    const scopeId = response.channel_id ?? response.direct_conversation_id;
+    if (!scopeId) throw new Error("Message response has no scope.");
+    const author = response.author_id
+      ? await this.getProfile(response.author_id)
+      : {
+          id: "system",
+          username: "system",
+          displayName: "OrbitChat",
+          initials: "OC",
+          bio: "",
+          status: "offline" as const,
+        };
+    return this.mapMessageResponse(response, author);
+  }
+
+  private mapMessageResponse(response: MessageResponse, author: UserProfile): ChatMessage {
+    const scopeId = response.channel_id ?? response.direct_conversation_id;
+    if (!scopeId) throw new Error("Message response has no scope.");
+    const grouped = new Map<string, { count: number; reactedByMe: boolean }>();
+    for (const reaction of response.reactions) {
+      const current = grouped.get(reaction.emoji) ?? { count: 0, reactedByMe: false };
+      grouped.set(reaction.emoji, {
+        count: current.count + 1,
+        reactedByMe: current.reactedByMe || reaction.user_id === this.session?.user.id,
+      });
+    }
+    const message: ChatMessage = {
+      id: response.id,
+      ...(response.client_nonce ? { clientNonce: response.client_nonce } : {}),
+      scopeId,
+      author,
+      content: response.content ?? "",
+      createdAt: response.created_at,
+      ...(response.edited_at ? { editedAt: response.edited_at } : {}),
+      ...(response.deleted_at ? { deletedAt: response.deleted_at } : {}),
+      ...(response.reply_to_id
+        ? {
+            replyTo: { id: response.reply_to_id, authorName: "Previous message", excerpt: "Reply" },
+          }
+        : {}),
+      reactions: [...grouped].map(([emoji, value]) => ({ emoji, ...value })),
+      attachments: response.attachments.map((item) => ({
+        id: item.upload_id,
+        filename: item.filename,
+        contentType: item.content_type,
+        size: item.size,
+        kind: item.voice
+          ? "voice"
+          : item.content_type.startsWith("image/")
+            ? "image"
+            : item.content_type.startsWith("audio/")
+              ? "audio"
+              : "file",
+        ...(item.voice ? { durationMs: item.voice.duration_ms } : {}),
+        ...(item.voice?.waveform ? { waveform: [...item.voice.waveform] } : {}),
+      })),
+      delivery: "confirmed",
+    };
+    this.messages.set(message.id, message);
+    return message;
+  }
+
+  private async readUploadSource(request: UploadRequest): Promise<Blob> {
+    if (request.source?.kind === "blob") return request.source.blob;
+    if (request.source?.kind !== "native-handle") throw new Error("Upload source is unavailable.");
+    const chunks: ArrayBuffer[] = [];
+    let offset = 0;
+    while (offset < request.size) {
+      const chunk = await this.options.platform.readFileChunk({
+        id: request.source.handleId,
+        offset,
+        length: Math.min(1024 * 1024, request.size - offset),
+      });
+      if (chunk.byteLength === 0) throw new Error("The selected file ended unexpectedly.");
+      chunks.push(new Uint8Array(chunk).buffer);
+      offset += chunk.byteLength;
+    }
+    return new Blob(chunks, { type: request.contentType });
+  }
+
+  private uploadToStorage(
+    prepared: UploadPrepareResponse,
+    blob: Blob,
+    filename: string,
+    onProgress: (progress: number) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      const form = new FormData();
+      Object.entries(prepared.upload_fields).forEach(([key, value]) => form.append(key, value));
+      form.append("file", blob, filename);
+      const abort = () => request.abort();
+      signal.addEventListener("abort", abort, { once: true });
+      request.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable) onProgress(Math.min(0.95, event.loaded / event.total));
+      });
+      request.addEventListener("load", () => {
+        signal.removeEventListener("abort", abort);
+        if (request.status >= 200 && request.status < 300) resolve();
+        else reject(new Error(`Object storage rejected the upload (${request.status}).`));
+      });
+      request.addEventListener("error", () => reject(new Error("Object storage is unavailable.")));
+      request.addEventListener("abort", () =>
+        reject(new DOMException("Upload cancelled", "AbortError")),
+      );
+      request.open(prepared.upload_method, prepared.upload_url);
+      request.send(form);
+    });
+  }
+
+  private async rawRequest(
+    path: string,
+    options: {
+      method?: string;
+      body?: unknown;
+      headers?: Record<string, string>;
+      retryAuthentication?: boolean;
+    } = {},
+  ): Promise<Response> {
+    const headers = new Headers(options.headers);
+    if (options.body !== undefined) headers.set("Content-Type", "application/json");
+    if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
+    const response = await this.fetchImplementation(new URL(path, this.baseUrl), {
+      method: options.method ?? "GET",
+      headers,
+      credentials: "include",
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    });
+    if (response.status === 401 && options.retryAuthentication !== false && this.accessToken) {
+      await this.refresh();
+      return this.rawRequest(path, { ...options, retryAuthentication: false });
+    }
+    if (!response.ok) {
+      let error: ErrorEnvelope | undefined;
+      try {
+        error = (await response.json()) as ErrorEnvelope;
+      } catch {
+        error = undefined;
+      }
+      throw new ApiClientError(
+        error?.error?.message ?? `OrbitChat API request failed (${response.status}).`,
+        response.status,
+        error?.error?.code ?? "request_failed",
+      );
+    }
+    return response;
+  }
+
+  private async request<T = unknown>(
+    path: string,
+    options: {
+      method?: string;
+      body?: unknown;
+      headers?: Record<string, string>;
+      retryAuthentication?: boolean;
+    } = {},
+  ): Promise<T> {
+    const response = await this.rawRequest(path, options);
+    if (response.status === 204) return undefined as T;
+    return (await response.json()) as T;
+  }
+}

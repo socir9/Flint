@@ -67,11 +67,11 @@ services:
       ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-orbitchat_dev}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orbitchat_dev}"
       ORBITCHAT_REDIS_URL: redis://redis:6379/0
       ORBITCHAT_MINIO_ENDPOINT: minio:9000
-      ORBITCHAT_MINIO_PUBLIC_ENDPOINT: localhost:${MINIO_HOST_PORT:-9000}
+      ORBITCHAT_MINIO_PUBLIC_ENDPOINT: 127.0.0.1:${MINIO_HOST_PORT:-9000}
       ORBITCHAT_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-orbitchat_dev}
       ORBITCHAT_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
       ORBITCHAT_LIVEKIT_URL: http://livekit:7880
-      ORBITCHAT_LIVEKIT_PUBLIC_URL: ws://localhost:${LIVEKIT_HOST_PORT:-7880}
+      ORBITCHAT_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:${LIVEKIT_HOST_PORT:-7880}
       ORBITCHAT_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
       ORBITCHAT_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
     depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}, minio-init: {condition: service_completed_successfully}, livekit: {condition: service_healthy}}

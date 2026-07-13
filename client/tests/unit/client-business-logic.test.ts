@@ -22,7 +22,7 @@ import {
   recordingReducer,
   type RecordingState,
 } from "../../src/renderer/features/voice-messages/recording-machine";
-import type { RealtimeEnvelopeContract } from "../../src/renderer/generated/contract";
+import type { RealtimeEnvelope } from "../../src/renderer/generated/realtime";
 import {
   canReconnect,
   reconnectDelay,
@@ -38,7 +38,7 @@ import {
   safeFilename,
 } from "../../src/renderer/utils/format";
 
-function envelope(sequence: number, id = `event-${sequence}`): RealtimeEnvelopeContract {
+function envelope(sequence: number, id = `event-${sequence}`): RealtimeEnvelope {
   return {
     version: 1,
     event_id: id,
@@ -62,7 +62,7 @@ describe("realtime sequence and reconnect logic", () => {
     // The oldest event id falls out of the bounded set, while sequence still prevents replay.
     expect(sequencer.process(envelope(5))).toEqual({ kind: "duplicate", sequence: 5 });
     expect(
-      sequencer.process({ ...envelope(8), version: 2 } as unknown as RealtimeEnvelopeContract),
+      sequencer.process({ ...envelope(8), version: 2 } as unknown as RealtimeEnvelope),
     ).toEqual({ kind: "unsupported-version", version: 2 });
     sequencer.reset(20);
     expect(sequencer.cursor).toBe(20);
