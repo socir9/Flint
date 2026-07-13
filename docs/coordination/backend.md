@@ -728,3 +728,49 @@ Milestone implementation commit: `7ca815cec48552237c8098fe336315a0b01d3853`.
 
 Milestone implementation commit: `c1356e3052b97806b9e131cac75ffe2c30194197`.
 Authorization coverage follow-up commit: `e45c238b130394fea24d5fc9c6ab4061ab1f2505`.
+
+## 2026-07-13 — Post-integration client contract reconciliation
+
+`integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` was merged into
+`agent/backend` by merge commit `9ba76190b85ca7067465caa6840ddffc0bf16b38` with Git's `ort`
+strategy and no conflicts. The merge added client work, the integration coordination ledger, and
+CR-001 through CR-009; it did not change `server/**` or backend-owned contracts. Stable OpenAPI
+0.7.0 and realtime version 1 remain authoritative, so naming aliases requested before those
+contracts existed were not silently added.
+
+### Backend response to client requests
+
+| Request | Status and canonical client mapping |
+| --- | --- |
+| CR-001 | **Substantially available.** Use register/login/refresh/logout/logout-all as contracted. Refresh is a rotating HttpOnly cookie; `AuthResponse` contains access-token and session data. Restore by refreshing and then calling `GET /users/me`; enumerate/revoke devices through `GET /auth/sessions` and `DELETE /auth/sessions/{session_id}`. There is no singular `/auth/session`, email account field, or `identifier` login: the MVP identity is `username`, and adding email requires a deliberate model/migration decision. |
+| CR-002 | **Substantially available with canonical names.** Use `/users/search`, `/friends/requests`, `accept`, `reject`, `/friends/{user_id}`, and `/blocks/{user_id}`. Current bounded friend/request collections are `{items}` rather than cursor pages. Presence is privacy-filtered realtime state rather than a public profile field. Cancelling a pending outgoing request is not currently contracted; the client should not fabricate it. |
+| CR-003 | **Available.** Use `/direct-conversations`, cursor message history, `Idempotency-Key`, `client_nonce`, `reply_to_id`, ordered `attachment_ids`, tombstones, and the canonical message response. Add a reaction with `POST /messages/{id}/reactions` and `{emoji}`; remove it with the documented DELETE path. Read state uses `PUT .../read-state`. |
+| CR-004 | **Substantially available.** Server/member/role/channel/override/invite lifecycle is contracted. Preview is `GET /invites/{code}`; role mutation is `/roles/{role_id}`. Permission integers and overrides are stable, while authorization remains server-side. A computed `/servers/{id}/permissions/me` view is not contracted; clients must hide uncertain controls conservatively and treat `403` as authoritative rather than locally claiming permission. |
+| CR-005 | **Available since M4.** Use `POST /uploads/prepare`, direct multipart POST using every returned field unchanged, `POST /uploads/{id}/complete`, status/delete, and the authenticated relative `/uploads/{id}/content` path. Ready message attachments include image dimensions and verified voice duration/codec/waveform metadata. There is no separate download-token or thumbnail endpoint; quarantine/scan and safe-download behavior are enforced by the existing flow. |
+| CR-006 | **Available since M5.** Send `resource_type`, application `resource_id`, and exact `publish_sources`; receive trusted `server_url`, short-lived `participant_token`, backend-generated room/identity, granted sources, and expiry. Production requires the configured public URL to use TLS. No refresh endpoint is needed: re-authorize by requesting a new scoped token. |
+| CR-007 | **Available with canonical protocol.** Connect to `/api/v1/realtime?after=N` with `Authorization: Bearer <access-token>`. Commands are `ack`, `heartbeat`, `presence.update`, `typing.start`, and `typing.stop`; no auth/resume/subscribe frame is used. Fanout is per authenticated user and authorized before enqueue. Sequence-zero control frames are ephemeral; durable events are positive and replayed in order. Close `4408` covers idle/slow consumers and `4409` requires REST resync. |
+| CR-008 | **Available for contracted domains, with explicit gaps.** Stable names are the 30 enums in `event-envelope.schema.json`, including `friend.requested`, `read_state.updated`, `channel.deleted`, and `member.left`. Message events include optimistic nonce and attachment reconciliation. There is no `upload.updated`, `permissions.updated`, or separately named `server.removed` event; clients must use upload REST state and refetch/resync after relevant membership/role/channel events rather than synthesize unsupported events. |
+| CR-009 | **Available with canonical names.** Send `presence.update`, `typing.start`, or `typing.stop`; receive `presence.changed`, `typing.started`, and `typing.stopped`. Typing targets exactly one channel or direct conversation, are authorization-checked and throttled, and expire automatically. Offline presence is derived from disconnect and cannot be client-forced. |
+
+The client branch's post-M3 checkpoint correctly mapped CR-001–004 and CR-007–009 but still marked
+CR-005/006 open. That statement is superseded by backend M4/M5 and should be updated after the
+integrator merges this backend head. The earlier integration note about an intermittent asyncpg
+teardown leak is also superseded: M4 made `connection.ready` a completed-initialization barrier and
+shielded database-session return during AnyIO cancellation.
+
+### Post-merge verification
+
+- `ruff format --check --no-cache .` — passed: 112 files already formatted.
+- `ruff check --no-cache .` — passed with 0 errors; `pyright` passed with 0 errors, warnings, or
+  informational findings.
+- `pytest -q -W error -p no:cacheprovider tests/contract` — passed: 5 passed, 0 failed.
+- Full immutable real-service suite with PostgreSQL, Redis, MinIO, and LiveKit:
+  `pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch --cov-report=term
+  --cov-fail-under=90` — passed: **137 passed, 0 failed** in 72.61 seconds; **94.08%** branch-aware
+  coverage (4,736 statements, 187 missed, 890 branches, 132 partial). No asyncpg connection warning
+  or teardown error occurred.
+- Merged `compose.yaml` parsed successfully with `docker compose -f compose.yaml config --quiet`
+  and explicit test-only required secrets. No service was reported working solely from this parse;
+  the real-service pytest run used the already verified isolated backend network.
+
+No migration, OpenAPI, or realtime schema change was needed for this reconciliation.
