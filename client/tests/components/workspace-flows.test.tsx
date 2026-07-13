@@ -139,7 +139,7 @@ describe("authenticated workspace components", () => {
     };
     const { container, user } = await renderAndLogin(services);
     await user.click(screen.getByRole("link", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "Change avatar" }));
+    await user.click(await screen.findByRole("button", { name: "Change avatar" }));
     expect(await screen.findByText("Avatar updated.")).toBeVisible();
     expect(container.querySelector(".account-card .profile-avatar img")).toHaveAttribute(
       "src",
@@ -157,8 +157,8 @@ describe("authenticated workspace components", () => {
     expect(await screen.findByText("Test Atelier")).toBeVisible();
 
     await user.click(screen.getByRole("link", { name: "Drift Lab" }));
-    await user.click(screen.getByRole("link", { name: /Hush Room/u }));
-    await user.click(screen.getByRole("button", { name: "Join room" }));
+    await user.click(await screen.findByRole("link", { name: /Hush Room/u }));
+    await user.click(await screen.findByRole("button", { name: "Join room" }));
     const mute = await screen.findByRole("button", { name: /^Mute$/u });
     expect(mute).toHaveAttribute("aria-pressed", "false");
     await user.click(screen.getByRole("button", { name: /^Camera on$/u }));

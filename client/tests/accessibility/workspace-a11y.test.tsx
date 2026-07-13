@@ -31,8 +31,8 @@ describe("workspace accessibility", () => {
     expect((await axe.run(container, wcag)).violations).toEqual([]);
 
     await user.click(screen.getByRole("link", { name: "Drift Lab" }));
-    await user.click(screen.getByRole("link", { name: /Hush Room/u }));
-    await user.click(screen.getByRole("button", { name: "Join room" }));
+    await user.click(await screen.findByRole("link", { name: /Hush Room/u }));
+    await user.click(await screen.findByRole("button", { name: "Join room" }));
     await screen.findByRole("button", { name: /^Mute$/u });
     expect((await axe.run(container, wcag)).violations).toEqual([]);
   });

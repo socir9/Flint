@@ -16,17 +16,26 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { Avatar } from "../components/Avatar";
 import { Dialog } from "../components/Dialog";
 import type { CommunityServer } from "../domain/models";
-import { FriendsView } from "../features/friends/FriendsView";
-import { ConversationView } from "../features/messages/ConversationView";
-import { SettingsView } from "../features/settings/SettingsView";
 import { useServices } from "../services/context";
 import { useWorkspace } from "../state/workspace";
+
+const FriendsView = lazy(() =>
+  import("../features/friends/FriendsView").then(({ FriendsView: view }) => ({ default: view })),
+);
+const ConversationView = lazy(() =>
+  import("../features/messages/ConversationView").then(({ ConversationView: view }) => ({
+    default: view,
+  })),
+);
+const SettingsView = lazy(() =>
+  import("../features/settings/SettingsView").then(({ SettingsView: view }) => ({ default: view })),
+);
 
 type ServerDialogMode = "choose" | "create" | "join" | null;
 
@@ -388,6 +397,15 @@ function ConnectionBanner() {
   );
 }
 
+function RouteFallback() {
+  return (
+    <main className="route-fallback" id="main-content">
+      <span className="loading-orbit" aria-hidden="true" />
+      <p role="status">Preparing this space…</p>
+    </main>
+  );
+}
+
 export function WorkspaceShell() {
   const [serverDialog, setServerDialog] = useState<ServerDialogMode>(null);
   const [sidebarPath, setSidebarPath] = useState<string | null>(null);
@@ -438,13 +456,15 @@ export function WorkspaceShell() {
       </aside>
       <div className="workspace-main">
         <ConnectionBanner />
-        <Routes>
-          <Route path="friends/:tab?" element={<FriendsView />} />
-          <Route path="dm/:scopeId" element={<ConversationView kind="dm" />} />
-          <Route path="server/:serverId/:scopeId" element={<ConversationView kind="server" />} />
-          <Route path="settings/:section?" element={<SettingsView />} />
-          <Route path="*" element={<Navigate replace to="friends" />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="friends/:tab?" element={<FriendsView />} />
+            <Route path="dm/:scopeId" element={<ConversationView kind="dm" />} />
+            <Route path="server/:serverId/:scopeId" element={<ConversationView kind="server" />} />
+            <Route path="settings/:section?" element={<SettingsView />} />
+            <Route path="*" element={<Navigate replace to="friends" />} />
+          </Routes>
+        </Suspense>
       </div>
       {serverDialog && <ServerDialog mode={serverDialog} onClose={() => setServerDialog(null)} />}
     </div>

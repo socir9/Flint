@@ -1,13 +1,16 @@
 import { Hash, Search, Users, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { Avatar } from "../../components/Avatar";
 import { useWorkspace } from "../../state/workspace";
-import { CallView } from "../calls/CallView";
 import { MemberPanel } from "../servers/MemberPanel";
 import { MessageComposer } from "./MessageComposer";
 import { MessageTimeline } from "./MessageTimeline";
+
+const CallView = lazy(() =>
+  import("../calls/CallView").then(({ CallView: view }) => ({ default: view })),
+);
 
 export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const { scopeId = "", serverId } = useParams();
@@ -50,7 +53,19 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
       )
     : [];
 
-  if (channel?.kind === "voice") return <CallView channel={channel} />;
+  if (channel?.kind === "voice")
+    return (
+      <Suspense
+        fallback={
+          <main className="route-fallback" id="main-content">
+            <span className="loading-orbit" aria-hidden="true" />
+            <p role="status">Preparing media controls…</p>
+          </main>
+        }
+      >
+        <CallView channel={channel} />
+      </Suspense>
+    );
 
   return (
     <main className="conversation-view" id="main-content">

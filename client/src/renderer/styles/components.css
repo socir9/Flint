@@ -658,6 +658,27 @@
   overflow: hidden;
   background: var(--bg-canvas);
 }
+.route-fallback {
+  min-height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+}
+.loading-orbit {
+  width: 2.25rem;
+  aspect-ratio: 1;
+  border: 0.18rem solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: loading-orbit 700ms linear infinite;
+}
+@keyframes loading-orbit {
+  to {
+    transform: rotate(1turn);
+  }
+}
 .connection-banner {
   position: absolute;
   z-index: 30;
