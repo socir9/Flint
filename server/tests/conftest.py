@@ -20,7 +20,11 @@ from orbitchat.db.session import Database
 def integration_settings() -> Settings:
     if os.environ.get("ORBITCHAT_RUN_INTEGRATION") != "1":
         pytest.skip("set ORBITCHAT_RUN_INTEGRATION=1 inside the backend test container")
-    return Settings(environment="test", auth_rate_limit_attempts=50)
+    return Settings(
+        environment="test",
+        auth_rate_limit_attempts=50,
+        realtime_publisher_enabled=False,
+    )
 
 
 @pytest.fixture
@@ -37,7 +41,11 @@ async def clean_integration_state(request: pytest.FixtureRequest) -> AsyncIterat
     if os.environ.get("ORBITCHAT_RUN_INTEGRATION") != "1":
         yield
         return
-    settings = Settings(environment="test", auth_rate_limit_attempts=50)
+    settings = Settings(
+        environment="test",
+        auth_rate_limit_attempts=50,
+        realtime_publisher_enabled=False,
+    )
     database = Database(settings)
     table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
     async with database.engine.begin() as connection:

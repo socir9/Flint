@@ -48,8 +48,8 @@ RedisDependency = Annotated[RedisAdapter, Depends(get_redis)]
 RequestIdDependency = Annotated[str, Depends(get_request_id)]
 
 
-async def get_auth_context(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+async def authenticate_access_token(
+    token: str,
     session: SessionDependency,
     settings: SettingsDependency,
 ) -> AuthContext:
@@ -59,10 +59,8 @@ async def get_auth_context(
         "Authentication is required",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    if credentials is None or credentials.scheme.casefold() != "bearer":
-        raise authentication_error
     try:
-        claims = decode_access_token(credentials.credentials, settings)
+        claims = decode_access_token(token, settings)
     except TokenError as exc:
         raise authentication_error from exc
     row = (
@@ -87,6 +85,21 @@ async def get_auth_context(
     ):
         raise authentication_error
     return AuthContext(user=user, session=device_session, claims=claims)
+
+
+async def get_auth_context(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> AuthContext:
+    if credentials is None or credentials.scheme.casefold() != "bearer":
+        raise ApiError(
+            401,
+            "authentication_required",
+            "Authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await authenticate_access_token(credentials.credentials, session, settings)
 
 
 AuthDependency = Annotated[AuthContext, Depends(get_auth_context)]

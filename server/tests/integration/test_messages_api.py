@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from orbitchat.config import Settings
+from orbitchat.db.models import Message, OutboxEvent
+from orbitchat.db.session import Database
+from tests.helpers import authorization, register
+
+pytestmark = pytest.mark.integration
+
+
+def _account(client: TestClient, username: str) -> tuple[str, str]:
+    token, _, _ = register(client, username)
+    user_id = client.get("/api/v1/users/me", headers=authorization(token)).json()["id"]
+    return token, user_id
+
+
+def _community_with_member(
+    client: TestClient, owner_token: str, member_token: str
+) -> tuple[str, str, str]:
+    owner_headers = authorization(owner_token)
+    server = client.post("/api/v1/servers", headers=owner_headers, json={"name": "Messages"}).json()
+    channel = client.post(
+        f"/api/v1/servers/{server['id']}/channels",
+        headers=owner_headers,
+        json={"type": "text", "name": "general"},
+    ).json()
+    invite = client.post(
+        f"/api/v1/servers/{server['id']}/invites", headers=owner_headers, json={}
+    ).json()
+    joined = client.post(
+        f"/api/v1/invites/{invite['code']}/join", headers=authorization(member_token)
+    ).json()
+    return str(server["id"]), str(channel["id"]), str(joined["member"]["id"])
+
+
+def _message(
+    client: TestClient,
+    channel_id: str,
+    token: str,
+    content: str,
+    key: str,
+    *,
+    reply_to_id: str | None = None,
+    client_nonce: str | None = None,
+):
+    payload: dict[str, str] = {"content": content}
+    if reply_to_id is not None:
+        payload["reply_to_id"] = reply_to_id
+    if client_nonce is not None:
+        payload["client_nonce"] = client_nonce
+    return client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers={**authorization(token), "Idempotency-Key": key},
+        json=payload,
+    )
+
+
+async def test_concurrent_idempotency_pagination_replies_and_outbox_order(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, owner_id = _account(api_client, "owner")
+    bob_token, _ = _account(api_client, "bob")
+    _, channel_id, _ = _community_with_member(api_client, owner_token, bob_token)
+
+    def duplicate_send() -> tuple[int, dict[str, object]]:
+        response = _message(
+            api_client,
+            channel_id,
+            owner_token,
+            "Concurrent hello",
+            "same-retry-key",
+            client_nonce="desktop-42",
+        )
+        return response.status_code, response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: duplicate_send(), range(2)))
+    assert sorted(status for status, _ in results) == [200, 201]
+    assert len({str(payload["id"]) for _, payload in results}) == 1
+    first_message_id = str(results[0][1]["id"])
+
+    mismatch = _message(
+        api_client,
+        channel_id,
+        owner_token,
+        "Different content",
+        "same-retry-key",
+        client_nonce="desktop-42",
+    )
+    assert mismatch.status_code == 409
+    assert mismatch.json()["error"]["code"] == "idempotency_conflict"
+
+    second = _message(api_client, channel_id, bob_token, "Second", "bob-second")
+    third = _message(
+        api_client,
+        channel_id,
+        owner_token,
+        "Reply",
+        "owner-reply",
+        reply_to_id=second.json()["id"],
+    )
+    assert second.status_code == 201
+    assert third.status_code == 201
+    first_page = api_client.get(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers=authorization(owner_token),
+        params={"limit": 2},
+    )
+    assert first_page.status_code == 200
+    assert len(first_page.json()["items"]) == 2
+    assert first_page.json()["next_cursor"]
+    second_page = api_client.get(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers=authorization(owner_token),
+        params={"limit": 2, "cursor": first_page.json()["next_cursor"]},
+    )
+    assert [item["id"] for item in second_page.json()["items"]] == [first_message_id]
+    assert second_page.json()["next_cursor"] is None
+    bad_cursor = api_client.get(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers=authorization(owner_token),
+        params={"cursor": "tampered"},
+    )
+    assert bad_cursor.status_code == 400
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            message_count = await session.scalar(
+                select(func.count(Message.id)).where(Message.idempotency_key == "same-retry-key")
+            )
+            assert message_count == 1
+            events = list(
+                (
+                    await session.scalars(
+                        select(OutboxEvent)
+                        .where(
+                            OutboxEvent.recipient_user_id == owner_id,
+                            OutboxEvent.event_type == "message.created",
+                        )
+                        .order_by(OutboxEvent.sequence)
+                    )
+                ).all()
+            )
+            assert len(events) == 3
+            assert [event.sequence for event in events] == sorted(
+                {event.sequence for event in events}
+            )
+    finally:
+        await database.close()
+
+
+def test_edit_delete_reactions_and_monotonic_read_state(api_client: TestClient) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    bob_token, _ = _account(api_client, "bob")
+    _, channel_id, _ = _community_with_member(api_client, owner_token, bob_token)
+    older = _message(api_client, channel_id, owner_token, "Older", "older").json()
+    newer = _message(api_client, channel_id, bob_token, "Newer", "newer").json()
+
+    assert (
+        api_client.patch(
+            f"/api/v1/messages/{older['id']}",
+            headers=authorization(bob_token),
+            json={"content": "Not mine"},
+        ).status_code
+        == 403
+    )
+    edited = api_client.patch(
+        f"/api/v1/messages/{older['id']}",
+        headers=authorization(owner_token),
+        json={"content": "  Edited safely  "},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["content"] == "Edited safely"
+    assert edited.json()["edited_at"] is not None
+
+    reaction = api_client.post(
+        f"/api/v1/messages/{older['id']}/reactions",
+        headers=authorization(bob_token),
+        json={"emoji": " 🚀 "},
+    )
+    assert reaction.status_code == 201
+    assert reaction.json()["emoji"] == "🚀"
+    duplicate = api_client.post(
+        f"/api/v1/messages/{older['id']}/reactions",
+        headers=authorization(bob_token),
+        json={"emoji": "🚀"},
+    )
+    assert duplicate.status_code == 201
+    fetched = api_client.get(f"/api/v1/messages/{older['id']}", headers=authorization(owner_token))
+    assert len(fetched.json()["reactions"]) == 1
+    assert (
+        api_client.delete(
+            f"/api/v1/messages/{older['id']}/reactions/%F0%9F%9A%80",
+            headers=authorization(bob_token),
+        ).status_code
+        == 204
+    )
+    assert (
+        api_client.delete(
+            f"/api/v1/messages/{older['id']}/reactions/%F0%9F%9A%80",
+            headers=authorization(bob_token),
+        ).status_code
+        == 404
+    )
+
+    latest_state = api_client.put(
+        f"/api/v1/channels/{channel_id}/read-state",
+        headers=authorization(owner_token),
+        json={"last_read_message_id": newer["id"]},
+    )
+    assert latest_state.status_code == 200
+    older_state = api_client.put(
+        f"/api/v1/channels/{channel_id}/read-state",
+        headers=authorization(owner_token),
+        json={"last_read_message_id": older["id"]},
+    )
+    assert older_state.status_code == 200
+    assert older_state.json()["last_read_message_id"] == newer["id"]
+
+    # Owners have every permission and may moderate another member's message.
+    assert (
+        api_client.delete(
+            f"/api/v1/messages/{newer['id']}", headers=authorization(owner_token)
+        ).status_code
+        == 204
+    )
+    tombstone = api_client.get(
+        f"/api/v1/messages/{newer['id']}", headers=authorization(bob_token)
+    ).json()
+    assert tombstone["content"] is None
+    assert tombstone["deleted_at"] is not None
+    assert (
+        api_client.delete(
+            f"/api/v1/messages/{newer['id']}", headers=authorization(owner_token)
+        ).status_code
+        == 204
+    )
+    assert (
+        api_client.patch(
+            f"/api/v1/messages/{newer['id']}",
+            headers=authorization(bob_token),
+            json={"content": "Cannot revive"},
+        ).status_code
+        == 409
+    )
+
+
+def test_reply_scope_input_and_horizontal_authorization(api_client: TestClient) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    bob_token, _ = _account(api_client, "bob")
+    outsider_token, _ = _account(api_client, "outsider")
+    server_id, first_channel_id, _ = _community_with_member(api_client, owner_token, bob_token)
+    second_channel = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=authorization(owner_token),
+        json={"type": "text", "name": "other"},
+    ).json()
+    other = _message(
+        api_client, second_channel["id"], owner_token, "Other scope", "other-scope"
+    ).json()
+    cross_reply = _message(
+        api_client,
+        first_channel_id,
+        owner_token,
+        "Bad reply",
+        "bad-reply",
+        reply_to_id=other["id"],
+    )
+    assert cross_reply.status_code == 422
+    assert cross_reply.json()["error"]["code"] == "invalid_reply_target"
+    assert _message(api_client, first_channel_id, owner_token, "Missing key", "").status_code == 422
+    assert (
+        api_client.post(
+            f"/api/v1/channels/{first_channel_id}/messages",
+            headers=authorization(owner_token),
+            json={"content": "No idempotency header"},
+        ).status_code
+        == 422
+    )
+    assert (
+        _message(api_client, first_channel_id, owner_token, "   ", "blank-content").status_code
+        == 422
+    )
+    assert (
+        api_client.get(
+            f"/api/v1/messages/{other['id']}", headers=authorization(outsider_token)
+        ).status_code
+        == 404
+    )
+    assert api_client.get(f"/api/v1/channels/{first_channel_id}/messages").status_code == 401
+
+
+def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -> None:
+    alice_token, alice_id = _account(api_client, "alice")
+    bob_token, bob_id = _account(api_client, "bob")
+    outsider_token, _ = _account(api_client, "outsider")
+    alice_headers = authorization(alice_token)
+    bob_headers = authorization(bob_token)
+    friend_request = api_client.post(
+        "/api/v1/friends/requests",
+        headers=alice_headers,
+        json={"recipient_id": bob_id},
+    ).json()
+    assert (
+        api_client.post(
+            f"/api/v1/friends/requests/{friend_request['id']}/accept", headers=bob_headers
+        ).status_code
+        == 200
+    )
+    conversation = api_client.post(
+        "/api/v1/direct-conversations",
+        headers=alice_headers,
+        json={"participant_id": bob_id},
+    ).json()
+    conversation_id = conversation["id"]
+    first = api_client.post(
+        f"/api/v1/direct-conversations/{conversation_id}/messages",
+        headers={**alice_headers, "Idempotency-Key": "dm-one"},
+        json={"content": "Private hello", "client_nonce": "alice-1"},
+    )
+    assert first.status_code == 201, first.text
+    assert (
+        api_client.get(
+            f"/api/v1/direct-conversations/{conversation_id}/messages",
+            headers=bob_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        api_client.get(
+            f"/api/v1/messages/{first.json()['id']}", headers=authorization(outsider_token)
+        ).status_code
+        == 404
+    )
+    read = api_client.put(
+        f"/api/v1/direct-conversations/{conversation_id}/read-state",
+        headers=bob_headers,
+        json={"last_read_message_id": first.json()["id"]},
+    )
+    assert read.status_code == 200
+    assert read.json()["direct_conversation_id"] == conversation_id
+
+    assert api_client.post(f"/api/v1/blocks/{alice_id}", headers=bob_headers).status_code == 204
+    blocked = api_client.post(
+        f"/api/v1/direct-conversations/{conversation_id}/messages",
+        headers={**alice_headers, "Idempotency-Key": "blocked-send"},
+        json={"content": "Should fail"},
+    )
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "relationship_blocked"
+    assert (
+        api_client.post(
+            f"/api/v1/messages/{first.json()['id']}/reactions",
+            headers=alice_headers,
+            json={"emoji": "👋"},
+        ).status_code
+        == 403
+    )
+    # Existing history remains available to both original participants.
+    assert (
+        api_client.get(
+            f"/api/v1/direct-conversations/{conversation_id}/messages", headers=alice_headers
+        ).status_code
+        == 200
+    )
