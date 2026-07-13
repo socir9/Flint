@@ -19,6 +19,7 @@ from orbitchat.uploads.scanner import (
 )
 from orbitchat.uploads.validation import (
     UploadValidationError,
+    _image_dimensions,
     _jpeg_dimensions,
     _ogg_opus_metadata,
     _read_ebml_size,
@@ -102,6 +103,7 @@ def _webm_element(identifier: bytes, payload: bytes) -> bytes:
 
 def test_filename_claim_and_content_validation() -> None:
     assert sanitize_filename("../../CON?.png") == "_.._CON_.png"
+    assert sanitize_filename("CON.txt") == "_CON.txt"
     assert sanitize_filename("\x00  ") == "upload.bin"
     assert validate_claim("photo.PNG", "IMAGE/PNG; charset=binary", UploadPurpose.ATTACHMENT) == (
         "photo.PNG",
@@ -152,6 +154,16 @@ def test_jpeg_and_audio_parser_reject_malformed_metadata() -> None:
     ):
         with pytest.raises(UploadValidationError, match="JPEG"):
             _jpeg_dimensions(malformed)
+    for malformed in (
+        b"\xff\xd8" + b"\xff" * 4,
+        b"\xff\xd8\xff\xd8\xff\xe0\x00\x01",
+        b"\xff\xd8\xff\xe0\x00\x02",
+        b"\xff\xd8\x00\xff\xff\xe0\x00",
+    ):
+        with pytest.raises(UploadValidationError, match="JPEG"):
+            _jpeg_dimensions(malformed)
+    with pytest.raises(UploadValidationError, match="dimensions could not be read"):
+        _image_dimensions(b"unsupported", "image/webp")
 
     empty_wav = _wav(0)
     with pytest.raises(UploadValidationError, match="duration is invalid"):
@@ -198,6 +210,10 @@ def test_ogg_and_webm_parser_boundaries() -> None:
         _ogg_opus_metadata(bytes(opus[:60]))
     with pytest.raises(ValueError, match="duration is unavailable"):
         _ogg_opus_metadata(_ogg_opus() + b"tail")
+    sentinel_then_audio = _ogg_page(b"OpusHead\x01\x01\x00\x00", granule=0, sequence=0)
+    sentinel_then_audio += _ogg_page(b"x", granule=(1 << 64) - 1, sequence=1)
+    sentinel_then_audio += _ogg_page(b"x", granule=48_000, sequence=2)
+    assert _ogg_opus_metadata(sentinel_then_audio) == (1000, "opus")
 
     with pytest.raises(ValueError, match="size is invalid"):
         _read_ebml_size(b"\x00", 0)

@@ -349,7 +349,10 @@ class UploadService:
 
     async def _owned_for_update(self, owner_id: UUID, upload_id: UUID) -> StorageObject:
         upload = await self.session.scalar(
-            select(StorageObject).where(StorageObject.id == upload_id).with_for_update()
+            select(StorageObject)
+            .where(StorageObject.id == upload_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if upload is None or upload.owner_id != owner_id:
             raise ApiError(404, "upload_not_found", "Upload not found")

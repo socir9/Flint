@@ -847,3 +847,31 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   impossible dispatch arcs removed), combined branch-aware coverage increased
   **94.83% -> 95.55%**, and partial branch locations decreased **115 -> 98**. Realtime, presence,
   typing, and publisher modules now have complete statement and branch coverage.
+
+### Group 3 — upload concurrency, attachment rollback, and object failure handling
+
+- Added real PostgreSQL/MinIO assertions for idempotent completion and deletion, rejected-state
+  conflicts, private unattached objects, attachment reuse, in-use deletion, unavailable and
+  corrupt attachment metadata, voice metadata consistency, and transaction rollback (no message
+  row survives either corrupt attachment failure).
+- Added deterministic completion races where the scanner boundary commits `READY` or `REJECTED`
+  from a second transaction. The first unchanged regression run failed because the request reused
+  a stale `QUARANTINED` identity-mapped object and overwrote `scan_result`. The minimal production
+  fix adds `populate_existing=True` to the locked ownership re-read. The same regression then
+  passed for both competing states and proved their state/result were preserved.
+- Added cleanup retry assertions: expiry is committed when physical deletion fails, `deleted_at`
+  remains null, the cleanup count is zero, and a later real-storage retry records deletion. Unit
+  fault tests distinguish missing-object, access-denied, transport, stat, get, short-stream, and
+  bounded-overflow behavior and assert state, commit counts, and response release.
+- Filename/parser tests now cover Windows device names, every defensive JPEG exit, unsupported
+  image metadata, and Ogg sentinel granules. No migration, API/realtime contract change, coverage
+  exclusion, or client change was required.
+- Exact focused commands: upload validation/service fault unit files — 11 passed; three new
+  PostgreSQL/MinIO integration cases — 3 passed; complete `tests/integration/test_uploads_api.py`
+  — 9 passed; combined upload/message target run — 30 passed. Targeted upload API/service,
+  validation, message attachment, and message schema coverage has no missing statement or branch.
+- Aggregate progress run: **160 passed, 0 failed, 0 skipped** in 91.71 seconds;
+  statement coverage increased **97.04% -> 97.76%** (34 previously missing statements executed;
+  106 remain), branch coverage increased **87.61% -> 90.54%** (26 outcomes executed), combined
+  branch-aware coverage increased **95.55% -> 96.62%**, partial branch locations decreased
+  **98 -> 74**, and 53 files are now completely covered.

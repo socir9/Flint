@@ -7,7 +7,7 @@ import io
 import wave
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from orbitchat.app import create_app
 from orbitchat.config import Settings
-from orbitchat.db.models import StorageObject, UploadState
+from orbitchat.db.models import Message, StorageObject, UploadState
 from orbitchat.db.session import Database
 from orbitchat.resources import ApplicationResources
 from orbitchat.uploads.cleanup import _run as run_upload_cleanup
@@ -361,6 +361,46 @@ class _UnavailableDownloadStorage:
     async def get(self, object_key: str) -> Any:
         del object_key
         raise OSError("storage unavailable")
+
+
+class _ConcurrentTransitionScanner:
+    def __init__(self, settings: Settings, final_state: UploadState) -> None:
+        self.settings = settings
+        self.final_state = final_state
+
+    async def ping(self) -> None:
+        return None
+
+    async def scan(self, data: bytes) -> ScanResult:
+        database = Database(self.settings)
+        try:
+            async with database.sessions() as session:
+                upload = await session.scalar(
+                    select(StorageObject).where(
+                        StorageObject.expected_checksum_sha256 == hashlib.sha256(data).hexdigest(),
+                        StorageObject.state == UploadState.QUARANTINED,
+                    )
+                )
+                assert upload is not None
+                upload.state = self.final_state
+                upload.scan_result = f"concurrent_{self.final_state.value}"
+                if self.final_state is UploadState.READY:
+                    upload.completed_at = datetime.now(UTC)
+                await session.commit()
+        finally:
+            await database.close()
+        return ScanResult(ScanStatus.CLEAN, "scanner_result_must_not_overwrite_transition")
+
+
+class _FailingDeleteStorage:
+    def __init__(self, delegate: Any) -> None:
+        self.delegate = delegate
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.delegate, name)
+
+    async def delete(self, _object_key: str) -> None:
+        raise OSError("deterministic object deletion failure")
 
 
 def test_verified_voice_message_and_attachment_scope_rules(api_client: TestClient) -> None:
@@ -870,3 +910,281 @@ async def test_scanner_failure_retry_malware_rejection_and_attachment_ownership(
         )
         assert exclusive.status_code == 422
         assert exclusive.json()["error"]["code"] == "voice_attachment_exclusive"
+
+
+async def test_upload_state_idempotency_delete_and_attachment_consistency(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    member_token, _ = _account(api_client, "member")
+    _, channel_id = _community(api_client, owner_token, member_token)
+    owner_headers = authorization(owner_token)
+    member_headers = authorization(member_token)
+
+    missing = api_client.get(f"/api/v1/uploads/{uuid4()}", headers=owner_headers)
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "upload_not_found"
+
+    ready_data = b"ready attachment"
+    ready = _prepare(
+        api_client,
+        owner_token,
+        channel_id,
+        ready_data,
+        filename="ready.txt",
+        content_type="text/plain",
+    ).json()
+    private_pending = api_client.get(f"/api/v1/uploads/{ready['id']}", headers=member_headers)
+    assert private_pending.status_code == 404
+    assert private_pending.json()["error"]["code"] == "upload_not_found"
+    assert _upload(ready, ready_data, "ready.txt", "text/plain") in {200, 204}
+    completed = api_client.post(
+        f"/api/v1/uploads/{ready['id']}/complete", headers=owner_headers, json={}
+    )
+    repeated = api_client.post(
+        f"/api/v1/uploads/{ready['id']}/complete", headers=owner_headers, json={}
+    )
+    assert completed.status_code == repeated.status_code == 200
+    assert repeated.json()["id"] == completed.json()["id"]
+    assert repeated.json()["state"] == "ready"
+
+    attached = api_client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers={**owner_headers, "Idempotency-Key": "first-attachment"},
+        json={"content": "Attached", "attachment_ids": [ready["id"]]},
+    )
+    assert attached.status_code == 201
+    reused = api_client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers={**owner_headers, "Idempotency-Key": "reused-attachment"},
+        json={"content": "Reused", "attachment_ids": [ready["id"]]},
+    )
+    assert reused.status_code == 409
+    assert reused.json()["error"]["code"] == "attachment_in_use"
+    in_use_delete = api_client.delete(f"/api/v1/uploads/{ready['id']}", headers=owner_headers)
+    assert in_use_delete.status_code == 409
+    assert in_use_delete.json()["error"]["code"] == "upload_in_use"
+
+    missing_attachment = api_client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers={**owner_headers, "Idempotency-Key": "missing-attachment"},
+        json={"content": "Missing", "attachment_ids": [str(uuid4())]},
+    )
+    assert missing_attachment.status_code == 422
+    assert missing_attachment.json()["error"]["code"] == "attachment_unavailable"
+
+    rejected_data = b"reject then conflict"
+    rejected = _prepare(
+        api_client,
+        owner_token,
+        channel_id,
+        rejected_data,
+        filename="rejected.txt",
+        content_type="text/plain",
+        checksum="0" * 64,
+    ).json()
+    assert _upload(rejected, rejected_data, "rejected.txt", "text/plain") in {200, 204}
+    first_rejection = api_client.post(
+        f"/api/v1/uploads/{rejected['id']}/complete", headers=owner_headers, json={}
+    )
+    repeated_rejection = api_client.post(
+        f"/api/v1/uploads/{rejected['id']}/complete", headers=owner_headers, json={}
+    )
+    assert first_rejection.status_code == 422
+    assert first_rejection.json()["error"]["code"] == "checksum_mismatch"
+    assert repeated_rejection.status_code == 409
+    assert repeated_rejection.json()["error"]["code"] == "upload_not_completable"
+
+    deleted_data = b"delete me"
+    deletable = _prepare(
+        api_client,
+        owner_token,
+        channel_id,
+        deleted_data,
+        filename="delete.txt",
+        content_type="text/plain",
+    ).json()
+    assert _upload(deletable, deleted_data, "delete.txt", "text/plain") in {200, 204}
+    first_delete = api_client.delete(f"/api/v1/uploads/{deletable['id']}", headers=owner_headers)
+    second_delete = api_client.delete(f"/api/v1/uploads/{deletable['id']}", headers=owner_headers)
+    assert first_delete.status_code == second_delete.status_code == 204
+
+    corrupt_data = b"missing verified metadata"
+    corrupt = _prepare(
+        api_client,
+        owner_token,
+        channel_id,
+        corrupt_data,
+        filename="corrupt.txt",
+        content_type="text/plain",
+    ).json()
+    assert _upload(corrupt, corrupt_data, "corrupt.txt", "text/plain") in {200, 204}
+    assert (
+        api_client.post(
+            f"/api/v1/uploads/{corrupt['id']}/complete", headers=owner_headers, json={}
+        ).status_code
+        == 200
+    )
+
+    voice_data = _wav(100)
+    corrupt_voice = _prepare(
+        api_client,
+        owner_token,
+        channel_id,
+        voice_data,
+        filename="corrupt.wav",
+        content_type="audio/wav",
+        purpose="voice_message",
+    ).json()
+    assert _upload(corrupt_voice, voice_data, "corrupt.wav", "audio/wav") in {200, 204}
+    assert (
+        api_client.post(
+            f"/api/v1/uploads/{corrupt_voice['id']}/complete",
+            headers=owner_headers,
+            json={},
+        ).status_code
+        == 200
+    )
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            deleted_row = await session.get(StorageObject, UUID(deletable["id"]))
+            corrupt_row = await session.get(StorageObject, UUID(corrupt["id"]))
+            corrupt_voice_row = await session.get(StorageObject, UUID(corrupt_voice["id"]))
+            assert deleted_row is not None
+            assert deleted_row.state is UploadState.DELETED
+            assert deleted_row.deleted_at is not None
+            assert corrupt_row is not None and corrupt_voice_row is not None
+            corrupt_row.detected_content_type = None
+            corrupt_voice_row.audio_codec = None
+            await session.commit()
+
+        corrupt_message = api_client.post(
+            f"/api/v1/channels/{channel_id}/messages",
+            headers={**owner_headers, "Idempotency-Key": "corrupt-metadata"},
+            json={"content": "Corrupt", "attachment_ids": [corrupt["id"]]},
+        )
+        assert corrupt_message.status_code == 422
+        assert corrupt_message.json()["error"]["code"] == "attachment_unavailable"
+        corrupt_voice_message = api_client.post(
+            f"/api/v1/channels/{channel_id}/messages",
+            headers={**owner_headers, "Idempotency-Key": "corrupt-voice"},
+            json={"attachment_ids": [corrupt_voice["id"]]},
+        )
+        assert corrupt_voice_message.status_code == 422
+        assert corrupt_voice_message.json()["error"]["code"] == "attachment_unavailable"
+
+        async with database.sessions() as session:
+            rolled_back = list(
+                (
+                    await session.scalars(
+                        select(Message).where(
+                            Message.idempotency_key.in_(["corrupt-metadata", "corrupt-voice"])
+                        )
+                    )
+                ).all()
+            )
+            assert rolled_back == []
+    finally:
+        await database.close()
+
+
+async def test_concurrent_completion_state_is_refreshed_after_scanner(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    member_token, _ = _account(api_client, "member")
+    _, channel_id = _community(api_client, owner_token, member_token)
+    owner_headers = authorization(owner_token)
+    resources = api_client.app.state.resources
+    original_scanner = resources.scanner
+
+    try:
+        for final_state, expected_status in (
+            (UploadState.READY, 200),
+            (UploadState.REJECTED, 409),
+        ):
+            data = f"concurrent {final_state.value}".encode()
+            prepared = _prepare(
+                api_client,
+                owner_token,
+                channel_id,
+                data,
+                filename=f"{final_state.value}.txt",
+                content_type="text/plain",
+            ).json()
+            assert _upload(prepared, data, prepared["filename"], "text/plain") in {200, 204}
+            resources.scanner = _ConcurrentTransitionScanner(integration_settings, final_state)
+
+            response = api_client.post(
+                f"/api/v1/uploads/{prepared['id']}/complete", headers=owner_headers, json={}
+            )
+            assert response.status_code == expected_status, response.text
+            if final_state is UploadState.READY:
+                assert response.json()["state"] == "ready"
+            else:
+                assert response.json()["error"]["code"] == "upload_not_completable"
+
+            database = Database(integration_settings)
+            try:
+                async with database.sessions() as session:
+                    stored = await session.get(StorageObject, UUID(prepared["id"]))
+                    assert stored is not None
+                    assert stored.state is final_state
+                    assert stored.scan_result == f"concurrent_{final_state.value}"
+            finally:
+                await database.close()
+    finally:
+        resources.scanner = original_scanner
+
+
+async def test_cleanup_records_expiry_but_retries_failed_physical_delete(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    member_token, _ = _account(api_client, "member")
+    _, channel_id = _community(api_client, owner_token, member_token)
+    prepared = _prepare(
+        api_client,
+        owner_token,
+        channel_id,
+        b"cleanup retry",
+        filename="cleanup.txt",
+        content_type="text/plain",
+    ).json()
+    resources = api_client.app.state.resources
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            upload = await session.get(StorageObject, UUID(prepared["id"]))
+            assert upload is not None
+            upload.created_at = datetime.now(UTC) - timedelta(seconds=2)
+            upload.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await session.commit()
+
+        async with database.sessions() as session:
+            failing = UploadService(
+                session,
+                _FailingDeleteStorage(resources.storage),
+                resources.scanner,
+                integration_settings,
+            )
+            assert await failing.cleanup_abandoned(limit=10) == 0
+        async with database.sessions() as session:
+            retained = await session.get(StorageObject, UUID(prepared["id"]))
+            assert retained is not None
+            assert retained.state is UploadState.EXPIRED
+            assert retained.deleted_at is None
+
+        async with database.sessions() as session:
+            retrying = UploadService(
+                session, resources.storage, resources.scanner, integration_settings
+            )
+            assert await retrying.cleanup_abandoned(limit=10) == 1
+        async with database.sessions() as session:
+            removed = await session.get(StorageObject, UUID(prepared["id"]))
+            assert removed is not None
+            assert removed.deleted_at is not None
+    finally:
+        await database.close()
