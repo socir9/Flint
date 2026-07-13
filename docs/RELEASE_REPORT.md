@@ -32,6 +32,8 @@ mocks throw instead of silently falling back.
 Migrations `0001 initial`, `0002 upload inspection`, and `0003 LiveKit authorization` applied from
 empty PostgreSQL. `alembic upgrade head` was rerun twice successfully. API restart reached healthy
 in 6.45 s and retained data before the post-restart E2E created new isolated accounts.
+The final root `docker compose up --build --wait` also passed from fresh pinned service images on
+loopback port 18001; `/health/ready` returned `ready`, then all disposable resources were removed.
 
 ## Exact test results
 
