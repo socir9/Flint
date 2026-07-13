@@ -143,4 +143,4 @@ Record backend changes affecting client contracts, migration dependencies, readi
 - Client impact at M0 is limited to using `/api/v1/health/*`, reading the `X-Request-ID` response
   header, and parsing errors as `{error:{code,message,request_id,details?}}`.
 
-Milestone implementation commit: pending.
+Milestone implementation commit: `57fa3de6679a147576499c014035b6d722b2e06f`.
