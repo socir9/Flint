@@ -5,9 +5,27 @@ Backend responses belong in `docs/coordination/backend.md`. The client uses dete
 ## Client implementation checkpoint — 2026-07-13
 
 - M1–M4 user flows now run against typed deterministic adapters, including latency, failures, permission denial, duplicate realtime delivery, reconnect, upload retry, and media/source fakes.
-- No response or contract-ready implementation is recorded in `docs/coordination/backend.md`; CR-001 through CR-009 therefore remain open.
+- At this checkpoint no response or contract-ready implementation was recorded in `docs/coordination/backend.md`; the post-merge checkpoint below supersedes that historical status.
 - The real HTTP upload/auth/domain adapters are intentionally not fabricated. The production LiveKit adapter builds and its state/track boundary is unit-tested, but real room join remains blocked by CR-006.
 - Renderer CSP/connect allowlists require the backend API, WebSocket, upload, and LiveKit origins to be declared at build/deployment time. Contract responses that introduce arbitrary third-party origins must specify their trust and expiry model.
+
+## Integration merge checkpoint — 2026-07-13
+
+`integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` was merged into `agent/client` by merge commit `e029364b7f9d149a223c4746148a7ecff210aaf5` without conflicts. OpenAPI `0.4.0`, the version-1 realtime schemas, and backend M1–M3 coordination now provide these responses:
+
+| Request | Current status after merge                                                                                                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CR-001  | Substantially available. Register/login/refresh/logout/logout-all, session list/revocation, and current-user routes exist. Refresh uses the documented HttpOnly rotating cookie; the client must map the actual session-list/current-user restoration flow.                                |
+| CR-002  | Substantially available. Profiles/search, friends, requests, and blocks exist with contract naming differences such as `reject`; presence is supplied through realtime rather than the profile schema requested here.                                                                      |
+| CR-003  | Available for text messages. Direct/channel history, optimistic idempotent send, replies, edit/delete, reactions, and read state are contracted. Attachments remain blocked by CR-005.                                                                                                     |
+| CR-004  | Substantially available. Servers, members, roles, channels, permission overrides, invites, preview, and join are contracted. The client must map authoritative permission integers rather than infer capabilities.                                                                         |
+| CR-005  | Open. Upload initialization/completion, attachment authorization, scanning states, and safe download tokens are not in OpenAPI `0.4.0`.                                                                                                                                                    |
+| CR-006  | Open. Scoped LiveKit token issuance is not in OpenAPI `0.4.0`.                                                                                                                                                                                                                             |
+| CR-007  | Available with protocol mapping. Connect at `/api/v1/realtime?after=N` with bearer authorization; use `ack`/`heartbeat`; sequence `0` is ephemeral; close `4408` and `4409` have documented handling. The requested auth/resume/subscribe frames are not used by the implemented protocol. |
+| CR-008  | Available for M1–M3 domains. Relationship, conversation, message, reaction, read-state, server/member/channel/role events are enumerated. Upload events await CR-005; call events are reserved but not claimed emitted until backend media work.                                           |
+| CR-009  | Available with canonical names `presence.update`, `presence.changed`, `typing.start`, `typing.stop`, `typing.started`, and `typing.stopped`, including server-advertised expiry/heartbeat behavior.                                                                                        |
+
+The client still defaults to deterministic adapters. “Available” above means a contract and backend implementation now exist; it is not a claim that a real client adapter or cross-service E2E has passed. `docs/coordination/integration.md` still marks the M3 synchronization checkpoint unstable because of an intermittent backend asyncpg connection-lifecycle teardown error, so real-adapter acceptance must include a clean integration rerun.
 
 ## CR-001 — authentication and session lifecycle
 

@@ -199,9 +199,34 @@ The distinct final automated assertion count is 88 passed / 0 failed: 82 Vitest 
 - Windows packaging passed; Windows GUI, notifications, dialogs, camera, microphone, screen capture, loopback/system audio, installer UI, Start-menu entry, and uninstaller were not executed. The package is unsigned.
 - X11 evidence is synthetic Xvfb only. Wayland and PipeWire were not mounted or executed. Linux system audio is intentionally unavailable and shares video only. Windows audio loopback is implemented but unverified and is never shown active unless an audio track is actually published.
 - LiveKit room state/track publication/disposal and browser device services passed deterministic driver/unit tests, and the production adapter built. No real LiveKit service or remote track, camera, microphone, or device disappearance scenario was executed.
-- CR-001 through CR-009 remain open; `docs/coordination/backend.md` has no readiness response. Real auth, friends, servers, messaging, uploads, realtime, invitations, and media-token workflows therefore remain integration blockers.
+- This statement was true at the M5 handoff commit. The later integration merge supplies backend M1–M3 contracts for CR-001–CR-004 and CR-007–CR-009; see the post-merge checkpoint below. CR-005 uploads and CR-006 media authorization remain open.
 - CI jobs are committed and required failures propagate, but GitHub Actions has not run. There is no Git remote, draft PR, or authorization/path to push; no PR was inspected or updated.
 - AppImage uses static toolset `1.0.3` and does not force-disable Chromium sandboxing. Runtime sandbox support still depends on target-kernel user namespaces.
 - No external skills were installed. Context7 MCP was used for current Electron/electron-builder/LiveKit/Playwright guidance, Docker Hub MCP verified the pinned Node base, and official electron-builder web documentation verified the static AppImage toolset. GitHub and Playwright MCP were not used; reproducible Playwright CLI suites supplied the test evidence.
 
-The client branch is ready for review as a deterministic desktop MVP and integration scaffold, but the full product definition of done is not met until the backend contracts/services, real LiveKit environment, remote CI, signing, and dedicated Windows/Linux real-device checks above are completed.
+The client branch is ready for review as a deterministic desktop MVP and integration scaffold, but the full product definition of done is not met until real adapters/cross-service acceptance, uploads, media authorization, a real LiveKit environment, remote CI, signing, and dedicated Windows/Linux real-device checks above are completed.
+
+## Post-handoff integration merge — 2026-07-13
+
+- Merged `integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` into `agent/client` in merge commit `e029364b7f9d149a223c4746148a7ecff210aaf5` using Git's `ort` strategy. There were no conflicts and no client-owned source file changed in the merge.
+- The merge added OpenAPI `0.4.0`, canonical version-1 realtime client/error/envelope schemas, and backend M1–M3 implementation/coordination. CR-001–CR-004 and CR-007–CR-009 are now substantially answered, subject to the endpoint/event mappings recorded in `client-contract-requests.md`; CR-005 uploads and CR-006 media tokens remain open.
+- The renderer still selects deterministic domain/realtime adapters by default. No real HTTP/WebSocket adapter or cross-service client E2E was added or claimed by this synchronization step.
+- Integration coordination marks its M3 checkpoint unstable because an intermittent asyncpg connection-lifecycle teardown error made targeted backend acceptance runs non-deterministically exit `1`, despite later full suites passing. Client real-adapter acceptance should wait for a stable integration checkpoint or explicitly reproduce and account for that defect.
+
+### Post-merge client verification
+
+All commands ran after the merge and exited `0`:
+
+| Command                                                        | Result                                                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `npm run format:check`                                         | PASS                                                                                           |
+| `npm run lint`                                                 | PASS, 0 warnings/errors                                                                        |
+| `npm run typecheck`                                            | PASS                                                                                           |
+| `npm run test:unit`                                            | PASS, 44 passed / 0 failed                                                                     |
+| `npm run test:component`                                       | PASS, 8 passed / 0 failed                                                                      |
+| `npm run test:a11y`                                            | PASS, 4 passed / 0 failed                                                                      |
+| `npm run test:security`                                        | PASS, 26 passed / 0 failed                                                                     |
+| `npm run test:coverage`                                        | PASS, 82 passed / 0 failed; statements 96.17%, branches 88.83%, functions 96.67%, lines 98.37% |
+| `npm run test:e2e:renderer` with required headless environment | PASS, 5 passed / 0 failed in 6.5 s                                                             |
+
+The merge and verification left the worktree clean before this documentation reconciliation. Hidden Electron/package tests were not repeated because the merge changed only backend, contracts, root Compose, and shared coordination files; their pre-merge client-code evidence remains applicable.
