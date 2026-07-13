@@ -1,0 +1,9 @@
+# Reviewed synthetic examples; fingerprints contain no secret values.
+169786ba400f23a634c83ad1133d965473aa9e4c:deploy/server.env.example:generic-api-key:16
+169786ba400f23a634c83ad1133d965473aa9e4c:client/src/renderer/generated/openapi.ts:generic-api-key:2077
+169786ba400f23a634c83ad1133d965473aa9e4c:client/src/renderer/generated/openapi.ts:generic-api-key:2382
+169786ba400f23a634c83ad1133d965473aa9e4c:client/src/renderer/generated/openapi.ts:generic-api-key:2501
+e0d086a57b322ea404f74eed2d7bd926fc9338e8:contracts/openapi.yaml:generic-api-key:70
+e0d086a57b322ea404f74eed2d7bd926fc9338e8:contracts/openapi.yaml:generic-api-key:159
+e0d086a57b322ea404f74eed2d7bd926fc9338e8:contracts/openapi.yaml:generic-api-key:227
+e0d086a57b322ea404f74eed2d7bd926fc9338e8:server/scripts/export_openapi.py:generic-api-key:35
