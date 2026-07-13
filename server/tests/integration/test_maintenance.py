@@ -166,5 +166,18 @@ async def test_retention_cleanup_preserves_pending_replay_and_active_media_state
             assert webhook_ids == {"EV_retention_active", "EV_retention_fresh"}
             pending = await session.scalar(select(OutboxEvent).where(OutboxEvent.sequence == 2))
             assert pending is not None and pending.published_at is None
+
+        async with database.sessions() as session:
+            second_result = await RetentionService(session, integration_settings).cleanup(limit=100)
+            assert second_result.outbox_events == 0
+            assert second_result.media_grants == 0
+            assert second_result.media_participants == 0
+            assert second_result.media_webhook_events == 0
+
+        async with database.sessions() as session:
+            assert await session.scalar(select(func.count()).select_from(OutboxEvent)) == 2
+            assert await session.scalar(select(func.count()).select_from(MediaRoomGrant)) == 1
+            assert await session.scalar(select(func.count()).select_from(MediaParticipant)) == 1
+            assert await session.scalar(select(func.count()).select_from(MediaWebhookEvent)) == 2
     finally:
         await database.close()

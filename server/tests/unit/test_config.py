@@ -11,6 +11,17 @@ def test_production_rejects_development_secrets() -> None:
         Settings(environment="production")
 
 
+def test_production_rejects_non_default_but_short_secrets() -> None:
+    with pytest.raises(ValidationError, match="at least 32 characters"):
+        Settings(
+            environment="production",
+            jwt_secret="short-jwt-secret",
+            privacy_hmac_secret="short-privacy-secret",
+            minio_secret_key="short-minio-secret",
+            livekit_api_secret="short-livekit-secret",
+        )
+
+
 def test_production_requires_secure_dependency_urls() -> None:
     with pytest.raises(ValidationError, match="object storage must use TLS"):
         Settings(

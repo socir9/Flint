@@ -3,7 +3,13 @@ from __future__ import annotations
 import json
 import logging
 
-from orbitchat.core.logging import JsonFormatter, RedactingFormatter, RedactionFilter
+from orbitchat.config import Settings
+from orbitchat.core.logging import (
+    JsonFormatter,
+    RedactingFormatter,
+    RedactionFilter,
+    configure_logging,
+)
 
 
 def test_log_filter_redacts_authentication_secrets() -> None:
@@ -66,3 +72,19 @@ def test_json_formatter_emits_safe_structured_http_fields() -> None:
     assert payload["http_route"] == "/api/v1/invites/{code}"
     assert payload["http_status"] == 404
     assert "invite-code" not in str(payload)
+
+
+def test_json_logging_configuration_installs_structured_redacting_handler() -> None:
+    root = logging.getLogger()
+    original_handlers = root.handlers[:]
+    original_level = root.level
+    try:
+        configure_logging(Settings(environment="test", log_format="json", log_level="warning"))
+        assert len(root.handlers) == 1
+        handler = root.handlers[0]
+        assert isinstance(handler.formatter, JsonFormatter)
+        assert any(isinstance(item, RedactionFilter) for item in handler.filters)
+        assert root.level == logging.WARNING
+    finally:
+        root.handlers[:] = original_handlers
+        root.setLevel(original_level)

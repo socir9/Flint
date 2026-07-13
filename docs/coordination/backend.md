@@ -943,3 +943,33 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   removed), combined branch-aware coverage increased **97.22% -> 99.25%**, partial branch
   locations decreased **60 -> 17**, and 63 files are now completely covered. All community
   modules now have complete statement and branch coverage.
+
+### Group 7 — foundation failure handling and retention no-op paths
+
+- Added deterministic adapter assertions that a false Redis ping and absent MinIO bucket fail
+  readiness, and that a subscription without a readiness signal ignores empty polls yet always
+  unsubscribes and closes. Degraded readiness now proves migration mismatch and Redis failure are
+  classified independently, return HTTP 503, expose only exception classes, and leave healthy
+  components ready.
+- Added safe generic-500/log-correlation assertions, malformed `Content-Length` handling that still
+  reads and bounds the actual body, explicit CORS preflight behavior without credential support,
+  JSON logging configuration, UUIDv7 entropy rollover and timestamp extraction, validly signed but
+  empty/non-string cursor rejection, short production-secret rejection, and the absent Alembic
+  version-table result.
+- Exercised the packaged retention `_run` path with a configured session and verified database
+  closure, then ran the real PostgreSQL cleanup a second time to prove all four zero-selection
+  branches commit no deletions and preserve pending/active/fresh state. No production change,
+  migration, contract change, coverage exclusion, or client change was needed.
+- A focused probe identified that `Dockerfile.test` installs the package non-editably; mounting
+  `src/` alone does not update installed production code. The test image was rebuilt from commit
+  `a9983cd` before coverage verification. All subsequent runs used that rebuilt locked image and
+  mounted only current tests/contracts/artifacts, preventing mixed image/source measurements.
+- Exact focused commands: foundation/config/ID/logging/pagination/maintenance unit and health files
+  — **31 passed**; real PostgreSQL maintenance file — **1 passed**; combined foundation target with
+  the complete foundation and maintenance integration files — **39 passed**. Targeted branch data
+  confirms all 25 prior statements and all 17 prior arcs executed with behavior assertions.
+- Aggregate progress run: **188 passed, 0 failed, 0 skipped** in 89.33 seconds; statement coverage
+  increased **99.47% -> 100.00%** (4,730/4,730; 0 missing), branch coverage increased
+  **98.08% -> 100.00%** (884/884; 0 missing), combined branch-aware coverage increased
+  **99.25% -> 100.00%**, partial branch locations decreased **17 -> 0**, and all 76 measured
+  production files reached complete statement and branch coverage.
