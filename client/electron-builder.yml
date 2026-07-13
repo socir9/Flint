@@ -1,0 +1,55 @@
+appId: com.orbitchat.desktop
+productName: OrbitChat
+copyright: Copyright © 2026 OrbitChat contributors
+asar: true
+npmRebuild: false
+publish: []
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+extraMetadata:
+  main: dist/electron/main/index.js
+artifactName: OrbitChat-${version}-${os}-${arch}.${ext}
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icons/icon.ico
+  verifyUpdateCodeSignature: true
+  signtoolOptions:
+    publisherName: OrbitChat
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: OrbitChat
+  uninstallDisplayName: OrbitChat
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  icon: build/icons
+  category: Network;Chat
+  synopsis: Accessible community chat desktop client
+  description: OrbitChat is an original desktop client for direct and community conversation.
+  desktop:
+    entry:
+      Name: OrbitChat
+      Comment: Calm community chat
+      Categories: Network;Chat;
+      StartupWMClass: OrbitChat
+      Terminal: false
+  executableName: orbitchat
+deb:
+  priority: optional
+  compression: xz
+protocols:
+  - name: OrbitChat links
+    schemes: [orbitchat]

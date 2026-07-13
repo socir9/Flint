@@ -1,3 +1,102 @@
 # Client contract requests
 
-Client agent records requested API/event changes here before relying on them. Backend agent responds in `backend.md`.
+Backend responses belong in `docs/coordination/backend.md`. The client uses deterministic mocks until these requests are represented in owned contract files; mock behavior is not a claim of backend support.
+
+## CR-001 — authentication and session lifecycle
+
+- **Use case:** register, log in, restore/refresh an Electron session, log out one session or all sessions, and handle revocation without exposing persistent refresh material to the renderer.
+- **Requested endpoints:** `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all`, `GET /api/v1/auth/session`.
+- **Expected request:** registration `{email, username, display_name, password}`; login `{identifier, password}`; refresh/logout through a secure HttpOnly cookie or an opaque Electron session handle (preferred), never a plaintext renderer refresh token; mutating retries accept `Idempotency-Key`.
+- **Expected response:** `{user, access_token, token_type:"Bearer", expires_in, session:{id, expires_at}}`; refresh rotates the session and access token; logout returns `204`; session returns `{authenticated, user?}`.
+- **Error behavior:** stable codes `invalid_credentials`, `identifier_taken`, `validation_failed`, `session_expired`, `session_revoked`, `rate_limited`; login errors do not disclose account existence; include `request_id` and retry metadata where applicable.
+- **Urgency:** Critical.
+- **Client milestone blocked:** M1 real adapter and persistent-session E2E.
+- **Backwards compatibility:** add endpoints/schemas; retain the existing `AuthResponse` fields while adding user/session fields.
+
+## CR-002 — profiles, search, friends, requests, and blocks
+
+- **Use case:** show/edit profiles, search users, send/accept/decline/cancel friend requests, list incoming/outgoing requests, remove friends, block/unblock users, and render presence safely.
+- **Requested endpoints:** `GET/PATCH /api/v1/users/me`, `GET /api/v1/users/{id}`, `GET /api/v1/users?query=&cursor=`, `GET /api/v1/friends`, `GET /api/v1/friend-requests?direction=`, `POST /api/v1/friend-requests`, `POST /api/v1/friend-requests/{id}/accept`, `POST /api/v1/friend-requests/{id}/decline`, `DELETE /api/v1/friend-requests/{id}`, `DELETE /api/v1/friends/{user_id}`, `GET/POST/DELETE /api/v1/blocks`.
+- **Expected request:** cursor/limit list parameters; profile patch fields are independently optional; relationship mutations carry target/request IDs and `Idempotency-Key`.
+- **Expected response:** cursor pages `{items,next_cursor}`; canonical `UserProfile` includes `id,username,display_name,avatar_url?,bio?,status,presence,last_seen_at?`; relationship objects include stable ID/state/timestamps and embedded safe profile summary.
+- **Error behavior:** `not_found`, `already_friends`, `request_exists`, `self_target`, `blocked`, `forbidden`, `rate_limited`, `validation_failed`; idempotent repeated accept/cancel behavior must be documented.
+- **Urgency:** Critical.
+- **Client milestone blocked:** M1 real relationships adapter.
+- **Backwards compatibility:** additive endpoint/schema request; presence fields should remain optional for privacy-policy evolution.
+
+## CR-003 — direct conversations and messages
+
+- **Use case:** list/open DMs, cursor-load history, send optimistically without duplication, reply, edit/delete, react, and mark/read unread state.
+- **Requested endpoints:** `GET/POST /api/v1/conversations`, `GET /api/v1/conversations/{id}`, `GET/POST /api/v1/conversations/{id}/messages`, `PATCH/DELETE /api/v1/messages/{id}`, `PUT/DELETE /api/v1/messages/{id}/reactions/{emoji}`, `POST /api/v1/conversations/{id}/read`.
+- **Expected request:** cursor/before/limit history; send `{content,reply_to_id?,attachment_ids?,client_nonce}` plus matching `Idempotency-Key`; edit `{content}`; read `{last_read_message_id}`.
+- **Expected response:** `{items,next_cursor}` and canonical messages with `id,conversation_id|channel_id,author,content,created_at,edited_at?,deleted_at?,reply_to?,reactions,attachments,client_nonce?`; send reconciliation returns the client nonce.
+- **Error behavior:** `not_found`, `forbidden`, `content_too_large`, `invalid_reply`, `attachment_unavailable`, `conflict`, `rate_limited`; repeat nonce/idempotency calls return the original canonical message.
+- **Urgency:** Critical.
+- **Client milestone blocked:** M2 real messaging adapter and optimistic reconciliation E2E.
+- **Backwards compatibility:** client requires additive fields and stable IDs; deleted content should be tombstoned rather than silently removed from reply chains.
+
+## CR-004 — servers, invitations, channels, roles, permissions, and members
+
+- **Use case:** create/list servers, join by invitation, navigate text/voice channels, show members, and reflect authoritative permissions in controls.
+- **Requested endpoints:** `GET/POST /api/v1/servers`, `GET/PATCH/DELETE /api/v1/servers/{id}`, `GET/POST /api/v1/servers/{id}/channels`, `PATCH/DELETE /api/v1/channels/{id}`, `GET /api/v1/servers/{id}/members`, `GET/POST/PATCH/DELETE /api/v1/servers/{id}/roles`, `POST /api/v1/servers/{id}/invites`, `POST /api/v1/invites/{code}/join`, `GET /api/v1/invites/{code}/preview`, `GET /api/v1/servers/{id}/permissions/me`.
+- **Expected request:** server `{name,icon_upload_id?}`; channel `{name,type,parent_id?}`; invite `{expires_in?,max_uses?}`; cursor list parameters and idempotency headers on creates/joins.
+- **Expected response:** canonical server/channel/member/role objects, invitation preview without membership leakage, and explicit permission booleans or stable permission bitset/version used consistently by HTTP and realtime.
+- **Error behavior:** `invite_invalid`, `invite_expired`, `invite_exhausted`, `already_member`, `forbidden`, `name_conflict`, `capacity_reached`, `rate_limited`; no existence leak to unauthorized callers.
+- **Urgency:** Critical.
+- **Client milestone blocked:** M2 real server/channel adapter and permission UI.
+- **Backwards compatibility:** permission identifiers must be stable; additive permissions default to denied for older clients.
+
+## CR-005 — uploads and safe downloads
+
+- **Use case:** validate/upload attachments and voice messages with progress/cancel/retry, create thumbnails, and save downloads without automatic execution.
+- **Requested endpoints:** `POST /api/v1/uploads`, `POST /api/v1/uploads/{id}/complete` (if multipart/direct storage), `GET /api/v1/uploads/{id}`, `DELETE /api/v1/uploads/{id}`, `POST /api/v1/attachments/{id}/download-token`.
+- **Expected request:** initialization `{filename,size,content_type,purpose,sha256?}` and idempotency key; response may provide bounded multipart or presigned upload instructions; completion carries storage checksums/parts.
+- **Expected response:** upload state `{id,status,accepted_content_type,size,expires_at,parts?}`; completed attachment includes sanitized filename, download authorization, thumbnail/waveform/duration metadata where available.
+- **Error behavior:** `file_too_large`, `content_type_denied`, `quota_exceeded`, `scan_pending`, `malware_detected`, `upload_expired`, `checksum_mismatch`; quarantined objects cannot be downloaded or attached.
+- **Urgency:** High.
+- **Client milestone blocked:** M3 real upload/download adapter.
+- **Backwards compatibility:** upload purpose and processing fields should be extensible enums; clients must tolerate additive processing states.
+
+## CR-006 — media authorization
+
+- **Use case:** authorize a user for a voice/video channel and obtain a short-lived, scoped LiveKit token without any server secret reaching the client.
+- **Requested endpoints:** `POST /api/v1/media/token`, optionally `POST /api/v1/media/token/refresh`.
+- **Expected request:** `{channel_id,participant_metadata?,capabilities:{microphone,camera,screen_share}}`; authorization derives identity/role server-side.
+- **Expected response:** `{url,token,room,participant_identity,expires_at,grants}` with short lifetime and grants no broader than the requested channel.
+- **Error behavior:** `forbidden`, `channel_not_voice`, `room_unavailable`, `rate_limited`, `media_temporarily_unavailable`; never return LiveKit API key/secret.
+- **Urgency:** High.
+- **Client milestone blocked:** M4 real LiveKit join/reconnect E2E.
+- **Backwards compatibility:** grants/capabilities are additive; unknown grants are ignored by older clients.
+
+## CR-007 — realtime connection, acknowledgement, replay, and resync
+
+- **Use case:** authenticate, track a monotonic sequence, suppress duplicate events, recover missed events, and show bounded reconnect state without duplicating optimistic messages.
+- **Requested endpoint/events:** `GET /api/v1/realtime` WebSocket plus client frames `auth`, `ack`, `resume`, `subscribe`, `unsubscribe`, `ping`; server frames/events `ready`, `pong`, `resync_required`, `error`, and domain events in CR-008/009.
+- **Expected request:** short-lived access token through an explicitly documented secure handshake mechanism; `resume {last_sequence}`; `ack {sequence}`; subscription targets authorized server/conversation IDs. Do not require tokens in logged query strings if a subprotocol or first-frame exchange is supported.
+- **Expected response:** version-1 envelopes `{version,event_id,type,sequence,occurred_at,data}`; `ready` communicates heartbeat interval, retry guidance, accepted cursor and stream ID; replay is ordered and bounded.
+- **Error behavior:** close/error codes for `unauthorized`, `token_expired`, `forbidden_subscription`, `cursor_too_old`, `unsupported_version`, `rate_limited`; `cursor_too_old` supplies a snapshot/resync route.
+- **Urgency:** Critical.
+- **Client milestone blocked:** M2 real realtime adapter and reconnect E2E.
+- **Backwards compatibility:** version 1 remains accepted; additive event data only; breaking changes require a new envelope version/event type.
+
+## CR-008 — realtime domain event schemas
+
+- **Use case:** update messages, reactions, relationships, servers/channels/members, permissions, uploads, and unread state without polling.
+- **Requested events:** `message.created|updated|deleted`, `reaction.added|removed`, `conversation.updated`, `read.updated`, `friend_request.created|updated`, `friend.updated|removed`, `server.updated|removed`, `channel.created|updated|removed`, `member.joined|updated|removed`, `permissions.updated`, `upload.updated`.
+- **Expected request:** subscriptions follow CR-007; optimistic sends retain `client_nonce` in `message.created`.
+- **Expected response:** each event has a schema with stable resource ID, parent scope ID, canonical changed resource or explicit patch semantics, actor ID where safe, and revision/version for conflict handling.
+- **Error behavior:** malformed/unknown versions are rejected or trigger resync; authorization removal emits a final scope-removal event or closes that subscription without leaking subsequent data.
+- **Urgency:** Critical.
+- **Client milestone blocked:** M1–M3 real-time integration.
+- **Backwards compatibility:** new event types/data fields are additive; existing semantic meaning and identifiers never change in place.
+
+## CR-009 — ephemeral presence and typing events
+
+- **Use case:** show privacy-aware presence and throttled typing indicators without durable timeline pollution.
+- **Requested events:** client `presence.set`, `typing.start`, `typing.stop`; server `presence.updated`, `typing.updated` with expiry semantics.
+- **Expected request:** `{scope_id}` for typing and `{status}` for presence; server throttles/authorizes and does not require a frame for every keystroke.
+- **Expected response:** `{scope_id,user_id,is_typing,expires_at}` and `{user_id,status,last_seen_at?}`; presence visibility follows relationship/server privacy rules.
+- **Error behavior:** invalid scopes are ignored or return stable `forbidden`; rate limiting does not terminate the whole realtime stream.
+- **Urgency:** Medium.
+- **Client milestone blocked:** M2 polish and presence integration.
+- **Backwards compatibility:** statuses are extensible; unknown values display as offline/unknown rather than causing validation failure.

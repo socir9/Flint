@@ -1,0 +1,82 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { hasRemoteDebuggingArgument, rendererDevelopmentUrl } from "../../src/main/environment";
+import {
+  isAllowedExternalUrl,
+  isTrustedRendererUrl,
+  shouldAllowDevTools,
+} from "../../src/main/security";
+
+describe("Electron security baseline", () => {
+  it("configures a sandboxed, isolated renderer without Node access", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/main/index.ts"), "utf8");
+    expect(source).toContain("contextIsolation: true");
+    expect(source).toContain("nodeIntegration: false");
+    expect(source).toContain("sandbox: true");
+    expect(source).toContain("webSecurity: true");
+    expect(source).toContain("allowRunningInsecureContent: false");
+  });
+
+  it("keeps the preload surface narrow", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/preload/index.ts"), "utf8");
+    expect(source).toContain('exposeInMainWorld("orbitChat", api)');
+    expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/u);
+    expect(source).not.toContain("sendSync");
+    expect(source).not.toContain('exposeInMainWorld("ipcRenderer"');
+  });
+
+  it("ships a restrictive renderer CSP", () => {
+    const html = readFileSync(path.join(process.cwd(), "src/renderer/index.html"), "utf8");
+    expect(html).toContain("default-src 'self'");
+    expect(html).toContain("object-src 'none'");
+    expect(html).toContain("frame-src 'none'");
+    expect(html).not.toContain("'unsafe-eval'");
+    expect(html).not.toContain("'unsafe-inline'");
+  });
+
+  it.each([
+    ["https://orbitchat.example/help", true],
+    ["https://orbitchat.example.attacker.test", false],
+    ["http://orbitchat.example/help", false],
+    ["javascript:alert(1)", false],
+    ["not a url", false],
+  ])("validates external URL %s", (url, expected) => {
+    expect(isAllowedExternalUrl(url)).toBe(expected);
+  });
+
+  it("requires exact packaged entries but allows paths on a trusted dev origin", () => {
+    const entries = new Set(["file:///opt/orbitchat/index.html", "http://127.0.0.1:5173/"]);
+    expect(isTrustedRendererUrl("file:///opt/orbitchat/index.html", entries)).toBe(true);
+    expect(isTrustedRendererUrl("file:///opt/orbitchat/index.html#/welcome", entries)).toBe(true);
+    expect(isTrustedRendererUrl("file:///opt/orbitchat/index.html?unsafe=1", entries)).toBe(false);
+    expect(isTrustedRendererUrl("file:///opt/orbitchat/evil.html", entries)).toBe(false);
+    expect(isTrustedRendererUrl("http://127.0.0.1:5173/settings", entries)).toBe(true);
+    expect(isTrustedRendererUrl("http://127.0.0.1:5174/", entries)).toBe(false);
+    expect(isTrustedRendererUrl("broken", entries)).toBe(false);
+  });
+
+  it("allows devtools only in unpackaged non-test development", () => {
+    expect(shouldAllowDevTools(false, false)).toBe(true);
+    expect(shouldAllowDevTools(true, false)).toBe(false);
+    expect(shouldAllowDevTools(false, true)).toBe(false);
+    expect(shouldAllowDevTools(true, true)).toBe(false);
+  });
+
+  it("rejects production remote-debugging flags", () => {
+    expect(hasRemoteDebuggingArgument(["electron", "--remote-debugging-port=9222"])).toBe(true);
+    expect(hasRemoteDebuggingArgument(["electron", "--remote-debugging-pipe"])).toBe(true);
+    expect(hasRemoteDebuggingArgument(["electron", "--inspect=9229"])).toBe(false);
+  });
+
+  it("accepts only loopback HTTP renderer development URLs", () => {
+    expect(rendererDevelopmentUrl({ ORBITCHAT_RENDERER_URL: "http://127.0.0.1:5173" })).toBe(
+      "http://127.0.0.1:5173/",
+    );
+    expect(() =>
+      rendererDevelopmentUrl({ ORBITCHAT_RENDERER_URL: "https://example.com" }),
+    ).toThrow();
+    expect(rendererDevelopmentUrl({})).toBeUndefined();
+  });
+});
