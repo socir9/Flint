@@ -1,10 +1,435 @@
 openapi: 3.1.0
-info: {title: OrbitChat API, version: 0.1.0}
-servers: [{url: /api/v1}]
+info:
+  title: OrbitChat API
+  version: 0.2.0
+  description: Versioned REST contract for the OrbitChat desktop MVP.
+servers:
+  - url: /api/v1
+    description: Same-origin API
+tags:
+  - {name: authentication, description: Accounts and rotating device sessions}
+  - {name: users, description: User accounts and profiles}
+  - {name: health, description: Container liveness and dependency readiness}
 paths:
-  /health/live: {get: {responses: {'200': {description: Liveness}}}}
-  /health/ready: {get: {responses: {'200': {description: Readiness}}}}
+  /auth/register:
+    post:
+      tags: [authentication]
+      operationId: authRegister
+      summary: Register an account and device session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+            example: {username: ada.lovelace, display_name: Ada, password: correct-horse-battery-staple, device_name: Ada's laptop}
+      responses:
+        '201': {$ref: '#/components/responses/AuthSuccess'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/login:
+    post:
+      tags: [authentication]
+      operationId: authLogin
+      summary: Create a device session
+      description: Unknown users and incorrect passwords return the same error code and message.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+            example: {username: ada.lovelace, password: correct-horse-battery-staple, device_name: Ada's laptop}
+      responses:
+        '200': {$ref: '#/components/responses/AuthSuccess'}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/refresh:
+    post:
+      tags: [authentication]
+      operationId: authRefresh
+      summary: Rotate a refresh token and issue an access token
+      description: The single-use opaque refresh token is read and replaced through an HttpOnly SameSite=Strict cookie. It is never present in a JSON schema.
+      security: [{refreshCookie: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AuthSuccess'}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/logout:
+    post:
+      tags: [authentication]
+      operationId: authLogout
+      summary: Revoke the current device session
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: Current session revoked and refresh cookie cleared.}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+  /auth/logout-all:
+    post:
+      tags: [authentication]
+      operationId: authLogoutAll
+      summary: Revoke every device session
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: All sessions revoked and refresh cookie cleared.}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+  /auth/sessions:
+    get:
+      tags: [authentication]
+      operationId: authListSessions
+      summary: List active device sessions
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Active, unexpired sessions for the authenticated user.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionsResponse'}
+              example:
+                items:
+                  - {id: 019f5b10-0d7e-7eeb-9fd4-7bbe32a8215b, device_name: Ada's laptop, created_at: '2026-07-13T10:00:00Z', last_used_at: '2026-07-13T10:05:00Z', expires_at: '2026-08-12T10:00:00Z', current: true}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+  /auth/sessions/{session_id}:
+    delete:
+      tags: [authentication]
+      operationId: authTerminateSession
+      summary: Terminate one owned device session
+      security: [{bearerAuth: []}]
+      parameters:
+        - {$ref: '#/components/parameters/SessionId'}
+      responses:
+        '204': {description: Session terminated.}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /auth/change-password:
+    post:
+      tags: [authentication]
+      operationId: authChangePassword
+      summary: Change the account password
+      description: Revokes every other device session. The current session remains active.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangePasswordRequest'}
+            example: {current_password: correct-horse-battery-staple, new_password: another-long-password-value}
+      responses:
+        '204': {description: Password changed and other sessions revoked.}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /users/me:
+    get:
+      tags: [users]
+      operationId: usersGetMe
+      summary: Get the authenticated profile
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Authenticated user and private profile fields.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserProfile'}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+    patch:
+      tags: [users]
+      operationId: usersUpdateMe
+      summary: Update profile fields
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateMeRequest'}
+            example: {display_name: Ada, bio: Computing pioneer, accent_color: '#A1B2C3', presence_preference: friends, status_text: Analytical Engine}
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserProfile'}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /users/search:
+    get:
+      tags: [users]
+      operationId: usersSearch
+      summary: Search active, mutually visible users by username prefix
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 32}, example: ada}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Username-ordered page; blocked relationships are excluded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserSearchResponse'}
+        '400': {$ref: '#/components/responses/InvalidCursor'}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /users/{user_id}:
+    get:
+      tags: [users]
+      operationId: usersGet
+      summary: Get a mutually visible public user profile
+      security: [{bearerAuth: []}]
+      parameters:
+        - {$ref: '#/components/parameters/UserId'}
+      responses:
+        '200':
+          description: Public user fields.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '401': {$ref: '#/components/responses/AuthenticationFailed'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /health/live:
+    get:
+      tags: [health]
+      operationId: healthLive
+      summary: Check process liveness
+      responses:
+        '200':
+          description: API process is live without dependency calls.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+              example: {status: live, components: null}
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: healthReady
+      summary: Check dependency and migration readiness
+      responses:
+        '200':
+          description: PostgreSQL, migration revision, Redis, and storage are ready.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+        '503':
+          description: A dependency is unavailable or a migration is required.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived OrbitChat access JWT. Current account and session state are rechecked server-side.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: orbitchat_refresh
+      description: HttpOnly SameSite=Strict opaque single-use token; production uses the __Host-orbitchat_refresh cookie name.
+  parameters:
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque signed cursor from the preceding page.
+      schema: {type: string, maxLength: 512}
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 50, default: 25}
+  responses:
+    AuthSuccess:
+      description: Access token issued; rotating refresh token is set only as an HttpOnly cookie.
+      headers:
+        Set-Cookie:
+          schema: {type: string}
+          description: HttpOnly; SameSite=Strict; Secure in production.
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AuthResponse'}
+    AuthenticationFailed:
+      description: Credentials, access token, session, or refresh token are invalid.
+      headers:
+        WWW-Authenticate:
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          example: {error: {code: invalid_credentials, message: Invalid username or password, request_id: 019f5b10-0d35-7afa-b178-73723843566a}}
+    ValidationFailed:
+      description: Request validation or password policy failed.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Conflict:
+      description: Resource conflicts with existing state.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    NotFound:
+      description: Resource does not exist or is not visible to the caller.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    InvalidCursor:
+      description: Cursor signature or payload is invalid.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    RateLimited:
+      description: Too many attempts.
+      headers:
+        Retry-After:
+          schema: {type: integer, minimum: 0}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Unavailable:
+      description: Required authentication dependency is unavailable.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
   schemas:
-    Error: {type: object, required: [code, message], properties: {code: {type: string}, message: {type: string}, details: {type: object}}}
-    AuthResponse: {$ref: './examples/auth-response.yaml'}
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [username, display_name, password, device_name]
+      properties:
+        username: {type: string, pattern: '^[A-Za-z0-9_.]{3,32}$'}
+        display_name: {type: string, minLength: 1, maxLength: 64}
+        password: {type: string, format: password, minLength: 12, maxLength: 1024, writeOnly: true}
+        device_name: {type: string, minLength: 1, maxLength: 100}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, device_name]
+      properties:
+        username: {type: string, minLength: 1, maxLength: 64}
+        password: {type: string, format: password, minLength: 1, maxLength: 1024, writeOnly: true}
+        device_name: {type: string, minLength: 1, maxLength: 100}
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password, writeOnly: true}
+        new_password: {type: string, format: password, minLength: 12, maxLength: 1024, writeOnly: true}
+    AuthResponse:
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, expires_in, session]
+      properties:
+        access_token: {type: string, description: Short-lived JWT access token.}
+        token_type: {type: string, const: Bearer}
+        expires_in: {type: integer, minimum: 1}
+        session: {$ref: '#/components/schemas/Session'}
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, device_name, created_at, last_used_at, expires_at, current]
+      properties:
+        id: {type: string, format: uuid}
+        device_name: {type: string}
+        created_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        current: {type: boolean}
+    SessionsResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Session'}
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, username, display_name, avatar_storage_id, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        display_name: {type: string}
+        avatar_storage_id: {type: [string, 'null'], format: uuid}
+        created_at: {type: string, format: date-time}
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required: [id, username, display_name, avatar_storage_id, created_at, bio, banner_storage_id, accent_color, presence_preference, status_text]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        display_name: {type: string}
+        avatar_storage_id: {type: [string, 'null'], format: uuid}
+        created_at: {type: string, format: date-time}
+        bio: {type: [string, 'null'], maxLength: 500}
+        banner_storage_id: {type: [string, 'null'], format: uuid}
+        accent_color: {type: [string, 'null'], pattern: '^#[0-9A-Fa-f]{6}$'}
+        presence_preference: {type: string, enum: [everyone, friends, hidden]}
+        status_text: {type: [string, 'null'], maxLength: 128}
+    UpdateMeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name: {type: [string, 'null'], minLength: 1, maxLength: 64}
+        bio: {type: [string, 'null'], maxLength: 500}
+        accent_color: {type: [string, 'null'], pattern: '^#[0-9A-Fa-f]{6}$'}
+        presence_preference: {type: [string, 'null'], enum: [everyone, friends, hidden, null]}
+        status_text: {type: [string, 'null'], maxLength: 128}
+    UserSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/User'}
+        next_cursor: {type: [string, 'null']}
+    ComponentHealth:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [ready, unavailable, migration_required]}
+        detail: {type: [string, 'null']}
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [live, ready, degraded]}
+        components:
+          type: [object, 'null']
+          additionalProperties: {$ref: '#/components/schemas/ComponentHealth'}
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code: {type: string, description: Stable machine-readable error identifier.}
+        message: {type: string, description: Safe human-readable summary.}
+        request_id: {type: string, description: Correlation identifier returned in X-Request-ID.}
+        details: {type: [object, array, 'null'], description: Optional safe structured context.}
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/ErrorBody'}

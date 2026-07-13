@@ -1,20 +1,61 @@
-import logging
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from orbitchat.config import Settings
-
-settings = Settings()
-logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s", level=logging.INFO)
-logging.getLogger(__name__).info("api_starting", extra={"environment": settings.environment})
-app = FastAPI(title=settings.app_name, version="0.0.1", openapi_url="/api/v1/openapi.json")
-
-
-@app.get("/health/live", tags=["health"])
-async def live() -> dict[str, str]:
-    return {"status": "live"}
+from orbitchat.api.auth import router as auth_router
+from orbitchat.api.health import router as health_router
+from orbitchat.api.users import router as users_router
+from orbitchat.config import Settings, get_settings
+from orbitchat.core.errors import install_error_handlers
+from orbitchat.core.logging import configure_logging
+from orbitchat.core.middleware import RequestContextMiddleware
+from orbitchat.resources import ApplicationResources
 
 
-@app.get("/health/ready", tags=["health"])
-async def ready() -> dict[str, str]:
-    return {"status": "ready"}
+def create_app(settings: Settings | None = None) -> FastAPI:
+    resolved = settings or get_settings()
+    configure_logging(resolved)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
+        resources = ApplicationResources.create(resolved)
+        application.state.resources = resources
+        try:
+            yield
+        finally:
+            await resources.close()
+
+    application = FastAPI(
+        title=resolved.app_name,
+        version="0.1.0",
+        openapi_url="/api/v1/openapi.json",
+        docs_url="/api/docs" if resolved.environment != "production" else None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+    application.state.settings = resolved
+    application.add_middleware(RequestContextMiddleware)
+    application.add_middleware(TrustedHostMiddleware, allowed_hosts=resolved.allowed_hosts)
+    if resolved.allowed_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved.allowed_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        )
+    install_error_handlers(application)
+    application.include_router(health_router, prefix="/api/v1")
+    application.include_router(auth_router, prefix="/api/v1")
+    application.include_router(users_router, prefix="/api/v1")
+    # Compatibility aliases keep the bootstrap-owned Compose health check functional.
+    application.include_router(health_router, include_in_schema=False)
+    return application
+
+
+app = create_app()

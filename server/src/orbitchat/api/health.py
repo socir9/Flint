@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable
+from typing import Literal, cast
+
+from fastapi import APIRouter, Request, Response, status
+from pydantic import BaseModel, Field
+
+from orbitchat.config import Settings
+from orbitchat.resources import ApplicationResources
+
+EXPECTED_MIGRATION_REVISION = "20260713_0001"
+
+
+class ComponentHealth(BaseModel):
+    status: Literal["ready", "unavailable", "migration_required"]
+    detail: str | None = None
+
+
+class HealthResponse(BaseModel):
+    status: Literal["live", "ready", "degraded"]
+    components: dict[str, ComponentHealth] | None = Field(default=None)
+
+
+router = APIRouter(prefix="/health", tags=["health"])
+
+
+def _resources(request: Request) -> ApplicationResources:
+    return cast(ApplicationResources, request.app.state.resources)
+
+
+def _settings(request: Request) -> Settings:
+    return cast(Settings, request.app.state.settings)
+
+
+@router.get("/live", response_model=HealthResponse, operation_id="healthLive")
+async def live() -> HealthResponse:
+    return HealthResponse(status="live")
+
+
+async def _check_database(resources: ApplicationResources) -> ComponentHealth:
+    await resources.database.ping()
+    revision = await resources.database.migration_revision()
+    if revision != EXPECTED_MIGRATION_REVISION:
+        return ComponentHealth(
+            status="migration_required",
+            detail=f"expected {EXPECTED_MIGRATION_REVISION}, found {revision or 'none'}",
+        )
+    return ComponentHealth(status="ready")
+
+
+async def _check_redis(resources: ApplicationResources) -> ComponentHealth:
+    await resources.redis.ping()
+    return ComponentHealth(status="ready")
+
+
+async def _check_storage(resources: ApplicationResources) -> ComponentHealth:
+    await resources.storage.ping()
+    return ComponentHealth(status="ready")
+
+
+async def _bounded_check(
+    name: str, check: Awaitable[ComponentHealth], timeout_seconds: float
+) -> tuple[str, ComponentHealth]:
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            result = await check
+        return name, result
+    except (TimeoutError, OSError, ConnectionError, RuntimeError) as exc:
+        return name, ComponentHealth(status="unavailable", detail=type(exc).__name__)
+
+
+@router.get(
+    "/ready",
+    response_model=HealthResponse,
+    responses={503: {"model": HealthResponse, "description": "A dependency is unavailable"}},
+    operation_id="healthReady",
+)
+async def ready(request: Request, response: Response) -> HealthResponse:
+    resources = _resources(request)
+    timeout_seconds = _settings(request).dependency_timeout_seconds
+    checks = await asyncio.gather(
+        _bounded_check("database", _check_database(resources), timeout_seconds),
+        _bounded_check("redis", _check_redis(resources), timeout_seconds),
+        _bounded_check("storage", _check_storage(resources), timeout_seconds),
+    )
+    components = dict(checks)
+    overall: Literal["ready", "degraded"] = (
+        "ready" if all(item.status == "ready" for item in components.values()) else "degraded"
+    )
+    if overall == "degraded":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return HealthResponse(status=overall, components=components)

@@ -1,3 +1,214 @@
 # Backend coordination
 
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
+
+## 2026-07-13 — Initial backend assessment
+
+### Understanding
+
+- Work is confined to `agent/backend` in `I:\OrbitChat-backend`; `main`, `integration`, and
+  `agent/client` are not implementation targets.
+- The backend will be a Python 3.12 FastAPI modular monolith with thin HTTP/WebSocket adapters,
+  application services, async SQLAlchemy/PostgreSQL persistence, Redis ephemeral/fanout state,
+  S3-compatible MinIO storage, and LiveKit-only media authorization.
+- `/api/v1` REST and `/api/v1/realtime` are versioned contracts. Durable state changes that emit
+  realtime events will use a transactional outbox; clients reconcile idempotent message sends by
+  `idempotency_key` and `client_nonce`.
+- Authorization is always evaluated server-side for resource membership, blocks, permissions,
+  attachment access, and media-room grants.
+- Docker services are the required integration environment. Host GUI/media access is prohibited.
+
+### Milestones
+
+1. **M0 Foundation:** locked Python project, configuration, adapters, complete initial schema and
+   reviewed Alembic migration, health/readiness, container images, and test infrastructure.
+2. **M1 Authentication/users:** Argon2id credentials, short-lived JWT access tokens, hashed rotating
+   refresh tokens with family reuse detection, device sessions, account/profile routes, audit hooks,
+   and rate-limit foundations.
+3. **M2 Relationships/communities:** friends, blocks, direct conversations, servers, members,
+   channels, roles, overrides, invitations, and the permission evaluator.
+4. **M3 Messaging/realtime:** idempotent messages, replies, reactions, read state, outbox, ordered
+   replayable WebSocket events, Redis fanout, presence, typing, heartbeat, and slow-consumer policy.
+5. **M4 Storage/voice messages:** presigned upload lifecycle, ownership and quota validation,
+   attachment/voice metadata, safe filenames, quarantine/scanning integration point, and cleanup.
+6. **M5 Media:** authorization-aware scoped LiveKit tokens, deterministic room names, minimum
+   grants, short expiry, and authenticated webhook verification/processing.
+7. **M6 Hardening:** structured/redacted logging, request IDs, readiness dependencies, security
+   checks, OpenAPI/realtime validation, coverage enforcement, and backend CI.
+
+### Initial decisions and assumptions
+
+- IDs use UUIDv7 represented as canonical UUID strings: time-sortable, globally unique, supported
+  by Python 3.12 through a small standards-conformant generator, and native to PostgreSQL `uuid`.
+- Access tokens are signed JWTs (short lifetime, no database lookup on every request); refresh
+  tokens are opaque, high-entropy, stored only as SHA-256 hashes, rotated transactionally, and tied
+  to a server-side device session/token family. Authorization still reads current account/session
+  state where required, so JWT possession does not bypass revocation-sensitive operations.
+- Permission bits use a documented integer bit set. Denies override allows at channel scope;
+  ownership and administrator are explicit short-circuits, with membership checked first.
+- Message and collection pagination uses opaque URL-safe cursors ordered by `(created_at, id)`.
+- Uploads begin in `pending`, become `quarantined` on completion, and become downloadable only after
+  a scanning/verification adapter marks them `ready`; local development may use a documented no-op
+  scanner, never direct execution.
+- No external skill is currently justified or installed. `uv` is selected for deterministic
+  locking because it is available locally and supports PEP 621 projects.
+
+### Expected contract changes
+
+- Replace the bootstrap health-only OpenAPI document with explicit schemas and all required
+  `/api/v1` operations, bearer security, cursor pagination, examples, stable enums, and a consistent
+  error envelope containing `code`, `message`, `request_id`, and optional `details`.
+- Expand realtime JSON Schemas from the generic envelope to an event-type registry covering
+  connection, presence, typing, relationship, conversation, message, server/channel/role, read
+  state, and call events. Add client commands for acknowledgement, heartbeat, typing, and presence.
+- Client impact: persist and rotate refresh tokens securely, send `Idempotency-Key`/`client_nonce`
+  for message retries, acknowledge realtime sequences, reconnect with the last processed cursor,
+  and treat upload completion as asynchronous until attachment state is `ready`.
+
+### Initial risks and ownership constraints
+
+- The mission is much larger than the bootstrap implementation; concurrency, authorization, and
+  integration behavior are the highest-risk areas and will be implemented/tested before polish.
+- Root Compose files are bootstrap-owned under `AGENTS.md`, so this branch will not edit them.
+  Required Compose changes (migration/seed jobs, API dependency variables, test health checks, and
+  disposable volumes) must be applied by the bootstrap/integration owner after backend handoff.
+- LiveKit Docker tag verification was previously incomplete; official current documentation/tag
+  sources must be checked before claiming the media integration is runnable.
+- Production malware scanning, TURN/public networking, TLS, external secrets, metrics export, and
+  backup/restore are deployment integrations, not safe local defaults; extension points and exact
+  limitations will be documented.
+
+## 2026-07-13 — M0 foundation complete
+
+### Completed functionality
+
+- Locked Python 3.12 project (`uv.lock`) with FastAPI 0.138.2, SQLAlchemy 2.0.51, Alembic 1.18.5,
+  asyncpg 0.31.0, Redis client 8.0.1, MinIO SDK 7.2.20, LiveKit API 1.2.0, Argon2 25.1.0,
+  PyJWT 2.13.0, Ruff 0.15.21, and Pyright 1.1.411. Pyright's Node runtime is locked as a wheel so
+  strict typing runs without network access inside the test network.
+- Non-root multi-stage production image and non-root test image, both pinned to the verified Docker
+  Official Image `python:3.12.13-slim-bookworm`; production smoke ran read-only with all Linux
+  capabilities dropped and reported UID/GID `10001:10001`.
+- Async database/session manager, Redis adapter, MinIO adapter, validated fail-closed production
+  settings, request IDs, security headers, safe JSON/human logging, log redaction, stable error
+  envelope, and dependency-aware health/readiness routes.
+- Complete initial relational schema for users/profiles/sessions/refresh rotations, friendships and
+  blocks, DMs, servers/members/roles/channels/overrides/invites, messages/reactions/attachments/voice
+  metadata/read state, audit records, upload state, per-user event sequences, and outbox events.
+- RFC 9562 UUIDv7 generator and database constraints/indexes/cascade behavior. Production startup
+  never creates schema automatically.
+
+### Contract and migration changes
+
+- `contracts/openapi.yaml` now explicitly defines versioned liveness/readiness responses, bearer
+  security, the stable error envelope, examples, nullable fields, and migration-aware 503 behavior.
+- `contracts/realtime/event-envelope.schema.json` now rejects unknown properties and validates
+  UUIDv7-compatible event IDs, positive sequences, timestamps, and stable dotted event names.
+- Migration `20260713_0001_initial_backend_schema.py` upgrades an empty PostgreSQL database to the
+  full initial schema and safely downgrades to base. `alembic check` reports no schema drift.
+
+### Exact verification results
+
+- `docker build --file Dockerfile.test --tag orbitchat-backend-test:m0-final .` — passed.
+- `docker build --file Dockerfile --tag orbitchat-backend:m0 .` — passed.
+- `docker run ... orbitchat-backend-test:m0-final sh -c "ruff format --check . && ruff check . && pyright && pytest -q --cov=orbitchat --cov-branch --cov-report=term-missing"`
+  — passed: formatting clean; Ruff 0 errors; Pyright 0 errors/0 warnings; pytest 12 passed, 0
+  failed; branch-aware coverage 89% (698 statements, 63 missed, 32 branches, 10 partial).
+- `alembic upgrade head && alembic check` against containerized PostgreSQL 17 — passed; no new
+  upgrade operations detected.
+- `alembic downgrade base && alembic upgrade head` against containerized PostgreSQL 17 — passed.
+- Production container `/health/live` Docker health and `/api/v1/health/ready` smoke — passed;
+  PostgreSQL, Redis, and MinIO all reported `ready`.
+- `uv run openapi-spec-validator ../contracts/openapi.yaml` — passed.
+- Draft 2020-12 `validator_for(schema).check_schema(schema)` for the realtime envelope — passed.
+- `docker run --rm orbitchat-backend-test:m0-final pip-audit` — passed: no known third-party
+  dependency vulnerabilities; the local `orbitchat-server` package was correctly skipped as not a
+  PyPI distribution.
+
+### Known limitations and integration-owner requests
+
+- M0 coverage is 89%, below the final 90% gate; adapter error branches and subsequent feature code
+  will receive tests before M6. Authentication/authorization/idempotency/realtime branch gates are
+  not applicable until their milestones.
+- Bootstrap-owned `compose.yaml` declares `minio-init` with an entrypoint/command combination that
+  makes the pinned `mc` image print help and exit 1. A one-off command using the same image created
+  the test bucket successfully. Integration owner should change it to an explicit shell entrypoint
+  invocation and add a successful-completion dependency for API/migration/test jobs.
+- The bootstrap Compose network is `internal`; on this Docker Desktop version that prevents its
+  declared host-published ports. Backend verification therefore runs correctly inside the network,
+  but the documented host port workflow needs integration-owner review.
+- Root Compose still needs migration and deterministic seed jobs, API dependency environment
+  variables, health-gated test dependencies, disposable test volumes, and LiveKit update from
+  `v1.9.10` to the currently verified stable `v1.13.3` (or an integration-reviewed newer patch).
+- Client impact at M0 is limited to using `/api/v1/health/*`, reading the `X-Request-ID` response
+  header, and parsing errors as `{error:{code,message,request_id,details?}}`.
+
+Milestone implementation commit: `57fa3de6679a147576499c014035b6d722b2e06f`.
+
+## 2026-07-13 — M1 authentication and users complete
+
+### Completed functionality
+
+- Registration and generic-failure login with normalized unique usernames, Argon2id password
+  hashing, safe profile creation, and security audit records.
+- Short-lived, fixed-algorithm HS256 access JWTs with issuer/audience/type/schema/session/password
+  version claims and bounded clock skew. Every authenticated request rechecks account and device
+  session state so disablement, password changes, and revocation take effect immediately.
+- Opaque 256-bit refresh tokens stored only as SHA-256 hashes, rotating in a locked transaction.
+  Reuse of any consumed token marks the device session suspicious and revokes its complete token
+  family. A two-connection concurrency test proves that simultaneous refresh attempts produce one
+  success and one reuse response, leaving the family revoked.
+- HttpOnly, SameSite=Strict refresh cookie (`Secure` and `__Host-` prefixed in production); refresh
+  values are absent from JSON responses and from OpenAPI. Login/register/refresh return only the
+  access token and public session metadata.
+- Current-user/public-user reads, profile updates, privacy-aware user lookup, and opaque signed
+  cursor search. Block relationships hide public lookups in both directions.
+- Device-session listing, individual termination, current-session logout, logout-all, and password
+  change foundations. Password change increments a credential version and revokes every session.
+- Redis-backed authentication rate limits keyed through a privacy HMAC and configured to fail
+  closed when Redis is unavailable. Audit metadata contains identifiers, never credentials.
+
+### Contract and migration changes
+
+- `contracts/openapi.yaml` is now version `0.2.0` and explicitly defines all M1 health,
+  authentication, session, password, profile, public-user, and search operations; bearer security,
+  examples, cursor pagination, stable enums, and the common error envelope are validated against
+  the implementation route set.
+- Client integration: store only the returned access JWT in process memory; let the platform HTTP
+  cookie jar retain the HttpOnly refresh cookie; send cookie credentials to refresh/logout; replace
+  the bearer after every successful refresh; on `AUTH_REFRESH_REUSED`, clear local authentication
+  state and require login. Never attempt to read the refresh cookie from application code.
+- No M1 migration was required: the reviewed M0 initial migration already contains the user,
+  profile, device-session, refresh-token, audit, and block tables used here. `alembic check` reports
+  no model/migration drift.
+
+### Exact verification results
+
+- `docker build --pull --file Dockerfile.test --tag orbitchat-backend-test:m1 .` — passed.
+- `docker build --pull --file Dockerfile --tag orbitchat-backend:m1 .` — passed.
+- `docker run --rm --network orbitchat-backend-m0_dev --volume <contracts>:/contracts:ro ... orbitchat-backend-test:m1 sh -ec 'ruff format --check .\nruff check .\npyright\npytest -q --cov=orbitchat --cov-branch --cov-report=term-missing'`
+  — passed: 47 files formatted; Ruff 0 errors; Pyright 0 errors/0 warnings; pytest 59 passed, 0
+  failed; branch-aware coverage 94% (1,333 statements, 55 missed, 114 branches, 22 partial).
+- Authentication HTTP adapters, dependencies, schemas, security primitives, and application service
+  reached complete branch coverage. Tests cover enumeration resistance, token expiry, malformed
+  tokens, revoked/expired sessions, disabled accounts, password-version invalidation, sequential
+  rotation, concurrent reuse, generic validation errors, rate limiting, session controls, and
+  horizontal profile privacy.
+- `docker run ... orbitchat-backend-test:m1 alembic check` — passed; no new upgrade operations
+  detected against containerized PostgreSQL 17.
+- `docker run --rm orbitchat-backend-test:m1 pip-audit` — passed: no known third-party dependency
+  vulnerabilities; only the local non-PyPI `orbitchat-server` package was skipped.
+- Test infrastructure uses current stable `httpx2==2.5.0`, matching Starlette 1.3's maintained test
+  client integration; the full final run completed without deprecation warnings.
+
+### Known limitations and client-impact notes
+
+- Account disablement and password change have service foundations, but an end-user password-change
+  route and administrative account-state route are intentionally deferred to hardening/moderation
+  policy work. No password-reset/email-verification workflow is claimed.
+- Rate limits are implemented for authentication entry points; per-route/user/server quotas are
+  expanded in their owning milestones.
+- Root Compose corrections and LiveKit-version update remain integration-owner work as recorded in
+  M0. No root/shared or client-owned file was modified.
+
+Milestone implementation commit: `6e999b22de989e02dfa7b779ac2bf491e02f6c22`.

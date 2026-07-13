@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, Field, field_validator
+
+from orbitchat.db.models import PresencePreference
+
+
+class UserResponse(BaseModel):
+    id: UUID
+    username: str
+    display_name: str
+    avatar_storage_id: UUID | None
+    created_at: datetime
+
+
+class UserProfileResponse(UserResponse):
+    bio: str | None
+    banner_storage_id: UUID | None
+    accent_color: str | None
+    presence_preference: PresencePreference
+    status_text: str | None
+
+
+class UpdateMeRequest(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=64)
+    bio: str | None = Field(default=None, max_length=500)
+    accent_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    presence_preference: PresencePreference | None = None
+    status_text: str | None = Field(default=None, max_length=128)
+
+    @field_validator("display_name", "bio", "status_text")
+    @classmethod
+    def strip_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+class UserSearchResponse(BaseModel):
+    items: list[UserResponse]
+    next_cursor: str | None = None
