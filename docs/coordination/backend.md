@@ -390,3 +390,106 @@ Milestone implementation commit: `e0d086a57b322ea404f74eed2d7bd926fc9338e8`.
   the bootstrap/integration owner; no root, client, or client-CI file was modified.
 
 Milestone implementation commit: `2a54217c5f4079d55cbb352934565018397bef2d`.
+
+## 2026-07-13 — M4 files and voice messages complete
+
+### Completed functionality
+
+- Authenticated upload preparation, completion, status, download, and deletion under
+  `/api/v1/uploads`. Preparation authorizes the channel or direct-conversation target, reserves
+  user/server quota under row locks, creates an opaque owner-scoped object key, and returns a
+  short-lived exact-size/content-type MinIO POST policy. Permanent MinIO credentials are never
+  returned.
+- Completion verifies object existence, exact size, SHA-256 in constant time, claimed MIME against
+  inspected bytes, filename/extension safety, bounded image dimensions, server-derived audio
+  duration/codec, and the configured malware verdict before transitioning quarantine to ready.
+  Rejected, expired, infected, and deleted objects fail closed and are cleanup candidates.
+- Allowed formats are PDF, UTF-8 plain text, PNG/JPEG/GIF, MP4/WebM video, MP3, WAV, Ogg, and
+  WebM audio. Voice messages are restricted to verified WAV PCM, Ogg Opus, or WebM Opus and the
+  configured duration/size limits; client waveform samples are bounded visualization metadata and
+  are explicitly not trusted for duration.
+- Production configuration requires the ClamAV scanner. The adapter uses ClamAV's NUL-framed
+  `VERSIONCOMMANDS` compatibility check and chunked `INSTREAM` protocol. Development/test may use
+  the explicit `development_allow` scanner; readiness reports scanner connectivity.
+- Message creation accepts at most ten ready, same-owner, same-target upload IDs. Attachment order
+  is stable, idempotency includes ordered upload IDs, concurrent attachment claims serialize, and
+  a voice message must be the message's sole attachment. Attachment metadata is returned in message
+  REST/realtime payloads. Tombstone deletion schedules associated physical objects for cleanup.
+- Downloads re-authorize current message scope for non-owners and use attachment disposition,
+  UTF-8 filename encoding, `nosniff`, sandbox CSP, and private/no-store headers. No uploaded content
+  is executed or served directly by the API process.
+- `python -m orbitchat.uploads.cleanup --limit N` performs bounded, `SKIP LOCKED` cleanup of
+  abandoned/terminal uploads. Real MinIO policy submission, content download authorization,
+  quota concurrency, checksum/type rejection, quarantine retry, deletion, cleanup, and voice
+  metadata are integration-tested.
+- A realtime shutdown regression was fixed while exercising attachment events: presence
+  initialization now completes before `connection.ready`, making ready a true lifecycle barrier,
+  and SQLAlchemy session return is AnyIO-cancellation-shielded. Immediate reconnect no longer leaks
+  asyncpg pool connections.
+
+### Contract, realtime, and migration changes
+
+- `contracts/openapi.yaml` is version `0.5.0` and adds `POST /uploads/prepare`,
+  `POST /uploads/{upload_id}/complete`, `GET /uploads/{upload_id}`,
+  `GET /uploads/{upload_id}/content`, and `DELETE /uploads/{upload_id}` with explicit upload,
+  attachment, voice metadata, POST-policy, error, and binary-download schemas/examples.
+- Both message-create request schemas add ordered `attachment_ids`; all message responses add
+  ordered `attachments`. Existing message event type names and envelopes are unchanged because
+  realtime events embed the expanded canonical message representation.
+- Migration `20260713_0002_upload_inspection_metadata.py` adds server/scope, verified image/audio,
+  and bounded waveform metadata to storage objects; a server/state cleanup index; and nonnegative,
+  unique per-message attachment positions. It replaces the original unsafe JSON waveform check
+  with a type-guarded PostgreSQL check. The reviewed downgrade removes the M4 additions.
+- Client contract-request coordination contained no pending requests, so no incompatible request
+  was silently adopted.
+
+### Exact verification results
+
+- `docker build --pull --file Dockerfile.test --tag orbitchat-backend-test:m4 .` — passed using
+  `python:3.12.13-slim-bookworm@sha256:8a7e7cc04fd3e2bd787f7f24e22d5d119aa590d429b50c95dfe12b3abe52f48b`.
+- `docker build --pull --file Dockerfile --tag orbitchat-backend:m4 .` — passed using the same
+  pinned official Python base digest.
+- `docker run --rm --network orbitchat-backend-m0_dev ... orbitchat-backend-test:m4 pytest -q
+  -W error --cov=orbitchat --cov-branch --cov-report=term-missing --cov-fail-under=90` — passed from
+  the immutable image against real PostgreSQL 17, Redis 8, and MinIO: 109 passed, 0 failed;
+  93.14% branch-aware coverage (4,162 statements, 189 missed, 764 branches, 131 partial).
+- `docker run ... orbitchat-backend-test:m4 pytest -q -W error tests/integration/test_realtime.py
+  tests/integration/test_foundation.py::test_anyio_cancelled_database_scope_returns_checked_out_connection`
+  — passed: 7 passed, 0 failed, including immediate reconnect and cancellation cleanup.
+- `docker run --rm -v <contracts>:/contracts:ro orbitchat-backend-test:m4 pytest -q
+  tests/contract/test_contracts.py` — passed: 5 passed, 0 failed.
+- Dedicated empty PostgreSQL sequence `alembic upgrade head; alembic check; alembic downgrade base;
+  alembic upgrade head; alembic check` — all five commands exited 0; both migrations upgraded,
+  the complete downgrade reached base, and both schema-drift checks reported no new operations.
+  The temporary database was force-dropped after verification.
+- `docker run --rm orbitchat-backend-test:m4 pip-audit` — passed: no known third-party dependency
+  vulnerabilities; only the local non-PyPI `orbitchat-server` distribution was skipped.
+- `ruff format .` — passed: 94 files unchanged; `ruff check --no-cache .` — passed with 0 errors;
+  `pyright` — passed with 0 errors, 0 warnings, and 0 informational findings.
+- Production image read-only/capabilities-dropped/no-new-privileges smoke — passed at UID/GID
+  `10001:10001`; immutable OpenAPI generation found all 47 paths including prepare and authorized
+  content download.
+
+### Client integration instructions and known limitations
+
+- Prepare an upload only after choosing its final channel or DM target. POST the sanitized display
+  metadata, exact byte size, SHA-256, purpose, and exactly one target to `/uploads/prepare`; then
+  multipart-POST every returned field unchanged plus `file` to `upload_url`. Call `/complete` only
+  after storage returns success. A completed `ready` upload ID can then be placed in the ordered
+  `attachment_ids` array of one message send; preserve that array on idempotent retries.
+- Treat `pending` and `quarantined` as non-attachable, `ready` as attachable, and all other states as
+  terminal. Render/download from the authenticated relative `download_path`; never persist the
+  presigned upload URL, expose its fields in logs, or construct a MinIO URL. For a voice message,
+  send exactly one `voice_message` upload and no text/other attachment.
+- The current completion path buffers one bounded object (maximum 25 MiB) for inspection/scanning.
+  Production-scale streaming scanners and asynchronous quarantine workers are future hardening,
+  not claimed here. MP3 is an ordinary attachment, not an accepted recorded-voice format.
+- A real ClamAV daemon was not available in the bootstrap-owned Compose environment; the official
+  wire protocol is unit-tested with a fake TCP daemon, and production fails closed unless ClamAV is
+  selected, but no real-daemon integration pass is claimed. Integration owner request: add a pinned,
+  verified ClamAV service plus health dependency to shared Compose/test Compose.
+- Integration owner requests also remain for a browser-reachable worktree-specific MinIO public
+  endpoint and a scheduled one-shot upload-cleanup job. This backend branch did not edit root/shared
+  Compose or client-owned files.
+
+Milestone implementation commit: `429c1858d709802464034d38b9468bea3a56d4f4`.
