@@ -819,3 +819,31 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   coverage increased **94.08% -> 94.83%**, and partial branch locations decreased **132 -> 115**.
   `messages/schemas.py` reached complete statement and branch coverage; the remaining message
   service gaps are the four attachment consistency failures at lines 238, 245, 269, and 285.
+
+### Group 2 — realtime cancellation, Redis failure, presence privacy, and typing cleanup
+
+- Added deterministic WebSocket worker-failure coverage proving peer tasks are cancelled and
+  awaited, a cancelled worker is ignored, the originating exception propagates, and connection
+  cleanup still runs. Malformed Redis frames are discarded while the following valid event is
+  queued. Repeated typing starts cancel the prior timer; stop and timeout paths cover missing
+  timers and authorization loss without emitting stale events.
+- Added real PostgreSQL outbox assertions for Redis publish failure followed by retry: the failed
+  event remains unpublished with `publish_attempts == 1`; the retry publishes it, increments the
+  counter to 2, and records `published_at`. The background publisher also has deterministic
+  iteration-error logging, idempotent start, and clean close tests.
+- Added malformed/missing multi-device presence recovery, invalid ephemeral payload filtering,
+  aggregate priority, duplicate typing throttling, and real database recipient checks for hidden,
+  friends-only, and everyone presence preferences.
+- Replaced the final `if command.op == "typing.stop"` dispatch with unconditional stop dispatch
+  after the four earlier validated `Literal` alternatives return. This removes a structurally
+  impossible false branch while preserving behavior for every schema-valid command; no coverage
+  exclusion was added.
+- Exact focused commands: three realtime/presence/publisher unit files — 14 passed; two new
+  PostgreSQL/Redis integration cases — 2 passed; complete `tests/integration/test_realtime.py` —
+  8 passed; combined targeted branch run — **22 passed, 556 statements and 122 branches at 100%**.
+- Aggregate progress run: **152 passed, 0 failed, 0 skipped** in 80.51 seconds;
+  statement coverage increased **96.54% -> 97.04%** (24 previously missing statements executed;
+  140 remain), branch coverage increased **85.73% -> 87.61%** (15 outcomes executed and two
+  impossible dispatch arcs removed), combined branch-aware coverage increased
+  **94.83% -> 95.55%**, and partial branch locations decreased **115 -> 98**. Realtime, presence,
+  typing, and publisher modules now have complete statement and branch coverage.

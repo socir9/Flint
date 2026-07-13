@@ -316,8 +316,8 @@ class RealtimeConnection:
         if command.op == "typing.start":
             await self._typing_start(command)
             return
-        if command.op == "typing.stop":
-            await self._typing_stop(command)
+        # ClientCommand's Literal exhausts the remaining operation as typing.stop.
+        await self._typing_stop(command)
 
     async def _typing_start(self, command: ClientCommand) -> None:
         async with self.resources.database.sessions() as session:

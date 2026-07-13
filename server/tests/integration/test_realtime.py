@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import Iterator
 from typing import Any, cast
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,7 @@ from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.db.models import EventSequence, OutboxEvent
 from orbitchat.db.session import Database
+from orbitchat.presence.service import PresenceService
 from orbitchat.realtime.gateway import load_replay
 from orbitchat.realtime.publisher import OutboxPublisher, user_event_channel
 from orbitchat.resources import ApplicationResources
@@ -396,6 +398,98 @@ async def test_cross_instance_outbox_publisher_is_ordered_and_idempotent(
         await redis_b.close()
         await database_a.close()
         await database_b.close()
+
+
+async def test_outbox_publish_failure_is_retryable_and_preserves_attempt_state(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    token, owner_id = _account(api_client, "owner")
+    created = api_client.post(
+        "/api/v1/servers", headers=authorization(token), json={"name": "Retry publisher"}
+    )
+    assert created.status_code == 201
+
+    class FailingRedis:
+        async def publish(self, _channel: str, _message: str) -> None:
+            raise ConnectionError("deterministic Redis publish failure")
+
+    database = Database(integration_settings)
+    redis = RedisAdapter(integration_settings.redis_url)
+    try:
+        failing = OutboxPublisher(database, cast(Any, FailingRedis()), poll_seconds=0.01)
+        assert await failing.publish_once() == 0
+        async with database.sessions() as session:
+            pending = await session.scalar(
+                select(OutboxEvent).where(
+                    OutboxEvent.recipient_user_id == owner_id,
+                    OutboxEvent.published_at.is_(None),
+                )
+            )
+            assert pending is not None
+            assert pending.publish_attempts == 1
+            assert pending.published_at is None
+
+        retrying = OutboxPublisher(database, redis, poll_seconds=0.01)
+        assert await retrying.publish_once() == 1
+        async with database.sessions() as session:
+            published = await session.get(OutboxEvent, pending.id)
+            assert published is not None
+            assert published.publish_attempts == 2
+            assert published.published_at is not None
+    finally:
+        await redis.close()
+        await database.close()
+
+
+async def test_presence_recipient_preferences_are_privacy_scoped(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    alice_token, alice_id = _account(api_client, "alice")
+    bob_token, bob_id = _account(api_client, "bob")
+    carol_token, carol_id = _account(api_client, "carol")
+    alice_headers = authorization(alice_token)
+    friend_request = api_client.post(
+        "/api/v1/friends/requests", headers=alice_headers, json={"recipient_id": bob_id}
+    ).json()
+    accepted = api_client.post(
+        f"/api/v1/friends/requests/{friend_request['id']}/accept",
+        headers=authorization(bob_token),
+    )
+    assert accepted.status_code == 200
+    server_id, _, _ = _community(api_client, alice_token, carol_token)
+    assert server_id
+
+    database = Database(integration_settings)
+    redis = RedisAdapter(integration_settings.redis_url)
+
+    async def recipients(preference: str) -> tuple[set[str], str]:
+        updated = api_client.patch(
+            "/api/v1/users/me",
+            headers=alice_headers,
+            json={"presence_preference": preference},
+        )
+        assert updated.status_code == 200
+        async with database.sessions() as session:
+            user_ids, actual = await PresenceService(
+                session, redis, integration_settings
+            ).recipients(UUID(alice_id))
+        return {str(user_id) for user_id in user_ids}, actual.value
+
+    try:
+        hidden_ids, hidden = await recipients("hidden")
+        assert hidden == "hidden"
+        assert hidden_ids == {alice_id}
+
+        friend_ids, friends = await recipients("friends")
+        assert friends == "friends"
+        assert friend_ids == {alice_id, bob_id}
+
+        everyone_ids, everyone = await recipients("everyone")
+        assert everyone == "everyone"
+        assert everyone_ids == {alice_id, bob_id, carol_id}
+    finally:
+        await redis.close()
+        await database.close()
 
 
 async def test_replay_gap_and_retention_detection(
