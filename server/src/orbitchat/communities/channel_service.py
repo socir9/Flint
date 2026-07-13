@@ -219,8 +219,6 @@ class ChannelService:
         fields = payload.model_fields_set
         category_id = payload.category_id if "category_id" in fields else channel.category_id
         await self._validate_category(channel.server_id, channel.type, category_id)
-        if category_id == channel.id:
-            raise ApiError(422, "invalid_category", "A channel cannot contain itself")
         if "name" in fields:
             if payload.name is None:
                 raise ApiError(422, "validation_failed", "Channel name cannot be null")

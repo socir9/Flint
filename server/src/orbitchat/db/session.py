@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from typing import Any
 
+from anyio import CancelScope
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -11,6 +12,18 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from orbitchat.config import Settings
+
+
+class CancellationSafeAsyncSession(AsyncSession):
+    """Wait for connection return when an owning request task is cancelled."""
+
+    async def __aexit__(self, type_: Any, value: Any, traceback: Any) -> None:
+        # Starlette/AnyIO cancels WebSocket scopes through an AnyIO cancel
+        # scope. SQLAlchemy's default creates an asyncio close task inside the
+        # already-cancelled scope, so that task can be cancelled before asyncpg
+        # returns its connection. Close directly inside an AnyIO shield.
+        with CancelScope(shield=True):
+            await self.close()
 
 
 class Database:
@@ -23,7 +36,7 @@ class Database:
         )
         self.sessions = async_sessionmaker(
             self.engine,
-            class_=AsyncSession,
+            class_=CancellationSafeAsyncSession,
             autoflush=False,
             expire_on_commit=False,
         )
@@ -44,7 +57,3 @@ class Database:
 
     async def close(self) -> None:
         await self.engine.dispose()
-
-    async def session(self) -> AsyncIterator[AsyncSession]:
-        async with self.sessions() as session:
-            yield session

@@ -5,7 +5,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response, status
 
-from orbitchat.api.dependencies import AuthDependency, RequestIdDependency, SessionDependency
+from orbitchat.api.dependencies import (
+    AuthDependency,
+    RedisDependency,
+    RequestIdDependency,
+    SessionDependency,
+    SettingsDependency,
+)
 from orbitchat.communities.channel_service import ChannelService
 from orbitchat.communities.invite_service import InviteService
 from orbitchat.communities.role_service import RoleService
@@ -43,6 +49,11 @@ ERRORS: dict[int | str, dict[str, Any]] = {
     404: {"model": ErrorEnvelope, "description": "Resource not found"},
     409: {"model": ErrorEnvelope, "description": "Resource state conflict"},
     422: {"model": ErrorEnvelope, "description": "Input validation failed"},
+}
+INVITE_ERRORS = {
+    **ERRORS,
+    429: {"model": ErrorEnvelope, "description": "Invitation rate limit exceeded"},
+    503: {"model": ErrorEnvelope, "description": "Invitation rate limiter unavailable"},
 }
 
 
@@ -402,7 +413,7 @@ async def delete_channel_override(
     response_model=InviteResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["invites"],
-    responses=ERRORS,
+    responses=INVITE_ERRORS,
     operation_id="invitesCreate",
 )
 async def create_invite(
@@ -410,9 +421,13 @@ async def create_invite(
     payload: InviteCreate,
     context: AuthDependency,
     session: SessionDependency,
+    redis: RedisDependency,
+    settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> InviteResponse:
-    return await InviteService(session).create(context, server_id, payload, request_id)
+    return await InviteService(session).create(
+        context, server_id, payload, request_id, redis=redis, settings=settings
+    )
 
 
 @router.get(
@@ -432,29 +447,39 @@ async def list_invites(
     "/invites/{code}",
     response_model=InviteResponse,
     tags=["invites"],
-    responses=ERRORS,
+    responses=INVITE_ERRORS,
     operation_id="invitesGet",
 )
 async def get_invite(
-    code: str, context: AuthDependency, session: SessionDependency
+    code: str,
+    context: AuthDependency,
+    session: SessionDependency,
+    redis: RedisDependency,
+    settings: SettingsDependency,
 ) -> InviteResponse:
-    return await InviteService(session).preview(context.user.id, code)
+    return await InviteService(session).preview(
+        context.user.id, code, redis=redis, settings=settings
+    )
 
 
 @router.post(
     "/invites/{code}/join",
     response_model=InviteJoinResponse,
     tags=["invites"],
-    responses=ERRORS,
+    responses=INVITE_ERRORS,
     operation_id="invitesJoin",
 )
 async def join_invite(
     code: str,
     context: AuthDependency,
     session: SessionDependency,
+    redis: RedisDependency,
+    settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> InviteJoinResponse:
-    return await InviteService(session).join(context, code, request_id)
+    return await InviteService(session).join(
+        context, code, request_id, redis=redis, settings=settings
+    )
 
 
 @router.delete(

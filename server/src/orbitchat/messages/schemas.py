@@ -1,25 +1,43 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from orbitchat.uploads.schemas import MessageAttachmentResponse
 
 
 class MessageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(min_length=1, max_length=4000)
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
     reply_to_id: UUID | None = None
     client_nonce: str | None = Field(default=None, min_length=1, max_length=128)
+    attachment_ids: list[UUID] = Field(
+        default_factory=list[UUID],
+        max_length=10,
+        description="Ordered ready upload IDs owned by the author and prepared for this target",
+    )
 
     @field_validator("content")
     @classmethod
-    def content_must_not_be_blank(cls, value: str) -> str:
+    def content_must_not_be_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("message content cannot be blank")
         return cleaned
+
+    @model_validator(mode="after")
+    def content_or_attachment_required(self) -> Self:
+        if self.content is None and not self.attachment_ids:
+            raise ValueError("message content or an attachment is required")
+        if len(set(self.attachment_ids)) != len(self.attachment_ids):
+            raise ValueError("attachment IDs must be unique")
+        return self
 
 
 class MessageUpdate(BaseModel):
@@ -69,6 +87,7 @@ class MessageResponse(BaseModel):
     idempotency_key: str
     client_nonce: str | None
     reactions: list[ReactionResponse]
+    attachments: list[MessageAttachmentResponse]
 
 
 class MessagesResponse(BaseModel):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
@@ -11,6 +12,17 @@ from orbitchat.config import Settings
 
 UUID_EXAMPLE = "019f5b20-0000-7000-8000-000000000001"
 DATETIME_EXAMPLE = "2026-07-13T10:00:00Z"
+ERROR_CODE_EXAMPLES = {
+    "400": "invalid_request",
+    "401": "authentication_required",
+    "403": "permission_denied",
+    "404": "not_found",
+    "409": "resource_conflict",
+    "413": "request_too_large",
+    "422": "validation_failed",
+    "429": "rate_limited",
+    "503": "service_unavailable",
+}
 
 
 def _string_example(name: str, schema: dict[str, Any]) -> str:
@@ -18,6 +30,8 @@ def _string_example(name: str, schema: dict[str, Any]) -> str:
         return UUID_EXAMPLE
     if schema.get("format") == "date-time":
         return DATETIME_EXAMPLE
+    if "machine-readable" in str(schema.get("description", "")):
+        return "validation_failed"
     known = {
         "username": "ada.lovelace",
         "display_name": "Ada Lovelace",
@@ -36,6 +50,24 @@ def _string_example(name: str, schema: dict[str, Any]) -> str:
         "token_type": "Bearer",
         "request_id": UUID_EXAMPLE,
         "message": "Request could not be completed",
+        "filename": "orbit.png",
+        "content_type": "image/png",
+        "claimed_content_type": "image/png",
+        "detected_content_type": "image/png",
+        "checksum_sha256": "0" * 64,
+        "upload_method": "POST",
+        "upload_url": "http://localhost:9000/orbitchat",
+        "download_path": f"/api/v1/uploads/{UUID_EXAMPLE}/content",
+        "server_url": "ws://localhost:7880",
+        "participant_token": "eyJhbGciOiJIUzI1NiJ9.livekit-redacted.signature",
+        "room_name": ("oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000001"),
+        "participant_identity": (
+            "oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002"
+        ),
+        "codec": "opus",
+        "mime_type": "audio/ogg",
+        "idempotency_key": "019f5b20-message-send-1",
+        "client_nonce": "optimistic-message-1",
     }
     if name in known:
         return known[name]
@@ -101,17 +133,54 @@ def _add_examples(contract: dict[str, Any]) -> None:
             for media in cast(dict[str, dict[str, Any]], request_body.get("content", {})).values():
                 schema = cast(dict[str, Any], media.get("schema", {}))
                 media.setdefault("example", _example(schema, components))
-            for response in cast(dict[str, dict[str, Any]], operation["responses"]).values():
+            for status_code, response in cast(
+                dict[str, dict[str, Any]], operation["responses"]
+            ).items():
                 for media in cast(dict[str, dict[str, Any]], response.get("content", {})).values():
                     schema = cast(dict[str, Any], media.get("schema", {}))
-                    media.setdefault("example", _example(schema, components))
+                    if schema.get("$ref") == "#/components/schemas/ErrorEnvelope":
+                        code = ERROR_CODE_EXAMPLES.get(status_code, "request_failed")
+                        media.setdefault(
+                            "example",
+                            {
+                                "error": {
+                                    "code": code,
+                                    "message": str(response.get("description", "Request failed")),
+                                    "request_id": UUID_EXAMPLE,
+                                }
+                            },
+                        )
+                    else:
+                        media.setdefault("example", _example(schema, components))
+
+
+def _add_request_body_limit_responses(contract: dict[str, Any]) -> None:
+    response = {
+        "description": "Request body exceeds the configured global limit",
+        "content": {
+            "application/json": {
+                "schema": {"$ref": "#/components/schemas/ErrorEnvelope"},
+                "example": {
+                    "error": {
+                        "code": "request_too_large",
+                        "message": "Request body is too large",
+                        "request_id": UUID_EXAMPLE,
+                    }
+                },
+            }
+        },
+    }
+    for path_item in cast(dict[str, dict[str, Any]], contract["paths"]).values():
+        for method, operation in path_item.items():
+            if method in {"post", "put", "patch"} and operation.get("requestBody"):
+                cast(dict[str, Any], operation["responses"]).setdefault("413", deepcopy(response))
 
 
 def build_contract() -> dict[str, Any]:
     generated = cast(dict[str, Any], create_app(Settings(environment="test")).openapi())
     generated["info"] = {
         **cast(dict[str, Any], generated["info"]),
-        "version": "0.4.0",
+        "version": "0.7.0",
         "description": "Versioned REST contract for the OrbitChat desktop MVP.",
     }
     generated["servers"] = [{"url": "/api/v1", "description": "Same-origin API"}]
@@ -128,6 +197,7 @@ def build_contract() -> dict[str, Any]:
         "name": "__Host-orbitchat_refresh",
         "description": "Rotating opaque HttpOnly cookie; local development omits __Host-.",
     }
+    _add_request_body_limit_responses(generated)
     _add_examples(generated)
     return generated
 

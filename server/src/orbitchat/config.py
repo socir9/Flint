@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
+from pydantic import AnyHttpUrl, AnyUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_format: Literal["human", "json"] = "human"
     log_level: str = "INFO"
+    max_request_body_bytes: int = Field(default=1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
+    metrics_enabled: bool = False
+    metrics_token: SecretStr = SecretStr("development-only-metrics-token-change-me")
 
     database_url: str = (
         "postgresql+asyncpg://orbitchat_dev:dev-only-password@postgres:5432/orbitchat_dev"
@@ -37,23 +40,37 @@ class Settings(BaseSettings):
 
     auth_rate_limit_attempts: int = Field(default=10, ge=1, le=100)
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    invite_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
+    invite_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     minio_endpoint: str = "minio:9000"
+    minio_public_endpoint: str = "localhost:9000"
     minio_access_key: str = "orbitchat_dev"
     minio_secret_key: SecretStr = SecretStr("development-only-minio-secret")
     minio_secure: bool = False
+    minio_public_secure: bool = False
     minio_bucket: str = "orbitchat"
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
-    download_url_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
     voice_max_bytes: int = Field(default=15 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
     voice_max_duration_ms: int = Field(default=10 * 60 * 1000, ge=1000, le=3_600_000)
     user_storage_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1)
+    server_storage_quota_bytes: int = Field(default=10 * 1024 * 1024 * 1024, ge=1)
+    malware_scanner_mode: Literal["development_allow", "clamav"] = "development_allow"
+    clamav_host: str = "clamav"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
     livekit_url: AnyHttpUrl = AnyHttpUrl("http://livekit:7880")
+    livekit_public_url: AnyUrl = AnyUrl("ws://localhost:7880")
     livekit_api_key: str = "devkey"
-    livekit_api_secret: SecretStr = SecretStr("development-only-livekit-secret")
+    livekit_api_secret: SecretStr = SecretStr("development-only-livekit-secret-change-me")
     livekit_token_ttl_seconds: int = Field(default=300, ge=30, le=900)
+    livekit_webhook_clock_skew_seconds: int = Field(default=30, ge=0, le=300)
+    livekit_webhook_max_bytes: int = Field(default=256 * 1024, ge=1024, le=1024 * 1024)
+    media_token_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
+    media_token_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    media_event_retention_days: int = Field(default=7, ge=1, le=90)
 
     realtime_heartbeat_seconds: int = Field(default=25, ge=5, le=120)
     realtime_idle_timeout_seconds: int = Field(default=75, ge=15, le=300)
@@ -95,8 +112,21 @@ class Settings(BaseSettings):
             raise ValueError("production secrets must contain at least 32 characters")
         if not self.minio_secure:
             raise ValueError("production object storage must use TLS")
+        if not self.minio_public_secure:
+            raise ValueError("production public object storage must use TLS")
+        if self.malware_scanner_mode != "clamav":
+            raise ValueError("production uploads require the ClamAV scanner")
         if self.livekit_url.scheme != "https":
             raise ValueError("production LiveKit URL must use HTTPS")
+        if self.livekit_public_url.scheme not in {"wss", "https"}:
+            raise ValueError("production public LiveKit URL must use TLS")
+        metrics_token = self.metrics_token.get_secret_value()
+        if self.metrics_enabled and (
+            "development-only" in metrics_token
+            or "change-me" in metrics_token
+            or len(metrics_token) < 32
+        ):
+            raise ValueError("production metrics require a strong authentication token")
         return self
 
 

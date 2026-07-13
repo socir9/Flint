@@ -390,3 +390,672 @@ Milestone implementation commit: `e0d086a57b322ea404f74eed2d7bd926fc9338e8`.
   the bootstrap/integration owner; no root, client, or client-CI file was modified.
 
 Milestone implementation commit: `2a54217c5f4079d55cbb352934565018397bef2d`.
+
+## 2026-07-13 — M4 files and voice messages complete
+
+### Completed functionality
+
+- Authenticated upload preparation, completion, status, download, and deletion under
+  `/api/v1/uploads`. Preparation authorizes the channel or direct-conversation target, reserves
+  user/server quota under row locks, creates an opaque owner-scoped object key, and returns a
+  short-lived exact-size/content-type MinIO POST policy. Permanent MinIO credentials are never
+  returned.
+- Completion verifies object existence, exact size, SHA-256 in constant time, claimed MIME against
+  inspected bytes, filename/extension safety, bounded image dimensions, server-derived audio
+  duration/codec, and the configured malware verdict before transitioning quarantine to ready.
+  Rejected, expired, infected, and deleted objects fail closed and are cleanup candidates.
+- Allowed formats are PDF, UTF-8 plain text, PNG/JPEG/GIF, MP4/WebM video, MP3, WAV, Ogg, and
+  WebM audio. Voice messages are restricted to verified WAV PCM, Ogg Opus, or WebM Opus and the
+  configured duration/size limits; client waveform samples are bounded visualization metadata and
+  are explicitly not trusted for duration.
+- Production configuration requires the ClamAV scanner. The adapter uses ClamAV's NUL-framed
+  `VERSIONCOMMANDS` compatibility check and chunked `INSTREAM` protocol. Development/test may use
+  the explicit `development_allow` scanner; readiness reports scanner connectivity.
+- Message creation accepts at most ten ready, same-owner, same-target upload IDs. Attachment order
+  is stable, idempotency includes ordered upload IDs, concurrent attachment claims serialize, and
+  a voice message must be the message's sole attachment. Attachment metadata is returned in message
+  REST/realtime payloads. Tombstone deletion schedules associated physical objects for cleanup.
+- Downloads re-authorize current message scope for non-owners and use attachment disposition,
+  UTF-8 filename encoding, `nosniff`, sandbox CSP, and private/no-store headers. No uploaded content
+  is executed or served directly by the API process.
+- `python -m orbitchat.uploads.cleanup --limit N` performs bounded, `SKIP LOCKED` cleanup of
+  abandoned/terminal uploads. Real MinIO policy submission, content download authorization,
+  quota concurrency, checksum/type rejection, quarantine retry, deletion, cleanup, and voice
+  metadata are integration-tested.
+- A realtime shutdown regression was fixed while exercising attachment events: presence
+  initialization now completes before `connection.ready`, making ready a true lifecycle barrier,
+  and SQLAlchemy session return is AnyIO-cancellation-shielded. Immediate reconnect no longer leaks
+  asyncpg pool connections.
+
+### Contract, realtime, and migration changes
+
+- `contracts/openapi.yaml` is version `0.5.0` and adds `POST /uploads/prepare`,
+  `POST /uploads/{upload_id}/complete`, `GET /uploads/{upload_id}`,
+  `GET /uploads/{upload_id}/content`, and `DELETE /uploads/{upload_id}` with explicit upload,
+  attachment, voice metadata, POST-policy, error, and binary-download schemas/examples.
+- Both message-create request schemas add ordered `attachment_ids`; all message responses add
+  ordered `attachments`. Existing message event type names and envelopes are unchanged because
+  realtime events embed the expanded canonical message representation.
+- Migration `20260713_0002_upload_inspection_metadata.py` adds server/scope, verified image/audio,
+  and bounded waveform metadata to storage objects; a server/state cleanup index; and nonnegative,
+  unique per-message attachment positions. It replaces the original unsafe JSON waveform check
+  with a type-guarded PostgreSQL check. The reviewed downgrade removes the M4 additions.
+- Client contract-request coordination contained no pending requests, so no incompatible request
+  was silently adopted.
+
+### Exact verification results
+
+- `docker build --pull --file Dockerfile.test --tag orbitchat-backend-test:m4 .` — passed using
+  `python:3.12.13-slim-bookworm@sha256:8a7e7cc04fd3e2bd787f7f24e22d5d119aa590d429b50c95dfe12b3abe52f48b`.
+- `docker build --pull --file Dockerfile --tag orbitchat-backend:m4 .` — passed using the same
+  pinned official Python base digest.
+- `docker run --rm --network orbitchat-backend-m0_dev ... orbitchat-backend-test:m4 pytest -q
+  -W error --cov=orbitchat --cov-branch --cov-report=term-missing --cov-fail-under=90` — passed from
+  the immutable image against real PostgreSQL 17, Redis 8, and MinIO: 109 passed, 0 failed;
+  93.14% branch-aware coverage (4,162 statements, 189 missed, 764 branches, 131 partial).
+- `docker run ... orbitchat-backend-test:m4 pytest -q -W error tests/integration/test_realtime.py
+  tests/integration/test_foundation.py::test_anyio_cancelled_database_scope_returns_checked_out_connection`
+  — passed: 7 passed, 0 failed, including immediate reconnect and cancellation cleanup.
+- `docker run --rm -v <contracts>:/contracts:ro orbitchat-backend-test:m4 pytest -q
+  tests/contract/test_contracts.py` — passed: 5 passed, 0 failed.
+- Dedicated empty PostgreSQL sequence `alembic upgrade head; alembic check; alembic downgrade base;
+  alembic upgrade head; alembic check` — all five commands exited 0; both migrations upgraded,
+  the complete downgrade reached base, and both schema-drift checks reported no new operations.
+  The temporary database was force-dropped after verification.
+- `docker run --rm orbitchat-backend-test:m4 pip-audit` — passed: no known third-party dependency
+  vulnerabilities; only the local non-PyPI `orbitchat-server` distribution was skipped.
+- `ruff format .` — passed: 94 files unchanged; `ruff check --no-cache .` — passed with 0 errors;
+  `pyright` — passed with 0 errors, 0 warnings, and 0 informational findings.
+- Production image read-only/capabilities-dropped/no-new-privileges smoke — passed at UID/GID
+  `10001:10001`; immutable OpenAPI generation found all 47 paths including prepare and authorized
+  content download.
+
+### Client integration instructions and known limitations
+
+- Prepare an upload only after choosing its final channel or DM target. POST the sanitized display
+  metadata, exact byte size, SHA-256, purpose, and exactly one target to `/uploads/prepare`; then
+  multipart-POST every returned field unchanged plus `file` to `upload_url`. Call `/complete` only
+  after storage returns success. A completed `ready` upload ID can then be placed in the ordered
+  `attachment_ids` array of one message send; preserve that array on idempotent retries.
+- Treat `pending` and `quarantined` as non-attachable, `ready` as attachable, and all other states as
+  terminal. Render/download from the authenticated relative `download_path`; never persist the
+  presigned upload URL, expose its fields in logs, or construct a MinIO URL. For a voice message,
+  send exactly one `voice_message` upload and no text/other attachment.
+- The current completion path buffers one bounded object (maximum 25 MiB) for inspection/scanning.
+  Production-scale streaming scanners and asynchronous quarantine workers are future hardening,
+  not claimed here. MP3 is an ordinary attachment, not an accepted recorded-voice format.
+- A real ClamAV daemon was not available in the bootstrap-owned Compose environment; the official
+  wire protocol is unit-tested with a fake TCP daemon, and production fails closed unless ClamAV is
+  selected, but no real-daemon integration pass is claimed. Integration owner request: add a pinned,
+  verified ClamAV service plus health dependency to shared Compose/test Compose.
+- Integration owner requests also remain for a browser-reachable worktree-specific MinIO public
+  endpoint and a scheduled one-shot upload-cleanup job. This backend branch did not edit root/shared
+  Compose or client-owned files.
+
+Milestone implementation commit: `429c1858d709802464034d38b9468bea3a56d4f4`.
+
+## 2026-07-13 — M5 LiveKit media authorization complete
+
+### Completed functionality
+
+- Authenticated `POST /api/v1/media/token` resolves only application-owned resources; clients
+  cannot choose a LiveKit room or participant identity. Voice-channel requests recheck active
+  membership, channel visibility, connect/speak/stream permissions, channel video/screen settings,
+  and exact requested publish sources. Direct-call requests recheck DM participation and current
+  block state.
+- Backend-generated rooms are `oc_v1_vc_<server UUID hex>_<channel UUID hex>` for voice channels
+  and `oc_v1_dm_<conversation UUID hex>` for direct calls. Participant identities are
+  `oc_u_<user UUID hex>_s_<device-session UUID hex>`, allowing isolated multi-device sessions.
+- Five-minute-by-default participant JWTs use the minimum exact LiveKit grants: room join and
+  subscribe, optional allowlisted `canPublishSources`, and no data publish, room create/list/admin,
+  recording, or own-metadata mutation. Empty publish sources produce a subscribe-only token.
+  Tokens are never persisted; bounded grant metadata, expiry, source scope, and a safe audit event
+  are stored. Redis-backed issuance limits fail closed when Redis is unavailable.
+- `POST /api/v1/media/webhooks/livekit` accepts only bounded raw
+  `application/webhook+json`. The official LiveKit Python server SDK verifies the Authorization
+  JWT and body SHA-256 before parsing. Event IDs are transactionally deduplicated.
+- Verified `room_started`, `room_finished`, `participant_joined`, `participant_left`, and
+  `participant_connection_aborted` events for known rooms/grants update participant state and
+  write per-recipient `call.state_changed` or `voice_channel.membership_changed` outbox events.
+  Participant updates use a PostgreSQL advisory transaction lock, reject stale state transitions,
+  and recheck current application authorization. Foreign rooms, forged server/channel mappings,
+  malformed identities, expired/unbound grants, and blocked/unauthorized joins are acknowledged
+  without publishing or leaking state.
+- Readiness now calls LiveKit's authenticated RoomService in addition to PostgreSQL, Redis, MinIO,
+  and the scanner. Internal administration and public client URLs are separate configuration;
+  production requires TLS for both.
+
+### Contract, realtime, migration, and compatibility changes
+
+- `contracts/openapi.yaml` is version `0.6.0` and defines explicit media request/response enums,
+  examples, bearer security, all documented error responses, and the raw LiveKit webhook media
+  type. The response fields are `server_url`, `participant_token`, `room_name`,
+  `participant_identity`, `resource_type`, `resource_id`, `publish_sources`, and `expires_at`.
+- Existing stable realtime type names `call.state_changed` and
+  `voice_channel.membership_changed` are now emitted. The generic version-1 envelope is unchanged;
+  the domain examples now show the complete voice-membership payload.
+- Migration `20260713_0003_livekit_media_authorization.py` creates bounded media-grant,
+  verified-webhook-event, and participant-state tables with user/session foreign keys, expiry and
+  enum checks, unique room/identity state, event provenance, and resource/state indexes. Its
+  reviewed downgrade removes the M5 tables.
+- The shared Compose files still pin `livekit/livekit-server:v1.9.10`. LiveKit's official v1.9.11
+  release notes state that v1.9.10 can panic and contains its crash fix
+  (https://github.com/livekit/livekit/releases/tag/v1.9.11). Integration-owner action is required:
+  replace that shared pin with the tested `livekit/livekit-server:v1.13.3` digest
+  `sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd`,
+  add a real health dependency, and align its API secret with the backend. This backend branch did
+  not modify bootstrap-owned Compose.
+- Client contract-request coordination contained no pending request, so no incompatible client
+  dependency was silently adopted.
+
+### Exact verification results
+
+- `docker build --pull -f server/Dockerfile -t orbitchat-backend:m5 server` and
+  `docker build --pull -f server/Dockerfile.test -t orbitchat-backend-test:m5 server` — both passed
+  using official `python:3.12.13-slim-bookworm` digest
+  `sha256:8a7e7cc04fd3e2bd787f7f24e22d5d119aa590d429b50c95dfe12b3abe52f48b`.
+- `docker run --rm orbitchat-backend-test:m5 ruff format --check --no-cache .` — passed: 103
+  files formatted. `ruff check --no-cache .` — passed: 0 errors. `pyright` — passed: 0 errors,
+  0 warnings, 0 informational findings.
+- `docker run --rm --network orbitchat-backend-m0_dev -v <contracts>:/contracts:ro ...
+  orbitchat-backend-test:m5 pytest -q -W error --cov=orbitchat --cov-branch --cov-report=term
+  --cov-fail-under=90` — passed against real PostgreSQL 17, Redis 8, MinIO, and
+  `livekit/livekit-server:v1.13.3`: 125 passed, 0 failed in 76.88 seconds; 93.78% branch-aware
+  coverage (4,551 statements, 189 missed, 854 branches, 131 partial). The focused media/API/SDK
+  suite passed 15/15 with 99% branch-aware coverage.
+- The immediately preceding aggregate invocation omitted the required `/contracts` mount: 120
+  passed and five contract file reads failed. The corrected immutable-image command above passed
+  all 125; no product defect was hidden. An earlier focused test iteration had one faulty
+  SQLAlchemy JSON assertion, which was corrected before the final 15/15 and aggregate runs.
+- `docker run --rm -v <contracts>:/contracts:ro orbitchat-backend-test:m5 pytest -q -W error
+  -p no:cacheprovider tests/contract` — passed: 5 passed, 0 failed. OpenAPI was regenerated with
+  `PYTHONPATH=/workspace/src` before this validation.
+- A dedicated empty PostgreSQL database ran `alembic upgrade head; alembic check; alembic
+  downgrade base; alembic upgrade head; alembic check` — all five commands exited 0, all three
+  revisions upgraded/downgraded, both drift checks reported no new operations, and the temporary
+  database was removed.
+- `uv export --frozen --no-emit-project --format requirements-txt` followed by `pip-audit --strict
+  --disable-pip --requirement <locked export>` — passed: no known third-party vulnerabilities. A
+  preliminary environment-wide strict audit exited 1 solely because the private
+  `orbitchat-server` distribution is not on PyPI; the corrected locked third-party audit is the
+  authoritative result.
+- A restricted runtime smoke used read-only root, all Linux capabilities dropped,
+  `no-new-privileges`, and no host port. It passed at UID/GID `10001:10001`; `/api/v1/health/ready`
+  returned `ready` for database, Redis, storage, scanner, and LiveKit. The real LiveKit server also
+  accepted an API-issued scoped subscribe-only token at `/rtc/validate`; this verifies token/server
+  compatibility, not end-to-end WebRTC media transport.
+
+### Client integration instructions and known limitations
+
+- POST an application `resource_type` (`voice_channel` or `direct_call`), its `resource_id`, and
+  the exact desired `publish_sources`. Never derive or submit a room name. Pass `server_url` and
+  `participant_token` directly to the LiveKit client and use the returned room/identity only for
+  reconciliation. Do not log or persist the participant token; request a fresh token when expired
+  or after application authorization changes.
+- Request `microphone` for voice, `camera` for video, `screen_share` for display video, and both
+  `screen_share` plus `screen_share_audio` when the platform can capture system audio. An empty list
+  is listen-only. System-audio availability and user consent are desktop/platform responsibilities;
+  server authorization does not prove that a device can capture or publish a track.
+- Consume media events through the existing ordered WebSocket protocol. Treat
+  `voice_channel.membership_changed` data as room/resource/server/channel/user/identity/state, and
+  `call.state_changed` as room/resource/conversation plus state (and participant details when
+  applicable). Continue REST/application reconciliation after reconnect because LiveKit webhook
+  delivery is retried but not an absolute durable source of truth.
+- No real microphone, camera, screen, TURN, packet-loss, or multi-network WebRTC session was run in
+  this headless backend worktree. Production still needs public UDP/TCP reachability, TLS, a public
+  IP/NAT mapping, TURN/TLS fallback, a browser-reachable `ORBITCHAT_LIVEKIT_PUBLIC_URL`, and
+  end-to-end client/platform tests. Token issuance must not be presented as proof that media works.
+- Private-call ringing/accept/decline UX and call-history resources are not separate backend
+  entities in this MVP; `direct_call` authorizes an existing DM room. Automated grant/webhook-row
+  retention and richer call-state reconciliation remain M6 hardening work.
+
+Milestone implementation commit: `7ca815cec48552237c8098fe336315a0b01d3853`.
+
+## 2026-07-13 — M6 hardening and backend handoff complete
+
+### Completed functionality
+
+- Every HTTP request is bounded by `ORBITCHAT_MAX_REQUEST_BODY_BYTES` before schema parsing,
+  including chunked bodies. Oversized requests receive the standard `413 request_too_large`
+  envelope and close the connection. API responses add no-store, deny-by-default CSP, nosniff,
+  no-referrer, and camera/microphone/display-capture denial headers; production additionally adds
+  HSTS and disables interactive docs.
+- HTTP completion logs now use route templates rather than concrete resource IDs or invitation
+  codes, provide safe request ID/method/status/latency/error-class fields for JSON logs, and redact
+  bearer credentials, named secrets, exception text, and URI passwords in both log formats.
+- An opt-in, authenticated `GET /api/v1/metrics` integration point exposes only process-local,
+  bounded Prometheus method/status totals, in-flight requests, and aggregate duration. It is
+  omitted from OpenAPI, disabled by default, uses constant-time token comparison, and rejects weak
+  production tokens.
+- Invitation create, preview, and join operations now have Redis-backed per-user/action limits
+  before invite lookup. They return `429` with `Retry-After` when exhausted and fail closed with a
+  non-enumerating `503` if Redis is unavailable.
+- `python -m orbitchat.maintenance.cleanup --limit N` performs bounded retention with PostgreSQL
+  row locks and `SKIP LOCKED`. It removes only old published outbox rows, old expired media grants,
+  inactive participants, and unreferenced webhook events while preserving pending replay,
+  referenced webhooks, and active media state.
+- `.github/workflows/backend.yml` now uses a pinned Python/uv toolchain, exact lock cache, full-SHA
+  official GitHub actions, digest-pinned PostgreSQL/Redis/MinIO/LiveKit services, format/Ruff/type/
+  contract/audit/SBOM gates, empty migration verification, the complete real-service test suite,
+  90% coverage enforcement, downgrade/re-upgrade verification, restricted runtime smoke, reports,
+  failure logs, and unconditional cleanup. No test failure is hidden with `continue-on-error`.
+
+### Contract, realtime, migration, and compatibility changes
+
+- `contracts/openapi.yaml` is version `0.7.0`. Every JSON request-body operation explicitly
+  documents `413`; invitation create/get/join document `429` and `503`; examples have status-aware
+  error codes. Generation is deterministic, contains no YAML aliases, and matches all implemented
+  REST operations. Metrics intentionally remains an operator-only hidden endpoint.
+- Realtime event and command shapes are unchanged. Retention preserves unpublished outbox events;
+  clients reconnecting behind the retained event floor continue receiving the existing
+  `connection.resync_required` event and must refresh REST state.
+- M6 creates no database revision. Existing revisions `20260713_0001`, `20260713_0002`, and
+  `20260713_0003` remain the complete reviewed migration chain and pass empty upgrade, downgrade to
+  base, re-upgrade, and both schema-drift checks.
+- Client contract-request coordination contained no pending request, so no incompatible client
+  dependency was silently adopted.
+
+### Exact verification results
+
+- `docker build --pull --file server/Dockerfile --tag orbitchat-backend:m6 server` — passed;
+  immutable runtime image ID
+  `sha256:f16ff9e30855eb1f9507610063c462519c2c2e8538aa0a1bf9c7af7f63395c44`, user
+  `10001:10001`. Final `docker build --pull --file server/Dockerfile.test --tag
+  orbitchat-backend-test:m6 server` — passed; image ID
+  `sha256:9878d0f46b970eb27217795f84c9fce779ceec585b89a9a3806db7a259d59e67`, user
+  `10001:10001`.
+- `docker run --rm --network orbitchat-backend-m0_dev -v <contracts>:/contracts:ro ...
+  orbitchat-backend-test:m6 pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch
+  --cov-report=term --cov-fail-under=90` — passed against real PostgreSQL 17.10, Redis 8.8.0,
+  MinIO, and LiveKit 1.13.3: **137 passed, 0 failed** in 75.73 seconds; **94.08%** branch-aware
+  coverage (4,736 statements, 187 missed, 890 branches, 132 partial). The final permission
+  evaluator has 100% statement and branch coverage and is one of 44 completely covered files.
+- Focused M6 unit/API/database command covering configuration, log redaction, metrics, invitation
+  limits, retention, foundation middleware, communities, and maintenance — passed: 26 passed,
+  0 failed. The final exception-redaction regression run passed 3/3. Final contract run
+  `pytest -q -W error -p no:cacheprovider tests/contract` passed 5/5.
+- A post-handoff coverage audit found one unexercised true/false branch in
+  `users_with_permission`. The added mixed allowed/denied-member scenario passed. Its first focused
+  coverage invocation exited before collection because coverage attempted to write into the
+  read-only source mount; with `COVERAGE_FILE=/tmp/.coverage`, the test passed but the command
+  intentionally exited 1 because that one case alone covered 94.50%, below its standalone
+  `--cov-fail-under=100`. The authoritative complete-suite rerun above passed and removed
+  `permissions/service.py` from the missing-coverage table entirely.
+- `ruff format --check --no-cache .` — passed: 112 files already formatted. `ruff check --no-cache
+  .` — passed with 0 errors. `pyright` — passed with 0 errors, 0 warnings, and 0 informational
+  findings. `git diff --check` passed.
+- Checksum-verified official `actionlint` v1.7.12 ran against
+  `.github/workflows/backend.yml` and exited 0. The release asset SHA-256 was checked against the
+  digest published by the GitHub release API before execution.
+- Deterministic OpenAPI regeneration matched `contracts/openapi.yaml` byte-for-byte at SHA-256
+  `86edcaaff2f1d9d13fa0bf551eb2df1868b7764e177d237430d1a5b54eaa5d9d`; OpenAPI/realtime
+  validation passed 5/5 and the generated YAML-alias regression guard passed.
+- A dedicated empty PostgreSQL database ran `alembic upgrade head; alembic check; alembic
+  downgrade base; alembic upgrade head; alembic check` — all five commands exited 0; all three
+  revisions upgraded/downgraded and both checks reported no new operations. The database was
+  removed afterward.
+- `uv export --frozen --no-emit-project --format requirements-txt` followed by `pip-audit --strict
+  --disable-pip --requirement <locked export> --format cyclonedx-json` — passed: 101 locked
+  components, 0 known vulnerabilities. The generated CycloneDX document reported zero
+  vulnerabilities.
+- The packaged retention command ran against migrated PostgreSQL and exited 0 with four zero
+  deletion counts on a clean database. Restricted runtime smoke passed with a read-only root,
+  tmpfs-only `/tmp`, all capabilities dropped, `no-new-privileges`, no host port, and UID/GID
+  `10001:10001`; readiness reported database, Redis, storage, scanner, and LiveKit ready, and the
+  authenticated metrics endpoint returned bounded labels.
+
+### Client integration instructions and known limitations
+
+- Treat `413 request_too_large` as terminal for that payload and reduce it before retrying. Upload
+  binary data through the existing direct MinIO policy rather than an API JSON body. Preserve the
+  returned request ID for support without logging request content or authorization credentials.
+- Invitation create/preview/join may return `429`; honor `Retry-After` and avoid automatic retry
+  bursts. A `503 invite_rate_limiter_unavailable` is transient and deliberately does not reveal
+  whether a code exists. No desktop client should call or expose `/metrics`.
+- Keep using version-1 WebSocket sequence/ack handling. On `connection.resync_required`, refetch
+  friends, servers/channels, DMs/messages, and read state through REST before resuming optimistic
+  reconciliation; do not assume replay exists beyond the configured retention floor.
+- Metrics are process-local and require external multi-instance aggregation. Both retention CLIs
+  require an external scheduler. OpenTelemetry export, a real ClamAV integration pass, and
+  end-to-end TURN/microphone/camera/screen media tests remain deployment/integration work, not
+  claimed backend verification.
+- The backend CI workflow is locally linted and every command class was exercised, but it has not
+  run on GitHub because pushing or creating a PR was not authorized. No draft PR exists.
+- Integration-owner action remains required to replace bootstrap-owned Compose's unsafe LiveKit
+  v1.9.10 pin with the tested v1.13.3 digest, add ClamAV and scheduled cleanup jobs, and configure
+  production TLS/public media/storage endpoints. This branch did not edit shared Compose or any
+  client-owned file.
+
+Milestone implementation commit: `c1356e3052b97806b9e131cac75ffe2c30194197`.
+Authorization coverage follow-up commit: `e45c238b130394fea24d5fc9c6ab4061ab1f2505`.
+
+## 2026-07-13 — Post-integration client contract reconciliation
+
+`integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` was merged into
+`agent/backend` by merge commit `9ba76190b85ca7067465caa6840ddffc0bf16b38` with Git's `ort`
+strategy and no conflicts. The merge added client work, the integration coordination ledger, and
+CR-001 through CR-009; it did not change `server/**` or backend-owned contracts. Stable OpenAPI
+0.7.0 and realtime version 1 remain authoritative, so naming aliases requested before those
+contracts existed were not silently added.
+
+### Backend response to client requests
+
+| Request | Status and canonical client mapping |
+| --- | --- |
+| CR-001 | **Substantially available.** Use register/login/refresh/logout/logout-all as contracted. Refresh is a rotating HttpOnly cookie; `AuthResponse` contains access-token and session data. Restore by refreshing and then calling `GET /users/me`; enumerate/revoke devices through `GET /auth/sessions` and `DELETE /auth/sessions/{session_id}`. There is no singular `/auth/session`, email account field, or `identifier` login: the MVP identity is `username`, and adding email requires a deliberate model/migration decision. |
+| CR-002 | **Substantially available with canonical names.** Use `/users/search`, `/friends/requests`, `accept`, `reject`, `/friends/{user_id}`, and `/blocks/{user_id}`. Current bounded friend/request collections are `{items}` rather than cursor pages. Presence is privacy-filtered realtime state rather than a public profile field. Cancelling a pending outgoing request is not currently contracted; the client should not fabricate it. |
+| CR-003 | **Available.** Use `/direct-conversations`, cursor message history, `Idempotency-Key`, `client_nonce`, `reply_to_id`, ordered `attachment_ids`, tombstones, and the canonical message response. Add a reaction with `POST /messages/{id}/reactions` and `{emoji}`; remove it with the documented DELETE path. Read state uses `PUT .../read-state`. |
+| CR-004 | **Substantially available.** Server/member/role/channel/override/invite lifecycle is contracted. Preview is `GET /invites/{code}`; role mutation is `/roles/{role_id}`. Permission integers and overrides are stable, while authorization remains server-side. A computed `/servers/{id}/permissions/me` view is not contracted; clients must hide uncertain controls conservatively and treat `403` as authoritative rather than locally claiming permission. |
+| CR-005 | **Available since M4.** Use `POST /uploads/prepare`, direct multipart POST using every returned field unchanged, `POST /uploads/{id}/complete`, status/delete, and the authenticated relative `/uploads/{id}/content` path. Ready message attachments include image dimensions and verified voice duration/codec/waveform metadata. There is no separate download-token or thumbnail endpoint; quarantine/scan and safe-download behavior are enforced by the existing flow. |
+| CR-006 | **Available since M5.** Send `resource_type`, application `resource_id`, and exact `publish_sources`; receive trusted `server_url`, short-lived `participant_token`, backend-generated room/identity, granted sources, and expiry. Production requires the configured public URL to use TLS. No refresh endpoint is needed: re-authorize by requesting a new scoped token. |
+| CR-007 | **Available with canonical protocol.** Connect to `/api/v1/realtime?after=N` with `Authorization: Bearer <access-token>`. Commands are `ack`, `heartbeat`, `presence.update`, `typing.start`, and `typing.stop`; no auth/resume/subscribe frame is used. Fanout is per authenticated user and authorized before enqueue. Sequence-zero control frames are ephemeral; durable events are positive and replayed in order. Close `4408` covers idle/slow consumers and `4409` requires REST resync. |
+| CR-008 | **Available for contracted domains, with explicit gaps.** Stable names are the 30 enums in `event-envelope.schema.json`, including `friend.requested`, `read_state.updated`, `channel.deleted`, and `member.left`. Message events include optimistic nonce and attachment reconciliation. There is no `upload.updated`, `permissions.updated`, or separately named `server.removed` event; clients must use upload REST state and refetch/resync after relevant membership/role/channel events rather than synthesize unsupported events. |
+| CR-009 | **Available with canonical names.** Send `presence.update`, `typing.start`, or `typing.stop`; receive `presence.changed`, `typing.started`, and `typing.stopped`. Typing targets exactly one channel or direct conversation, are authorization-checked and throttled, and expire automatically. Offline presence is derived from disconnect and cannot be client-forced. |
+
+The client branch's post-M3 checkpoint correctly mapped CR-001–004 and CR-007–009 but still marked
+CR-005/006 open. That statement is superseded by backend M4/M5 and should be updated after the
+integrator merges this backend head. The earlier integration note about an intermittent asyncpg
+teardown leak is also superseded: M4 made `connection.ready` a completed-initialization barrier and
+shielded database-session return during AnyIO cancellation.
+
+### Post-merge verification
+
+- `ruff format --check --no-cache .` — passed: 112 files already formatted.
+- `ruff check --no-cache .` — passed with 0 errors; `pyright` passed with 0 errors, warnings, or
+  informational findings.
+- `pytest -q -W error -p no:cacheprovider tests/contract` — passed: 5 passed, 0 failed.
+- Full immutable real-service suite with PostgreSQL, Redis, MinIO, and LiveKit:
+  `pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch --cov-report=term
+  --cov-fail-under=90` — passed: **137 passed, 0 failed** in 72.61 seconds; **94.08%** branch-aware
+  coverage (4,736 statements, 187 missed, 890 branches, 132 partial). No asyncpg connection warning
+  or teardown error occurred.
+- Merged `compose.yaml` parsed successfully with `docker compose -f compose.yaml config --quiet`
+  and explicit test-only required secrets. No service was reported working solely from this parse;
+  the real-service pytest run used the already verified isolated backend network.
+
+No migration, OpenAPI, or realtime schema change was needed for this reconciliation.
+
+## Coverage Completion Follow-up
+
+### Starting state and authoritative baseline
+
+- Actual starting commit: `fabb1c7444bd3cff52cec628b79ee84a2b8a2faf` on clean
+  `agent/backend`; requested baseline `70f9e0e5a39c0d0d71023e20186b74c52554edb1` is an ancestor.
+  Newer merge and client-contract reconciliation commits were inspected and preserved.
+- Isolated Compose project/network: `orbitchat_backend_coverage` /
+  `orbitchat_backend_coverage_test`, with independent PostgreSQL, Redis, MinIO, and LiveKit
+  containers and no published ports. Coverage data used the writable
+  `COVERAGE_FILE=/tmp/orbitchat-coverage/.coverage` path.
+- The committed LiveKit v1.9.10 `--dev` default uses a short secret, which becomes a PyJWT
+  `InsecureKeyLengthWarning` error under the authoritative `-W error` command. The first diagnostic
+  run therefore exited 1 with 126 passed, 11 failed, and 90.79% coverage. After resetting the
+  isolated environment, LiveKit v1.13.3 was started with the repository's long test secret and no
+  host ports; this matches the previously documented tested media boundary.
+- Corrected authoritative baseline: **137 passed, 0 failed, 0 skipped** in 77.63 seconds;
+  **96.05% statement coverage** (4,549/4,736; 187 missing), **83.60% branch coverage**
+  (744/890 arcs), and **94.08% combined branch-aware coverage**, with 132 partial branch
+  locations and 44 completely covered files. Terminal-missing, JSON, XML, and HTML reports were
+  produced from that same run.
+
+### Group 1 — messaging validation, authorization, and defensive consistency
+
+- Added PostgreSQL-backed API assertions for missing channels, direct conversations, and messages;
+  read-only versus hidden channel permissions; channel and direct-message deletion authorization;
+  malformed but correctly signed cursors; cross-scope read-state rejection; forward, monotonic, and
+  null read-state transitions; and persisted message/tombstone state.
+- Added deterministic defensive tests proving invalid message scopes fail closed and a reaction
+  removal race does not delete or commit after its parent message disappears. Schema validator
+  callbacks now have direct assertions for null, normalized, and blank values.
+- No production defect, migration, API contract, realtime schema, coverage exclusion, or client
+  behavior change was introduced.
+- Exact focused commands: `pytest -q -W error -p no:cacheprovider
+  tests/unit/test_message_upload_schemas.py tests/unit/test_message_service_defensive.py` — 5 passed;
+  `pytest -q -W error -p no:cacheprovider tests/integration/test_messages_api.py` — 5 passed;
+  combined targeted message coverage command — 10 passed. All integration commands used the
+  isolated real PostgreSQL/Redis environment.
+- Aggregate progress run: **141 passed, 0 failed, 0 skipped** in 82.51 seconds;
+  statement coverage increased **96.05% -> 96.54%** (23 newly executed statements; 164 remain),
+  branch coverage increased **83.60% -> 85.73%** (19 newly executed arcs), combined branch-aware
+  coverage increased **94.08% -> 94.83%**, and partial branch locations decreased **132 -> 115**.
+  `messages/schemas.py` reached complete statement and branch coverage; the remaining message
+  service gaps are the four attachment consistency failures at lines 238, 245, 269, and 285.
+
+### Group 2 — realtime cancellation, Redis failure, presence privacy, and typing cleanup
+
+- Added deterministic WebSocket worker-failure coverage proving peer tasks are cancelled and
+  awaited, a cancelled worker is ignored, the originating exception propagates, and connection
+  cleanup still runs. Malformed Redis frames are discarded while the following valid event is
+  queued. Repeated typing starts cancel the prior timer; stop and timeout paths cover missing
+  timers and authorization loss without emitting stale events.
+- Added real PostgreSQL outbox assertions for Redis publish failure followed by retry: the failed
+  event remains unpublished with `publish_attempts == 1`; the retry publishes it, increments the
+  counter to 2, and records `published_at`. The background publisher also has deterministic
+  iteration-error logging, idempotent start, and clean close tests.
+- Added malformed/missing multi-device presence recovery, invalid ephemeral payload filtering,
+  aggregate priority, duplicate typing throttling, and real database recipient checks for hidden,
+  friends-only, and everyone presence preferences.
+- Replaced the final `if command.op == "typing.stop"` dispatch with unconditional stop dispatch
+  after the four earlier validated `Literal` alternatives return. This removes a structurally
+  impossible false branch while preserving behavior for every schema-valid command; no coverage
+  exclusion was added.
+- Exact focused commands: three realtime/presence/publisher unit files — 14 passed; two new
+  PostgreSQL/Redis integration cases — 2 passed; complete `tests/integration/test_realtime.py` —
+  8 passed; combined targeted branch run — **22 passed, 556 statements and 122 branches at 100%**.
+- Aggregate progress run: **152 passed, 0 failed, 0 skipped** in 80.51 seconds;
+  statement coverage increased **96.54% -> 97.04%** (24 previously missing statements executed;
+  140 remain), branch coverage increased **85.73% -> 87.61%** (15 outcomes executed and two
+  impossible dispatch arcs removed), combined branch-aware coverage increased
+  **94.83% -> 95.55%**, and partial branch locations decreased **115 -> 98**. Realtime, presence,
+  typing, and publisher modules now have complete statement and branch coverage.
+
+### Group 3 — upload concurrency, attachment rollback, and object failure handling
+
+- Added real PostgreSQL/MinIO assertions for idempotent completion and deletion, rejected-state
+  conflicts, private unattached objects, attachment reuse, in-use deletion, unavailable and
+  corrupt attachment metadata, voice metadata consistency, and transaction rollback (no message
+  row survives either corrupt attachment failure).
+- Added deterministic completion races where the scanner boundary commits `READY` or `REJECTED`
+  from a second transaction. The first unchanged regression run failed because the request reused
+  a stale `QUARANTINED` identity-mapped object and overwrote `scan_result`. The minimal production
+  fix adds `populate_existing=True` to the locked ownership re-read. The same regression then
+  passed for both competing states and proved their state/result were preserved.
+- Added cleanup retry assertions: expiry is committed when physical deletion fails, `deleted_at`
+  remains null, the cleanup count is zero, and a later real-storage retry records deletion. Unit
+  fault tests distinguish missing-object, access-denied, transport, stat, get, short-stream, and
+  bounded-overflow behavior and assert state, commit counts, and response release.
+- Filename/parser tests now cover Windows device names, every defensive JPEG exit, unsupported
+  image metadata, and Ogg sentinel granules. No migration, API/realtime contract change, coverage
+  exclusion, or client change was required.
+- Exact focused commands: upload validation/service fault unit files — 11 passed; three new
+  PostgreSQL/MinIO integration cases — 3 passed; complete `tests/integration/test_uploads_api.py`
+  — 9 passed; combined upload/message target run — 30 passed. Targeted upload API/service,
+  validation, message attachment, and message schema coverage has no missing statement or branch.
+- Aggregate progress run: **160 passed, 0 failed, 0 skipped** in 91.71 seconds;
+  statement coverage increased **97.04% -> 97.76%** (34 previously missing statements executed;
+  106 remain), branch coverage increased **87.61% -> 90.54%** (26 outcomes executed), combined
+  branch-aware coverage increased **95.55% -> 96.62%**, partial branch locations decreased
+  **98 -> 74**, and 53 files are now completely covered.
+
+### Group 4 — media recipient isolation and room-name validation
+
+- Added assertions that an unbound voice room has no recipients and that a valid voice-room event
+  without an acting participant identity is delivered only to users with channel visibility. The
+  complete LiveKit/media integration file remained green at 8 passed.
+- Removed the redundant `parsed.hex != value` check from `_uuid_hex`: after exact lowercase
+  32-character validation and successful `UUID(hex=value)` parsing, Python's UUID contract
+  guarantees the same lowercase hex. The branch was structurally impossible and its removal is
+  behavior-preserving; no coverage exclusion was added.
+- Focused media unit file — 8 passed; complete media API integration file — 8 passed. Aggregate
+  progress run: **161 passed, 0 failed, 0 skipped** in 88.26 seconds; statement coverage increased
+  **97.76% -> 97.80%** (104 missing remain), branch coverage increased **90.54% -> 90.86%**,
+  combined branch-aware coverage increased **96.62% -> 96.71%**, partial branch locations
+  decreased **74 -> 71**, and 55 files are completely covered. Media service and room parsing now
+  have complete statement and branch coverage.
+
+### Group 5 — relationship conflicts, profile absence, and search defenses
+
+- Added real database assertions for already-friends requests, repeated friendship removal,
+  successful direct-conversation retrieval, blocked conversation creation, and accepting a request
+  after an independently persisted block. The last case remains pending, creates no friendship,
+  and returns `relationship_blocked`.
+- Added deterministic commit-conflict tests proving friend-request creation and acceptance both
+  roll back and translate uniqueness races into their stable `friend_request_pending` and
+  `already_friends` identifiers. A missing joined user/profile summary returns only
+  `user_not_found`.
+- Added profile update coverage for explicit nullable preference input, missing-profile read/update
+  failure with no recreated state, normalized-too-short search, malformed correctly signed cursor,
+  and text normalization callbacks. No production, migration, API/realtime contract, exclusion, or
+  client change was required.
+- Exact focused commands: relationship/user fault unit files — 4 passed; three new PostgreSQL API
+  cases — 3 passed; complete relationship and user API files — 10 passed; combined targeted branch
+  run — **14 passed, 319 statements and 60 branches at 100%**.
+- Aggregate progress run: **168 passed, 0 failed, 0 skipped** in 86.94 seconds;
+  statement coverage increased **97.80% -> 98.18%** (18 newly executed statements; 86 remain),
+  branch coverage increased **90.86% -> 92.10%** (11 newly executed outcomes), combined
+  branch-aware coverage increased **96.71% -> 97.22%**, partial branch locations decreased
+  **71 -> 60**, and 58 files are completely covered. Relationship and user modules now have
+  complete statement and branch coverage.
+
+### Group 6 — community mutation, hierarchy, and rollback boundaries
+
+- Added real PostgreSQL API assertions for server nullable updates; missing resources; invite
+  listing, revocation, invalid channels, blocked preview/join behavior, and absent managed-role
+  rollback; channel category, reorder, nullable-field, override, and deletion paths; and role
+  rename, movement, managed-role, ownership, assignment, and deletion rules.
+- Added a four-user hierarchy matrix proving a non-owner may manage a lower-ranked member but may
+  not assign, edit, or remove a higher-ranked peer; owner protection remains effective; nickname,
+  ban, reactivation, self-state, missing-member, and membership-removal results are asserted from
+  both API responses and persisted state. Joining a server whose everyone role disappeared returns
+  `permission_configuration_invalid`, persists no member, and does not consume the invite.
+- Added deterministic service fault tests for empty/multiple highest-role evaluation, missing
+  joined user data, a missing invite server, and a server deleted between authorization and
+  mutation. Removed the redundant channel self-category check: `_validate_category` already rejects
+  every category channel with a parent, while a non-category channel cannot resolve as its own
+  category. The removed condition and failure arm were therefore structurally impossible; no
+  coverage exclusion was added.
+- Exact focused commands: four community service unit fault tests — 4 passed; three new community
+  integration cases — 3 passed; complete community API file — 8 passed; combined community branch
+  run — **19 passed, 711 statements and 162 branches at 100%**. All integration behavior used real
+  isolated PostgreSQL and Redis services.
+- Aggregate progress run: **175 passed, 0 failed, 0 skipped** in 93.42 seconds; statement coverage
+  increased **98.18% -> 99.47%** (59 net newly covered statements, 25 remain), branch coverage
+  increased **92.10% -> 98.08%** (52 newly covered outcomes and two structurally impossible arcs
+  removed), combined branch-aware coverage increased **97.22% -> 99.25%**, partial branch
+  locations decreased **60 -> 17**, and 63 files are now completely covered. All community
+  modules now have complete statement and branch coverage.
+
+### Group 7 — foundation failure handling and retention no-op paths
+
+- Added deterministic adapter assertions that a false Redis ping and absent MinIO bucket fail
+  readiness, and that a subscription without a readiness signal ignores empty polls yet always
+  unsubscribes and closes. Degraded readiness now proves migration mismatch and Redis failure are
+  classified independently, return HTTP 503, expose only exception classes, and leave healthy
+  components ready.
+- Added safe generic-500/log-correlation assertions, malformed `Content-Length` handling that still
+  reads and bounds the actual body, explicit CORS preflight behavior without credential support,
+  JSON logging configuration, UUIDv7 entropy rollover and timestamp extraction, validly signed but
+  empty/non-string cursor rejection, short production-secret rejection, and the absent Alembic
+  version-table result.
+- Exercised the packaged retention `_run` path with a configured session and verified database
+  closure, then ran the real PostgreSQL cleanup a second time to prove all four zero-selection
+  branches commit no deletions and preserve pending/active/fresh state. No production change,
+  migration, contract change, coverage exclusion, or client change was needed.
+- A focused probe identified that `Dockerfile.test` installs the package non-editably; mounting
+  `src/` alone does not update installed production code. The test image was rebuilt from commit
+  `a9983cd` before coverage verification. All subsequent runs used that rebuilt locked image and
+  mounted only current tests/contracts/artifacts, preventing mixed image/source measurements.
+- Exact focused commands: foundation/config/ID/logging/pagination/maintenance unit and health files
+  — **31 passed**; real PostgreSQL maintenance file — **1 passed**; combined foundation target with
+  the complete foundation and maintenance integration files — **39 passed**. Targeted branch data
+  confirms all 25 prior statements and all 17 prior arcs executed with behavior assertions.
+- Aggregate progress run: **188 passed, 0 failed, 0 skipped** in 89.33 seconds; statement coverage
+  increased **99.47% -> 100.00%** (4,730/4,730; 0 missing), branch coverage increased
+  **98.08% -> 100.00%** (884/884; 0 missing), combined branch-aware coverage increased
+  **99.25% -> 100.00%**, partial branch locations decreased **17 -> 0**, and all 76 measured
+  production files reached complete statement and branch coverage.
+
+### Final coverage handoff
+
+- Starting commit: `fabb1c7444bd3cff52cec628b79ee84a2b8a2faf`; the requested
+  `70f9e0e5a39c0d0d71023e20186b74c52554edb1` baseline remained in history. No subagent was used.
+  No project skill was installed, and no MCP server was needed for this coverage-only follow-up.
+- Original authoritative result: **137 passed, 0 failed, 0 skipped**; 4,736 statements, 187
+  missing, 890 branches, 146 missing branch outcomes, 132 partial branch locations, 44 completely
+  covered files; 96.05% statement, 83.60% branch, and 94.08% combined branch-aware coverage.
+- Final authoritative result: **188 passed, 0 failed, 0 skipped**; 4,730 statements, 0 missing,
+  884 branches, 0 missing branch outcomes, 0 partial branch locations, all 76 measured production
+  files completely covered; statement, branch, and combined branch-aware coverage are each
+  **100.00%**. No skip, xfail, threshold reduction, omit rule, or coverage exclusion was added.
+- Every reachable gap was classified A-F and exercised at the appropriate unit or real-service
+  level. Three structurally impossible conditions were classified I and removed with invariant
+  evidence: schema-valid realtime commands exhaust the `Literal` alternatives; a successfully
+  parsed, lowercase 32-character UUID necessarily round-trips to the same hex; and a channel that
+  can resolve as its own category is already rejected by the category-nesting validator. No G, H,
+  or J gap remains, and no unreachable line is hidden from coverage.
+- The 51 added tests cover messaging failure/rollback/idempotency, realtime cancellation/replay/
+  slow-consumer and Redis publication failure, upload object/scanner/cleanup/concurrency behavior,
+  media recipient and room isolation, friend conflict rollback, community hierarchy/invite/channel/
+  role mutations, foundation dependency failures, cursor/ID/logging/CORS defenses, and retention
+  no-op behavior. Assertions cover response identifiers, authorization, database/Redis/object state,
+  realtime events, transaction rollback, cleanup, and safe error/log behavior.
+- One real production defect was found and fixed: after a scanner-side transaction changed an
+  upload to `READY` or `REJECTED`, the completing transaction could reuse a stale SQLAlchemy
+  identity-map object and overwrite the concurrent state. The locked ownership re-read now uses
+  `populate_existing=True`; the regression proves both competing final states and scan results are
+  preserved. No migration or API/realtime contract change was required.
+
+Quality gates executed against the locked image:
+
+- `uv run ruff format --check --no-cache .` — 120 files already formatted.
+- `uv run ruff check --no-cache .` — passed with zero findings.
+- `uv run pyright` — 0 errors, 0 warnings, 0 informational findings.
+- OpenAPI regeneration plus `git diff --no-index --exit-code contracts/openapi.yaml
+  server/artifacts/openapi.generated.yaml` — identical; `pytest -q -W error -p no:cacheprovider
+  tests/contract` — 5 passed.
+- Locked `pip-audit --strict --disable-pip` CycloneDX run — no known vulnerabilities.
+- Fresh temporary PostgreSQL database: `alembic upgrade head`, `alembic check`, `alembic downgrade
+  base`, second `alembic upgrade head`, and second `alembic check` all exited 0; revisions 0001,
+  0002, and 0003 upgraded and downgraded successfully, and the temporary database was dropped.
+
+The two final commands used the immutable image built from the committed head, the isolated
+`orbitchat_backend_coverage_test` network, real PostgreSQL/Redis/MinIO/LiveKit, the test-only
+configuration recorded above, and writable `COVERAGE_FILE=/tmp/orbitchat-coverage/.coverage`:
+
+```text
+uv run --no-sync pytest -q -W error -p no:cacheprovider
+  --junitxml=artifacts/final-run{1,2}-junit.xml
+  --cov=orbitchat --cov-branch
+  --cov-report=term-missing:skip-covered
+  --cov-report=json:artifacts/coverage/final-run{1,2}.json
+  --cov-report=xml:artifacts/coverage/final-run{1,2}.xml
+  --cov-report=html:artifacts/coverage/final-run{1,2}-html
+  --cov-fail-under=90
+```
+
+- Run 1 followed an empty-volume service recreation, empty-bucket assertion/creation, and Alembic
+  upgrade from no revision: **188 passed, 0 failed, 0 skipped** in 95.44 seconds, 100.00% statement
+  and branch coverage.
+- Run 2 reused the unchanged service volumes to expose leakage: **188 passed, 0 failed, 0 skipped**
+  in 91.16 seconds, again 100.00% statement and branch coverage. It did not depend on run 1's
+  database, Redis, MinIO object, or LiveKit state.
+- The disposable project was removed after verification: 0 matching containers, 0 matching
+  networks, and 0 project-labelled volumes remain. Development resources and data were not
+  targeted. Generated coverage/JUnit/SBOM artifacts were inspected and then removed rather than
+  committed.
+
+Coverage follow-up commits, oldest first:
+
+1. `da50338` — `test(chat): cover message failure branches`
+2. `e2b5a5d` — `test(realtime): cover failure and cleanup paths`
+3. `9519442` — `fix(storage): preserve concurrent completion state`
+4. `99bdce8` — `test(media): cover recipient isolation branches`
+5. `01211df` — `test(friends): cover conflict and rollback paths`
+6. `a9983cd` — `test(communities): cover hierarchy and rollback paths`
+7. `a546617` — `test(core): cover foundation failure branches`
+
+Client impact: none. OpenAPI 0.7.0 and realtime protocol v1 are unchanged, so the client should
+continue using the canonical endpoints, error identifiers, idempotency keys, event sequence/ack,
+resync, upload, and scoped media-token flows already documented above. Known deployment limitations
+are unchanged: the bootstrap-owned Compose LiveKit v1.9.10 `--dev` short secret is incompatible with
+the authoritative `-W error` media test; production still requires the documented v1.13.3-compatible
+long secret, TLS/public networking/TURN, ClamAV scheduling, and external cleanup/metrics aggregation.

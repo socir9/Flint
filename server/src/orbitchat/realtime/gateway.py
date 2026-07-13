@@ -130,6 +130,11 @@ class RealtimeConnection:
                 )
                 await self.websocket.close(code=4409, reason="resync_required")
                 return
+            # A ready frame is a lifecycle barrier: after clients observe it they
+            # may immediately disconnect or reconnect. Finish database-backed
+            # initialization first so transport cancellation cannot interrupt a
+            # pool checkout that is still establishing the connection.
+            await self._set_initial_presence()
             await self._send_json(
                 self._control_event(
                     "connection.ready",
@@ -147,7 +152,6 @@ class RealtimeConnection:
                 self.highest_queued_sequence = event.sequence
                 self.last_sent_sequence = event.sequence
             self.initial_replay_done.set()
-            await self._set_initial_presence()
 
             tasks = {
                 subscriber,
@@ -312,8 +316,8 @@ class RealtimeConnection:
         if command.op == "typing.start":
             await self._typing_start(command)
             return
-        if command.op == "typing.stop":
-            await self._typing_stop(command)
+        # ClientCommand's Literal exhausts the remaining operation as typing.stop.
+        await self._typing_stop(command)
 
     async def _typing_start(self, command: ClientCommand) -> None:
         async with self.resources.database.sessions() as session:
