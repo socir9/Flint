@@ -4,11 +4,11 @@
   "version": "0.1.0-rc.0",
   "description": "Original, accessible desktop community chat client",
   "author": {
-    "name": "OrbitChat contributors",
-    "email": "maintainers@orbitchat.example"
+    "name": "Michał"
   },
   "homepage": "https://orbitchat.example",
   "desktopName": "OrbitChat",
+  "license": "UNLICENSED",
   "private": true,
   "type": "module",
   "main": "dist/electron/main/index.js",

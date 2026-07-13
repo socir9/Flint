@@ -1,5 +1,8 @@
 # OrbitChat desktop client
 
+**License:** Proprietary — All Rights Reserved. See the repository root `LICENSE`. Third-party
+dependencies retain their own licenses as documented in `THIRD_PARTY_NOTICES.md`.
+
 Electron 43 + React 19 + strict TypeScript desktop client for Windows and Linux. The production
 renderer uses the real OpenAPI 0.7.0 HTTP service and realtime v1 WebSocket service by default.
 Deterministic mocks and fake media are restricted to explicit test/development modes.
@@ -57,5 +60,6 @@ deb targets in Linux. Publishing is disabled. The release artifact templates are
 - `../dist/linux/orbitchat_${version}_${arch}.deb`
 
 The Linux post-pack hook sets the bundled Chromium sandbox to root ownership and mode 4755 before
-FPM creates the package. Signing credentials and any project distribution license are deliberately
-absent; both must be resolved before release.
+FPM creates the package. Signing credentials are deliberately absent and must be resolved before
+release. The proprietary `LICENSE` and `THIRD_PARTY_NOTICES.md` are copied into packaged resources;
+Electron/Chromium and operating-system third-party notices must also remain intact.

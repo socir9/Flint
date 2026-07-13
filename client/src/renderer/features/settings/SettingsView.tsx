@@ -711,8 +711,8 @@ function AboutSettings() {
         </span>
       </div>
       <p className="legal-note">
-        OrbitChat is independent software. It does not use Discord branding, artwork, sounds, or
-        proprietary interface assets.
+        OrbitChat is Proprietary — All Rights Reserved and independent software. It does not use
+        Discord branding, artwork, sounds, or proprietary interface assets.
       </p>
     </SettingsSection>
   );
