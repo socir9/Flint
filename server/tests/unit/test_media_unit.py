@@ -4,6 +4,8 @@ import base64
 import hashlib
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import jwt
@@ -16,8 +18,10 @@ from orbitchat.adapters.livekit import LiveKitAdapter, LiveKitWebhookError
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
-from orbitchat.db.models import MediaResourceType
+from orbitchat.db.models import ChannelType, MediaResourceType
+from orbitchat.media import service as media_service
 from orbitchat.media.rooms import (
+    ParsedMediaRoom,
     direct_call_room,
     parse_media_room,
     parse_participant_identity,
@@ -182,6 +186,34 @@ async def test_livekit_readiness_closes_client_on_success_and_failure(
     with pytest.raises(ConnectionError, match="LiveKit server is unavailable"):
         await LiveKitAdapter(settings).ping()
     client.aclose.assert_awaited_once()
+
+
+async def test_voice_event_recipients_require_bound_server_but_not_acting_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = AsyncMock()
+    service = MediaService(
+        cast(Any, session), cast(Any, None), cast(Any, None), Settings(environment="test")
+    )
+    channel_id = uuid7()
+
+    unbound = ParsedMediaRoom(MediaResourceType.VOICE_CHANNEL, channel_id, None)
+    assert await service._authorized_recipients(unbound, None) == set()
+    session.get.assert_not_awaited()
+
+    server_id = uuid7()
+    recipient_id = uuid7()
+    session.get.return_value = SimpleNamespace(
+        id=channel_id,
+        server_id=server_id,
+        type=ChannelType.VOICE,
+    )
+    recipients = AsyncMock(return_value={recipient_id})
+    monkeypatch.setattr(media_service, "users_with_permission", recipients)
+
+    room = ParsedMediaRoom(MediaResourceType.VOICE_CHANNEL, channel_id, server_id)
+    assert await service._authorized_recipients(room, None) == {recipient_id}
+    recipients.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -875,3 +875,19 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   106 remain), branch coverage increased **87.61% -> 90.54%** (26 outcomes executed), combined
   branch-aware coverage increased **95.55% -> 96.62%**, partial branch locations decreased
   **98 -> 74**, and 53 files are now completely covered.
+
+### Group 4 — media recipient isolation and room-name validation
+
+- Added assertions that an unbound voice room has no recipients and that a valid voice-room event
+  without an acting participant identity is delivered only to users with channel visibility. The
+  complete LiveKit/media integration file remained green at 8 passed.
+- Removed the redundant `parsed.hex != value` check from `_uuid_hex`: after exact lowercase
+  32-character validation and successful `UUID(hex=value)` parsing, Python's UUID contract
+  guarantees the same lowercase hex. The branch was structurally impossible and its removal is
+  behavior-preserving; no coverage exclusion was added.
+- Focused media unit file — 8 passed; complete media API integration file — 8 passed. Aggregate
+  progress run: **161 passed, 0 failed, 0 skipped** in 88.26 seconds; statement coverage increased
+  **97.76% -> 97.80%** (104 missing remain), branch coverage increased **90.54% -> 90.86%**,
+  combined branch-aware coverage increased **96.62% -> 96.71%**, partial branch locations
+  decreased **74 -> 71**, and 55 files are completely covered. Media service and room parsing now
+  have complete statement and branch coverage.

@@ -58,7 +58,4 @@ def parse_participant_identity(value: str) -> ParsedParticipantIdentity:
 def _uuid_hex(value: str) -> UUID:
     if len(value) != 32 or value.casefold() != value:
         raise ValueError("UUID must be lowercase canonical hex")
-    parsed = UUID(hex=value)
-    if parsed.hex != value:
-        raise ValueError("UUID must be lowercase canonical hex")
-    return parsed
+    return UUID(hex=value)
