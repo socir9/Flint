@@ -36,3 +36,18 @@ Run only after committing or stashing each agent's own work:
 git -C I:\OrbitChat-backend merge integration
 git -C I:\OrbitChat-client merge integration
 ```
+
+## 2026-07-13 — Backend M2 synchronization checkpoint
+
+- Integrated backend M2 through `d4efb990f7c755574996755e6b9e87d26d2fa94b` in merge commit `d56fac2`.
+- M2 adds relationships, direct-conversation creation, communities, roles, channels, invites, the centralized permission evaluator, transactional outbox records, the generated OpenAPI 0.3 contract, and the expanded realtime event registry. No migration was added; the reviewed initial migration remains current.
+- No merge conflicts occurred. Review of the committed M2 range found no destructive Git commands, credential access, hooks, global installs, unexpected package sources, host/device mounts, Docker socket mounts, or privileged containers.
+- Rebuilt and tested the exact M2 commit in isolated Compose project `orbitchat-sync-m2` (PostgreSQL, Redis, MinIO with successful initialization, and LiveKit). `alembic upgrade head`, `ruff format --check .`, `ruff check .`, `pyright`, and `pytest -q --cov=orbitchat --cov-branch --cov-report=term-missing` passed: **75 passed / 0 failed**, **92%** coverage (2,472 statements; 131 missed; 340 branches; 75 partial). `pip-audit` reported no known vulnerabilities, excluding only the local non-PyPI package.
+- Client M0 was not merged. Its declared Electron E2E requires a container with `--cap-add=SYS_ADMIN`; this additional capability has not been approved for this integration checkpoint. The client agent must commit or stash its current work, merge this updated `integration`, and provide an E2E path that avoids the extra capability or receives explicit security approval.
+
+Current synchronization commands after each agent saves its own work:
+
+```powershell
+git -C I:\OrbitChat-backend merge integration
+git -C I:\OrbitChat-client merge integration
+```
