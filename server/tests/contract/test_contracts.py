@@ -11,6 +11,7 @@ from openapi_spec_validator import validate
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
+from scripts.export_openapi import build_contract
 
 ROOT = Path(__file__).resolve().parents[3]
 OPENAPI_PATH = ROOT / "contracts" / "openapi.yaml"
@@ -25,6 +26,7 @@ def _source_contract() -> dict[str, Any]:
 def test_source_openapi_is_valid_and_matches_implemented_routes() -> None:
     contract = _source_contract()
     validate(contract)
+    assert contract == build_contract()
     source_operations = {
         (f"/api/v1{path}", method)
         for path, path_item in cast(dict[str, dict[str, Any]], contract["paths"]).items()
@@ -54,6 +56,28 @@ def test_operation_ids_are_unique_and_secrets_are_not_response_fields() -> None:
     serialized_schemas = json.dumps(contract["components"]["schemas"])
     assert "password_hash" not in serialized_schemas
     assert "refresh_token" not in serialized_schemas
+
+
+def test_json_requests_and_responses_have_examples_and_security_schemes() -> None:
+    contract = _source_contract()
+    components = cast(dict[str, Any], contract["components"])
+    security_schemes = cast(dict[str, Any], components["securitySchemes"])
+    assert security_schemes["bearerAuth"]["type"] == "http"
+    assert security_schemes["refreshCookie"]["in"] == "cookie"
+    for path_item in cast(dict[str, dict[str, Any]], contract["paths"]).values():
+        for method, operation in path_item.items():
+            if method not in HTTP_METHODS:
+                continue
+            request_content = cast(
+                dict[str, dict[str, Any]],
+                cast(dict[str, Any], operation.get("requestBody", {})).get("content", {}),
+            )
+            for media in request_content.values():
+                assert "example" in media
+            for response in cast(dict[str, dict[str, Any]], operation["responses"]).values():
+                response_content = cast(dict[str, dict[str, Any]], response.get("content", {}))
+                for media in response_content.values():
+                    assert "example" in media
 
 
 def test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields() -> None:

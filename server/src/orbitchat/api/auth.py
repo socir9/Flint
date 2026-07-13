@@ -147,6 +147,7 @@ async def login(
     response_model=AuthResponse,
     responses=ERRORS,
     operation_id="authRefresh",
+    openapi_extra={"security": [{"refreshCookie": []}]},
 )
 async def refresh(
     request: Request,

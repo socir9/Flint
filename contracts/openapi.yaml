@@ -1,435 +1,5339 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.2.0
+  version: 0.3.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
-servers:
-  - url: /api/v1
-    description: Same-origin API
-tags:
-  - {name: authentication, description: Accounts and rotating device sessions}
-  - {name: users, description: User accounts and profiles}
-  - {name: health, description: Container liveness and dependency readiness}
 paths:
-  /auth/register:
-    post:
-      tags: [authentication]
-      operationId: authRegister
-      summary: Register an account and device session
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/RegisterRequest'}
-            example: {username: ada.lovelace, display_name: Ada, password: correct-horse-battery-staple, device_name: Ada's laptop}
-      responses:
-        '201': {$ref: '#/components/responses/AuthSuccess'}
-        '409': {$ref: '#/components/responses/Conflict'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /auth/login:
-    post:
-      tags: [authentication]
-      operationId: authLogin
-      summary: Create a device session
-      description: Unknown users and incorrect passwords return the same error code and message.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LoginRequest'}
-            example: {username: ada.lovelace, password: correct-horse-battery-staple, device_name: Ada's laptop}
-      responses:
-        '200': {$ref: '#/components/responses/AuthSuccess'}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /auth/refresh:
-    post:
-      tags: [authentication]
-      operationId: authRefresh
-      summary: Rotate a refresh token and issue an access token
-      description: The single-use opaque refresh token is read and replaced through an HttpOnly SameSite=Strict cookie. It is never present in a JSON schema.
-      security: [{refreshCookie: []}]
-      responses:
-        '200': {$ref: '#/components/responses/AuthSuccess'}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /auth/logout:
-    post:
-      tags: [authentication]
-      operationId: authLogout
-      summary: Revoke the current device session
-      security: [{bearerAuth: []}]
-      responses:
-        '204': {description: Current session revoked and refresh cookie cleared.}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-  /auth/logout-all:
-    post:
-      tags: [authentication]
-      operationId: authLogoutAll
-      summary: Revoke every device session
-      security: [{bearerAuth: []}]
-      responses:
-        '204': {description: All sessions revoked and refresh cookie cleared.}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-  /auth/sessions:
-    get:
-      tags: [authentication]
-      operationId: authListSessions
-      summary: List active device sessions
-      security: [{bearerAuth: []}]
-      responses:
-        '200':
-          description: Active, unexpired sessions for the authenticated user.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/SessionsResponse'}
-              example:
-                items:
-                  - {id: 019f5b10-0d7e-7eeb-9fd4-7bbe32a8215b, device_name: Ada's laptop, created_at: '2026-07-13T10:00:00Z', last_used_at: '2026-07-13T10:05:00Z', expires_at: '2026-08-12T10:00:00Z', current: true}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-  /auth/sessions/{session_id}:
-    delete:
-      tags: [authentication]
-      operationId: authTerminateSession
-      summary: Terminate one owned device session
-      security: [{bearerAuth: []}]
-      parameters:
-        - {$ref: '#/components/parameters/SessionId'}
-      responses:
-        '204': {description: Session terminated.}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
-  /auth/change-password:
-    post:
-      tags: [authentication]
-      operationId: authChangePassword
-      summary: Change the account password
-      description: Revokes every other device session. The current session remains active.
-      security: [{bearerAuth: []}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/ChangePasswordRequest'}
-            example: {current_password: correct-horse-battery-staple, new_password: another-long-password-value}
-      responses:
-        '204': {description: Password changed and other sessions revoked.}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
-  /users/me:
-    get:
-      tags: [users]
-      operationId: usersGetMe
-      summary: Get the authenticated profile
-      security: [{bearerAuth: []}]
-      responses:
-        '200':
-          description: Authenticated user and private profile fields.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/UserProfile'}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-    patch:
-      tags: [users]
-      operationId: usersUpdateMe
-      summary: Update profile fields
-      security: [{bearerAuth: []}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/UpdateMeRequest'}
-            example: {display_name: Ada, bio: Computing pioneer, accent_color: '#A1B2C3', presence_preference: friends, status_text: Analytical Engine}
-      responses:
-        '200':
-          description: Updated profile.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/UserProfile'}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
-  /users/search:
-    get:
-      tags: [users]
-      operationId: usersSearch
-      summary: Search active, mutually visible users by username prefix
-      security: [{bearerAuth: []}]
-      parameters:
-        - {name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 32}, example: ada}
-        - {$ref: '#/components/parameters/Limit'}
-        - {$ref: '#/components/parameters/Cursor'}
-      responses:
-        '200':
-          description: Username-ordered page; blocked relationships are excluded.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/UserSearchResponse'}
-        '400': {$ref: '#/components/responses/InvalidCursor'}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
-  /users/{user_id}:
-    get:
-      tags: [users]
-      operationId: usersGet
-      summary: Get a mutually visible public user profile
-      security: [{bearerAuth: []}]
-      parameters:
-        - {$ref: '#/components/parameters/UserId'}
-      responses:
-        '200':
-          description: Public user fields.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/User'}
-        '401': {$ref: '#/components/responses/AuthenticationFailed'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '422': {$ref: '#/components/responses/ValidationFailed'}
   /health/live:
     get:
-      tags: [health]
+      tags:
+      - health
+      summary: Live
       operationId: healthLive
-      summary: Check process liveness
       responses:
         '200':
-          description: API process is live without dependency calls.
+          description: Successful Response
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/HealthResponse'}
-              example: {status: live, components: null}
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: live
   /health/ready:
     get:
-      tags: [health]
+      tags:
+      - health
+      summary: Ready
       operationId: healthReady
-      summary: Check dependency and migration readiness
       responses:
         '200':
-          description: PostgreSQL, migration revision, Redis, and storage are ready.
+          description: Successful Response
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/HealthResponse'}
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: live
         '503':
-          description: A dependency is unavailable or a migration is required.
+          description: A dependency is unavailable
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/HealthResponse'}
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: live
+  /auth/register:
+    post:
+      tags:
+      - authentication
+      summary: Register
+      operationId: authRegister
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              username: ada.lovelace
+              display_name: Ada
+              password: correct horse battery staple
+              device_name: Ada's laptop
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                access_token: eyJhbGciOiJIUzI1NiJ9.redacted.signature
+                token_type: Bearer
+                expires_in: 1
+                session:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  device_name: Ada's desktop
+                  created_at: '2026-07-13T10:00:00Z'
+                  last_used_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  current: false
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Username unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /auth/login:
+    post:
+      tags:
+      - authentication
+      summary: Login
+      operationId: authLogin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: ada.lovelace
+              password: correct horse battery staple
+              device_name: Ada's desktop
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                access_token: eyJhbGciOiJIUzI1NiJ9.redacted.signature
+                token_type: Bearer
+                expires_in: 1
+                session:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  device_name: Ada's desktop
+                  created_at: '2026-07-13T10:00:00Z'
+                  last_used_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  current: false
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /auth/refresh:
+    post:
+      tags:
+      - authentication
+      summary: Refresh
+      operationId: authRefresh
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                access_token: eyJhbGciOiJIUzI1NiJ9.redacted.signature
+                token_type: Bearer
+                expires_in: 1
+                session:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  device_name: Ada's desktop
+                  created_at: '2026-07-13T10:00:00Z'
+                  last_used_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  current: false
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - refreshCookie: []
+  /auth/logout:
+    post:
+      tags:
+      - authentication
+      summary: Logout
+      operationId: authLogout
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /auth/logout-all:
+    post:
+      tags:
+      - authentication
+      summary: Logout All
+      operationId: authLogoutAll
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /auth/sessions:
+    get:
+      tags:
+      - authentication
+      summary: List Sessions
+      operationId: authListSessions
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionsResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  device_name: Ada's desktop
+                  created_at: '2026-07-13T10:00:00Z'
+                  last_used_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  current: false
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /auth/sessions/{session_id}:
+    delete:
+      tags:
+      - authentication
+      summary: Terminate Session
+      operationId: authTerminateSession
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Session Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Session not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /auth/change-password:
+    post:
+      tags:
+      - authentication
+      summary: Change Password
+      operationId: authChangePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+            example:
+              current_password: correct horse battery staple
+              new_password: new correct horse battery staple
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input or password policy failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Authentication dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /users/me:
+    get:
+      tags:
+      - users
+      summary: Get Me
+      operationId: usersGetMe
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                username: ada.lovelace
+                display_name: Ada Lovelace
+                avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                bio: Computing pioneer
+                banner_storage_id: 019f5b20-0000-7000-8000-000000000001
+                accent_color: '#A1B2C3'
+                presence_preference: everyone
+                status_text: Building the Analytical Engine
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - users
+      summary: Update Me
+      operationId: usersUpdateMe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeRequest'
+            example: {}
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                username: ada.lovelace
+                display_name: Ada Lovelace
+                avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                bio: Computing pioneer
+                banner_storage_id: 019f5b20-0000-7000-8000-000000000001
+                accent_color: '#A1B2C3'
+                presence_preference: everyone
+                status_text: Building the Analytical Engine
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Invalid profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /users/search:
+    get:
+      tags:
+      - users
+      summary: Search Users
+      operationId: usersSearch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 32
+          title: Q
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 25
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSearchResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+          description: Bad Request
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+          description: Unprocessable Entity
+  /users/{user_id}:
+    get:
+      tags:
+      - users
+      summary: Get User
+      operationId: usersGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                username: ada.lovelace
+                display_name: Ada Lovelace
+                avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+              example: {}
+  /friends:
+    get:
+      tags:
+      - friends
+      summary: List Friends
+      operationId: friendsList
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendsResponse'
+              example:
+                items:
+                - user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /friends/requests:
+    get:
+      tags:
+      - friends
+      summary: List Friend Requests
+      operationId: friendRequestsList
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestsResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  sender:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  recipient:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  direction: incoming
+                  state: pending
+                  created_at: '2026-07-13T10:00:00Z'
+                  responded_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - friends
+      summary: Create Friend Request
+      operationId: friendRequestsCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FriendRequestCreate'
+            example:
+              recipient_id: 019f5b20-0000-7000-8000-000000000001
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                sender:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                recipient:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                direction: incoming
+                state: pending
+                created_at: '2026-07-13T10:00:00Z'
+                responded_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /friends/requests/{friend_request_id}/accept:
+    post:
+      tags:
+      - friends
+      summary: Accept Friend Request
+      operationId: friendRequestsAccept
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: friend_request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Friend Request Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                sender:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                recipient:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                direction: incoming
+                state: pending
+                created_at: '2026-07-13T10:00:00Z'
+                responded_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /friends/requests/{friend_request_id}/reject:
+    post:
+      tags:
+      - friends
+      summary: Reject Friend Request
+      operationId: friendRequestsReject
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: friend_request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Friend Request Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                sender:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                recipient:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                direction: incoming
+                state: pending
+                created_at: '2026-07-13T10:00:00Z'
+                responded_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /friends/{friend_id}:
+    delete:
+      tags:
+      - friends
+      summary: Remove Friend
+      operationId: friendsRemove
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: friend_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Friend Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /blocks:
+    get:
+      tags:
+      - blocks
+      summary: List Blocks
+      operationId: blocksList
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlocksResponse'
+              example:
+                items:
+                - user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /blocks/{user_id}:
+    post:
+      tags:
+      - blocks
+      summary: Create Block
+      operationId: blocksCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - blocks
+      summary: Delete Block
+      operationId: blocksDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations:
+    get:
+      tags:
+      - direct-conversations
+      summary: List Direct Conversations
+      operationId: directConversationsList
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectConversationsResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  participants:
+                  - id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+                  last_activity_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - direct-conversations
+      summary: Create Direct Conversation
+      operationId: directConversationsCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DirectConversationCreate'
+            example:
+              participant_id: 019f5b20-0000-7000-8000-000000000001
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectConversationResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                participants:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                created_at: '2026-07-13T10:00:00Z'
+                last_activity_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /direct-conversations/{conversation_id}:
+    get:
+      tags:
+      - direct-conversations
+      summary: Get Direct Conversation
+      operationId: directConversationsGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectConversationResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                participants:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                created_at: '2026-07-13T10:00:00Z'
+                last_activity_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Relationship authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Relationship state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers:
+    get:
+      tags:
+      - servers
+      summary: List Servers
+      operationId: serversList
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServersResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  owner_id: 019f5b20-0000-7000-8000-000000000001
+                  name: Orbital Station
+                  description: A community for the OrbitChat crew
+                  icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - servers
+      summary: Create Server
+      operationId: serversCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerCreate'
+            example:
+              name: Orbital Station
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                owner_id: 019f5b20-0000-7000-8000-000000000001
+                name: Orbital Station
+                description: A community for the OrbitChat crew
+                icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /servers/{server_id}:
+    get:
+      tags:
+      - servers
+      summary: Get Server
+      operationId: serversGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                owner_id: 019f5b20-0000-7000-8000-000000000001
+                name: Orbital Station
+                description: A community for the OrbitChat crew
+                icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    patch:
+      tags:
+      - servers
+      summary: Update Server
+      operationId: serversUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerUpdate'
+            example: {}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                owner_id: 019f5b20-0000-7000-8000-000000000001
+                name: Orbital Station
+                description: A community for the OrbitChat crew
+                icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - servers
+      summary: Delete Server
+      operationId: serversDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members:
+    get:
+      tags:
+      - server-members
+      summary: List Server Members
+      operationId: serverMembersList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMembersResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  nickname: example
+                  joined_at: '2026-07-13T10:00:00Z'
+                  state: active
+                  role_ids:
+                  - 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}:
+    patch:
+      tags:
+      - server-members
+      summary: Update Server Member
+      operationId: serverMembersUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerMemberUpdate'
+            example: {}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMemberResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                user:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                nickname: example
+                joined_at: '2026-07-13T10:00:00Z'
+                state: active
+                role_ids:
+                - 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - server-members
+      summary: Remove Server Member
+      operationId: serverMembersRemove
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/roles:
+    get:
+      tags:
+      - roles
+      summary: List Roles
+      operationId: rolesList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolesResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  name: Orbital Station
+                  position: 1
+                  permissions: 1
+                  managed: false
+                  created_at: '2026-07-13T10:00:00Z'
+                  updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    post:
+      tags:
+      - roles
+      summary: Create Role
+      operationId: rolesCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleCreate'
+            example:
+              name: Orbital Station
+              permissions: 0
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                name: Orbital Station
+                position: 1
+                permissions: 1
+                managed: false
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /roles/{role_id}:
+    patch:
+      tags:
+      - roles
+      summary: Update Role
+      operationId: rolesUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: role_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Role Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleUpdate'
+            example: {}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                name: Orbital Station
+                position: 1
+                permissions: 1
+                managed: false
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - roles
+      summary: Delete Role
+      operationId: rolesDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: role_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Role Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/roles/{role_id}:
+    put:
+      tags:
+      - roles
+      summary: Assign Role
+      operationId: rolesAssign
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      - name: role_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Role Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - roles
+      summary: Unassign Role
+      operationId: rolesUnassign
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      - name: role_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Role Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/channels:
+    get:
+      tags:
+      - channels
+      summary: List Channels
+      operationId: channelsList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelsResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  type: text
+                  name: Orbital Station
+                  topic: Mission coordination
+                  category_id: 019f5b20-0000-7000-8000-000000000001
+                  position: 1
+                  is_private: false
+                  media_settings: {}
+                  created_at: '2026-07-13T10:00:00Z'
+                  updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    post:
+      tags:
+      - channels
+      summary: Create Channel
+      operationId: channelsCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelCreate'
+            example:
+              type: text
+              name: Orbital Station
+              is_private: false
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                type: text
+                name: Orbital Station
+                topic: Mission coordination
+                category_id: 019f5b20-0000-7000-8000-000000000001
+                position: 1
+                is_private: false
+                media_settings: {}
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /channels/{channel_id}:
+    get:
+      tags:
+      - channels
+      summary: Get Channel
+      operationId: channelsGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                type: text
+                name: Orbital Station
+                topic: Mission coordination
+                category_id: 019f5b20-0000-7000-8000-000000000001
+                position: 1
+                is_private: false
+                media_settings: {}
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    patch:
+      tags:
+      - channels
+      summary: Update Channel
+      operationId: channelsUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelUpdate'
+            example: {}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                type: text
+                name: Orbital Station
+                topic: Mission coordination
+                category_id: 019f5b20-0000-7000-8000-000000000001
+                position: 1
+                is_private: false
+                media_settings: {}
+                created_at: '2026-07-13T10:00:00Z'
+                updated_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - channels
+      summary: Delete Channel
+      operationId: channelsDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /channels/{channel_id}/permission-overrides/{target_type}/{target_id}:
+    put:
+      tags:
+      - channels
+      summary: Set Channel Override
+      operationId: channelOverridesSet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      - name: target_type
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/OverrideTargetType'
+      - name: target_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Target Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermissionOverrideRequest'
+            example:
+              allow_permissions: 0
+              deny_permissions: 0
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionOverrideResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                target_type: role
+                target_id: 019f5b20-0000-7000-8000-000000000001
+                allow_permissions: 1
+                deny_permissions: 1
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - channels
+      summary: Delete Channel Override
+      operationId: channelOverridesDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      - name: target_type
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/OverrideTargetType'
+      - name: target_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Target Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/invites:
+    post:
+      tags:
+      - invites
+      summary: Create Invite
+      operationId: invitesCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteCreate'
+            example:
+              expires_in_seconds: 300
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                code: orbit-crew-2026
+                server:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  owner_id: 019f5b20-0000-7000-8000-000000000001
+                  name: Orbital Station
+                  description: A community for the OrbitChat crew
+                  icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  updated_at: '2026-07-13T10:00:00Z'
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                creator_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                expires_at: '2026-07-13T10:00:00Z'
+                max_uses: 1
+                uses: 1
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    get:
+      tags:
+      - invites
+      summary: List Invites
+      operationId: invitesList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitesResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  code: orbit-crew-2026
+                  server:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    owner_id: 019f5b20-0000-7000-8000-000000000001
+                    name: Orbital Station
+                    description: A community for the OrbitChat crew
+                    icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                    updated_at: '2026-07-13T10:00:00Z'
+                  channel_id: 019f5b20-0000-7000-8000-000000000001
+                  creator_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  max_uses: 1
+                  uses: 1
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /invites/{code}:
+    get:
+      tags:
+      - invites
+      summary: Get Invite
+      operationId: invitesGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                code: orbit-crew-2026
+                server:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  owner_id: 019f5b20-0000-7000-8000-000000000001
+                  name: Orbital Station
+                  description: A community for the OrbitChat crew
+                  icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  updated_at: '2026-07-13T10:00:00Z'
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                creator_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                expires_at: '2026-07-13T10:00:00Z'
+                max_uses: 1
+                uses: 1
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /invites/{code}/join:
+    post:
+      tags:
+      - invites
+      summary: Join Invite
+      operationId: invitesJoin
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteJoinResponse'
+              example:
+                server:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  owner_id: 019f5b20-0000-7000-8000-000000000001
+                  name: Orbital Station
+                  description: A community for the OrbitChat crew
+                  icon_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  updated_at: '2026-07-13T10:00:00Z'
+                member:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  nickname: example
+                  joined_at: '2026-07-13T10:00:00Z'
+                  state: active
+                  role_ids:
+                  - 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /invites/{invite_id}:
+    delete:
+      tags:
+      - invites
+      summary: Delete Invite
+      operationId: invitesDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: invite_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Invite Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
 components:
+  schemas:
+    AuthResponse:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+          description: Short-lived JWT access token
+        token_type:
+          type: string
+          const: Bearer
+          title: Token Type
+          default: Bearer
+        expires_in:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Expires In
+          description: Access-token lifetime in seconds
+        session:
+          $ref: '#/components/schemas/SessionResponse'
+      type: object
+      required:
+      - access_token
+      - expires_in
+      - session
+      title: AuthResponse
+    BlockResponse:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - user
+      - created_at
+      title: BlockResponse
+    BlocksResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/BlockResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: BlocksResponse
+    ChangePasswordRequest:
+      properties:
+        current_password:
+          type: string
+          maxLength: 1024
+          minLength: 1
+          format: password
+          title: Current Password
+          writeOnly: true
+        new_password:
+          type: string
+          maxLength: 1024
+          minLength: 12
+          format: password
+          title: New Password
+          writeOnly: true
+      type: object
+      required:
+      - current_password
+      - new_password
+      title: ChangePasswordRequest
+    ChannelCreate:
+      properties:
+        type:
+          $ref: '#/components/schemas/ChannelType'
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        topic:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Topic
+        category_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Category Id
+        position:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Position
+        is_private:
+          type: boolean
+          title: Is Private
+          default: false
+        media_settings:
+          $ref: '#/components/schemas/ChannelMediaSettings'
+      additionalProperties: false
+      type: object
+      required:
+      - type
+      - name
+      title: ChannelCreate
+    ChannelMediaSettings:
+      properties:
+        video_enabled:
+          type: boolean
+          title: Video Enabled
+          default: true
+        screen_share_enabled:
+          type: boolean
+          title: Screen Share Enabled
+          default: true
+        max_participants:
+          anyOf:
+          - type: integer
+            maximum: 500.0
+            minimum: 2.0
+          - type: 'null'
+          title: Max Participants
+        bitrate_kbps:
+          anyOf:
+          - type: integer
+            maximum: 512.0
+            minimum: 8.0
+          - type: 'null'
+          title: Bitrate Kbps
+      additionalProperties: false
+      type: object
+      title: ChannelMediaSettings
+    ChannelResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        type:
+          $ref: '#/components/schemas/ChannelType'
+        name:
+          type: string
+          title: Name
+        topic:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Topic
+        category_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Category Id
+        position:
+          type: integer
+          title: Position
+        is_private:
+          type: boolean
+          title: Is Private
+        media_settings:
+          additionalProperties: true
+          type: object
+          title: Media Settings
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - server_id
+      - type
+      - name
+      - topic
+      - category_id
+      - position
+      - is_private
+      - media_settings
+      - created_at
+      - updated_at
+      title: ChannelResponse
+    ChannelType:
+      type: string
+      enum:
+      - text
+      - voice
+      - category
+      title: ChannelType
+    ChannelUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 100
+            minLength: 1
+          - type: 'null'
+          title: Name
+        topic:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Topic
+        category_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Category Id
+        position:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Position
+        is_private:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Is Private
+        media_settings:
+          anyOf:
+          - $ref: '#/components/schemas/ChannelMediaSettings'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: ChannelUpdate
+    ChannelsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ChannelResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ChannelsResponse
+    ComponentHealth:
+      properties:
+        status:
+          type: string
+          enum:
+          - ready
+          - unavailable
+          - migration_required
+          title: Status
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+      type: object
+      required:
+      - status
+      title: ComponentHealth
+    DirectConversationCreate:
+      properties:
+        participant_id:
+          type: string
+          format: uuid
+          title: Participant Id
+          description: The other participant in the one-to-one conversation
+      type: object
+      required:
+      - participant_id
+      title: DirectConversationCreate
+    DirectConversationResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        participants:
+          items:
+            $ref: '#/components/schemas/UserResponse'
+          type: array
+          title: Participants
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        last_activity_at:
+          type: string
+          format: date-time
+          title: Last Activity At
+      type: object
+      required:
+      - id
+      - participants
+      - created_at
+      - last_activity_at
+      title: DirectConversationResponse
+    DirectConversationsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/DirectConversationResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: DirectConversationsResponse
+    ErrorBody:
+      properties:
+        code:
+          type: string
+          title: Code
+          description: Stable machine-readable error identifier
+        message:
+          type: string
+          title: Message
+          description: Safe human-readable summary
+        request_id:
+          type: string
+          title: Request Id
+          description: Identifier for support and log correlation
+        details:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+          - type: 'null'
+          title: Details
+          description: Optional safe structured error context
+      type: object
+      required:
+      - code
+      - message
+      - request_id
+      title: ErrorBody
+    ErrorEnvelope:
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+      type: object
+      required:
+      - error
+      title: ErrorEnvelope
+    FriendRequestCreate:
+      properties:
+        recipient_id:
+          type: string
+          format: uuid
+          title: Recipient Id
+          description: User to invite to a friendship
+      type: object
+      required:
+      - recipient_id
+      title: FriendRequestCreate
+    FriendRequestResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        sender:
+          $ref: '#/components/schemas/UserResponse'
+        recipient:
+          $ref: '#/components/schemas/UserResponse'
+        direction:
+          type: string
+          enum:
+          - incoming
+          - outgoing
+          title: Direction
+        state:
+          $ref: '#/components/schemas/FriendRequestState'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        responded_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Responded At
+      type: object
+      required:
+      - id
+      - sender
+      - recipient
+      - direction
+      - state
+      - created_at
+      - responded_at
+      title: FriendRequestResponse
+    FriendRequestState:
+      type: string
+      enum:
+      - pending
+      - accepted
+      - rejected
+      - cancelled
+      title: FriendRequestState
+    FriendRequestsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/FriendRequestResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: FriendRequestsResponse
+    FriendResponse:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - user
+      - created_at
+      title: FriendResponse
+    FriendsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/FriendResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: FriendsResponse
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    HealthResponse:
+      properties:
+        status:
+          type: string
+          enum:
+          - live
+          - ready
+          - degraded
+          title: Status
+        components:
+          anyOf:
+          - additionalProperties:
+              $ref: '#/components/schemas/ComponentHealth'
+            type: object
+          - type: 'null'
+          title: Components
+      type: object
+      required:
+      - status
+      title: HealthResponse
+    InviteCreate:
+      properties:
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+        expires_in_seconds:
+          anyOf:
+          - type: integer
+            maximum: 604800.0
+            minimum: 300.0
+          - type: 'null'
+          title: Expires In Seconds
+          default: 86400
+        max_uses:
+          anyOf:
+          - type: integer
+            maximum: 10000.0
+            minimum: 1.0
+          - type: 'null'
+          title: Max Uses
+      additionalProperties: false
+      type: object
+      title: InviteCreate
+    InviteJoinResponse:
+      properties:
+        server:
+          $ref: '#/components/schemas/ServerResponse'
+        member:
+          $ref: '#/components/schemas/ServerMemberResponse'
+      type: object
+      required:
+      - server
+      - member
+      title: InviteJoinResponse
+    InviteResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        code:
+          type: string
+          title: Code
+        server:
+          $ref: '#/components/schemas/ServerResponse'
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+        creator_id:
+          type: string
+          format: uuid
+          title: Creator Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        max_uses:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Max Uses
+        uses:
+          type: integer
+          title: Uses
+      type: object
+      required:
+      - id
+      - code
+      - server
+      - channel_id
+      - creator_id
+      - created_at
+      - expires_at
+      - max_uses
+      - uses
+      title: InviteResponse
+    InvitesResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/InviteResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: InvitesResponse
+    LoginRequest:
+      properties:
+        username:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Username
+        password:
+          type: string
+          maxLength: 1024
+          minLength: 1
+          format: password
+          title: Password
+          writeOnly: true
+        device_name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Device Name
+      type: object
+      required:
+      - username
+      - password
+      - device_name
+      title: LoginRequest
+    MembershipState:
+      type: string
+      enum:
+      - active
+      - left
+      - banned
+      title: MembershipState
+    OverrideTargetType:
+      type: string
+      enum:
+      - role
+      - member
+      title: OverrideTargetType
+    PermissionOverrideRequest:
+      properties:
+        allow_permissions:
+          type: integer
+          maximum: 1073745919.0
+          minimum: 0.0
+          title: Allow Permissions
+          default: 0
+        deny_permissions:
+          type: integer
+          maximum: 1073745919.0
+          minimum: 0.0
+          title: Deny Permissions
+          default: 0
+      additionalProperties: false
+      type: object
+      title: PermissionOverrideRequest
+    PermissionOverrideResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        channel_id:
+          type: string
+          format: uuid
+          title: Channel Id
+        target_type:
+          $ref: '#/components/schemas/OverrideTargetType'
+        target_id:
+          type: string
+          format: uuid
+          title: Target Id
+        allow_permissions:
+          type: integer
+          title: Allow Permissions
+        deny_permissions:
+          type: integer
+          title: Deny Permissions
+      type: object
+      required:
+      - id
+      - channel_id
+      - target_type
+      - target_id
+      - allow_permissions
+      - deny_permissions
+      title: PermissionOverrideResponse
+    PresencePreference:
+      type: string
+      enum:
+      - everyone
+      - friends
+      - hidden
+      title: PresencePreference
+    RegisterRequest:
+      properties:
+        username:
+          type: string
+          maxLength: 32
+          minLength: 3
+          title: Username
+          examples:
+          - ada.lovelace
+        display_name:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Display Name
+          examples:
+          - Ada
+        password:
+          type: string
+          maxLength: 1024
+          minLength: 12
+          format: password
+          title: Password
+          writeOnly: true
+        device_name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Device Name
+          examples:
+          - Ada's laptop
+      type: object
+      required:
+      - username
+      - display_name
+      - password
+      - device_name
+      title: RegisterRequest
+    RoleCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Name
+        permissions:
+          type: integer
+          maximum: 1073745919.0
+          minimum: 0.0
+          title: Permissions
+          default: 0
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      title: RoleCreate
+    RoleResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        name:
+          type: string
+          title: Name
+        position:
+          type: integer
+          title: Position
+        permissions:
+          type: integer
+          title: Permissions
+        managed:
+          type: boolean
+          title: Managed
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - server_id
+      - name
+      - position
+      - permissions
+      - managed
+      - created_at
+      - updated_at
+      title: RoleResponse
+    RoleUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+          - type: 'null'
+          title: Name
+        permissions:
+          anyOf:
+          - type: integer
+            maximum: 1073745919.0
+            minimum: 0.0
+          - type: 'null'
+          title: Permissions
+        position:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Position
+      additionalProperties: false
+      type: object
+      title: RoleUpdate
+    RolesResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/RoleResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: RolesResponse
+    ServerCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+          examples:
+          - Orbital Station
+        description:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Description
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      title: ServerCreate
+    ServerMemberResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        user:
+          $ref: '#/components/schemas/UserResponse'
+        nickname:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Nickname
+        joined_at:
+          type: string
+          format: date-time
+          title: Joined At
+        state:
+          $ref: '#/components/schemas/MembershipState'
+        role_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Role Ids
+      type: object
+      required:
+      - id
+      - server_id
+      - user
+      - nickname
+      - joined_at
+      - state
+      - role_ids
+      title: ServerMemberResponse
+    ServerMemberUpdate:
+      properties:
+        nickname:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Nickname
+        state:
+          anyOf:
+          - $ref: '#/components/schemas/MembershipState'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: ServerMemberUpdate
+    ServerMembersResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerMemberResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ServerMembersResponse
+    ServerResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        owner_id:
+          type: string
+          format: uuid
+          title: Owner Id
+        name:
+          type: string
+          title: Name
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        icon_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Icon Storage Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - owner_id
+      - name
+      - description
+      - icon_storage_id
+      - created_at
+      - updated_at
+      title: ServerResponse
+    ServerUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 100
+            minLength: 1
+          - type: 'null'
+          title: Name
+        description:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Description
+      additionalProperties: false
+      type: object
+      title: ServerUpdate
+    ServersResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ServersResponse
+    SessionResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        device_name:
+          type: string
+          title: Device Name
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        last_used_at:
+          type: string
+          format: date-time
+          title: Last Used At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        current:
+          type: boolean
+          title: Current
+      type: object
+      required:
+      - id
+      - device_name
+      - created_at
+      - last_used_at
+      - expires_at
+      - current
+      title: SessionResponse
+    SessionsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/SessionResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: SessionsResponse
+    UpdateMeRequest:
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+          - type: 'null'
+          title: Display Name
+        bio:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Bio
+        accent_color:
+          anyOf:
+          - type: string
+            pattern: ^#[0-9A-Fa-f]{6}$
+          - type: 'null'
+          title: Accent Color
+        presence_preference:
+          anyOf:
+          - $ref: '#/components/schemas/PresencePreference'
+          - type: 'null'
+        status_text:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Status Text
+      type: object
+      title: UpdateMeRequest
+    UserProfileResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+        avatar_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Avatar Storage Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        bio:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bio
+        banner_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Banner Storage Id
+        accent_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accent Color
+        presence_preference:
+          $ref: '#/components/schemas/PresencePreference'
+        status_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status Text
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      - avatar_storage_id
+      - created_at
+      - bio
+      - banner_storage_id
+      - accent_color
+      - presence_preference
+      - status_text
+      title: UserProfileResponse
+    UserResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+        avatar_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Avatar Storage Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      - avatar_storage_id
+      - created_at
+      title: UserResponse
+    UserSearchResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/UserResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      title: UserSearchResponse
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
-      description: Short-lived OrbitChat access JWT. Current account and session state are rechecked server-side.
     refreshCookie:
       type: apiKey
       in: cookie
-      name: orbitchat_refresh
-      description: HttpOnly SameSite=Strict opaque single-use token; production uses the __Host-orbitchat_refresh cookie name.
-  parameters:
-    UserId:
-      name: user_id
-      in: path
-      required: true
-      schema: {type: string, format: uuid}
-    SessionId:
-      name: session_id
-      in: path
-      required: true
-      schema: {type: string, format: uuid}
-    Cursor:
-      name: cursor
-      in: query
-      required: false
-      description: Opaque signed cursor from the preceding page.
-      schema: {type: string, maxLength: 512}
-    Limit:
-      name: limit
-      in: query
-      required: false
-      schema: {type: integer, minimum: 1, maximum: 50, default: 25}
-  responses:
-    AuthSuccess:
-      description: Access token issued; rotating refresh token is set only as an HttpOnly cookie.
-      headers:
-        Set-Cookie:
-          schema: {type: string}
-          description: HttpOnly; SameSite=Strict; Secure in production.
-        Cache-Control:
-          schema: {type: string, const: no-store}
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/AuthResponse'}
-    AuthenticationFailed:
-      description: Credentials, access token, session, or refresh token are invalid.
-      headers:
-        WWW-Authenticate:
-          schema: {type: string}
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-          example: {error: {code: invalid_credentials, message: Invalid username or password, request_id: 019f5b10-0d35-7afa-b178-73723843566a}}
-    ValidationFailed:
-      description: Request validation or password policy failed.
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-    Conflict:
-      description: Resource conflicts with existing state.
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-    NotFound:
-      description: Resource does not exist or is not visible to the caller.
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-    InvalidCursor:
-      description: Cursor signature or payload is invalid.
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-    RateLimited:
-      description: Too many attempts.
-      headers:
-        Retry-After:
-          schema: {type: integer, minimum: 0}
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-    Unavailable:
-      description: Required authentication dependency is unavailable.
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
-  schemas:
-    RegisterRequest:
-      type: object
-      additionalProperties: false
-      required: [username, display_name, password, device_name]
-      properties:
-        username: {type: string, pattern: '^[A-Za-z0-9_.]{3,32}$'}
-        display_name: {type: string, minLength: 1, maxLength: 64}
-        password: {type: string, format: password, minLength: 12, maxLength: 1024, writeOnly: true}
-        device_name: {type: string, minLength: 1, maxLength: 100}
-    LoginRequest:
-      type: object
-      additionalProperties: false
-      required: [username, password, device_name]
-      properties:
-        username: {type: string, minLength: 1, maxLength: 64}
-        password: {type: string, format: password, minLength: 1, maxLength: 1024, writeOnly: true}
-        device_name: {type: string, minLength: 1, maxLength: 100}
-    ChangePasswordRequest:
-      type: object
-      additionalProperties: false
-      required: [current_password, new_password]
-      properties:
-        current_password: {type: string, format: password, writeOnly: true}
-        new_password: {type: string, format: password, minLength: 12, maxLength: 1024, writeOnly: true}
-    AuthResponse:
-      type: object
-      additionalProperties: false
-      required: [access_token, token_type, expires_in, session]
-      properties:
-        access_token: {type: string, description: Short-lived JWT access token.}
-        token_type: {type: string, const: Bearer}
-        expires_in: {type: integer, minimum: 1}
-        session: {$ref: '#/components/schemas/Session'}
-    Session:
-      type: object
-      additionalProperties: false
-      required: [id, device_name, created_at, last_used_at, expires_at, current]
-      properties:
-        id: {type: string, format: uuid}
-        device_name: {type: string}
-        created_at: {type: string, format: date-time}
-        last_used_at: {type: string, format: date-time}
-        expires_at: {type: string, format: date-time}
-        current: {type: boolean}
-    SessionsResponse:
-      type: object
-      additionalProperties: false
-      required: [items]
-      properties:
-        items:
-          type: array
-          items: {$ref: '#/components/schemas/Session'}
-    User:
-      type: object
-      additionalProperties: false
-      required: [id, username, display_name, avatar_storage_id, created_at]
-      properties:
-        id: {type: string, format: uuid}
-        username: {type: string}
-        display_name: {type: string}
-        avatar_storage_id: {type: [string, 'null'], format: uuid}
-        created_at: {type: string, format: date-time}
-    UserProfile:
-      type: object
-      additionalProperties: false
-      required: [id, username, display_name, avatar_storage_id, created_at, bio, banner_storage_id, accent_color, presence_preference, status_text]
-      properties:
-        id: {type: string, format: uuid}
-        username: {type: string}
-        display_name: {type: string}
-        avatar_storage_id: {type: [string, 'null'], format: uuid}
-        created_at: {type: string, format: date-time}
-        bio: {type: [string, 'null'], maxLength: 500}
-        banner_storage_id: {type: [string, 'null'], format: uuid}
-        accent_color: {type: [string, 'null'], pattern: '^#[0-9A-Fa-f]{6}$'}
-        presence_preference: {type: string, enum: [everyone, friends, hidden]}
-        status_text: {type: [string, 'null'], maxLength: 128}
-    UpdateMeRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        display_name: {type: [string, 'null'], minLength: 1, maxLength: 64}
-        bio: {type: [string, 'null'], maxLength: 500}
-        accent_color: {type: [string, 'null'], pattern: '^#[0-9A-Fa-f]{6}$'}
-        presence_preference: {type: [string, 'null'], enum: [everyone, friends, hidden, null]}
-        status_text: {type: [string, 'null'], maxLength: 128}
-    UserSearchResponse:
-      type: object
-      additionalProperties: false
-      required: [items]
-      properties:
-        items:
-          type: array
-          items: {$ref: '#/components/schemas/User'}
-        next_cursor: {type: [string, 'null']}
-    ComponentHealth:
-      type: object
-      additionalProperties: false
-      required: [status]
-      properties:
-        status: {type: string, enum: [ready, unavailable, migration_required]}
-        detail: {type: [string, 'null']}
-    HealthResponse:
-      type: object
-      additionalProperties: false
-      required: [status]
-      properties:
-        status: {type: string, enum: [live, ready, degraded]}
-        components:
-          type: [object, 'null']
-          additionalProperties: {$ref: '#/components/schemas/ComponentHealth'}
-    ErrorBody:
-      type: object
-      additionalProperties: false
-      required: [code, message, request_id]
-      properties:
-        code: {type: string, description: Stable machine-readable error identifier.}
-        message: {type: string, description: Safe human-readable summary.}
-        request_id: {type: string, description: Correlation identifier returned in X-Request-ID.}
-        details: {type: [object, array, 'null'], description: Optional safe structured context.}
-    ErrorEnvelope:
-      type: object
-      additionalProperties: false
-      required: [error]
-      properties:
-        error: {$ref: '#/components/schemas/ErrorBody'}
+      name: __Host-orbitchat_refresh
+      description: Rotating opaque HttpOnly cookie; local development omits __Host-.
+servers:
+- url: /api/v1
+  description: Same-origin API
