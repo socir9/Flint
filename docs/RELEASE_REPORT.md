@@ -1,137 +1,96 @@
-# OrbitChat release-candidate report
+# OrbitChat 0.1.0-rc.0 release report
 
-Review date: 2026-07-13
+Review date: 2026-07-13. Integrated source checkpoint: `169786b`. Contract: OpenAPI `0.7.0`,
+realtime `v1`. Recommendation: **BLOCK — do not merge to `main` or distribute**.
 
-Candidate label: `0.1.0-rc.0` (evaluation label only; not published)
+## Git integration
 
-Tested integration implementation baseline: `0b1dbcd4c62cc28be88f18e0065d26097fcab871`
+Canonical branch/repository: `integration` at `I:\orbi chat`. It started at `c5c73f7`; client M1-M5
+was merged without conflicts as `ed88f32`, and real-service/contract/packaging hardening was committed
+as `169786b`. Backend merge is `c917eef`; client M0 merge is `9bce7be`.
 
-Contract: OpenAPI `0.7.0`, realtime envelope/commands `v1`
+Backend feature milestones: M0 `57fa3de`, M1 `6e999b2`, M2 `e0d086a`, M3 `2a54217`, M4
+`429c185`, M5 `7ca815c`, M6 `c1356e3`, followed by complete-coverage/security fixes through
+`851630c`. Client: M0 `019b426`; M1-M5 implementation `a7bdf03`, verification `a347c3a`,
+performance `8d1b078`, handoff/reconciliation `4fdb3b1` and `b9813dc`. No conflict was resolved by
+choosing one side; the merge had no textual conflicts. The external linked worktrees remain present
+and untouched.
 
-Recommendation: **BLOCK — do not merge to `main`, publish, or distribute**
+## Contract and runtime changes
 
-## Integrated scope
+The hand-written client subset was removed. Exact `openapi-typescript@7.13.0` plus a deterministic
+realtime generator produces committed types and `contracts:check` detects drift. Two consecutive
+generation runs and freshness check exited 0 with no source diff.
 
-- Backend M4-M6 range `429c1858d709802464034d38b9468bea3a56d4f4` through
-  `851630c3bac005d5ca4184f7917d59ea50ee7003` was accepted in merge commit
-  `c917eefb0314a18f12cf94fda22961355f7fdfba`. Earlier backend M1-M3 was already integrated.
-- Compose synchronization is `244d2d44239c8d170cce4ef16b7b6147b2ce4808`.
-- Client M0 was accepted earlier in merge commit `9bce7bee30afe1407e99305e516a477ad8c0fb8b`.
-- Client M1-M5 commits `a7bdf03974486aaa8c421efdf6c0cc425130f125` through
-  `b9813dca697ec4b3893ec4661e945396dff936d6` were reviewed but **not integrated**. The later
-  `76d9614f0c5ef466848aed37fffc8a0d51371b24` merely merges `integration` back into the client
-  branch; it does not repair its real-adapter contract.
-- Semantic merge conflicts: none. No conflict regression test was required.
+Browser realtime now authenticates with `orbitchat.v1` and `orbitchat.token.<JWT>` subprotocols,
+uses `?after=<sequence>`, correlated `op` commands, validated events/errors, deduplication, replay,
+token expiry, and reconnect. Backend negative tests cover missing/invalid auth, unsupported version,
+malformed/non-object JSON, unknown commands, invalid request IDs, and unauthorized commands.
+Production client composition defaults to real HTTP/WebSocket/LiveKit/upload services; production
+mocks throw instead of silently falling back.
 
-Migrations are `20260713_0001_initial_backend_schema.py`,
-`20260713_0002_upload_inspection_metadata.py`, and
-`20260713_0003_livekit_media_authorization.py`. Empty upgrade, schema check, downgrade to base,
-re-upgrade, and second schema check all exited 0.
+Migrations `0001 initial`, `0002 upload inspection`, and `0003 LiveKit authorization` applied from
+empty PostgreSQL. `alembic upgrade head` was rerun twice successfully. API restart reached healthy
+in 6.45 s and retained data before the post-restart E2E created new isolated accounts.
 
-## Images and dependencies
+## Exact test results
 
-The isolated backend run used PostgreSQL 17.10 (`postgres:17-alpine` digest
-`742f40ea…`), Redis 8.8.0 (`redis:8-alpine` digest `9d317178…`), MinIO
-`RELEASE.2025-04-22T22-12-26Z` digest `a1ea29fa…`, MinIO client
-`RELEASE.2025-03-12T17-29-24Z` digest `470f5546…`, and LiveKit 1.13.3 digest
-`483b8b7b…`. Application image IDs were backend `f16ff9e3…`, backend-test `9878d0f4…`, and
-client candidate E2E `f1d84287…`; all are local linux/amd64 images and were not published.
+- Backend isolated Compose:
+  `ruff format --check . && ruff check . && pyright && pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=100`.
+  Format 120 files, Ruff pass, Pyright 0 errors/warnings/information, pytest **189 passed, 0 failed,
+  0 skipped in 89.86 s**, 4,756/4,756 statements and 890/890 branches (**100%**). PostgreSQL,
+  Redis, MinIO/init, LiveKit, and migration services were fresh; disposable resources were removed.
+  JUnit/coverage: `artifacts/backend-sync/final-junit.xml` and `final-coverage.json`.
+- Client `npm run test:release`: contract freshness, Prettier, ESLint, TypeScript passed; Vitest
+  **14 files, 88 passed, 0 failed in 11.25 s**; statements 94.24%, branches 85.08%, functions
+  95.20%, lines 96.71%.
+- Focused selections: backend contracts **5 passed in 3.51 s**; client accessibility **4 passed in
+  3.78 s**; Electron security **26 passed in 1.88 s**.
+- `npm run test:e2e:renderer`: **5 passed, 0 failed in 6.8 s**.
+- Safe hidden host `npm run test:e2e:electron`: **1 passed, 0 failed in 33.7 s**.
+- Fresh hardened Node 22.23.1 container Electron: **1 passed, 0 failed in 30.8 s**.
+- Post-restart real renderer `npm run test:e2e:integration`: **1 passed, 0 failed in 7.3 s**.
+  It used real register/login/refresh, friendship, direct conversation/message, WebSocket v1,
+  direct-to-MinIO PNG upload/completion, attachment verification, and logout.
 
-Application versions are backend `0.1.0` on Python 3.12 and client `0.1.0` with Electron 43.1.0,
-React 19.2.7, LiveKit client 2.20.1, TypeScript 6.0.3, Vite 8.1.4, Vitest 4.1.10,
-Playwright 1.61.1, and electron-builder 26.15.3. Exact resolution remains in committed lockfiles.
+One preliminary backend run failed 1/189 because a new assertion expected an absent error request
+ID while the schema requires a server-generated ID. The test semantics were corrected and the
+complete suite rerun. The client gate first exposed 84.97% branch coverage; a production
+mock-selector regression test restored the unchanged 85% threshold. Neither failure is hidden.
 
-## Executed validation
+## Packaging
 
-The integration coordinator executed this backend gate in isolated Compose project
-`orbitchat-sync-m6-20260713`:
+- Windows NSIS: `I:\orbi chat\dist\windows\OrbitChat-Setup-0.1.0-rc.0.exe`, 106,235,306 bytes,
+  SHA-256 `75D753175B4404BD0613EB44743906ED02A042F506E386DADF7D11314B652656`, Authenticode
+  `NotSigned`. Silent install, hidden packaged startup, and silent uninstall passed on Windows 11
+  Pro. SmartScreen/visible shortcuts were not tested.
+- Linux deb: `I:\orbi chat\dist\linux\orbitchat_0.1.0-rc.0_amd64.deb`, 105,165,492 bytes,
+  SHA-256 `C464538D3D75FD874DFFD84C06E3A735A32C9D69FA7C569414274E7D4D2C3D28`.
+  Ubuntu 24.04 container metadata, dependencies, desktop entry, icon, install, uninstall, and
+  reinstall passed. The app stayed alive for the 20 s Xvfb smoke only with `--no-sandbox` because
+  Docker Desktop denied Chromium nested namespaces; a normal sandboxed VM launch did not pass.
+  Package `chrome-sandbox` is root-owned mode 4755.
 
-```text
-ruff format --check --no-cache .
-ruff check --no-cache .
-pyright
-pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch --cov-fail-under=90
-```
+No artifact, image, release, branch, PR, or commit was published or pushed.
 
-Final result: format/Ruff/strict Pyright passed; pytest 188 passed, 0 failed, 0 skipped in 86.31 s;
-coverage 4,730/4,730 statements and 884/884 branches (100%). Contract selection passed 5/5.
-Focused backend acceptance passed 6/6: friend/DM, server/channel/invite/join, realtime
-message/replay/ack, upload/cleanup, synthetic voice validation, and media-token authorization.
+## Security, media, accessibility, performance, and CI
 
-The initial orchestration attempt is intentionally retained: 178 passed, 10 failed, coverage
-95.76%, exit 1 because the separately running API consumed outbox rows and a required MinIO alias
-was missing. The environment was recreated from empty disposable volumes, corrected, and rerun;
-this failure is not hidden or counted as a product pass.
+The stack used API image `abf70ba3…`, PostgreSQL 17 Alpine, Redis 8 Alpine, MinIO
+`RELEASE.2025-04-22T22-12-26Z`, digest-pinned LiveKit 1.13.3, and final test image `cdf8ec13…`
+on pinned Node 22.23.1. npm/pip audits reported 0 known ecosystem findings and Gitleaks candidates
+were reviewed synthetic examples. Docker Scout remains red: API 1 critical/2 high; client build
+image 1 critical/17 high. `CVE-2026-12087` is in essential Debian Perl with no fix reported.
+OrbitChat has no declared license. See `SECURITY_REVIEW.md`.
 
-Client candidate commands executed against `agent/client` passed Prettier, ESLint, TypeScript,
-Vitest 82/82, renderer Playwright 5/5, and hidden Electron/Xvfb 1/1. Candidate coverage was 96.26%
-statements, 88.99% branches, 96.67% functions, and 98.37% lines. These were deterministic
-mock/synthetic tests, not integrated backend/client E2E. Python and npm dependency audits each
-reported 0 known ecosystem vulnerabilities.
+Accessibility automation, keyboard, focus, reduced-motion, and security flows passed. No real
+screen reader/high-contrast/manual 200% review ran. Only fake/synthetic media was used; no host
+camera, microphone, screen, audio, or real two-party LiveKit track was accessed. Linux system audio
+is unsupported; Windows system audio is unverified. Actual measurements and omissions are in
+`PERFORMANCE_REPORT.md`.
 
-## Packaging and artifacts
+There is no configured Git remote, PR, or remote CI evidence. Required hosted Windows/Linux,
+signing, zero-critical/high image, license, real-device, manual accessibility, and reference
+performance gates remain incomplete. Final merge authorization is required after resolution; no
+merge tool was used.
 
-No release package was built from `integration`. Preserved **unmerged client-candidate** artifacts:
-
-- Windows NSIS: `I:\OrbitChat-client\client\release\OrbitChat-0.1.0-win-x64.exe`,
-  105,741,639 bytes, SHA-256
-  `67233206DC5520FE9DD347889F57E65CE97F4232465F1671DA7D0995A6ED00BE`, Authenticode
-  `NotSigned`. Built on the active Windows host without launching it, not on a hosted runner or
-  dedicated VM. Startup/installer smoke tests were not performed.
-- Linux AppImage: `I:\OrbitChat-client\client\artifacts\linux-package-final-20260713\OrbitChat-0.1.0-linux-x86_64.AppImage`,
-  128,034,681 bytes, SHA-256
-  `C1F0DCCD8DB372B3A34D8D72B0519A7791C27CE76290E7243B931F5B850B0E29`.
-- Linux deb: `I:\OrbitChat-client\client\artifacts\linux-package-final-20260713\OrbitChat-0.1.0-linux-amd64.deb`,
-  104,612,648 bytes, SHA-256
-  `2BCB0D7F29C342E63BF3D2AA229AE8D0A0165AC6668EA1DE6DC62D58216862B1`.
-  Linux packages were built/inspected in Debian 12, not Ubuntu 24.04, and were not launched on a
-  physical distribution.
-
-Backend JUnit/coverage evidence is under `artifacts/backend-sync/`. The client Electron report and
-source/received color-bar frames are under `artifacts/client-sync/electron-e2e/`. Candidate UI
-screenshots are under `I:\OrbitChat-client\client\artifacts\screenshots\`. A preserved failure
-trace is under `I:\OrbitChat-client\client\artifacts\docker-electron-m5-20260713\electron-e2e\results\`.
-
-## Media, accessibility, and performance
-
-Only fake/synthetic media was used. Source and received color-bar images were inspected and retained
-distinguishable red/green/blue regions; neither was blank, grayscale, nor obviously channel-swapped.
-No real device was tested. Linux system audio is unsupported and correctly falls back to video-only;
-Windows loopback/system audio was not executed. No real two-party LiveKit track session ran.
-
-Accessibility automation included 4/4 focused assertions plus keyboard/renderer flows and passed on
-the client candidate. A real screen reader, physical media accessibility, and dedicated OS contrast
-review were not performed. Bundle size is within the initial gzip budget and virtualization/lazy
-loading/cleanup paths were inspected; startup, latency, FPS, and memory budgets were not measured on
-reference hardware. See the dedicated media and performance reports.
-
-## Security and release gates
-
-Docker Scout exited 2. Backend image text output: 1 critical and 2 high package findings. Client E2E
-image text output: 1 critical and 49 high package findings; SARIF reported 44 unique vulnerabilities
-across 14 packages. The shared critical is `CVE-2026-12087`; Scout reported no fixed Debian Perl
-version. Machine-readable results are under `artifacts/security/`. The project/license review is
-incomplete. A limited value-suppressing repository/history
-scan found no secret-pattern candidate files, but a dedicated Gitleaks-equivalent scan was not
-available. See `docs/SECURITY_REVIEW.md`.
-
-Required gates not passed or not executed: generated-client freshness, real REST/WebSocket contract
-tests, full integration E2E, deterministic seed, real LiveKit two-client E2E, hosted Windows build
-and package/startup smoke, Ubuntu build/Electron/package smoke, signatures, zero-critical/high image
-scan, complete license review, real-device/manual media, reference performance, and remote CI.
-
-## CI, PR, cleanup, and decision
-
-The repository has no Git remote, remote branches, owner/repository identity, or `gh` CLI. PRs,
-reviews, issues, and GitHub CI could not be inspected or updated through the GitHub integration.
-The checked-in integration workflow still declares key gates pending. No push, PR, release, image
-publication, or `main` merge occurred.
-
-Disposable project containers, network, and volumes were removed after validation; no matching
-Electron/Xvfb process or project resource remained. Development data was not touched.
-
-Release recommendation is **BLOCK**. Resolve the real client contract and integrate it, implement
-the isolated full-system runner/seed, remediate or formally accept every critical/high image finding
-under policy, run the missing platform/media/accessibility/performance gates, and obtain green
-remote CI before asking for final merge authorization. Authorization is still required even after
-all gates become green.
+Release decision: **BLOCKED — NOT READY TO MERGE INTO MAIN**.

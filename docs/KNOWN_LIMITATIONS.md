@@ -1,65 +1,34 @@
 # Known limitations
 
-Status: 2026-07-13. These limitations block release unless explicitly classified otherwise in a
-later reviewed checkpoint.
+Status: 2026-07-13, source checkpoint `169786b`.
 
 ## Release blockers
 
-- Client M1-M5 is mock-first and is not merged into `integration`. Default services use
-  `DeterministicMockClient`; there is no production REST service composition.
-- The candidate realtime client sends `type`-based in-band auth/resume/ping/typing/ack frames.
-  Backend realtime v1 requires bearer authentication during the HTTP upgrade, `?after=N`, and
-  `op`-based commands. Browser `WebSocket` cannot add the required Authorization header.
-- `client/src/renderer/generated/contract.ts` is a hand-written permissive subset, not generated
-  OpenAPI 0.7.0/realtime v1 output. Auth identity, outgoing-request cancellation, uploads, media
-  tokens, event payloads, errors, close codes, and resync behavior are not jointly proven.
-- The integration workflow intentionally reports two-user, migration, LiveKit, and Electron E2E
-  gates as pending. No remote CI result exists because this repository has no configured remote.
-- Clean Compose lacks the required deterministic seed job, integrated client runner,
-  Electron/Xvfb runner, ClamAV worker, and scheduled cleanup worker.
-- Docker Scout reports unresolved critical/high findings in both reviewed application images. See
-  `docs/SECURITY_REVIEW.md`.
-- The Windows package is unsigned and was not built/smoke-tested on a hosted runner or dedicated
-  VM. Linux packages were built in Debian 12 and structurally inspected, not tested on Ubuntu 24.04.
+- Docker Scout reports 1 critical/2 high findings in the production API and 1 critical/17 high in
+  the build-only client test image. `CVE-2026-12087` has no fixed Debian Perl version reported.
+- OrbitChat has no declared project license; npm marks it UNLICENSED and Python UNKNOWN.
+- The Windows installer is unsigned. No code-signing certificate or SmartScreen reputation exists.
+- There is no Git remote, PR, or remote CI state, so required hosted Windows/Linux gates are absent.
+- Normal sandboxed Ubuntu package launch was not verified in a VM. Docker Desktop blocked nested
+  Chromium namespaces; only the explicitly `--no-sandbox` container smoke passed.
+- No real camera, microphone, desktop, system audio, notifications, screen reader, or physical
+  device was accessed. All automated media is fake/synthetic.
+- Performance lacks reference-VM startup/FPS/long-session/active-memory and media latency data.
 
-## Media and platform limits
+## Product and operations
 
-- No real camera, microphone, desktop capture, system audio, notifications, dialogs, or physical
-  media device was accessed. All automated media evidence is synthetic.
-- LiveKit token issuance passed backend tests and the client adapter passed unit tests, but a real
-  two-client LiveKit room/track session was not executed.
-- Color bars passed synthetic source/received checks. This does not validate physical compositor,
-  driver, codec, Wayland, PipeWire, or Windows capture behavior.
-- Linux system audio is unsupported in the reviewed path; screen sharing truthfully falls back to
-  video-only. Windows loopback/system audio is implemented but unverified.
-- AppImage runtime sandbox support depends on the target kernel's user-namespace configuration.
-- The installer, Start-menu entry, uninstaller, updater, and package startup were not exercised.
+- Automated integration covers real HTTP, realtime v1 messaging, a direct-conversation primary
+  flow, refresh persistence, actual MinIO upload completion, restart recovery, and logout. It does
+  not cover every UI acceptance item listed in the product requirements.
+- LiveKit authorization is fully backend-tested and client adapters are unit-tested, but no real
+  two-participant SFU track was published/received in this environment.
+- Linux system-audio screen sharing is unsupported and must remain video-only. Windows system audio
+  is implemented but unverified.
+- Production needs operator-provided TLS/DNS/reverse proxy, ClamAV, routable LiveKit UDP/TURN,
+  monitoring, backups, retention scheduling, and secret management. Root Compose is a loopback
+  development/production-like stack, not an Internet-ready deployment.
+- No default production seed is shipped. Tests create isolated accounts dynamically.
+- The renderer has a 507.94 kB minified lazy LiveKit chunk and Vite emits a chunk-size warning.
 
-## Quality limits
-
-- Accessibility automation and keyboard flows passed on the client candidate. No real screen
-  reader, OS high-contrast environment, 200% text scaling, or physical-device media accessibility
-  review was performed.
-- Bundle sizes were measured and structural performance safeguards were inspected. Cold startup,
-  frame rate, latency, memory growth, long-session behavior, and main-process responsiveness were
-  not measured on reference hardware.
-- Dependency-manager audits reported no known Python/npm vulnerabilities, but container scanning
-  is red and no complete license approval has occurred. `LICENSE-NOTICE.md` still records that the
-  project license is pending.
-- The limited Git history secret-pattern scan found no candidate files, but Gitleaks or an
-  equivalent reviewed dedicated scanner was unavailable.
-
-## Operational limits and troubleshooting
-
-- Upload scanning uses validated state transitions and test doubles; production ClamAV integration
-  and operational scheduling remain deployment work.
-- Production requires TLS, public networking, TURN configuration, secret management, durable
-  retention/cleanup scheduling, backups, and monitoring.
-- If the API is healthy but backend tests fail around outbox rows, do not run the API publisher
-  concurrently with tests that assert unpublished outbox state. Recreate only the disposable test
-  project and volumes, then use health checks instead of sleeps.
-- If MinIO tests cannot resolve `minio:9000`, verify the isolated fixture network alias before
-  rerunning. Do not point tests at a development bucket or database.
-- If Electron reports fail in CI, preserve the Playwright report, screenshot, trace on failure,
-  and main-process log. Keep `PLAYWRIGHT_HTML_OPEN=never`; never open a host GUI to diagnose it.
-
+Troubleshooting commands and supported startup paths are in `SERVER_INSTALLATION.md`,
+`CLIENT_WINDOWS_INSTALLATION.md`, and `CLIENT_LINUX_INSTALLATION.md`.

@@ -1,43 +1,34 @@
 # Performance report
 
-Review date: 2026-07-13. Result: **structural checks pass; runtime release gate not executed**.
+Measured 2026-07-13 on Windows 11 Pro 10.0.26200, Docker Desktop client/server 29.6.1, 64-bit host
+with 64 GiB visible RAM. These are local observations, not reference-hardware release benchmarks.
 
-## Measured candidate build
+## Results
 
-The unmerged client candidate reported a default renderer bundle of 418.26 kB minified / 134.09 kB
-gzip plus 56.45 kB / 10.95 kB gzip CSS. The default JavaScript is below the documented 500 KiB gzip
-per-route budget. React is 231.99 kB / 74.24 kB gzip; workspace is 23.05 kB / 6.84 kB, settings
-17.40 kB / 5.55 kB, and call UI 13.74 kB / 4.33 kB. LiveKit is a separate lazy 507.94 kB /
-131.97 kB gzip chunk and is absent from the default route.
+- Fresh API-container restart to healthy: 6.45 s. Readiness included PostgreSQL, Redis, MinIO,
+  upload scanner, and LiveKit.
+- Warm readiness request, 30 samples: mean 11.45 ms, p50 7.85 ms, p95 11.60 ms, max 109.60 ms.
+- Idle snapshot: API 104.7 MiB/1.71% CPU, PostgreSQL 56.52 MiB/2.79%, Redis 13.03 MiB/1.91%,
+  MinIO 229.5 MiB/0.06%, LiveKit 22.52 MiB/0.13%. `docker stats --no-stream` was used.
+- Production renderer real-stack flow (registration/login, refresh reload, WebSocket, friendship,
+  message, PNG upload, logout): 1/1 in 7.3 s after API restart.
+- Renderer E2E: 5/5 in 6.8 s. Hidden host Electron E2E: 1/1 in 33.7 s; hardened Linux container
+  Electron E2E: 1/1 in 30.8 s. These are suite durations, not cold usable-startup metrics.
+- Final renderer build: default chunks include React 231.99 kB/74.24 kB gzip and state 116.75
+  kB/32.15 kB; LiveKit remains a separate lazy 507.94 kB/131.97 kB gzip chunk. Vite warns that
+  the LiveKit chunk exceeds 500 kB minified, while its gzip size remains below the route budget.
 
-Renderer E2E completed 5 workflows in 6.5-7.1 seconds in prior candidate runs. Hidden Electron/Xvfb
-completed its single security/synthetic-media workflow in 30.1 seconds. These suite durations are
-not cold-start, interaction-latency, frame-rate, or memory benchmarks.
+## Structural review
 
-## Inspected safeguards
-
-- Message/member lists use bounded virtualization rather than rendering the complete history.
-- Settings, friends, conversations, calls/media, and LiveKit are route/feature lazy-loaded.
-- Realtime sequencing/deduplication uses bounded state and avoids polling.
-- Stale requests, recording streams, media tracks, DOM attachments, and WebSocket listeners have
-  cancellation/disposal paths covered by focused tests.
-- Thumbnail-oriented attachment rendering and bounded upload queues avoid eager full-file UI work.
-
-These findings apply to `agent/client`; they are not present in the current integrated client M0.
+Message/member lists are virtualized; route/media code is lazy; realtime replaces polling; upload
+queues and caches are bounded; abort/disposal paths exist for requests, media tracks, WebSocket
+listeners, and recordings. Focused tests cover sequencing, deduplication, reconnect, and cleanup.
 
 ## Not measured
 
-- Cold usable startup under 3 seconds on reference Windows and Ubuntu hardware.
-- Interaction latency under 100 ms, scroll frame rate, message insertion, and channel switching.
-- Long-history/long-session memory growth and bounded-cache behavior under production traffic.
-- Participant-grid update cost, screen-share transition, image decode/thumbnail memory, and upload
-  responsiveness under constrained CPU/network.
-- Reconnect recovery latency and main-process responsiveness.
-
-## Recommendation
-
-Do not pass the performance release gate. After the real client is integrated, add reproducible
-reference-hardware measurements, record percentile timings and peak/steady memory, exercise long
-histories and participant grids, and retain machine-readable results. The bundle-size evidence and
-structural safeguards are promising but insufficient for release acceptance.
-
+No trustworthy isolated values were collected for time-to-login-screen of the final installer,
+renderer FPS, long-history insertion/channel switching, sustained active-client memory, two-party
+LiveKit track latency, screen-share transition, representative upload throughput, or precise
+WebSocket/message percentile latency. No value is estimated. These require dedicated Windows and
+Ubuntu reference VMs with an instrumented production server; the performance release gate remains
+incomplete.

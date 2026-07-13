@@ -257,3 +257,26 @@ Required release documentation was added in `docs/RELEASE_REPORT.md`,
 `docs/KNOWN_LIMITATIONS.md`, `docs/MANUAL_MEDIA_TESTS.md`, `docs/SECURITY_REVIEW.md`, and
 `docs/PERFORMANCE_REPORT.md`. The release recommendation is **blocked**. No push, PR, publication,
 or `main` merge occurred.
+
+## Final client/server synchronization checkpoint (2026-07-13)
+
+Client M1-M5 was merged into `integration` by `ed88f32284de0fa1c01e92700aff80f061cb4d50`
+without textual conflicts. The real-service, generated-contract, realtime-v1, upload, packaging,
+deployment, and regression-test checkpoint is `169786b`. Canonical OpenAPI remains 0.7.0,
+realtime remains v1, and migrations remain 0001-0003.
+
+Final local gates: backend 189/189 with 100% statements/branches; client Vitest 88/88 with 94.24%
+statements and 85.08% branches; renderer 5/5; hidden Electron 1/1; hardened container Electron 1/1;
+real production renderer/API/WebSocket/upload/logout 1/1 after API restart. Exact commands,
+artifacts, package hashes, preliminary failures, security blockers, and platform limits are in
+`docs/RELEASE_REPORT.md`.
+
+Agent synchronization commands (merge; never force-rebase a shared branch):
+
+```text
+git -C "I:\OrbitChat-backend" merge integration
+git -C "I:\OrbitChat-client" merge integration
+```
+
+Do not run either command in a worktree with uncommitted changes. No external worktree was
+automatically switched or modified, and no remote push or `main` merge occurred.

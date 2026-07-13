@@ -1,75 +1,60 @@
 # Security review
 
-Review date: 2026-07-13. Baseline: `0b1dbcd4c62cc28be88f18e0065d26097fcab871` plus the
-unmerged client candidate through `76d9614f0c5ef466848aed37fffc8a0d51371b24` where explicitly
-identified. Result: **FAIL — unresolved critical findings and incomplete cross-service client**.
+Review date: 2026-07-13. Source checkpoint: `169786b`. Result: **FAIL** because critical/high image
+findings remain and the project has no declared distribution license.
 
-## Confirmed controls
+## Verified controls
 
-Backend tests cover Argon2 password hashing, short-lived access tokens, refresh rotation/reuse
-family revocation, logout/session revocation, authorization and permission boundaries, safe error
-envelopes, rate/request limits, upload state and authorization, WebSocket authorization/sequencing,
-minimal LiveKit grants, webhook signature/replay handling, CORS, and log redaction. The complete
-containerized suite passed 188/188 with 100% measured statement/branch coverage. This is strong test
-evidence, not a production penetration test.
+The 189-test backend suite covers Argon2id, access expiry, refresh rotation/reuse family revocation,
+logout/session termination, central permissions, rate limiting, safe errors/log redaction, upload
+authorization/inspection, WebSocket authentication/replay/slow-consumer paths, minimal LiveKit
+grants, webhook verification, CORS, request limits, and migrations. It passed with 100% statements
+and branches. The Electron suite asserts context isolation, disabled Node integration, sandboxing,
+narrow validated preload/IPC, CSP, navigation/window blocking, safe external URLs, OS-protected
+refresh storage, and no release remote debugging.
 
-Client candidate source/tests assert `contextIsolation`, disabled Node integration, renderer
-sandboxing, a narrow frozen preload API, sender and Zod payload validation, restrictive CSP,
-blocked navigation/windows/webviews, allowlisted HTTPS external URLs, packaged remote-debugging
-rejection, OS-protected refresh storage, and fake/headless test boundaries. Security tests passed
-26/26. The client is unmerged and defaults to mock services.
+The API and test containers run as non-root; the fresh client test image runs as `node` and passed
+with `no-new-privileges`, all capabilities dropped, no privileged mode, no Docker socket, and no
+host media/display mounts. Production mocks fail closed. Compose storage/API secrets are supplied
+only through environment variables.
 
-Application images run as non-root: backend `10001:10001`, backend test `10001:10001`, and client
-E2E `node`. The isolated run used no privileged container, Docker socket, host display/media
-device, or development database. Compose pins dependency images by digest and uses disposable
-test volumes/network.
+## Dependency and secret evidence
 
-## Blocking findings
+- `npm audit --omit=dev --audit-level=high` and full `npm audit --audit-level=high`: 0 findings.
+- `pip-audit --progress-spinner off --skip-editable`: 0 known dependency findings; only the local
+  non-PyPI `orbitchat-server` package was skipped.
+- Gitleaks latest scanned 41 commits and the current tree with redaction. It reported 4 history
+  candidates in OpenAPI examples/export code and 21 tree candidates in the same generated examples
+  plus ignored packaged test fixtures. Review found only synthetic example/test values and no
+  private-key/cloud-key markers. Reports are `artifacts/security/gitleaks-*.json`.
+- Node production dependencies: MIT 22, Apache-2.0 4, dual Apache/BSD 1, ISC 1, 0BSD 1, BSD-3 1;
+  only OrbitChat itself is `UNLICENSED`. Python dependencies have recognized permissive/MPL/PSF
+  metadata; only local `orbitchat-server` is `UNKNOWN`. A project license must be chosen by its
+  owners before distribution.
 
-1. **Critical — container vulnerability gate red.** Docker Scout 1.22.0 found
-   `CVE-2026-12087` in Debian Perl in both `orbitchat-backend:m6` and
-   `orbitchat-client-e2e:sync-m5`; Scout reported no fixed version. Backend totals were 1 critical
-   and 2 high package findings. Client text output counted 1 critical and 49 high package findings;
-   its SARIF export reported 44 unique vulnerabilities across 14 packages. Scout exited 2 for both
-   images. Rebuild on reviewed patched/minimal bases or document an
-   evidence-backed accepted mitigation; the current policy permits neither release nor exception.
-2. **High — client build/E2E image contains fixable findings.** Examples from the executed Scout
-   output include `sigstore` 3.0.0 (`CVE-2026-48815`, fixed in 4.1.1), a vulnerable `glob` range
-   (`CVE-2025-64756`, reported fixed in 11.1.0), and Debian PAM below its reported fixed revision.
-   A full remediation scan must be attached after lock/base updates.
-3. **High — real client authentication/transport is undefined.** Backend upgrade-header bearer
-   authentication cannot be supplied by the candidate's browser `WebSocket` constructor, while its
-   in-band auth frame is rejected by the backend schema. Do not weaken WebSocket authorization to
-   make the client connect; choose and threat-model a compatible transport boundary.
-4. **High — release artifacts are unsigned and not built from integrated code.** The Windows NSIS
-   file has Authenticode `NotSigned`; both Windows/Linux artifacts belong to `agent/client`, whose
-   M1-M5 range is not integrated.
-5. **Operational — malware scanning/cleanup is incomplete.** Upload validation is tested, but no
-   ClamAV service/worker or scheduled cleanup worker is in the clean Compose path.
+## Container findings
 
-## Dependency, image, secret, and license evidence
+Docker Scout 1.22.0 SARIF is preserved at `artifacts/backend-sync/final-api-scout.sarif` and
+`artifacts/client-security/final-e2e-scout.sarif`.
 
-- `pip-audit --strict --disable-pip`: 0 known vulnerabilities for the locked backend environment;
-  the local project package is not a PyPI subject.
-- `npm audit --audit-level=high`: 0 known vulnerabilities for the candidate lockfile.
-- Those ecosystem audits do not supersede the red image scan.
-- A value-suppressing current-tree and all-commit regex scan for private-key headers and common
-  token/key formats returned 0 candidate files. Gitleaks, Trivy, Syft, and Grype were unavailable;
-  this limited scan is not a substitute for a dedicated history scanner.
-- The major dependency license review is incomplete, and the repository's own license remains
-  pending. Distribution approval is blocked.
-- Machine-readable image reports are preserved at
-  `artifacts/security/backend-image.sarif.json` (SHA-256
-  `603C4461FCDFAD8545D624F4BBEF7E65CD4E1CE34963BB22A3F30DB8B0CE5A65`) and
-  `artifacts/security/client-e2e-image.sarif.json` (SHA-256
-  `9885DD2EE2C0E2F707BF83A2D5171F440D9A4F1B35AD82216471B704F05ABD97`).
+Production API (`python:3.12.13-slim-bookworm`) has 1 critical and 2 high findings, all essential
+Debian `perl-base` 5.36.0-7+deb12u3 with no fixed version reported: `CVE-2026-12087` (critical),
+`CVE-2026-48959`, and `CVE-2026-48962`. `perl-base` is Essential/required, so removing it from this
+base is not a safe remediation. Runtime reachability from OrbitChat was not demonstrated, but the
+release policy allows no unexplained/unaccepted critical.
 
-## Required remediation
+The fresh build/test-only client image, upgraded and pinned to Node 22.23.1 digest
+`53ada149…18bf`, dropped from 44 to 18 findings: 1 critical and 17 high across six packages. The
+critical and two Perl highs are the same no-fix Debian findings. Other highs are NSS
+(`CVE-2026-12318`, `-6766`, `-6772`, no fix), Xorg server (`CVE-2026-50256` through `-50261` and
+`-50264`, no fix), build-only WiX 3.10 (`CVE-2024-24810`, `-29187`, `-29188`, fixes available),
+picomatch 4.0.3 (`CVE-2026-33671`, 4.0.4 fixed), and sigstore 3.1.0 (`CVE-2026-48815`, 4.1.1
+fixed). This image is not shipped to desktop users, but it is part of the release pipeline and the
+high findings remain unresolved.
 
-- Resolve the transport/auth contract without reducing authentication, authorization, sequencing,
-  or replay controls; generate client types and add cross-project negative tests.
-- Rebase runtime/build images on reviewed patched or smaller bases, update fixable npm/OS packages,
-  rerun Scout with `--exit-code`, and require zero unmitigated critical/high findings.
-- Add ClamAV and cleanup operations to the isolated production-like path without privileged access.
-- Run a dedicated secret-history scanner and complete license approval.
-- Sign release artifacts and verify signatures/package contents on controlled runners.
+## Release requirements
+
+Do not release until a reviewed base removes or an authorized risk owner formally accepts every
+critical/high finding, fixable build dependencies are upgraded, Scout is rerun, the project license
+is declared, Windows artifacts are Authenticode-signed, and production TLS/ClamAV/TURN/secret
+management is validated. The present review is not a penetration test.
