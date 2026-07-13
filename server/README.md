@@ -46,6 +46,29 @@ Authentication routes are rate-limited with Redis and fail closed if the limiter
 Production deployments should use independent high-entropy JWT and privacy-HMAC secrets supplied
 through the secret manager; neither refresh values nor authorization headers belong in telemetry.
 
+## Relationships and communities
+
+Friend requests, friendships, and user blocks serialize on a canonical ordered user pair. Blocking
+atomically removes the friendship and cancels pending requests; one-to-one conversations require a
+current friendship at creation time and use the same canonical pair as their idempotent key.
+
+Creating a community atomically creates its active owner membership and managed `@everyone` role.
+All channel, role, member, invite, and media authorization goes through the central evaluator in
+[`docs/PERMISSIONS.md`](docs/PERMISSIONS.md). Role positions increase with authority, unknown
+permission bits are rejected, channel denies apply before allows at each override tier, and the
+server owner cannot be moderated. Invite joins lock the invite row so expiry and maximum-use limits
+remain correct under concurrency.
+
+Every M2 mutation that maps to a realtime event commits its safe audit entry and recipient-local
+sequenced outbox event in the same PostgreSQL transaction. The M3 publisher and WebSocket gateway
+consume these rows; until then, their presence proves durability but does not by itself claim live
+delivery.
+
+`scripts/export_openapi.py` deterministically generates `contracts/openapi.yaml` from the actual
+FastAPI route graph, adds request/response examples and the refresh-cookie scheme, and strips the
+deployment prefix in favor of the declared `/api/v1` server. Contract tests fail on any generated
+diff or implementation-route drift.
+
 ## Persistence decisions
 
 - UUIDv7 identifiers are RFC 9562 values stored as native PostgreSQL UUIDs. The local generator is

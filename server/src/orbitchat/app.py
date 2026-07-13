@@ -8,7 +8,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from orbitchat.api.auth import router as auth_router
+from orbitchat.api.communities import router as communities_router
 from orbitchat.api.health import router as health_router
+from orbitchat.api.relationships import router as relationships_router
 from orbitchat.api.users import router as users_router
 from orbitchat.config import Settings, get_settings
 from orbitchat.core.errors import install_error_handlers
@@ -32,7 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title=resolved.app_name,
-        version="0.1.0",
+        version="0.3.0",
         openapi_url="/api/v1/openapi.json",
         docs_url="/api/docs" if resolved.environment != "production" else None,
         redoc_url=None,
@@ -53,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(auth_router, prefix="/api/v1")
     application.include_router(users_router, prefix="/api/v1")
+    application.include_router(relationships_router, prefix="/api/v1")
+    application.include_router(communities_router, prefix="/api/v1")
     # Compatibility aliases keep the bootstrap-owned Compose health check functional.
     application.include_router(health_router, include_in_schema=False)
     return application
