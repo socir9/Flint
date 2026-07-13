@@ -610,3 +610,112 @@ Milestone implementation commit: `429c1858d709802464034d38b9468bea3a56d4f4`.
   retention and richer call-state reconciliation remain M6 hardening work.
 
 Milestone implementation commit: `7ca815cec48552237c8098fe336315a0b01d3853`.
+
+## 2026-07-13 — M6 hardening and backend handoff complete
+
+### Completed functionality
+
+- Every HTTP request is bounded by `ORBITCHAT_MAX_REQUEST_BODY_BYTES` before schema parsing,
+  including chunked bodies. Oversized requests receive the standard `413 request_too_large`
+  envelope and close the connection. API responses add no-store, deny-by-default CSP, nosniff,
+  no-referrer, and camera/microphone/display-capture denial headers; production additionally adds
+  HSTS and disables interactive docs.
+- HTTP completion logs now use route templates rather than concrete resource IDs or invitation
+  codes, provide safe request ID/method/status/latency/error-class fields for JSON logs, and redact
+  bearer credentials, named secrets, exception text, and URI passwords in both log formats.
+- An opt-in, authenticated `GET /api/v1/metrics` integration point exposes only process-local,
+  bounded Prometheus method/status totals, in-flight requests, and aggregate duration. It is
+  omitted from OpenAPI, disabled by default, uses constant-time token comparison, and rejects weak
+  production tokens.
+- Invitation create, preview, and join operations now have Redis-backed per-user/action limits
+  before invite lookup. They return `429` with `Retry-After` when exhausted and fail closed with a
+  non-enumerating `503` if Redis is unavailable.
+- `python -m orbitchat.maintenance.cleanup --limit N` performs bounded retention with PostgreSQL
+  row locks and `SKIP LOCKED`. It removes only old published outbox rows, old expired media grants,
+  inactive participants, and unreferenced webhook events while preserving pending replay,
+  referenced webhooks, and active media state.
+- `.github/workflows/backend.yml` now uses a pinned Python/uv toolchain, exact lock cache, full-SHA
+  official GitHub actions, digest-pinned PostgreSQL/Redis/MinIO/LiveKit services, format/Ruff/type/
+  contract/audit/SBOM gates, empty migration verification, the complete real-service test suite,
+  90% coverage enforcement, downgrade/re-upgrade verification, restricted runtime smoke, reports,
+  failure logs, and unconditional cleanup. No test failure is hidden with `continue-on-error`.
+
+### Contract, realtime, migration, and compatibility changes
+
+- `contracts/openapi.yaml` is version `0.7.0`. Every JSON request-body operation explicitly
+  documents `413`; invitation create/get/join document `429` and `503`; examples have status-aware
+  error codes. Generation is deterministic, contains no YAML aliases, and matches all implemented
+  REST operations. Metrics intentionally remains an operator-only hidden endpoint.
+- Realtime event and command shapes are unchanged. Retention preserves unpublished outbox events;
+  clients reconnecting behind the retained event floor continue receiving the existing
+  `connection.resync_required` event and must refresh REST state.
+- M6 creates no database revision. Existing revisions `20260713_0001`, `20260713_0002`, and
+  `20260713_0003` remain the complete reviewed migration chain and pass empty upgrade, downgrade to
+  base, re-upgrade, and both schema-drift checks.
+- Client contract-request coordination contained no pending request, so no incompatible client
+  dependency was silently adopted.
+
+### Exact verification results
+
+- `docker build --pull --file server/Dockerfile --tag orbitchat-backend:m6 server` — passed;
+  immutable runtime image ID
+  `sha256:f16ff9e30855eb1f9507610063c462519c2c2e8538aa0a1bf9c7af7f63395c44`, user
+  `10001:10001`. Final `docker build --pull --file server/Dockerfile.test --tag
+  orbitchat-backend-test:m6 server` — passed; image ID
+  `sha256:f659498d97d3667d24ad6bdc0c952904ee768029673ff7ba886c2e817e6a92d7`, user
+  `10001:10001`.
+- `docker run --rm --network orbitchat-backend-m0_dev -v <contracts>:/contracts:ro ...
+  orbitchat-backend-test:m6 pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch
+  --cov-report=term --cov-fail-under=90` — passed against real PostgreSQL 17.10, Redis 8.8.0,
+  MinIO, and LiveKit 1.13.3: **137 passed, 0 failed** in 72.02 seconds; **94.06%** branch-aware
+  coverage (4,736 statements, 187 missed, 890 branches, 133 partial).
+- Focused M6 unit/API/database command covering configuration, log redaction, metrics, invitation
+  limits, retention, foundation middleware, communities, and maintenance — passed: 26 passed,
+  0 failed. The final exception-redaction regression run passed 3/3. Final contract run
+  `pytest -q -W error -p no:cacheprovider tests/contract` passed 5/5.
+- `ruff format --check --no-cache .` — passed: 112 files already formatted. `ruff check --no-cache
+  .` — passed with 0 errors. `pyright` — passed with 0 errors, 0 warnings, and 0 informational
+  findings. `git diff --check` passed.
+- Checksum-verified official `actionlint` v1.7.12 ran against
+  `.github/workflows/backend.yml` and exited 0. The release asset SHA-256 was checked against the
+  digest published by the GitHub release API before execution.
+- Deterministic OpenAPI regeneration matched `contracts/openapi.yaml` byte-for-byte at SHA-256
+  `86edcaaff2f1d9d13fa0bf551eb2df1868b7764e177d237430d1a5b54eaa5d9d`; OpenAPI/realtime
+  validation passed 5/5 and the generated YAML-alias regression guard passed.
+- A dedicated empty PostgreSQL database ran `alembic upgrade head; alembic check; alembic
+  downgrade base; alembic upgrade head; alembic check` — all five commands exited 0; all three
+  revisions upgraded/downgraded and both checks reported no new operations. The database was
+  removed afterward.
+- `uv export --frozen --no-emit-project --format requirements-txt` followed by `pip-audit --strict
+  --disable-pip --requirement <locked export> --format cyclonedx-json` — passed: 101 locked
+  components, 0 known vulnerabilities. The generated CycloneDX document reported zero
+  vulnerabilities.
+- The packaged retention command ran against migrated PostgreSQL and exited 0 with four zero
+  deletion counts on a clean database. Restricted runtime smoke passed with a read-only root,
+  tmpfs-only `/tmp`, all capabilities dropped, `no-new-privileges`, no host port, and UID/GID
+  `10001:10001`; readiness reported database, Redis, storage, scanner, and LiveKit ready, and the
+  authenticated metrics endpoint returned bounded labels.
+
+### Client integration instructions and known limitations
+
+- Treat `413 request_too_large` as terminal for that payload and reduce it before retrying. Upload
+  binary data through the existing direct MinIO policy rather than an API JSON body. Preserve the
+  returned request ID for support without logging request content or authorization credentials.
+- Invitation create/preview/join may return `429`; honor `Retry-After` and avoid automatic retry
+  bursts. A `503 invite_rate_limiter_unavailable` is transient and deliberately does not reveal
+  whether a code exists. No desktop client should call or expose `/metrics`.
+- Keep using version-1 WebSocket sequence/ack handling. On `connection.resync_required`, refetch
+  friends, servers/channels, DMs/messages, and read state through REST before resuming optimistic
+  reconciliation; do not assume replay exists beyond the configured retention floor.
+- Metrics are process-local and require external multi-instance aggregation. Both retention CLIs
+  require an external scheduler. OpenTelemetry export, a real ClamAV integration pass, and
+  end-to-end TURN/microphone/camera/screen media tests remain deployment/integration work, not
+  claimed backend verification.
+- The backend CI workflow is locally linted and every command class was exercised, but it has not
+  run on GitHub because pushing or creating a PR was not authorized. No draft PR exists.
+- Integration-owner action remains required to replace bootstrap-owned Compose's unsafe LiveKit
+  v1.9.10 pin with the tested v1.13.3 digest, add ClamAV and scheduled cleanup jobs, and configure
+  production TLS/public media/storage endpoints. This branch did not edit shared Compose or any
+  client-owned file.
+
+Milestone implementation commit: `c1356e3052b97806b9e131cac75ffe2c30194197`.
