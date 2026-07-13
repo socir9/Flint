@@ -1,0 +1,3 @@
+# Headless testing
+
+Set `CI=1`, `ELECTRON_TEST_MODE=1`, and `PLAYWRIGHT_HTML_OPEN=never`. Never show Electron, browser, inspector, report, native dialog, notification, updater or capture prompt on the host. Renderer tests are headless; retain screenshots only on request/failure, traces/videos on failure/retry, and console/network logs. Full Linux Electron E2E runs in Docker under Xvfb `1920x1080x24`, hidden windows, no host display sockets/devices. Use fake/synthetic audio/video and Xvfb screen fixtures; never host capture/media. Windows GUI/media scenarios run only on CI VM/dedicated VM or are explicitly manual. Dialogs use test adapters. Inspect saved artifacts; never replace this with a visible run.

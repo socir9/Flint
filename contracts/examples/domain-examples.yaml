@@ -1,0 +1,10 @@
+user_profile: {id: user_01, display_name: Ada, status: online}
+friend_request: {id: friend_01, from_user_id: user_01, to_user_id: user_02, status: pending}
+direct_conversation: {id: dm_01, participant_ids: [user_01, user_02]}
+server: {id: srv_01, name: Orbit}
+channel: {id: ch_01, server_id: srv_01, type: text, name: general}
+message: {id: msg_01, channel_id: ch_01, content: Hello}
+attachment: {id: att_01, filename: example.txt, content_type: text/plain}
+voice_message: {id: vm_01, attachment_id: att_01, duration_ms: 1200}
+media_token: {token: redacted, room: server-srv_01-channel-ch_01, expires_at: '2026-07-13T00:00:00Z'}
+realtime_error: {version: 1, code: forbidden, message: Access denied}

@@ -1,0 +1,9 @@
+name: Integration
+on: [pull_request]
+jobs:
+  compose-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example -f compose.yaml -f compose.test.yaml config --quiet
+      - run: echo 'Two-user, migrations, LiveKit and Electron E2E gates are pending implementation; no fake pass is emitted.'

@@ -1,0 +1,14 @@
+services:
+  renderer-test:
+    build: {context: ./client, dockerfile: Dockerfile.e2e}
+    command: ["npm", "test"]
+    profiles: [e2e]
+    environment: {CI: '1', ELECTRON_TEST_MODE: '1', PLAYWRIGHT_HTML_OPEN: never}
+    volumes: ["./artifacts:/artifacts"]
+    security_opt: [no-new-privileges:true]
+  electron-e2e:
+    image: node:22-bookworm-slim
+    profiles: [e2e]
+    command: ["sh", "-c", "echo 'PENDING: install pinned Xvfb/Electron E2E runner when client suite exists' && exit 1"]
+    environment: {CI: '1', ELECTRON_TEST_MODE: '1', PLAYWRIGHT_HTML_OPEN: never}
+    security_opt: [no-new-privileges:true]

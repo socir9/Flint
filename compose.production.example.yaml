@@ -1,0 +1,9 @@
+# Example only: not production-ready. Use external secrets, TLS, backups, monitoring, TURN and firewall/UDP planning.
+services:
+  api:
+    image: ghcr.io/example/orbitchat-api:0.0.1
+    read_only: true
+    security_opt: [no-new-privileges:true]
+  livekit:
+    image: livekit/livekit-server:v1.9.10
+    # Production requires public DNS/TLS plus UDP/TURN configuration per LiveKit documentation.

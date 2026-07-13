@@ -1,0 +1,3 @@
+# Realtime protocol
+
+WebSocket endpoint is versioned (`/api/v1/realtime`) and authenticated by short-lived access token at handshake; refresh occurs through REST. Envelope: `{version:1,event_id,type,sequence,occurred_at,data}`. `event_id` is sortable globally unique; `sequence` is monotonic per authenticated stream. Client acknowledges highest processed sequence, reconnects with cursor, deduplicates IDs, and requests missed events or a snapshot on gaps. Errors use `{version,code,message,details?,request_id}`. REST uses `/api/v1`, cursor pagination, idempotency keys for mutating retryable operations, and backwards-compatible additive changes. Contract tests must validate every schema and generated TypeScript types.
