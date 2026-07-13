@@ -12,6 +12,7 @@ on:
       - "client/**"
       - ".github/workflows/client.yml"
       - "docs/coordination/client*.md"
+  workflow_dispatch:
 
 permissions:
   contents: read
