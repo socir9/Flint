@@ -973,3 +973,89 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   **98.08% -> 100.00%** (884/884; 0 missing), combined branch-aware coverage increased
   **99.25% -> 100.00%**, partial branch locations decreased **17 -> 0**, and all 76 measured
   production files reached complete statement and branch coverage.
+
+### Final coverage handoff
+
+- Starting commit: `fabb1c7444bd3cff52cec628b79ee84a2b8a2faf`; the requested
+  `70f9e0e5a39c0d0d71023e20186b74c52554edb1` baseline remained in history. No subagent was used.
+  No project skill was installed, and no MCP server was needed for this coverage-only follow-up.
+- Original authoritative result: **137 passed, 0 failed, 0 skipped**; 4,736 statements, 187
+  missing, 890 branches, 146 missing branch outcomes, 132 partial branch locations, 44 completely
+  covered files; 96.05% statement, 83.60% branch, and 94.08% combined branch-aware coverage.
+- Final authoritative result: **188 passed, 0 failed, 0 skipped**; 4,730 statements, 0 missing,
+  884 branches, 0 missing branch outcomes, 0 partial branch locations, all 76 measured production
+  files completely covered; statement, branch, and combined branch-aware coverage are each
+  **100.00%**. No skip, xfail, threshold reduction, omit rule, or coverage exclusion was added.
+- Every reachable gap was classified A-F and exercised at the appropriate unit or real-service
+  level. Three structurally impossible conditions were classified I and removed with invariant
+  evidence: schema-valid realtime commands exhaust the `Literal` alternatives; a successfully
+  parsed, lowercase 32-character UUID necessarily round-trips to the same hex; and a channel that
+  can resolve as its own category is already rejected by the category-nesting validator. No G, H,
+  or J gap remains, and no unreachable line is hidden from coverage.
+- The 51 added tests cover messaging failure/rollback/idempotency, realtime cancellation/replay/
+  slow-consumer and Redis publication failure, upload object/scanner/cleanup/concurrency behavior,
+  media recipient and room isolation, friend conflict rollback, community hierarchy/invite/channel/
+  role mutations, foundation dependency failures, cursor/ID/logging/CORS defenses, and retention
+  no-op behavior. Assertions cover response identifiers, authorization, database/Redis/object state,
+  realtime events, transaction rollback, cleanup, and safe error/log behavior.
+- One real production defect was found and fixed: after a scanner-side transaction changed an
+  upload to `READY` or `REJECTED`, the completing transaction could reuse a stale SQLAlchemy
+  identity-map object and overwrite the concurrent state. The locked ownership re-read now uses
+  `populate_existing=True`; the regression proves both competing final states and scan results are
+  preserved. No migration or API/realtime contract change was required.
+
+Quality gates executed against the locked image:
+
+- `uv run ruff format --check --no-cache .` — 120 files already formatted.
+- `uv run ruff check --no-cache .` — passed with zero findings.
+- `uv run pyright` — 0 errors, 0 warnings, 0 informational findings.
+- OpenAPI regeneration plus `git diff --no-index --exit-code contracts/openapi.yaml
+  server/artifacts/openapi.generated.yaml` — identical; `pytest -q -W error -p no:cacheprovider
+  tests/contract` — 5 passed.
+- Locked `pip-audit --strict --disable-pip` CycloneDX run — no known vulnerabilities.
+- Fresh temporary PostgreSQL database: `alembic upgrade head`, `alembic check`, `alembic downgrade
+  base`, second `alembic upgrade head`, and second `alembic check` all exited 0; revisions 0001,
+  0002, and 0003 upgraded and downgraded successfully, and the temporary database was dropped.
+
+The two final commands used the immutable image built from the committed head, the isolated
+`orbitchat_backend_coverage_test` network, real PostgreSQL/Redis/MinIO/LiveKit, the test-only
+configuration recorded above, and writable `COVERAGE_FILE=/tmp/orbitchat-coverage/.coverage`:
+
+```text
+uv run --no-sync pytest -q -W error -p no:cacheprovider
+  --junitxml=artifacts/final-run{1,2}-junit.xml
+  --cov=orbitchat --cov-branch
+  --cov-report=term-missing:skip-covered
+  --cov-report=json:artifacts/coverage/final-run{1,2}.json
+  --cov-report=xml:artifacts/coverage/final-run{1,2}.xml
+  --cov-report=html:artifacts/coverage/final-run{1,2}-html
+  --cov-fail-under=90
+```
+
+- Run 1 followed an empty-volume service recreation, empty-bucket assertion/creation, and Alembic
+  upgrade from no revision: **188 passed, 0 failed, 0 skipped** in 95.44 seconds, 100.00% statement
+  and branch coverage.
+- Run 2 reused the unchanged service volumes to expose leakage: **188 passed, 0 failed, 0 skipped**
+  in 91.16 seconds, again 100.00% statement and branch coverage. It did not depend on run 1's
+  database, Redis, MinIO object, or LiveKit state.
+- The disposable project was removed after verification: 0 matching containers, 0 matching
+  networks, and 0 project-labelled volumes remain. Development resources and data were not
+  targeted. Generated coverage/JUnit/SBOM artifacts were inspected and then removed rather than
+  committed.
+
+Coverage follow-up commits, oldest first:
+
+1. `da50338` — `test(chat): cover message failure branches`
+2. `e2b5a5d` — `test(realtime): cover failure and cleanup paths`
+3. `9519442` — `fix(storage): preserve concurrent completion state`
+4. `99bdce8` — `test(media): cover recipient isolation branches`
+5. `01211df` — `test(friends): cover conflict and rollback paths`
+6. `a9983cd` — `test(communities): cover hierarchy and rollback paths`
+7. `a546617` — `test(core): cover foundation failure branches`
+
+Client impact: none. OpenAPI 0.7.0 and realtime protocol v1 are unchanged, so the client should
+continue using the canonical endpoints, error identifiers, idempotency keys, event sequence/ack,
+resync, upload, and scoped media-token flows already documented above. Known deployment limitations
+are unchanged: the bootstrap-owned Compose LiveKit v1.9.10 `--dev` short secret is incompatible with
+the authoritative `-W error` media test; production still requires the documented v1.13.3-compatible
+long secret, TLS/public networking/TURN, ClamAV scheduling, and external cleanup/metrics aggregation.
