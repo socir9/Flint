@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     realtime_queue_size: int = Field(default=128, ge=8, le=2048)
     realtime_replay_limit: int = Field(default=500, ge=1, le=5000)
     realtime_event_retention_days: int = Field(default=7, ge=1, le=90)
+    realtime_publisher_enabled: bool = True
+    realtime_outbox_poll_seconds: float = Field(default=0.1, ge=0.01, le=5)
+    presence_ttl_seconds: int = Field(default=90, ge=30, le=600)
+    typing_throttle_seconds: int = Field(default=3, ge=1, le=30)
+    typing_timeout_seconds: int = Field(default=8, ge=3, le=30)
 
     allowed_origins: list[str] = Field(default_factory=list)
     allowed_hosts: list[str] = Field(

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.3.0
+  version: 0.4.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
 paths:
   /health/live:
@@ -4162,6 +4162,1243 @@ paths:
                   code: orbit-crew-2026
                   message: Request could not be completed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/messages:
+    get:
+      tags:
+      - messages
+      summary: List Direct Messages
+      operationId: directMessagesList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                  channel_id: 019f5b20-0000-7000-8000-000000000001
+                  content: example
+                  reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  edited_at: '2026-07-13T10:00:00Z'
+                  deleted_at: '2026-07-13T10:00:00Z'
+                  idempotency_key: example
+                  client_nonce: example
+                  reactions:
+                  - user_id: 019f5b20-0000-7000-8000-000000000001
+                    emoji: example
+                    created_at: '2026-07-13T10:00:00Z'
+                next_cursor: example
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    post:
+      tags:
+      - messages
+      summary: Create Direct Message
+      operationId: directMessagesCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Stable key reused only for an exact retry in this target scope
+          title: Idempotency-Key
+        description: Stable key reused only for an exact retry in this target scope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageCreate'
+            example:
+              content: example
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                author_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                content: example
+                reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                edited_at: '2026-07-13T10:00:00Z'
+                deleted_at: '2026-07-13T10:00:00Z'
+                idempotency_key: example
+                client_nonce: example
+                reactions:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  emoji: example
+                  created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '200':
+          description: Exact idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                author_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                content: example
+                reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                edited_at: '2026-07-13T10:00:00Z'
+                deleted_at: '2026-07-13T10:00:00Z'
+                idempotency_key: example
+                client_nonce: example
+                reactions:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  emoji: example
+                  created_at: '2026-07-13T10:00:00Z'
+  /channels/{channel_id}/messages:
+    get:
+      tags:
+      - messages
+      summary: List Channel Messages
+      operationId: channelMessagesList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesResponse'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                  channel_id: 019f5b20-0000-7000-8000-000000000001
+                  content: example
+                  reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  edited_at: '2026-07-13T10:00:00Z'
+                  deleted_at: '2026-07-13T10:00:00Z'
+                  idempotency_key: example
+                  client_nonce: example
+                  reactions:
+                  - user_id: 019f5b20-0000-7000-8000-000000000001
+                    emoji: example
+                    created_at: '2026-07-13T10:00:00Z'
+                next_cursor: example
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    post:
+      tags:
+      - messages
+      summary: Create Channel Message
+      operationId: channelMessagesCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Stable key reused only for an exact retry in this target scope
+          title: Idempotency-Key
+        description: Stable key reused only for an exact retry in this target scope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageCreate'
+            example:
+              content: example
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                author_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                content: example
+                reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                edited_at: '2026-07-13T10:00:00Z'
+                deleted_at: '2026-07-13T10:00:00Z'
+                idempotency_key: example
+                client_nonce: example
+                reactions:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  emoji: example
+                  created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '200':
+          description: Exact idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                author_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                content: example
+                reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                edited_at: '2026-07-13T10:00:00Z'
+                deleted_at: '2026-07-13T10:00:00Z'
+                idempotency_key: example
+                client_nonce: example
+                reactions:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  emoji: example
+                  created_at: '2026-07-13T10:00:00Z'
+  /messages/{message_id}:
+    get:
+      tags:
+      - messages
+      summary: Get Message
+      operationId: messagesGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                author_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                content: example
+                reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                edited_at: '2026-07-13T10:00:00Z'
+                deleted_at: '2026-07-13T10:00:00Z'
+                idempotency_key: example
+                client_nonce: example
+                reactions:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  emoji: example
+                  created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    patch:
+      tags:
+      - messages
+      summary: Update Message
+      operationId: messagesUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageUpdate'
+            example:
+              content: example
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                author_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                content: example
+                reply_to_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                edited_at: '2026-07-13T10:00:00Z'
+                deleted_at: '2026-07-13T10:00:00Z'
+                idempotency_key: example
+                client_nonce: example
+                reactions:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  emoji: example
+                  created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - messages
+      summary: Delete Message
+      operationId: messagesDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/reactions:
+    post:
+      tags:
+      - reactions
+      summary: Add Reaction
+      operationId: reactionsCreate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReactionCreate'
+            example:
+              emoji: example
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReactionResponse'
+              example:
+                user_id: 019f5b20-0000-7000-8000-000000000001
+                emoji: example
+                created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/reactions/{emoji}:
+    delete:
+      tags:
+      - reactions
+      summary: Delete Reaction
+      operationId: reactionsDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      - name: emoji
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Emoji
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /channels/{channel_id}/read-state:
+    put:
+      tags:
+      - read-state
+      summary: Update Channel Read State
+      operationId: channelReadStateUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadStateUpdate'
+            example:
+              last_read_message_id: 019f5b20-0000-7000-8000-000000000001
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadStateResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                user_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                last_read_message_id: 019f5b20-0000-7000-8000-000000000001
+                last_read_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/read-state:
+    put:
+      tags:
+      - read-state
+      summary: Update Direct Read State
+      operationId: directReadStateUpdate
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadStateUpdate'
+            example:
+              last_read_message_id: 019f5b20-0000-7000-8000-000000000001
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadStateResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                user_id: 019f5b20-0000-7000-8000-000000000001
+                direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                channel_id: 019f5b20-0000-7000-8000-000000000001
+                last_read_message_id: 019f5b20-0000-7000-8000-000000000001
+                last_read_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
 components:
   schemas:
     AuthResponse:
@@ -4769,6 +6006,139 @@ components:
       - left
       - banned
       title: MembershipState
+    MessageCreate:
+      properties:
+        content:
+          type: string
+          maxLength: 4000
+          minLength: 1
+          title: Content
+        reply_to_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Reply To Id
+        client_nonce:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+          title: Client Nonce
+      additionalProperties: false
+      type: object
+      required:
+      - content
+      title: MessageCreate
+    MessageResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        author_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+        direct_conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Direct Conversation Id
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+        content:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Content
+        reply_to_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Reply To Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        edited_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Edited At
+        deleted_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Deleted At
+        idempotency_key:
+          type: string
+          title: Idempotency Key
+        client_nonce:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Client Nonce
+        reactions:
+          items:
+            $ref: '#/components/schemas/ReactionResponse'
+          type: array
+          title: Reactions
+      type: object
+      required:
+      - id
+      - author_id
+      - direct_conversation_id
+      - channel_id
+      - content
+      - reply_to_id
+      - created_at
+      - edited_at
+      - deleted_at
+      - idempotency_key
+      - client_nonce
+      - reactions
+      title: MessageResponse
+    MessageUpdate:
+      properties:
+        content:
+          type: string
+          maxLength: 4000
+          minLength: 1
+          title: Content
+      additionalProperties: false
+      type: object
+      required:
+      - content
+      title: MessageUpdate
+    MessagesResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/MessageResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: MessagesResponse
     OverrideTargetType:
       type: string
       enum:
@@ -4830,6 +6200,89 @@ components:
       - friends
       - hidden
       title: PresencePreference
+    ReactionCreate:
+      properties:
+        emoji:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Emoji
+      additionalProperties: false
+      type: object
+      required:
+      - emoji
+      title: ReactionCreate
+    ReactionResponse:
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        emoji:
+          type: string
+          title: Emoji
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - user_id
+      - emoji
+      - created_at
+      title: ReactionResponse
+    ReadStateResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        direct_conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Direct Conversation Id
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+        last_read_message_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Last Read Message Id
+        last_read_at:
+          type: string
+          format: date-time
+          title: Last Read At
+      type: object
+      required:
+      - id
+      - user_id
+      - direct_conversation_id
+      - channel_id
+      - last_read_message_id
+      - last_read_at
+      title: ReadStateResponse
+    ReadStateUpdate:
+      properties:
+        last_read_message_id:
+          type: string
+          format: uuid
+          title: Last Read Message Id
+      additionalProperties: false
+      type: object
+      required:
+      - last_read_message_id
+      title: ReadStateUpdate
     RegisterRequest:
       properties:
         username:

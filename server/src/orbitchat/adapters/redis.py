@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
@@ -21,10 +22,14 @@ class RedisAdapter:
     async def publish(self, channel: str, payload: str) -> int:
         return int(await self.client.publish(channel, payload))
 
-    async def subscribe(self, channel: str) -> AsyncIterator[dict[str, Any]]:
+    async def subscribe(
+        self, channel: str, *, ready: asyncio.Event | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
         pubsub: PubSub = self.client.pubsub()
         try:
             await pubsub.subscribe(channel)
+            if ready is not None:
+                ready.set()
             while True:
                 raw_message = cast(
                     object,
@@ -50,3 +55,18 @@ class RedisAdapter:
 
     async def delete(self, key: str) -> None:
         await self.client.delete(key)
+
+    async def set_if_absent(self, key: str, value: str, ttl_seconds: int) -> bool:
+        return bool(await self.client.set(key, value, ex=ttl_seconds, nx=True))
+
+    async def get(self, key: str) -> str | None:
+        value = await self.client.get(key)
+        return str(value) if value is not None else None
+
+    async def values_for_pattern(self, pattern: str) -> list[str]:
+        iterator = cast(AsyncIterator[str], self.client.scan_iter(match=pattern, count=100))
+        keys = [key async for key in iterator]
+        if not keys:
+            return []
+        values = await self.client.mget(keys)
+        return [str(value) for value in values if value is not None]

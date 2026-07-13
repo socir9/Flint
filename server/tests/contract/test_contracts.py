@@ -16,6 +16,8 @@ from scripts.export_openapi import build_contract
 ROOT = Path(__file__).resolve().parents[3]
 OPENAPI_PATH = ROOT / "contracts" / "openapi.yaml"
 EVENT_SCHEMA_PATH = ROOT / "contracts" / "realtime" / "event-envelope.schema.json"
+COMMAND_SCHEMA_PATH = ROOT / "contracts" / "realtime" / "client-command.schema.json"
+REALTIME_ERROR_SCHEMA_PATH = ROOT / "contracts" / "realtime" / "error.schema.json"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 
 
@@ -87,7 +89,7 @@ def test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields
         "version": 1,
         "event_id": str(uuid7()),
         "type": "connection.ready",
-        "sequence": 1,
+        "sequence": 0,
         "occurred_at": "2026-07-13T10:00:00Z",
         "data": {},
     }
@@ -95,3 +97,33 @@ def test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields
     event["unexpected"] = True
     errors = list(Draft202012Validator(schema).iter_errors(event))
     assert errors
+
+
+def test_realtime_command_and_error_schemas_enforce_protocol_shapes() -> None:
+    command_schema = json.loads(COMMAND_SCHEMA_PATH.read_text(encoding="utf-8"))
+    error_schema = json.loads(REALTIME_ERROR_SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(command_schema)
+    Draft202012Validator.check_schema(error_schema)
+    validator = Draft202012Validator(
+        command_schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+    )
+    validator.validate({"op": "ack", "sequence": 42})
+    validator.validate({"op": "typing.start", "channel_id": str(uuid7())})
+    assert list(validator.iter_errors({"op": "ack"}))
+    assert list(
+        validator.iter_errors(
+            {
+                "op": "typing.start",
+                "channel_id": str(uuid7()),
+                "conversation_id": str(uuid7()),
+            }
+        )
+    )
+    Draft202012Validator(error_schema).validate(
+        {
+            "version": 1,
+            "code": "invalid_ack",
+            "message": "Cannot acknowledge an unseen sequence",
+            "request_id": str(uuid7()),
+        }
+    )

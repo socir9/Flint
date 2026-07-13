@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.orbitchat.local/realtime/error.schema.json",
+  "title": "OrbitChat realtime error",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "code", "message", "request_id"],
+  "properties": {
+    "version": {"const": 1},
+    "code": {"type": "string", "minLength": 1},
+    "message": {"type": "string", "minLength": 1},
+    "request_id": {"type": "string", "minLength": 1},
+    "details": {"type": "object"}
+  }
+}

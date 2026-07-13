@@ -297,3 +297,96 @@ Milestone implementation commit: `6e999b22de989e02dfa7b779ac2bf491e02f6c22`.
   root/shared or client-owned files.
 
 Milestone implementation commit: `e0d086a57b322ea404f74eed2d7bd926fc9338e8`.
+
+## 2026-07-13 — M3 messaging and realtime complete
+
+### Completed functionality
+
+- Channel and direct-conversation message list/create, single-message get/edit/delete, replies,
+  reactions, and monotonic read state. Every lookup re-authorizes membership, channel visibility,
+  message permissions, DM participation, and active block relationships; hidden targets use
+  non-disclosing `404` responses.
+- Message sends require `Idempotency-Key`. PostgreSQL `INSERT ... ON CONFLICT DO NOTHING` plus the
+  unique author/scope/key constraint makes simultaneous retries converge on one UUID. The original
+  request returns `201`, an exact retry returns `200`, and reuse with different content, reply, or
+  nonce returns `409 idempotency_conflict`. Replies and read-state targets must be undeleted
+  messages in the same authorized scope.
+- Opaque signed cursor pagination, deterministic descending `(created_at,id)` ordering, reply
+  reconciliation, author-only edits, owner/permission-based channel moderation, tombstone deletes,
+  idempotent reaction upserts, and safe audit records.
+- Transactional recipient-local outbox events for message create/update/delete, reaction
+  add/remove, and read-state updates. Two publisher instances are tested concurrently against real
+  PostgreSQL and Redis; PostgreSQL advisory transaction locks preserve each recipient's order and
+  published rows are retry-safe.
+- Authenticated `/api/v1/realtime` WebSocket with `connection.ready`, bounded replay, per-user
+  positive durable sequence, sequence-zero ephemeral/control frames, acknowledgement validation,
+  duplicate suppression, live-gap recovery, explicit resynchronization, heartbeat, idle timeout,
+  bounded outgoing queues, `4408` slow-consumer handling, and cancellation-shielded cleanup.
+- Redis-backed presence with multi-device aggregation, privacy preferences, block filtering, TTL,
+  refreshed `expires_at`, invisible-to-offline projection, and no heartbeat database writes.
+  Redis-backed typing is authorized per target, per-device/scope throttled, and automatically
+  stopped on timeout or disconnect.
+- Cross-instance fanout, retained replay, expired/ahead/oversized cursor resync, malformed command
+  errors, invalid handshake rejection, direct/channel typing authorization, reconnect without
+  duplicate delivery, active typing cleanup, and multi-device disconnect transitions are covered
+  with real PostgreSQL and Redis.
+
+### Contract, realtime, and migration changes
+
+- `contracts/openapi.yaml` is version `0.4.0` and adds all message, reaction, and read-state routes.
+  Both message-create operations explicitly document `201` creation and `200` exact replay,
+  required idempotency headers, cursor pagination, request/response examples, common errors, and
+  nullable tombstone fields.
+- `contracts/realtime/event-envelope.schema.json` now defines sequence `0` for ephemeral/control
+  frames and positive per-user sequences for durable frames. Added canonical
+  `client-command.schema.json` and `error.schema.json`; all schemas use JSON Schema 2020-12 and are
+  contract-tested.
+- Newly emitted durable types: `message.created`, `message.updated`, `message.deleted`,
+  `reaction.added`, `reaction.removed`, and `read_state.updated`. Newly emitted ephemeral/control
+  types: `connection.ready`, `connection.heartbeat`, `connection.resync_required`,
+  `presence.changed`, `typing.started`, and `typing.stopped`. The publisher also activates live
+  delivery of the M2 friend/conversation/server/member/channel/role outbox types.
+- No M3 migration was added: reviewed migration `20260713_0001` already contains messages,
+  reactions, read states, event sequences, and outbox constraints. `alembic check` reports no model
+  drift.
+
+### Exact verification results
+
+- `docker build --pull --file Dockerfile.test --tag orbitchat-backend-test:m3 .` — passed.
+- `docker build --pull --file Dockerfile --tag orbitchat-backend:m3 .` — passed.
+- `docker run --rm --network orbitchat-backend-m0_dev --volume <contracts>:/contracts:ro ...
+  orbitchat-backend-test:m3 sh -ec 'ruff format --check . && ruff check . && pyright && pytest -q
+  -W error --cov=orbitchat --cov-branch --cov-report=term-missing --cov-fail-under=90'` — passed:
+  82 files formatted; Ruff 0 errors; Pyright 0 errors/0 warnings; pytest 91 passed, 0 failed;
+  branch-aware coverage 92.60% (3,398 statements, 167 missed, 550 branches, 109 partial).
+- Coverage's missing-line/branch report contains no uncovered arc in `MessageService.create`,
+  `realtime.outbox.enqueue_event(s)`, or `RealtimeConnection._queue_event`; idempotency and durable
+  sequence decision logic therefore retain complete branch coverage. The simultaneous-send test
+  produces exactly one `201`, one `200`, one persisted message, and one final message ID.
+- `docker run ... orbitchat-backend-test:m3 alembic check` — passed: no new upgrade operations.
+- `docker run --rm orbitchat-backend-test:m3 pip-audit` — passed: no known third-party dependency
+  vulnerabilities; only the local non-PyPI `orbitchat-server` distribution was skipped.
+- `docker run --rm --read-only --cap-drop ALL --tmpfs /tmp:rw,noexec,nosuid,size=16m
+  orbitchat-backend:m3 python -c <route-and-uid-smoke>` — passed at UID/GID `10001:10001`; the
+  immutable image loaded the message route graph and realtime router with an unwritable root.
+
+### Client integration instructions and known limitations
+
+- Generate one unpredictable `Idempotency-Key` for each optimistic send and retain it through
+  retries. Reconcile the optimistic item with the returned server `id`; treat `200` and `201` as
+  success and never reuse the key for changed input. Store `client_nonce` only as a UI correlation
+  value; the server key is the deduplication authority.
+- Connect with `Authorization: Bearer <access-token>` and `?after=<highest-processed-sequence>`.
+  Process positive sequences strictly in order, deduplicate `event_id`, persist the highest
+  processed sequence, and send `{"op":"ack","sequence":N}`. Sequence-zero events are ephemeral
+  and must not advance the cursor. On close `4409` or `connection.resync_required`, refetch REST
+  state and establish a new cursor baseline; on `4408`, reconnect after fixing idle/consumer lag.
+- Honor presence `expires_at` locally and derive offline when it passes. Send heartbeat within the
+  server-advertised interval, throttle typing in the UI, and still accept server auto-stop as
+  authoritative. Never infer channel/DM authorization from a previously received event.
+- Automated outbox-retention deletion and state-snapshot endpoints remain M6 hardening work; the
+  bounded replay path already fails closed to explicit resync. Attachments/voice messages are M4,
+  and LiveKit authorization/call events are M5. Root Compose integration requests remain owned by
+  the bootstrap/integration owner; no root, client, or client-CI file was modified.
+
+Milestone implementation commit: `2a54217c5f4079d55cbb352934565018397bef2d`.

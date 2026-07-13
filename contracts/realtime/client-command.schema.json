@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.orbitchat.local/realtime/client-command.schema.json",
+  "title": "OrbitChat realtime client command",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["op"],
+  "properties": {
+    "op": {
+      "enum": ["ack", "heartbeat", "presence.update", "typing.start", "typing.stop"]
+    },
+    "sequence": {"type": "integer", "minimum": 0},
+    "status": {"enum": ["online", "idle", "dnd", "invisible", "offline"]},
+    "channel_id": {"type": "string", "format": "uuid"},
+    "conversation_id": {"type": "string", "format": "uuid"}
+  },
+  "oneOf": [
+    {
+      "properties": {"op": {"const": "ack"}},
+      "required": ["sequence"]
+    },
+    {
+      "properties": {"op": {"const": "heartbeat"}}
+    },
+    {
+      "properties": {"op": {"const": "presence.update"}},
+      "required": ["status"]
+    },
+    {
+      "properties": {"op": {"enum": ["typing.start", "typing.stop"]}},
+      "oneOf": [
+        {"required": ["channel_id"], "not": {"required": ["conversation_id"]}},
+        {"required": ["conversation_id"], "not": {"required": ["channel_id"]}}
+      ]
+    }
+  ]
+}

@@ -43,7 +43,11 @@
         "voice_channel.membership_changed"
       ]
     },
-    "sequence": {"type": "integer", "minimum": 1},
+    "sequence": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Per-user durable sequence; 0 identifies ephemeral or connection-control events."
+    },
     "occurred_at": {"type": "string", "format": "date-time"},
     "data": {"type": "object"}
   }

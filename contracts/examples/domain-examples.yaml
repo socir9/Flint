@@ -48,3 +48,11 @@ realtime_event:
   data:
     request_id: 019f5b20-0000-7000-8000-000000000010
     sender_id: 019f5b20-0000-7000-8000-000000000001
+realtime_command:
+  op: ack
+  sequence: 42
+realtime_error:
+  version: 1
+  code: invalid_ack
+  message: Cannot acknowledge an unseen sequence
+  request_id: 019f5b20-0000-7000-8000-000000000090

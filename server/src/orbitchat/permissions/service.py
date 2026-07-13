@@ -178,3 +178,30 @@ async def require_permission(
     if not context.has(permission):
         raise ApiError(403, "permission_denied", "You do not have permission for this action")
     return context
+
+
+async def users_with_permission(
+    session: AsyncSession,
+    *,
+    server_id: UUID,
+    permission: Permission,
+    channel: Channel | None = None,
+) -> set[UUID]:
+    user_ids = set(
+        (
+            await session.scalars(
+                select(ServerMember.user_id).where(
+                    ServerMember.server_id == server_id,
+                    ServerMember.state == MembershipState.ACTIVE,
+                )
+            )
+        ).all()
+    )
+    allowed: set[UUID] = set()
+    for user_id in user_ids:
+        context = await evaluate_permissions(
+            session, server_id=server_id, user_id=user_id, channel=channel
+        )
+        if context.has(permission):
+            allowed.add(user_id)
+    return allowed

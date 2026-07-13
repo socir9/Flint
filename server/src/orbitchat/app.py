@@ -10,12 +10,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from orbitchat.api.auth import router as auth_router
 from orbitchat.api.communities import router as communities_router
 from orbitchat.api.health import router as health_router
+from orbitchat.api.messages import router as messages_router
 from orbitchat.api.relationships import router as relationships_router
 from orbitchat.api.users import router as users_router
 from orbitchat.config import Settings, get_settings
 from orbitchat.core.errors import install_error_handlers
 from orbitchat.core.logging import configure_logging
 from orbitchat.core.middleware import RequestContextMiddleware
+from orbitchat.realtime.gateway import router as realtime_router
 from orbitchat.resources import ApplicationResources
 
 
@@ -28,13 +30,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resources = ApplicationResources.create(resolved)
         application.state.resources = resources
         try:
+            if resolved.realtime_publisher_enabled:
+                await resources.start()
             yield
         finally:
             await resources.close()
 
     application = FastAPI(
         title=resolved.app_name,
-        version="0.3.0",
+        version="0.4.0",
         openapi_url="/api/v1/openapi.json",
         docs_url="/api/docs" if resolved.environment != "production" else None,
         redoc_url=None,
@@ -57,6 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(users_router, prefix="/api/v1")
     application.include_router(relationships_router, prefix="/api/v1")
     application.include_router(communities_router, prefix="/api/v1")
+    application.include_router(messages_router, prefix="/api/v1")
+    application.include_router(realtime_router, prefix="/api/v1")
     # Compatibility aliases keep the bootstrap-owned Compose health check functional.
     application.include_router(health_router, include_in_schema=False)
     return application
