@@ -493,3 +493,120 @@ Milestone implementation commit: `2a54217c5f4079d55cbb352934565018397bef2d`.
   Compose or client-owned files.
 
 Milestone implementation commit: `429c1858d709802464034d38b9468bea3a56d4f4`.
+
+## 2026-07-13 — M5 LiveKit media authorization complete
+
+### Completed functionality
+
+- Authenticated `POST /api/v1/media/token` resolves only application-owned resources; clients
+  cannot choose a LiveKit room or participant identity. Voice-channel requests recheck active
+  membership, channel visibility, connect/speak/stream permissions, channel video/screen settings,
+  and exact requested publish sources. Direct-call requests recheck DM participation and current
+  block state.
+- Backend-generated rooms are `oc_v1_vc_<server UUID hex>_<channel UUID hex>` for voice channels
+  and `oc_v1_dm_<conversation UUID hex>` for direct calls. Participant identities are
+  `oc_u_<user UUID hex>_s_<device-session UUID hex>`, allowing isolated multi-device sessions.
+- Five-minute-by-default participant JWTs use the minimum exact LiveKit grants: room join and
+  subscribe, optional allowlisted `canPublishSources`, and no data publish, room create/list/admin,
+  recording, or own-metadata mutation. Empty publish sources produce a subscribe-only token.
+  Tokens are never persisted; bounded grant metadata, expiry, source scope, and a safe audit event
+  are stored. Redis-backed issuance limits fail closed when Redis is unavailable.
+- `POST /api/v1/media/webhooks/livekit` accepts only bounded raw
+  `application/webhook+json`. The official LiveKit Python server SDK verifies the Authorization
+  JWT and body SHA-256 before parsing. Event IDs are transactionally deduplicated.
+- Verified `room_started`, `room_finished`, `participant_joined`, `participant_left`, and
+  `participant_connection_aborted` events for known rooms/grants update participant state and
+  write per-recipient `call.state_changed` or `voice_channel.membership_changed` outbox events.
+  Participant updates use a PostgreSQL advisory transaction lock, reject stale state transitions,
+  and recheck current application authorization. Foreign rooms, forged server/channel mappings,
+  malformed identities, expired/unbound grants, and blocked/unauthorized joins are acknowledged
+  without publishing or leaking state.
+- Readiness now calls LiveKit's authenticated RoomService in addition to PostgreSQL, Redis, MinIO,
+  and the scanner. Internal administration and public client URLs are separate configuration;
+  production requires TLS for both.
+
+### Contract, realtime, migration, and compatibility changes
+
+- `contracts/openapi.yaml` is version `0.6.0` and defines explicit media request/response enums,
+  examples, bearer security, all documented error responses, and the raw LiveKit webhook media
+  type. The response fields are `server_url`, `participant_token`, `room_name`,
+  `participant_identity`, `resource_type`, `resource_id`, `publish_sources`, and `expires_at`.
+- Existing stable realtime type names `call.state_changed` and
+  `voice_channel.membership_changed` are now emitted. The generic version-1 envelope is unchanged;
+  the domain examples now show the complete voice-membership payload.
+- Migration `20260713_0003_livekit_media_authorization.py` creates bounded media-grant,
+  verified-webhook-event, and participant-state tables with user/session foreign keys, expiry and
+  enum checks, unique room/identity state, event provenance, and resource/state indexes. Its
+  reviewed downgrade removes the M5 tables.
+- The shared Compose files still pin `livekit/livekit-server:v1.9.10`. LiveKit's official v1.9.11
+  release notes state that v1.9.10 can panic and contains its crash fix
+  (https://github.com/livekit/livekit/releases/tag/v1.9.11). Integration-owner action is required:
+  replace that shared pin with the tested `livekit/livekit-server:v1.13.3` digest
+  `sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd`,
+  add a real health dependency, and align its API secret with the backend. This backend branch did
+  not modify bootstrap-owned Compose.
+- Client contract-request coordination contained no pending request, so no incompatible client
+  dependency was silently adopted.
+
+### Exact verification results
+
+- `docker build --pull -f server/Dockerfile -t orbitchat-backend:m5 server` and
+  `docker build --pull -f server/Dockerfile.test -t orbitchat-backend-test:m5 server` — both passed
+  using official `python:3.12.13-slim-bookworm` digest
+  `sha256:8a7e7cc04fd3e2bd787f7f24e22d5d119aa590d429b50c95dfe12b3abe52f48b`.
+- `docker run --rm orbitchat-backend-test:m5 ruff format --check --no-cache .` — passed: 103
+  files formatted. `ruff check --no-cache .` — passed: 0 errors. `pyright` — passed: 0 errors,
+  0 warnings, 0 informational findings.
+- `docker run --rm --network orbitchat-backend-m0_dev -v <contracts>:/contracts:ro ...
+  orbitchat-backend-test:m5 pytest -q -W error --cov=orbitchat --cov-branch --cov-report=term
+  --cov-fail-under=90` — passed against real PostgreSQL 17, Redis 8, MinIO, and
+  `livekit/livekit-server:v1.13.3`: 125 passed, 0 failed in 76.88 seconds; 93.78% branch-aware
+  coverage (4,551 statements, 189 missed, 854 branches, 131 partial). The focused media/API/SDK
+  suite passed 15/15 with 99% branch-aware coverage.
+- The immediately preceding aggregate invocation omitted the required `/contracts` mount: 120
+  passed and five contract file reads failed. The corrected immutable-image command above passed
+  all 125; no product defect was hidden. An earlier focused test iteration had one faulty
+  SQLAlchemy JSON assertion, which was corrected before the final 15/15 and aggregate runs.
+- `docker run --rm -v <contracts>:/contracts:ro orbitchat-backend-test:m5 pytest -q -W error
+  -p no:cacheprovider tests/contract` — passed: 5 passed, 0 failed. OpenAPI was regenerated with
+  `PYTHONPATH=/workspace/src` before this validation.
+- A dedicated empty PostgreSQL database ran `alembic upgrade head; alembic check; alembic
+  downgrade base; alembic upgrade head; alembic check` — all five commands exited 0, all three
+  revisions upgraded/downgraded, both drift checks reported no new operations, and the temporary
+  database was removed.
+- `uv export --frozen --no-emit-project --format requirements-txt` followed by `pip-audit --strict
+  --disable-pip --requirement <locked export>` — passed: no known third-party vulnerabilities. A
+  preliminary environment-wide strict audit exited 1 solely because the private
+  `orbitchat-server` distribution is not on PyPI; the corrected locked third-party audit is the
+  authoritative result.
+- A restricted runtime smoke used read-only root, all Linux capabilities dropped,
+  `no-new-privileges`, and no host port. It passed at UID/GID `10001:10001`; `/api/v1/health/ready`
+  returned `ready` for database, Redis, storage, scanner, and LiveKit. The real LiveKit server also
+  accepted an API-issued scoped subscribe-only token at `/rtc/validate`; this verifies token/server
+  compatibility, not end-to-end WebRTC media transport.
+
+### Client integration instructions and known limitations
+
+- POST an application `resource_type` (`voice_channel` or `direct_call`), its `resource_id`, and
+  the exact desired `publish_sources`. Never derive or submit a room name. Pass `server_url` and
+  `participant_token` directly to the LiveKit client and use the returned room/identity only for
+  reconciliation. Do not log or persist the participant token; request a fresh token when expired
+  or after application authorization changes.
+- Request `microphone` for voice, `camera` for video, `screen_share` for display video, and both
+  `screen_share` plus `screen_share_audio` when the platform can capture system audio. An empty list
+  is listen-only. System-audio availability and user consent are desktop/platform responsibilities;
+  server authorization does not prove that a device can capture or publish a track.
+- Consume media events through the existing ordered WebSocket protocol. Treat
+  `voice_channel.membership_changed` data as room/resource/server/channel/user/identity/state, and
+  `call.state_changed` as room/resource/conversation plus state (and participant details when
+  applicable). Continue REST/application reconciliation after reconnect because LiveKit webhook
+  delivery is retried but not an absolute durable source of truth.
+- No real microphone, camera, screen, TURN, packet-loss, or multi-network WebRTC session was run in
+  this headless backend worktree. Production still needs public UDP/TCP reachability, TLS, a public
+  IP/NAT mapping, TURN/TLS fallback, a browser-reachable `ORBITCHAT_LIVEKIT_PUBLIC_URL`, and
+  end-to-end client/platform tests. Token issuance must not be presented as proof that media works.
+- Private-call ringing/accept/decline UX and call-history resources are not separate backend
+  entities in this MVP; `direct_call` authorizes an existing DM room. Automated grant/webhook-row
+  retention and richer call-state reconciliation remain M6 hardening work.
+
+Milestone implementation commit: `7ca815cec48552237c8098fe336315a0b01d3853`.
