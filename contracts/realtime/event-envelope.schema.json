@@ -1,1 +1,54 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["version","event_id","type","sequence","occurred_at","data"],"properties":{"version":{"const":1},"event_id":{"type":"string"},"type":{"type":"string"},"sequence":{"type":"integer","minimum":0},"occurred_at":{"type":"string","format":"date-time"},"data":{"type":"object"}}}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.orbitchat.local/realtime/event-envelope.schema.json",
+  "title": "OrbitChat realtime event envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "event_id", "type", "sequence", "occurred_at", "data"],
+  "properties": {
+    "version": {"const": 1},
+    "event_id": {"type": "string", "format": "uuid"},
+    "type": {
+      "type": "string",
+      "enum": [
+        "connection.ready",
+        "connection.error",
+        "connection.heartbeat",
+        "connection.resync_required",
+        "presence.changed",
+        "typing.started",
+        "typing.stopped",
+        "friend.requested",
+        "friend.request.accepted",
+        "friend.request.rejected",
+        "friend.removed",
+        "user.blocked",
+        "conversation.created",
+        "conversation.updated",
+        "message.created",
+        "message.updated",
+        "message.deleted",
+        "reaction.added",
+        "reaction.removed",
+        "read_state.updated",
+        "server.updated",
+        "member.joined",
+        "member.updated",
+        "member.left",
+        "channel.created",
+        "channel.updated",
+        "channel.deleted",
+        "role.updated",
+        "call.state_changed",
+        "voice_channel.membership_changed"
+      ]
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Per-user durable sequence; 0 identifies ephemeral or connection-control events."
+    },
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "data": {"type": "object"}
+  }
+}

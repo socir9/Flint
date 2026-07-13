@@ -35,8 +35,11 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-orbitchat_dev}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-    entrypoint: [/bin/sh, -c]
-    command: "mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD && mc mb --ignore-existing local/orbitchat"
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"
+        mc mb --ignore-existing local/orbitchat
     networks: [dev]
     security_opt: [no-new-privileges:true]
   livekit:

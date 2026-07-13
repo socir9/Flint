@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from orbitchat.adapters.redis import RedisAdapter
+from orbitchat.adapters.storage import StorageAdapter
+from orbitchat.config import Settings
+from orbitchat.db.session import Database
+from orbitchat.realtime.publisher import OutboxPublisher
+
+
+@dataclass(slots=True)
+class ApplicationResources:
+    database: Database
+    redis: RedisAdapter
+    storage: StorageAdapter
+    outbox_publisher: OutboxPublisher
+
+    @classmethod
+    def create(cls, settings: Settings) -> ApplicationResources:
+        database = Database(settings)
+        redis = RedisAdapter(settings.redis_url)
+        return cls(
+            database=database,
+            redis=redis,
+            storage=StorageAdapter(settings),
+            outbox_publisher=OutboxPublisher(
+                database, redis, poll_seconds=settings.realtime_outbox_poll_seconds
+            ),
+        )
+
+    async def start(self) -> None:
+        await self.outbox_publisher.start()
+
+    async def close(self) -> None:
+        await self.outbox_publisher.close()
+        await self.redis.close()
+        await self.database.close()

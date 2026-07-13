@@ -1,10 +1,58 @@
-user_profile: {id: user_01, display_name: Ada, status: online}
-friend_request: {id: friend_01, from_user_id: user_01, to_user_id: user_02, status: pending}
-direct_conversation: {id: dm_01, participant_ids: [user_01, user_02]}
-server: {id: srv_01, name: Orbit}
-channel: {id: ch_01, server_id: srv_01, type: text, name: general}
-message: {id: msg_01, channel_id: ch_01, content: Hello}
-attachment: {id: att_01, filename: example.txt, content_type: text/plain}
-voice_message: {id: vm_01, attachment_id: att_01, duration_ms: 1200}
-media_token: {token: redacted, room: server-srv_01-channel-ch_01, expires_at: '2026-07-13T00:00:00Z'}
-realtime_error: {version: 1, code: forbidden, message: Access denied}
+user_profile:
+  id: 019f5b20-0000-7000-8000-000000000001
+  username: ada.lovelace
+  display_name: Ada Lovelace
+  bio: Computing pioneer
+  presence_preference: friends
+friend_request:
+  id: 019f5b20-0000-7000-8000-000000000010
+  sender_id: 019f5b20-0000-7000-8000-000000000001
+  recipient_id: 019f5b20-0000-7000-8000-000000000002
+  state: pending
+direct_conversation:
+  id: 019f5b20-0000-7000-8000-000000000020
+  participant_ids:
+    - 019f5b20-0000-7000-8000-000000000001
+    - 019f5b20-0000-7000-8000-000000000002
+server:
+  id: 019f5b20-0000-7000-8000-000000000030
+  owner_id: 019f5b20-0000-7000-8000-000000000001
+  name: Orbital Station
+channel:
+  id: 019f5b20-0000-7000-8000-000000000040
+  server_id: 019f5b20-0000-7000-8000-000000000030
+  type: text
+  name: general
+message:
+  id: 019f5b20-0000-7000-8000-000000000050
+  channel_id: 019f5b20-0000-7000-8000-000000000040
+  content: Hello from orbit
+attachment:
+  id: 019f5b20-0000-7000-8000-000000000060
+  filename: example.txt
+  content_type: text/plain
+voice_message:
+  id: 019f5b20-0000-7000-8000-000000000070
+  attachment_id: 019f5b20-0000-7000-8000-000000000060
+  duration_ms: 1200
+media_token:
+  token: redacted
+  room: srv_019f5b20000070008000000000000030_voice_019f5b20000070008000000000000040
+  expires_at: '2026-07-13T10:05:00Z'
+realtime_event:
+  version: 1
+  event_id: 019f5b20-0000-7000-8000-000000000080
+  type: friend.requested
+  sequence: 42
+  occurred_at: '2026-07-13T10:00:00Z'
+  data:
+    request_id: 019f5b20-0000-7000-8000-000000000010
+    sender_id: 019f5b20-0000-7000-8000-000000000001
+realtime_command:
+  op: ack
+  sequence: 42
+realtime_error:
+  version: 1
+  code: invalid_ack
+  message: Cannot acknowledge an unseen sequence
+  request_id: 019f5b20-0000-7000-8000-000000000090
