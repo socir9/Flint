@@ -915,3 +915,31 @@ No migration, OpenAPI, or realtime schema change was needed for this reconciliat
   branch-aware coverage increased **96.71% -> 97.22%**, partial branch locations decreased
   **71 -> 60**, and 58 files are completely covered. Relationship and user modules now have
   complete statement and branch coverage.
+
+### Group 6 — community mutation, hierarchy, and rollback boundaries
+
+- Added real PostgreSQL API assertions for server nullable updates; missing resources; invite
+  listing, revocation, invalid channels, blocked preview/join behavior, and absent managed-role
+  rollback; channel category, reorder, nullable-field, override, and deletion paths; and role
+  rename, movement, managed-role, ownership, assignment, and deletion rules.
+- Added a four-user hierarchy matrix proving a non-owner may manage a lower-ranked member but may
+  not assign, edit, or remove a higher-ranked peer; owner protection remains effective; nickname,
+  ban, reactivation, self-state, missing-member, and membership-removal results are asserted from
+  both API responses and persisted state. Joining a server whose everyone role disappeared returns
+  `permission_configuration_invalid`, persists no member, and does not consume the invite.
+- Added deterministic service fault tests for empty/multiple highest-role evaluation, missing
+  joined user data, a missing invite server, and a server deleted between authorization and
+  mutation. Removed the redundant channel self-category check: `_validate_category` already rejects
+  every category channel with a parent, while a non-category channel cannot resolve as its own
+  category. The removed condition and failure arm were therefore structurally impossible; no
+  coverage exclusion was added.
+- Exact focused commands: four community service unit fault tests — 4 passed; three new community
+  integration cases — 3 passed; complete community API file — 8 passed; combined community branch
+  run — **19 passed, 711 statements and 162 branches at 100%**. All integration behavior used real
+  isolated PostgreSQL and Redis services.
+- Aggregate progress run: **175 passed, 0 failed, 0 skipped** in 93.42 seconds; statement coverage
+  increased **98.18% -> 99.47%** (59 net newly covered statements, 25 remain), branch coverage
+  increased **92.10% -> 98.08%** (52 newly covered outcomes and two structurally impossible arcs
+  removed), combined branch-aware coverage increased **97.22% -> 99.25%**, partial branch
+  locations decreased **60 -> 17**, and 63 files are now completely covered. All community
+  modules now have complete statement and branch coverage.

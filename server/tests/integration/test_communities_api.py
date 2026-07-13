@@ -2,14 +2,20 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from orbitchat.app import create_app
 from orbitchat.config import Settings
-from orbitchat.db.models import Invite, Permission
+from orbitchat.db.models import (
+    Invite,
+    Permission,
+    ServerMember,
+    ServerRole,
+)
 from orbitchat.db.session import Database
 from tests.helpers import authorization, register
 
@@ -361,6 +367,9 @@ async def test_invite_limit_expiry_ban_and_block_restrictions(
     assert api_client.post(f"/api/v1/blocks/{owner_id}", headers=loser_headers).status_code == 204
     hidden = api_client.get(f"/api/v1/invites/{fresh['code']}", headers=loser_headers)
     assert hidden.status_code == 404
+    blocked_join = api_client.post(f"/api/v1/invites/{fresh['code']}/join", headers=loser_headers)
+    assert blocked_join.status_code == 404
+    assert blocked_join.json()["error"]["code"] == "invite_not_found"
     assert (
         api_client.delete(f"/api/v1/invites/{fresh['id']}", headers=owner_headers).status_code
         == 204
@@ -437,3 +446,387 @@ def test_invite_join_abuse_is_rate_limited(integration_settings: Settings) -> No
         assert limited.status_code == 429
         assert limited.json()["error"]["code"] == "invite_rate_limited"
         assert 1 <= int(limited.headers["Retry-After"]) <= 60
+
+
+def test_channel_role_invite_mutations_and_validation_matrix(api_client: TestClient) -> None:
+    owner_token, owner_id = _account(api_client, "owner")
+    bob_token, _ = _account(api_client, "bob")
+    owner_headers = authorization(owner_token)
+    bob_headers = authorization(bob_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    invite = api_client.post(
+        f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+    ).json()
+    joined = api_client.post(f"/api/v1/invites/{invite['code']}/join", headers=bob_headers).json()
+    bob_member_id = joined["member"]["id"]
+    members = api_client.get(f"/api/v1/servers/{server_id}/members", headers=owner_headers).json()[
+        "items"
+    ]
+    owner_member_id = next(item["id"] for item in members if item["user"]["id"] == owner_id)
+
+    fetched = api_client.get(f"/api/v1/servers/{server_id}", headers=owner_headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == server_id
+    null_name = api_client.patch(
+        f"/api/v1/servers/{server_id}", headers=owner_headers, json={"name": None}
+    )
+    assert null_name.status_code == 422
+    assert null_name.json()["error"]["code"] == "validation_failed"
+    description_only = api_client.patch(
+        f"/api/v1/servers/{server_id}",
+        headers=owner_headers,
+        json={"description": "Description only"},
+    )
+    name_only = api_client.patch(
+        f"/api/v1/servers/{server_id}",
+        headers=owner_headers,
+        json={"name": "Name only"},
+    )
+    assert description_only.status_code == name_only.status_code == 200
+    assert description_only.json()["description"] == "Description only"
+    assert name_only.json()["name"] == "Name only"
+
+    missing_id = str(uuid4())
+    missing_channel = api_client.get(f"/api/v1/channels/{missing_id}", headers=owner_headers)
+    assert missing_channel.status_code == 404
+    assert missing_channel.json()["error"]["code"] == "channel_not_found"
+    invalid_invite_channel = api_client.post(
+        f"/api/v1/servers/{server_id}/invites",
+        headers=owner_headers,
+        json={"channel_id": missing_id},
+    )
+    assert invalid_invite_channel.status_code == 404
+    assert invalid_invite_channel.json()["error"]["code"] == "channel_not_found"
+    listed_invites = api_client.get(f"/api/v1/servers/{server_id}/invites", headers=owner_headers)
+    assert listed_invites.status_code == 200
+    assert invite["id"] in {item["id"] for item in listed_invites.json()["items"]}
+
+    category = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=owner_headers,
+        json={"type": "category", "name": "Group"},
+    ).json()
+    channels = [
+        api_client.post(
+            f"/api/v1/servers/{server_id}/channels",
+            headers=owner_headers,
+            json={"type": "text", "name": name},
+        ).json()
+        for name in ("one", "two", "three")
+    ]
+    categorized = api_client.patch(
+        f"/api/v1/channels/{channels[0]['id']}",
+        headers=owner_headers,
+        json={"category_id": category["id"]},
+    )
+    assert categorized.status_code == 200
+    assert categorized.json()["category_id"] == category["id"]
+    for field in ("name", "is_private", "media_settings", "position"):
+        rejected = api_client.patch(
+            f"/api/v1/channels/{channels[0]['id']}",
+            headers=owner_headers,
+            json={field: None},
+        )
+        assert rejected.status_code == 422, (field, rejected.text)
+        assert rejected.json()["error"]["code"] == "validation_failed"
+    moved_down = api_client.patch(
+        f"/api/v1/channels/{channels[0]['id']}",
+        headers=owner_headers,
+        json={"position": 99, "is_private": True, "media_settings": {}},
+    )
+    assert moved_down.status_code == 200
+    assert moved_down.json()["is_private"] is True
+    assert (
+        api_client.delete(
+            f"/api/v1/channels/{channels[1]['id']}", headers=owner_headers
+        ).status_code
+        == 204
+    )
+    remaining_positions = [
+        item["position"]
+        for item in api_client.get(
+            f"/api/v1/servers/{server_id}/channels", headers=owner_headers
+        ).json()["items"]
+    ]
+    assert remaining_positions == list(range(len(remaining_positions)))
+
+    roles = api_client.get(f"/api/v1/servers/{server_id}/roles", headers=owner_headers).json()[
+        "items"
+    ]
+    everyone_id = roles[0]["id"]
+    role_one = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "One", "permissions": int(Permission.VIEW_CHANNEL)},
+    ).json()
+    role_two = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "Two", "permissions": int(Permission.VIEW_CHANNEL)},
+    ).json()
+    no_move = api_client.patch(
+        f"/api/v1/roles/{role_one['id']}",
+        headers=owner_headers,
+        json={"position": role_one["position"]},
+    )
+    assert no_move.status_code == 200
+    moved_role = api_client.patch(
+        f"/api/v1/roles/{role_one['id']}",
+        headers=owner_headers,
+        json={"position": role_two["position"], "permissions": int(Permission.VIEW_CHANNEL)},
+    )
+    assert moved_role.status_code == 200
+    renamed_role = api_client.patch(
+        f"/api/v1/roles/{role_one['id']}",
+        headers=owner_headers,
+        json={"name": "Renamed role"},
+    )
+    assert renamed_role.status_code == 200
+    assert renamed_role.json()["name"] == "Renamed role"
+    for field in ("permissions", "name", "position"):
+        rejected = api_client.patch(
+            f"/api/v1/roles/{role_one['id']}",
+            headers=owner_headers,
+            json={field: None},
+        )
+        assert rejected.status_code == 422, (field, rejected.text)
+        assert rejected.json()["error"]["code"] == "validation_failed"
+    missing_role = api_client.patch(
+        f"/api/v1/roles/{missing_id}", headers=owner_headers, json={"name": "Missing"}
+    )
+    assert missing_role.status_code == 404
+    assert missing_role.json()["error"]["code"] == "role_not_found"
+    managed_delete = api_client.delete(f"/api/v1/roles/{everyone_id}", headers=owner_headers)
+    assert managed_delete.status_code == 409
+    assert managed_delete.json()["error"]["code"] == "managed_role"
+    managed_assignment = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{bob_member_id}/roles/{everyone_id}",
+        headers=owner_headers,
+    )
+    assert managed_assignment.status_code == 409
+    assert managed_assignment.json()["error"]["code"] == "managed_role"
+    owner_assignment = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{owner_member_id}/roles/{role_two['id']}",
+        headers=owner_headers,
+    )
+    assert owner_assignment.status_code == 403
+    assert owner_assignment.json()["error"]["code"] == "owner_protected"
+    missing_assignment = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{missing_id}/roles/{role_two['id']}",
+        headers=owner_headers,
+    )
+    assert missing_assignment.status_code == 404
+    assert missing_assignment.json()["error"]["code"] == "member_or_role_not_found"
+
+    valid_role_override = api_client.put(
+        f"/api/v1/channels/{channels[2]['id']}/permission-overrides/role/{everyone_id}",
+        headers=owner_headers,
+        json={"allow_permissions": int(Permission.VIEW_CHANNEL)},
+    )
+    assert valid_role_override.status_code == 200
+    missing_override = api_client.put(
+        f"/api/v1/channels/{channels[2]['id']}/permission-overrides/role/{missing_id}",
+        headers=owner_headers,
+        json={"allow_permissions": int(Permission.VIEW_CHANNEL)},
+    )
+    assert missing_override.status_code == 404
+    assert missing_override.json()["error"]["code"] == "override_target_not_found"
+
+    highest = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "Disposable highest", "permissions": 0},
+    ).json()
+    assert (
+        api_client.delete(f"/api/v1/roles/{highest['id']}", headers=owner_headers).status_code
+        == 204
+    )
+
+    bob_invite = api_client.post(
+        f"/api/v1/servers/{server_id}/invites", headers=bob_headers, json={}
+    ).json()
+    assert (
+        api_client.delete(f"/api/v1/invites/{bob_invite['id']}", headers=owner_headers).status_code
+        == 204
+    )
+    missing_invite = api_client.delete(f"/api/v1/invites/{missing_id}", headers=owner_headers)
+    assert missing_invite.status_code == 404
+    assert missing_invite.json()["error"]["code"] == "invite_not_found"
+
+
+def test_member_hierarchy_state_and_reactivation_matrix(api_client: TestClient) -> None:
+    owner_token, owner_id = _account(api_client, "owner")
+    bob_token, _ = _account(api_client, "bob")
+    carol_token, _ = _account(api_client, "carol")
+    dave_token, _ = _account(api_client, "dave")
+    owner_headers = authorization(owner_token)
+    bob_headers = authorization(bob_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+
+    def join(token: str) -> dict[str, object]:
+        invite = api_client.post(
+            f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+        ).json()
+        return api_client.post(
+            f"/api/v1/invites/{invite['code']}/join", headers=authorization(token)
+        ).json()["member"]
+
+    bob_member = join(bob_token)
+    carol_member = join(carol_token)
+    dave_member = join(dave_token)
+    owner_member = next(
+        item
+        for item in api_client.get(
+            f"/api/v1/servers/{server_id}/members", headers=owner_headers
+        ).json()["items"]
+        if item["user"]["id"] == owner_id
+    )
+    low = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "Low", "permissions": int(Permission.VIEW_CHANNEL)},
+    ).json()
+    manager_permissions = int(
+        Permission.VIEW_CHANNEL
+        | Permission.MANAGE_ROLES
+        | Permission.KICK_MEMBERS
+        | Permission.BAN_MEMBERS
+    )
+    manager = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "Manager", "permissions": manager_permissions},
+    ).json()
+    high = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "High", "permissions": int(Permission.VIEW_CHANNEL)},
+    ).json()
+    for member_id, role_id in (
+        (bob_member["id"], manager["id"]),
+        (carol_member["id"], high["id"]),
+    ):
+        assert (
+            api_client.put(
+                f"/api/v1/servers/{server_id}/members/{member_id}/roles/{role_id}",
+                headers=owner_headers,
+            ).status_code
+            == 204
+        )
+
+    allowed_assignment = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{dave_member['id']}/roles/{low['id']}",
+        headers=bob_headers,
+    )
+    assert allowed_assignment.status_code == 204
+    allowed_kick = api_client.delete(
+        f"/api/v1/servers/{server_id}/members/{dave_member['id']}", headers=bob_headers
+    )
+    assert allowed_kick.status_code == 204
+
+    denied_assignment = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{carol_member['id']}/roles/{low['id']}",
+        headers=bob_headers,
+    )
+    assert denied_assignment.status_code == 403
+    assert denied_assignment.json()["error"]["code"] == "role_hierarchy_denied"
+    denied_kick = api_client.delete(
+        f"/api/v1/servers/{server_id}/members/{carol_member['id']}", headers=bob_headers
+    )
+    assert denied_kick.status_code == 403
+    assert denied_kick.json()["error"]["code"] == "role_hierarchy_denied"
+    owner_protected = api_client.delete(
+        f"/api/v1/servers/{server_id}/members/{owner_member['id']}", headers=bob_headers
+    )
+    assert owner_protected.status_code == 403
+    assert owner_protected.json()["error"]["code"] == "owner_protected"
+    nickname_denied = api_client.patch(
+        f"/api/v1/servers/{server_id}/members/{carol_member['id']}",
+        headers=bob_headers,
+        json={"nickname": "Not allowed"},
+    )
+    assert nickname_denied.status_code == 403
+    assert nickname_denied.json()["error"]["code"] == "permission_denied"
+
+    missing_id = str(uuid4())
+    missing_member = api_client.patch(
+        f"/api/v1/servers/{server_id}/members/{missing_id}",
+        headers=owner_headers,
+        json={"nickname": "Missing"},
+    )
+    assert missing_member.status_code == 404
+    assert missing_member.json()["error"]["code"] == "member_not_found"
+    null_state = api_client.patch(
+        f"/api/v1/servers/{server_id}/members/{bob_member['id']}",
+        headers=owner_headers,
+        json={"state": None},
+    )
+    assert null_state.status_code == 422
+    assert null_state.json()["error"]["code"] == "validation_failed"
+    self_state = api_client.patch(
+        f"/api/v1/servers/{server_id}/members/{bob_member['id']}",
+        headers=bob_headers,
+        json={"state": "left"},
+    )
+    assert self_state.status_code == 409
+    assert self_state.json()["error"]["code"] == "use_leave_endpoint"
+
+    banned = api_client.patch(
+        f"/api/v1/servers/{server_id}/members/{bob_member['id']}",
+        headers=owner_headers,
+        json={"state": "banned"},
+    )
+    reactivated = api_client.patch(
+        f"/api/v1/servers/{server_id}/members/{bob_member['id']}",
+        headers=owner_headers,
+        json={"state": "active"},
+    )
+    assert banned.status_code == reactivated.status_code == 200
+    assert reactivated.json()["state"] == "active"
+    assert (
+        api_client.delete(
+            f"/api/v1/servers/{server_id}/members/{bob_member['id']}", headers=owner_headers
+        ).status_code
+        == 204
+    )
+
+
+async def test_join_rolls_back_when_everyone_role_is_missing(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    bob_token, bob_id = _account(api_client, "bob")
+    owner_headers = authorization(owner_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    invite = api_client.post(
+        f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+    ).json()
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            await session.execute(
+                delete(ServerRole).where(
+                    ServerRole.server_id == UUID(server_id),
+                    ServerRole.managed.is_(True),
+                    ServerRole.position == 0,
+                )
+            )
+            await session.commit()
+
+        failed = api_client.post(
+            f"/api/v1/invites/{invite['code']}/join", headers=authorization(bob_token)
+        )
+        assert failed.status_code == 500
+        assert failed.json()["error"]["code"] == "permission_configuration_invalid"
+        async with database.sessions() as session:
+            member = await session.scalar(
+                select(ServerMember).where(
+                    ServerMember.server_id == UUID(server_id),
+                    ServerMember.user_id == UUID(bob_id),
+                )
+            )
+            stored_invite = await session.get(Invite, UUID(invite["id"]))
+            assert member is None
+            assert stored_invite is not None and stored_invite.uses == 0
+    finally:
+        await database.close()
