@@ -24,6 +24,17 @@ def test_message_content_and_attachment_validation() -> None:
     with pytest.raises(ValidationError):
         ReactionCreate(emoji="  ")
 
+    assert MessageCreate.content_must_not_be_blank(None) is None
+    assert MessageCreate.content_must_not_be_blank("  direct  ") == "direct"
+    with pytest.raises(ValueError, match="cannot be blank"):
+        MessageCreate.content_must_not_be_blank("   ")
+    assert MessageUpdate.content_must_not_be_blank("  edited  ") == "edited"
+    with pytest.raises(ValueError, match="cannot be blank"):
+        MessageUpdate.content_must_not_be_blank("   ")
+    assert ReactionCreate.emoji_must_not_be_blank("  rocket  ") == "rocket"
+    with pytest.raises(ValueError, match="cannot be blank"):
+        ReactionCreate.emoji_must_not_be_blank("   ")
+
 
 def test_upload_prepare_requires_exactly_one_authorized_target() -> None:
     base = {

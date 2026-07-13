@@ -774,3 +774,48 @@ shielded database-session return during AnyIO cancellation.
   the real-service pytest run used the already verified isolated backend network.
 
 No migration, OpenAPI, or realtime schema change was needed for this reconciliation.
+
+## Coverage Completion Follow-up
+
+### Starting state and authoritative baseline
+
+- Actual starting commit: `fabb1c7444bd3cff52cec628b79ee84a2b8a2faf` on clean
+  `agent/backend`; requested baseline `70f9e0e5a39c0d0d71023e20186b74c52554edb1` is an ancestor.
+  Newer merge and client-contract reconciliation commits were inspected and preserved.
+- Isolated Compose project/network: `orbitchat_backend_coverage` /
+  `orbitchat_backend_coverage_test`, with independent PostgreSQL, Redis, MinIO, and LiveKit
+  containers and no published ports. Coverage data used the writable
+  `COVERAGE_FILE=/tmp/orbitchat-coverage/.coverage` path.
+- The committed LiveKit v1.9.10 `--dev` default uses a short secret, which becomes a PyJWT
+  `InsecureKeyLengthWarning` error under the authoritative `-W error` command. The first diagnostic
+  run therefore exited 1 with 126 passed, 11 failed, and 90.79% coverage. After resetting the
+  isolated environment, LiveKit v1.13.3 was started with the repository's long test secret and no
+  host ports; this matches the previously documented tested media boundary.
+- Corrected authoritative baseline: **137 passed, 0 failed, 0 skipped** in 77.63 seconds;
+  **96.05% statement coverage** (4,549/4,736; 187 missing), **83.60% branch coverage**
+  (744/890 arcs), and **94.08% combined branch-aware coverage**, with 132 partial branch
+  locations and 44 completely covered files. Terminal-missing, JSON, XML, and HTML reports were
+  produced from that same run.
+
+### Group 1 — messaging validation, authorization, and defensive consistency
+
+- Added PostgreSQL-backed API assertions for missing channels, direct conversations, and messages;
+  read-only versus hidden channel permissions; channel and direct-message deletion authorization;
+  malformed but correctly signed cursors; cross-scope read-state rejection; forward, monotonic, and
+  null read-state transitions; and persisted message/tombstone state.
+- Added deterministic defensive tests proving invalid message scopes fail closed and a reaction
+  removal race does not delete or commit after its parent message disappears. Schema validator
+  callbacks now have direct assertions for null, normalized, and blank values.
+- No production defect, migration, API contract, realtime schema, coverage exclusion, or client
+  behavior change was introduced.
+- Exact focused commands: `pytest -q -W error -p no:cacheprovider
+  tests/unit/test_message_upload_schemas.py tests/unit/test_message_service_defensive.py` — 5 passed;
+  `pytest -q -W error -p no:cacheprovider tests/integration/test_messages_api.py` — 5 passed;
+  combined targeted message coverage command — 10 passed. All integration commands used the
+  isolated real PostgreSQL/Redis environment.
+- Aggregate progress run: **141 passed, 0 failed, 0 skipped** in 82.51 seconds;
+  statement coverage increased **96.05% -> 96.54%** (23 newly executed statements; 164 remain),
+  branch coverage increased **83.60% -> 85.73%** (19 newly executed arcs), combined branch-aware
+  coverage increased **94.08% -> 94.83%**, and partial branch locations decreased **132 -> 115**.
+  `messages/schemas.py` reached complete statement and branch coverage; the remaining message
+  service gaps are the four attachment consistency failures at lines 238, 245, 269, and 285.
