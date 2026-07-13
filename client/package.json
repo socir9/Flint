@@ -42,8 +42,8 @@
     "icons": "node scripts/generate-icons.mjs",
     "pack": "npm run icons && npm run build && electron-builder --dir --publish never",
     "dist": "npm run icons && npm run build && electron-builder --publish never",
-    "dist:win": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never && node scripts/verify-package-output.mjs windows",
-    "dist:win:signed": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never --config.forceCodeSigning=true && node scripts/verify-package-output.mjs windows",
+    "dist:win": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never && node scripts/stage-package-output.mjs windows && node scripts/verify-package-output.mjs windows",
+    "dist:win:signed": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never --config.forceCodeSigning=true && node scripts/stage-package-output.mjs windows && node scripts/verify-package-output.mjs windows",
     "dist:linux": "npm run icons && npm run build && node scripts/prepare-package-output.mjs linux && electron-builder --linux AppImage deb --publish never && node scripts/verify-package-output.mjs linux"
   },
   "dependencies": {

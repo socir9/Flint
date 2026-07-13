@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -14,6 +14,7 @@ const targets = {
   windows: {
     artifactDirectory: "windows",
     extensions: [".exe"],
+    flatArtifactPattern: /^OrbitChat-Setup-.*\.exe$/,
     unpackedDirectory: "win-unpacked",
     executable: "OrbitChat.exe",
   },
@@ -44,12 +45,44 @@ export function packagePaths(target, outputRoot = defaultOutputRoot) {
 
 export async function preparePackageOutput(target, outputRoot = defaultOutputRoot) {
   const paths = packagePaths(target, outputRoot);
+  const rootEntries = await readdir(outputRoot, { withFileTypes: true }).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const staleFlatArtifacts = paths.flatArtifactPattern
+    ? rootEntries
+        .filter((entry) => entry.isFile() && paths.flatArtifactPattern.test(entry.name))
+        .map((entry) => rm(path.join(outputRoot, entry.name), { force: true }))
+    : [];
   await Promise.all([
     rm(paths.artifactDirectory, { recursive: true, force: true }),
     rm(paths.unpackedDirectory, { recursive: true, force: true }),
+    ...staleFlatArtifacts,
   ]);
   await mkdir(paths.artifactDirectory, { recursive: true });
   return paths;
+}
+
+export async function stagePackageOutput(target, outputRoot = defaultOutputRoot) {
+  const paths = packagePaths(target, outputRoot);
+  if (!paths.flatArtifactPattern) return [];
+
+  const entries = await readdir(outputRoot, { withFileTypes: true });
+  const artifacts = entries.filter(
+    (entry) => entry.isFile() && paths.flatArtifactPattern.test(entry.name),
+  );
+  if (artifacts.length === 0) {
+    throw new Error(`No package was produced in ${outputRoot}`);
+  }
+
+  await mkdir(paths.artifactDirectory, { recursive: true });
+  return Promise.all(
+    artifacts.map(async (entry) => {
+      const destination = path.join(paths.artifactDirectory, entry.name);
+      await rename(path.join(outputRoot, entry.name), destination);
+      return destination;
+    }),
+  );
 }
 
 async function requireNonEmptyFile(filePath, description) {
