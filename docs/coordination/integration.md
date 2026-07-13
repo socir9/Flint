@@ -236,3 +236,24 @@ git -C I:\OrbitChat-client merge integration
 Do not merge the current client M1–M5 range into `integration` until a real adapter generated from
 OpenAPI 0.7/realtime v1 passes cross-project contract tests, including the WebSocket authentication
 and command protocol above. Nothing was merged or pushed to `main`.
+
+## 2026-07-13 — Final release-candidate review blocked
+
+The final review retained implementation baseline
+`0b1dbcd4c62cc28be88f18e0065d26097fcab871`. No implementation branch was merged: backend already
+matched the accepted baseline, while client M1–M5 remained contract-incompatible and mock-first.
+Both agent worktrees were clean and had merged the latest `integration` without rewriting history.
+
+Additional release inspection confirmed that the default client services remain deterministic, the
+generated contract is hand-written, the integration workflow/clean Compose lack full-system seed
+and Electron gates, and no remote/PR/CI identity exists. Docker Scout then failed both reviewed
+images: backend text output had 1 critical/2 high package findings and client text output had 1
+critical/49 high package findings (the SARIF export reported 44 unique client vulnerabilities).
+The shared critical was `CVE-2026-12087`; Scout reported no fixed version. The candidate
+Windows installer was also confirmed unsigned. No release package belongs to integrated client
+code.
+
+Required release documentation was added in `docs/RELEASE_REPORT.md`,
+`docs/KNOWN_LIMITATIONS.md`, `docs/MANUAL_MEDIA_TESTS.md`, `docs/SECURITY_REVIEW.md`, and
+`docs/PERFORMANCE_REPORT.md`. The release recommendation is **blocked**. No push, PR, publication,
+or `main` merge occurred.
