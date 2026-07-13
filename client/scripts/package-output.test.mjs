@@ -17,6 +17,15 @@ async function writeNonEmpty(filePath) {
   await writeFile(filePath, "package evidence");
 }
 
+async function writeUnpackedApplication(paths) {
+  await Promise.all([
+    writeNonEmpty(paths.executablePath),
+    writeNonEmpty(paths.applicationArchive),
+    writeNonEmpty(paths.proprietaryLicense),
+    writeNonEmpty(paths.thirdPartyNotices),
+  ]);
+}
+
 test("prepare creates nested platform output and removes stale unpacked content", async (t) => {
   const output = await temporaryOutput(t);
   const paths = packagePaths("windows", output);
@@ -33,8 +42,7 @@ test("verification requires non-empty Windows installer and unpacked application
   const output = await temporaryOutput(t);
   const paths = await preparePackageOutput("windows", output);
   await writeNonEmpty(path.join(paths.artifactDirectory, "OrbitChat-Setup-0.1.0.exe"));
-  await writeNonEmpty(paths.executablePath);
-  await writeNonEmpty(paths.applicationArchive);
+  await writeUnpackedApplication(paths);
 
   const artifacts = await verifyPackageOutput("windows", output);
 
@@ -47,8 +55,7 @@ test("verification requires both non-empty Linux package formats", async (t) => 
   const paths = await preparePackageOutput("linux", output);
   await writeNonEmpty(path.join(paths.artifactDirectory, "orbitchat_x86_64.AppImage"));
   await writeNonEmpty(path.join(paths.artifactDirectory, "orbitchat_amd64.deb"));
-  await writeNonEmpty(paths.executablePath);
-  await writeNonEmpty(paths.applicationArchive);
+  await writeUnpackedApplication(paths);
 
   const artifacts = await verifyPackageOutput("linux", output);
 
@@ -62,8 +69,7 @@ test("verification rejects an empty package", async (t) => {
   const output = await temporaryOutput(t);
   const paths = await preparePackageOutput("windows", output);
   await writeFile(path.join(paths.artifactDirectory, "OrbitChat-Setup-0.1.0.exe"), "");
-  await writeNonEmpty(paths.executablePath);
-  await writeNonEmpty(paths.applicationArchive);
+  await writeUnpackedApplication(paths);
 
   await assert.rejects(() => verifyPackageOutput("windows", output), /empty or not a regular file/);
 });

@@ -43,6 +43,7 @@
     "pack": "npm run icons && npm run build && electron-builder --dir --publish never",
     "dist": "npm run icons && npm run build && electron-builder --publish never",
     "dist:win": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never && node scripts/verify-package-output.mjs windows",
+    "dist:win:signed": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never --config.forceCodeSigning=true && node scripts/verify-package-output.mjs windows",
     "dist:linux": "npm run icons && npm run build && node scripts/prepare-package-output.mjs linux && electron-builder --linux AppImage deb --publish never && node scripts/verify-package-output.mjs linux"
   },
   "dependencies": {
@@ -79,6 +80,9 @@
     "typescript-eslint": "8.63.0",
     "vite": "8.1.4",
     "vitest": "4.1.10"
+  },
+  "overrides": {
+    "electron-winstaller": "5.4.4"
   },
   "engines": {
     "node": ">=22.12.0 <23"
