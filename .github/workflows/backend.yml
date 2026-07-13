@@ -121,6 +121,7 @@ jobs:
             --security-opt no-new-privileges:true \
             "${REDIS_IMAGE}" redis-server --save "" --appendonly no
           docker run -d --name "${CI_PREFIX}-minio" --network "${network}" \
+            --network-alias minio \
             --security-opt no-new-privileges:true \
             -e MINIO_ROOT_USER=orbitchat_test \
             -e MINIO_ROOT_PASSWORD="${MINIO_SECRET_KEY}" \
