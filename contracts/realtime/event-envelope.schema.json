@@ -1,1 +1,19 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["version","event_id","type","sequence","occurred_at","data"],"properties":{"version":{"const":1},"event_id":{"type":"string"},"type":{"type":"string"},"sequence":{"type":"integer","minimum":0},"occurred_at":{"type":"string","format":"date-time"},"data":{"type":"object"}}}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.orbitchat.local/realtime/event-envelope.schema.json",
+  "title": "OrbitChat realtime event envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "event_id", "type", "sequence", "occurred_at", "data"],
+  "properties": {
+    "version": {"const": 1},
+    "event_id": {"type": "string", "format": "uuid"},
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "sequence": {"type": "integer", "minimum": 1},
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "data": {"type": "object"}
+  }
+}

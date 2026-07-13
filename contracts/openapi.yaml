@@ -1,10 +1,115 @@
 openapi: 3.1.0
-info: {title: OrbitChat API, version: 0.1.0}
-servers: [{url: /api/v1}]
+info:
+  title: OrbitChat API
+  version: 0.1.0
+  description: Versioned REST contract for the OrbitChat desktop MVP.
+servers:
+  - url: /api/v1
+    description: Same-origin API
+tags:
+  - name: health
+    description: Container liveness and dependency readiness
 paths:
-  /health/live: {get: {responses: {'200': {description: Liveness}}}}
-  /health/ready: {get: {responses: {'200': {description: Readiness}}}}
+  /health/live:
+    get:
+      tags: [health]
+      operationId: healthLive
+      summary: Check process liveness
+      description: Does not call external dependencies and is safe for container liveness probes.
+      responses:
+        '200':
+          description: API process is live.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: live
+                components: null
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: healthReady
+      summary: Check service readiness
+      description: Verifies PostgreSQL, the expected migration revision, Redis, and object storage.
+      responses:
+        '200':
+          description: All required dependencies are ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: ready
+                components:
+                  database: {status: ready, detail: null}
+                  redis: {status: ready, detail: null}
+                  storage: {status: ready, detail: null}
+        '503':
+          description: At least one dependency is unavailable or the schema requires migration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: degraded
+                components:
+                  database: {status: migration_required, detail: 'expected 20260713_0001, found none'}
+                  redis: {status: ready, detail: null}
+                  storage: {status: ready, detail: null}
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived OrbitChat access token. Refresh tokens are never bearer credentials.
   schemas:
-    Error: {type: object, required: [code, message], properties: {code: {type: string}, message: {type: string}, details: {type: object}}}
-    AuthResponse: {$ref: './examples/auth-response.yaml'}
+    ComponentHealth:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, unavailable, migration_required]
+        detail:
+          type: [string, 'null']
+          description: Safe diagnostic category; never contains credentials.
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [live, ready, degraded]
+        components:
+          type: [object, 'null']
+          additionalProperties:
+            $ref: '#/components/schemas/ComponentHealth'
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error identifier.
+          examples: [validation_failed]
+        message:
+          type: string
+          description: Safe human-readable summary.
+        request_id:
+          type: string
+          description: Correlation identifier returned in the X-Request-ID header.
+        details:
+          description: Optional safe structured context.
+          type: [object, array, 'null']
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'

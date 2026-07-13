@@ -1,7 +1,96 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal, Self
+
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Validated runtime configuration.
+
+    Committed defaults are intentionally limited to local development. Production mode rejects
+    every default credential so an accidental example deployment fails closed.
+    """
+
     app_name: str = "OrbitChat API"
-    environment: str = "development"
-    model_config = SettingsConfigDict(env_prefix="ORBITCHAT_", extra="ignore")
+    environment: Literal["development", "test", "production"] = "development"
+    log_format: Literal["human", "json"] = "human"
+    log_level: str = "INFO"
+
+    database_url: str = (
+        "postgresql+asyncpg://orbitchat_dev:dev-only-password@postgres:5432/orbitchat_dev"
+    )
+    database_pool_size: int = Field(default=10, ge=1, le=100)
+    database_pool_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    redis_url: str = "redis://redis:6379/0"
+    dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+
+    jwt_secret: SecretStr = SecretStr("development-only-jwt-secret-change-me")
+    jwt_issuer: str = "orbitchat-api"
+    jwt_audience: str = "orbitchat-desktop"
+    access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    refresh_token_ttl_seconds: int = Field(default=2_592_000, ge=3600, le=31_536_000)
+    token_clock_skew_seconds: int = Field(default=30, ge=0, le=300)
+
+    auth_rate_limit_attempts: int = Field(default=10, ge=1, le=100)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+
+    minio_endpoint: str = "minio:9000"
+    minio_access_key: str = "orbitchat_dev"
+    minio_secret_key: SecretStr = SecretStr("development-only-minio-secret")
+    minio_secure: bool = False
+    minio_bucket: str = "orbitchat"
+    upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    download_url_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
+    voice_max_bytes: int = Field(default=15 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
+    voice_max_duration_ms: int = Field(default=10 * 60 * 1000, ge=1000, le=3_600_000)
+    user_storage_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1)
+
+    livekit_url: AnyHttpUrl = AnyHttpUrl("http://livekit:7880")
+    livekit_api_key: str = "devkey"
+    livekit_api_secret: SecretStr = SecretStr("development-only-livekit-secret")
+    livekit_token_ttl_seconds: int = Field(default=300, ge=30, le=900)
+
+    realtime_heartbeat_seconds: int = Field(default=25, ge=5, le=120)
+    realtime_idle_timeout_seconds: int = Field(default=75, ge=15, le=300)
+    realtime_queue_size: int = Field(default=128, ge=8, le=2048)
+    realtime_replay_limit: int = Field(default=500, ge=1, le=5000)
+    realtime_event_retention_days: int = Field(default=7, ge=1, le=90)
+
+    allowed_origins: list[str] = Field(default_factory=list)
+    allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "testserver", "api"]
+    )
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="ORBITCHAT_",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    @model_validator(mode="after")
+    def reject_development_secrets_in_production(self) -> Self:
+        if self.environment != "production":
+            return self
+        secrets = (
+            self.jwt_secret.get_secret_value(),
+            self.minio_secret_key.get_secret_value(),
+            self.livekit_api_secret.get_secret_value(),
+        )
+        if any("development-only" in value or "change-me" in value for value in secrets):
+            raise ValueError("production credentials must be supplied through the environment")
+        if not self.minio_secure:
+            raise ValueError("production object storage must use TLS")
+        if self.livekit_url.scheme != "https":
+            raise ValueError("production LiveKit URL must use HTTPS")
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

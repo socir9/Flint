@@ -1,15 +1,86 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
 [project]
 name = "orbitchat-server"
-version = "0.0.1"
+version = "0.1.0"
+description = "OrbitChat modular-monolith API and realtime backend"
+readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi>=0.138,<0.139", "uvicorn[standard]>=0.30,<1", "pydantic-settings>=2.6,<3"]
-[project.optional-dependencies]
-dev = ["httpx>=0.28,<1", "pytest>=8,<9", "pytest-asyncio>=0.24,<1", "ruff>=0.8,<1", "pyright>=1.1,<2"]
+dependencies = [
+  "alembic>=1.18,<2",
+  "argon2-cffi>=25.1,<26",
+  "asyncpg>=0.30,<1",
+  "email-validator>=2.2,<3",
+  "fastapi>=0.138,<0.139",
+  "filetype>=1.2,<2",
+  "livekit-api>=1.0,<2",
+  "minio>=7.2,<8",
+  "pydantic-settings>=2.12,<3",
+  "pyjwt>=2.10,<3",
+  "python-multipart>=0.0.20,<1",
+  "redis>=7.3,<9",
+  "sqlalchemy[asyncio]>=2.0.46,<2.1",
+  "uvicorn[standard]>=0.35,<1",
+]
+
+[dependency-groups]
+dev = [
+  "httpx>=0.28,<1",
+  "jsonschema>=4.25,<5",
+  "openapi-spec-validator>=0.7,<1",
+  "pip-audit>=2.9,<3",
+  "pyright[nodejs]>=1.1.408,<2",
+  "pytest>=9,<10",
+  "pytest-asyncio>=1.2,<2",
+  "pytest-cov>=7,<8",
+  "ruff>=0.12,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/orbitchat"]
+
 [tool.pytest.ini_options]
+addopts = "--strict-config --strict-markers"
+asyncio_mode = "auto"
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = [
+  "integration: requires containerized infrastructure",
+  "postgres: requires PostgreSQL",
+  "redis: requires Redis",
+  "storage: requires MinIO",
+  "livekit: requires LiveKit",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["orbitchat"]
+
+[tool.coverage.report]
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "if __name__ == .__main__.:",
+  "raise NotImplementedError",
+]
+show_missing = true
+skip_covered = true
+
 [tool.ruff]
 line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "DTZ", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*.py" = ["E501"]
+"tests/**/*.py" = ["ARG"]
+
 [tool.pyright]
 typeCheckingMode = "strict"
+pythonVersion = "3.12"
 include = ["src"]
+reportMissingTypeStubs = "none"
+reportUnknownMemberType = "none"

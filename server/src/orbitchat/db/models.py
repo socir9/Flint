@@ -1,0 +1,697 @@
+from __future__ import annotations
+
+from datetime import datetime
+from enum import Enum, IntFlag, StrEnum
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
+from sqlalchemy import (
+    Enum as SAEnum,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from orbitchat.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+
+def _enum_values(members: type[Enum]) -> list[str]:
+    return [str(member.value) for member in members]
+
+
+def enum_type(enum: type[Enum], name: str) -> SAEnum:  # type: ignore[type-arg]
+    return SAEnum(
+        enum,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        validate_strings=True,
+        values_callable=_enum_values,
+    )
+
+
+class AccountState(StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+    PENDING_DELETION = "pending_deletion"
+
+
+class PresencePreference(StrEnum):
+    EVERYONE = "everyone"
+    FRIENDS = "friends"
+    HIDDEN = "hidden"
+
+
+class FriendRequestState(StrEnum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class MembershipState(StrEnum):
+    ACTIVE = "active"
+    LEFT = "left"
+    BANNED = "banned"
+
+
+class ChannelType(StrEnum):
+    TEXT = "text"
+    VOICE = "voice"
+    CATEGORY = "category"
+
+
+class OverrideTargetType(StrEnum):
+    ROLE = "role"
+    MEMBER = "member"
+
+
+class UploadState(StrEnum):
+    PENDING = "pending"
+    QUARANTINED = "quarantined"
+    READY = "ready"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    DELETED = "deleted"
+
+
+class UploadPurpose(StrEnum):
+    ATTACHMENT = "attachment"
+    VOICE_MESSAGE = "voice_message"
+    AVATAR = "avatar"
+    SERVER_ICON = "server_icon"
+
+
+class Permission(IntFlag):
+    VIEW_CHANNEL = 1 << 0
+    SEND_MESSAGES = 1 << 1
+    MANAGE_MESSAGES = 1 << 2
+    MANAGE_CHANNELS = 1 << 3
+    MANAGE_SERVER = 1 << 4
+    MANAGE_ROLES = 1 << 5
+    CREATE_INVITES = 1 << 6
+    CONNECT = 1 << 7
+    SPEAK = 1 << 8
+    STREAM = 1 << 9
+    KICK_MEMBERS = 1 << 10
+    BAN_MEMBERS = 1 << 11
+    ADMINISTRATOR = 1 << 30
+
+
+DEFAULT_MEMBER_PERMISSIONS = int(
+    Permission.VIEW_CHANNEL
+    | Permission.SEND_MESSAGES
+    | Permission.CREATE_INVITES
+    | Permission.CONNECT
+    | Permission.SPEAK
+    | Permission.STREAM
+)
+ALL_PERMISSIONS = int(
+    Permission.VIEW_CHANNEL
+    | Permission.SEND_MESSAGES
+    | Permission.MANAGE_MESSAGES
+    | Permission.MANAGE_CHANNELS
+    | Permission.MANAGE_SERVER
+    | Permission.MANAGE_ROLES
+    | Permission.CREATE_INVITES
+    | Permission.CONNECT
+    | Permission.SPEAK
+    | Permission.STREAM
+    | Permission.KICK_MEMBERS
+    | Permission.BAN_MEMBERS
+    | Permission.ADMINISTRATOR
+)
+
+
+class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "users"
+
+    username: Mapped[str] = mapped_column(String(32), nullable=False)
+    normalized_username: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+    state: Mapped[AccountState] = mapped_column(
+        enum_type(AccountState, "account_state"), nullable=False, default=AccountState.ACTIVE
+    )
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("char_length(username) BETWEEN 3 AND 32", name="username_length"),
+        CheckConstraint(
+            "char_length(normalized_username) BETWEEN 3 AND 32", name="normalized_username_length"
+        ),
+        CheckConstraint("char_length(display_name) BETWEEN 1 AND 64", name="display_name_length"),
+        Index("ix_users_normalized_username_prefix", "normalized_username"),
+    )
+
+
+class UserProfile(TimestampMixin, Base):
+    __tablename__ = "user_profiles"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    bio: Mapped[str | None] = mapped_column(String(500))
+    avatar_storage_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("storage_objects.id", ondelete="SET NULL")
+    )
+    banner_storage_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("storage_objects.id", ondelete="SET NULL")
+    )
+    accent_color: Mapped[str | None] = mapped_column(String(7))
+    presence_preference: Mapped[PresencePreference] = mapped_column(
+        enum_type(PresencePreference, "presence_preference"),
+        nullable=False,
+        default=PresencePreference.EVERYONE,
+    )
+    status_text: Mapped[str | None] = mapped_column(String(128))
+
+    __table_args__ = (
+        CheckConstraint(
+            "accent_color IS NULL OR accent_color ~ '^#[0-9A-Fa-f]{6}$'", name="accent_color_hex"
+        ),
+    )
+
+
+class DeviceSession(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "device_sessions"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_family_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, unique=True)
+    device_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(String(512))
+    ip_hash: Mapped[bytes | None] = mapped_column(LargeBinary(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    suspicious_reuse: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (
+        CheckConstraint("expires_at > created_at", name="session_expiry_after_creation"),
+        Index("ix_device_sessions_user_active", "user_id", "revoked_at"),
+    )
+
+
+class RefreshToken(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "refresh_tokens"
+
+    session_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("device_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_token_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("refresh_tokens.id", ondelete="SET NULL")
+    )
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("expires_at > created_at", name="refresh_expiry_after_creation"),
+        Index("ix_refresh_tokens_session_active", "session_id", "revoked_at"),
+    )
+
+
+class FriendRequest(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "friend_requests"
+
+    sender_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    recipient_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    pair_low_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    pair_high_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    state: Mapped[FriendRequestState] = mapped_column(
+        enum_type(FriendRequestState, "friend_request_state"),
+        nullable=False,
+        default=FriendRequestState.PENDING,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("sender_id <> recipient_id", name="different_users"),
+        CheckConstraint("pair_low_id < pair_high_id", name="canonical_pair"),
+        Index(
+            "uq_friend_requests_pending_pair",
+            "pair_low_id",
+            "pair_high_id",
+            unique=True,
+            postgresql_where=text("state = 'pending'"),
+        ),
+        Index("ix_friend_requests_recipient_state", "recipient_id", "state", "created_at"),
+    )
+
+
+class Friendship(Base):
+    __tablename__ = "friendships"
+
+    user_low_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_high_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("user_low_id < user_high_id", name="canonical_order"),
+        Index("ix_friendships_high_user", "user_high_id"),
+    )
+
+
+class UserBlock(Base):
+    __tablename__ = "user_blocks"
+
+    blocker_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    blocked_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("blocker_id <> blocked_id", name="different_users"),
+        Index("ix_user_blocks_blocked", "blocked_id"),
+    )
+
+
+class DirectConversation(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "direct_conversations"
+
+    direct_key: Mapped[str] = mapped_column(String(73), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class DirectConversationParticipant(Base):
+    __tablename__ = "direct_conversation_participants"
+
+    conversation_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("direct_conversations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_direct_participants_user", "user_id", "conversation_id"),)
+
+
+class CommunityServer(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "community_servers"
+
+    owner_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(1000))
+    icon_storage_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("storage_objects.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint("char_length(name) BETWEEN 1 AND 100", name="name_length"),
+        Index("ix_community_servers_owner", "owner_id"),
+    )
+
+
+class ServerMember(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "server_members"
+
+    server_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("community_servers.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    nickname: Mapped[str | None] = mapped_column(String(64))
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    state: Mapped[MembershipState] = mapped_column(
+        enum_type(MembershipState, "membership_state"),
+        nullable=False,
+        default=MembershipState.ACTIVE,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("server_id", "user_id", name="uq_server_members_server_user"),
+        Index("ix_server_members_user_state", "user_id", "state"),
+    )
+
+
+class ServerRole(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "server_roles"
+
+    server_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("community_servers.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    permissions: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    managed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (
+        UniqueConstraint("server_id", "position", name="uq_server_roles_server_position"),
+        CheckConstraint("position >= 0", name="nonnegative_position"),
+        CheckConstraint("permissions >= 0", name="nonnegative_permissions"),
+        Index("ix_server_roles_server", "server_id", "position"),
+    )
+
+
+class ServerMemberRole(Base):
+    __tablename__ = "server_member_roles"
+
+    member_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("server_members.id", ondelete="CASCADE"), primary_key=True
+    )
+    role_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("server_roles.id", ondelete="CASCADE"), primary_key=True
+    )
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_server_member_roles_role", "role_id"),)
+
+
+class Channel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "channels"
+
+    server_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("community_servers.id", ondelete="CASCADE"), nullable=False
+    )
+    category_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="SET NULL")
+    )
+    type: Mapped[ChannelType] = mapped_column(
+        enum_type(ChannelType, "channel_type"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    topic: Mapped[str | None] = mapped_column(String(1024))
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_private: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    media_settings: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    __table_args__ = (
+        UniqueConstraint("server_id", "position", name="uq_channels_server_position"),
+        CheckConstraint("position >= 0", name="nonnegative_position"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 100", name="name_length"),
+        Index("ix_channels_server_type", "server_id", "type", "position"),
+    )
+
+
+class ChannelPermissionOverride(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "channel_permission_overrides"
+
+    channel_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False
+    )
+    target_type: Mapped[OverrideTargetType] = mapped_column(
+        enum_type(OverrideTargetType, "override_target_type"), nullable=False
+    )
+    target_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    allow_permissions: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    deny_permissions: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "channel_id", "target_type", "target_id", name="uq_channel_overrides_target"
+        ),
+        CheckConstraint("allow_permissions >= 0", name="nonnegative_allow"),
+        CheckConstraint("deny_permissions >= 0", name="nonnegative_deny"),
+        CheckConstraint("(allow_permissions & deny_permissions) = 0", name="allow_deny_disjoint"),
+    )
+
+
+class Invite(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "invites"
+
+    code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    server_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("community_servers.id", ondelete="CASCADE"), nullable=False
+    )
+    channel_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="SET NULL")
+    )
+    creator_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    max_uses: Mapped[int | None] = mapped_column(Integer)
+    uses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("max_uses IS NULL OR max_uses > 0", name="positive_max_uses"),
+        CheckConstraint("uses >= 0", name="nonnegative_uses"),
+        CheckConstraint("max_uses IS NULL OR uses <= max_uses", name="uses_within_limit"),
+        CheckConstraint(
+            "expires_at IS NULL OR expires_at > created_at", name="expiry_after_creation"
+        ),
+        Index("ix_invites_server_active", "server_id", "revoked_at"),
+    )
+
+
+class Message(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "messages"
+
+    author_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    direct_conversation_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("direct_conversations.id", ondelete="CASCADE")
+    )
+    channel_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE")
+    )
+    scope_key: Mapped[str] = mapped_column(String(38), nullable=False)
+    content: Mapped[str | None] = mapped_column(String(4000))
+    reply_to_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    client_nonce: Mapped[str | None] = mapped_column(String(128))
+
+    __table_args__ = (
+        CheckConstraint(
+            "(direct_conversation_id IS NULL) <> (channel_id IS NULL)", name="exactly_one_target"
+        ),
+        CheckConstraint(
+            "content IS NULL OR char_length(content) BETWEEN 1 AND 4000", name="content_length"
+        ),
+        UniqueConstraint(
+            "author_id", "scope_key", "idempotency_key", name="uq_messages_author_scope_idempotency"
+        ),
+        Index("ix_messages_channel_cursor", "channel_id", "created_at", "id"),
+        Index("ix_messages_direct_cursor", "direct_conversation_id", "created_at", "id"),
+    )
+
+
+class MessageReaction(Base):
+    __tablename__ = "message_reactions"
+
+    message_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    emoji: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("char_length(emoji) BETWEEN 1 AND 64", name="emoji_length"),
+        Index("ix_message_reactions_message", "message_id"),
+    )
+
+
+class StorageObject(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "storage_objects"
+
+    owner_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    bucket: Mapped[str] = mapped_column(String(63), nullable=False)
+    object_key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    display_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    claimed_content_type: Mapped[str] = mapped_column(String(127), nullable=False)
+    detected_content_type: Mapped[str | None] = mapped_column(String(127))
+    expected_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    actual_size: Mapped[int | None] = mapped_column(BigInteger)
+    expected_checksum_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    actual_checksum_sha256: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[UploadState] = mapped_column(
+        enum_type(UploadState, "upload_state"), nullable=False, default=UploadState.PENDING
+    )
+    purpose: Mapped[UploadPurpose] = mapped_column(
+        enum_type(UploadPurpose, "upload_purpose"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scan_result: Mapped[str | None] = mapped_column(String(64))
+
+    __table_args__ = (
+        CheckConstraint("expected_size > 0", name="positive_expected_size"),
+        CheckConstraint("actual_size IS NULL OR actual_size > 0", name="positive_actual_size"),
+        CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        Index("ix_storage_objects_owner_state", "owner_id", "state", "created_at"),
+        Index("ix_storage_objects_expiry", "state", "expires_at"),
+    )
+
+
+class MessageAttachment(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "message_attachments"
+
+    message_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
+    )
+    storage_object_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("storage_objects.id", ondelete="RESTRICT"), unique=True
+    )
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(127), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    checksum_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    image_width: Mapped[int | None] = mapped_column(Integer)
+    image_height: Mapped[int | None] = mapped_column(Integer)
+
+    __table_args__ = (
+        CheckConstraint("size > 0", name="positive_size"),
+        CheckConstraint(
+            "(image_width IS NULL AND image_height IS NULL) OR "
+            "(image_width > 0 AND image_height > 0)",
+            name="complete_image_dimensions",
+        ),
+        Index("ix_message_attachments_message", "message_id"),
+    )
+
+
+class VoiceMessageMetadata(Base):
+    __tablename__ = "voice_message_metadata"
+
+    attachment_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("message_attachments.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    codec: Mapped[str] = mapped_column(String(32), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(127), nullable=False)
+    waveform: Mapped[list[int] | None] = mapped_column(JSON)
+
+    __table_args__ = (
+        CheckConstraint("duration_ms > 0", name="positive_duration"),
+        CheckConstraint(
+            "waveform IS NULL OR json_array_length(waveform) <= 256", name="waveform_limit"
+        ),
+    )
+
+
+class ReadState(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "read_states"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    direct_conversation_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("direct_conversations.id", ondelete="CASCADE")
+    )
+    channel_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE")
+    )
+    scope_key: Mapped[str] = mapped_column(String(38), nullable=False)
+    last_read_message_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    last_read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "(direct_conversation_id IS NULL) <> (channel_id IS NULL)", name="exactly_one_target"
+        ),
+        UniqueConstraint("user_id", "scope_key", name="uq_read_states_user_scope"),
+    )
+
+
+class AuditLog(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "audit_logs"
+
+    actor_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    session_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("device_sessions.id", ondelete="SET NULL")
+    )
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_type: Mapped[str | None] = mapped_column(String(50))
+    target_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    request_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    metadata_safe: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    __table_args__ = (
+        Index("ix_audit_logs_actor_time", "actor_id", "occurred_at"),
+        Index("ix_audit_logs_target", "target_type", "target_id", "occurred_at"),
+    )
+
+
+class EventSequence(Base):
+    __tablename__ = "event_sequences"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    last_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+    __table_args__ = (CheckConstraint("last_sequence >= 0", name="nonnegative_sequence"),)
+
+
+class OutboxEvent(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "outbox_events"
+
+    recipient_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    publish_attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "recipient_user_id", "sequence", name="uq_outbox_events_recipient_sequence"
+        ),
+        CheckConstraint("sequence > 0", name="positive_sequence"),
+        CheckConstraint("publish_attempts >= 0", name="nonnegative_publish_attempts"),
+        Index("ix_outbox_events_pending", "published_at", "occurred_at"),
+        Index("ix_outbox_events_replay", "recipient_user_id", "sequence"),
+    )
