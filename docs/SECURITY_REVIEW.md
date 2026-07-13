@@ -34,7 +34,7 @@ only through environment variables.
 
 ## Container findings
 
-Docker Scout 1.22.0 SARIF is preserved at `artifacts/backend-sync/final-api-scout.sarif` and
+Docker Scout 1.22.0 SARIF is preserved at `artifacts/backend-sync/final-commit-api-scout.sarif` and
 `artifacts/client-security/final-e2e-scout.sarif`.
 
 Production API (`python:3.12.13-slim-bookworm`) has 1 critical and 2 high findings, all essential

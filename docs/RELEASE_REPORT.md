@@ -75,12 +75,14 @@ No artifact, image, release, branch, PR, or commit was published or pushed.
 
 ## Security, media, accessibility, performance, and CI
 
-The stack used API image `abf70ba3…`, PostgreSQL 17 Alpine, Redis 8 Alpine, MinIO
-`RELEASE.2025-04-22T22-12-26Z`, digest-pinned LiveKit 1.13.3, and final test image `cdf8ec13…`
-on pinned Node 22.23.1. npm/pip audits reported 0 known ecosystem findings and Gitleaks candidates
-were reviewed synthetic examples. Docker Scout remains red: API 1 critical/2 high; client build
-image 1 critical/17 high. `CVE-2026-12087` is in essential Debian Perl with no fix reported.
-OrbitChat has no declared license. See `SECURITY_REVIEW.md`.
+The tested stack used API image `abf70ba3…`, PostgreSQL 17 Alpine, Redis 8 Alpine, MinIO
+`RELEASE.2025-04-22T22-12-26Z`, and digest-pinned LiveKit 1.13.3. The final commit was then rebuilt
+without cache as `orbitchat-api:0.1.0-rc.0` image `19bcc2e7…`, non-root `10001:10001`; its rescan
+remained 1 critical/2 high. The final test image is `cdf8ec13…` on pinned Node 22.23.1. npm/pip
+audits reported 0 known ecosystem findings and Gitleaks candidates were reviewed synthetic
+examples. Docker Scout remains red; the client build image has 1 critical/17 high.
+`CVE-2026-12087` is in essential Debian Perl with no fix reported. OrbitChat has no declared
+license. See `SECURITY_REVIEW.md`.
 
 Accessibility automation, keyboard, focus, reduced-motion, and security flows passed. No real
 screen reader/high-contrast/manual 200% review ran. Only fake/synthetic media was used; no host
