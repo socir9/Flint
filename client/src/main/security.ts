@@ -1,0 +1,54 @@
+import type { IpcMainInvokeEvent } from "electron";
+
+export const allowedExternalOrigins = new Set(["https://orbitchat.example"]);
+
+export function isAllowedExternalUrl(candidate: string): boolean {
+  try {
+    const parsed = new URL(candidate);
+    return (
+      parsed.protocol === "https:" &&
+      allowedExternalOrigins.has(parsed.origin) &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isTrustedRendererUrl(
+  candidate: string,
+  trustedEntries: ReadonlySet<string>,
+): boolean {
+  try {
+    const parsed = new URL(candidate);
+    return [...trustedEntries].some((entry) => {
+      const trusted = new URL(entry);
+      if (trusted.protocol === "file:") {
+        return (
+          parsed.protocol === trusted.protocol &&
+          parsed.host === trusted.host &&
+          parsed.pathname === trusted.pathname &&
+          parsed.search === trusted.search
+        );
+      }
+      return parsed.origin === trusted.origin;
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function assertTrustedIpcSender(
+  event: Pick<IpcMainInvokeEvent, "senderFrame">,
+  trustedEntries: ReadonlySet<string>,
+): void {
+  const senderUrl = event.senderFrame?.url;
+  if (!senderUrl || !isTrustedRendererUrl(senderUrl, trustedEntries)) {
+    throw new Error("Untrusted IPC sender");
+  }
+}
+
+export function shouldAllowDevTools(isPackaged: boolean, testMode: boolean): boolean {
+  return !isPackaged && !testMode;
+}
