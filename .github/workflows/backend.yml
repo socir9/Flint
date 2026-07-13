@@ -1,14 +1,260 @@
 name: Backend
-on: [pull_request, push]
+
+on:
+  pull_request:
+    paths:
+      - "server/**"
+      - "contracts/**"
+      - "infra/**"
+      - "compose*.yaml"
+      - ".github/workflows/backend.yml"
+  push:
+    branches: [integration, agent/backend]
+    paths:
+      - "server/**"
+      - "contracts/**"
+      - "infra/**"
+      - "compose*.yaml"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "1"
+  DISABLE_TELEMETRY: "1"
+  PYTHON_VERSION: "3.12.13"
+  UV_VERSION: "0.11.8"
+  POSTGRES_IMAGE: "postgres@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"
+  REDIS_IMAGE: "redis@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005"
+  MINIO_IMAGE: "minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
+  MINIO_MC_IMAGE: "minio/mc@sha256:470f5546b596e16c7816b9c3fa7a78ce4076bb73c2c73f7faeec0c8043923123"
+  LIVEKIT_IMAGE: "livekit/livekit-server@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd"
+  POSTGRES_PASSWORD: "ci-only-postgres-password"
+  MINIO_SECRET_KEY: "ci-only-minio-secret-key"
+  LIVEKIT_API_SECRET: "ci-only-livekit-secret-with-32-characters"
+
 jobs:
-  lint-and-test:
+  verify:
+    name: Static, contracts, migrations, integration, security
     runs-on: ubuntu-latest
-    defaults: {run: {working-directory: server}}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: server
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - run: pip install '.[dev]'
-      - run: ruff check .
-      - run: pyright
-      - run: pytest -q
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Install pinned Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Restore exact-lock uv cache
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('server/uv.lock') }}
+
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --disable-pip-version-check "uv==${UV_VERSION}"
+          uv sync --frozen --no-editable
+
+      - name: Prepare report directory
+        run: |
+          mkdir -p "${RUNNER_TEMP}/orbitchat-backend-reports"
+          chmod 0777 "${RUNNER_TEMP}/orbitchat-backend-reports"
+          echo "CI_PREFIX=orbitchat-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
+
+      - name: Formatting, lint, and strict types
+        run: |
+          uv run ruff format --check --no-cache .
+          uv run ruff check --no-cache .
+          uv run pyright
+
+      - name: Validate generated OpenAPI and realtime contracts
+        run: |
+          uv run python scripts/export_openapi.py \
+            --output "${RUNNER_TEMP}/orbitchat-backend-reports/openapi.generated.yaml"
+          diff -u ../contracts/openapi.yaml \
+            "${RUNNER_TEMP}/orbitchat-backend-reports/openapi.generated.yaml"
+          uv run pytest -q -W error -p no:cacheprovider tests/contract
+
+      - name: Audit locked dependencies and generate SBOM
+        run: |
+          uv export --frozen --no-emit-project --format requirements-txt \
+            --output-file "${RUNNER_TEMP}/locked-requirements.txt" >/dev/null
+          uv run pip-audit --strict --disable-pip \
+            --requirement "${RUNNER_TEMP}/locked-requirements.txt" \
+            --format cyclonedx-json \
+            --output "${RUNNER_TEMP}/orbitchat-backend-reports/dependency-sbom.json"
+
+      - name: Build immutable runtime and test images
+        working-directory: .
+        run: |
+          docker build --pull --file server/Dockerfile --tag orbitchat-backend:ci server
+          docker build --pull --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
+          docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci \
+            --format '{{index .RepoTags 0}} {{.Id}}' \
+            > "${RUNNER_TEMP}/orbitchat-backend-reports/docker-images.txt"
+
+      - name: Start digest-pinned test services
+        run: |
+          network="${CI_PREFIX}-net"
+          docker network create --internal "${network}"
+          docker run -d --name "${CI_PREFIX}-postgres" --network "${network}" \
+            --security-opt no-new-privileges:true \
+            -e POSTGRES_DB=orbitchat_test \
+            -e POSTGRES_USER=orbitchat_test \
+            -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+            "${POSTGRES_IMAGE}"
+          docker run -d --name "${CI_PREFIX}-redis" --network "${network}" \
+            --security-opt no-new-privileges:true \
+            "${REDIS_IMAGE}" redis-server --save "" --appendonly no
+          docker run -d --name "${CI_PREFIX}-minio" --network "${network}" \
+            --security-opt no-new-privileges:true \
+            -e MINIO_ROOT_USER=orbitchat_test \
+            -e MINIO_ROOT_PASSWORD="${MINIO_SECRET_KEY}" \
+            "${MINIO_IMAGE}" server /data --console-address :9001
+          docker run -d --name "${CI_PREFIX}-livekit" --network "${network}" \
+            --security-opt no-new-privileges:true \
+            -e "LIVEKIT_KEYS=devkey: ${LIVEKIT_API_SECRET}" \
+            "${LIVEKIT_IMAGE}" --dev --bind 0.0.0.0
+
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec "${CI_PREFIX}-postgres" \
+              pg_isready -U orbitchat_test -d orbitchat_test >/dev/null 2>&1 \
+              && docker exec "${CI_PREFIX}-redis" redis-cli ping >/dev/null 2>&1 \
+              && docker exec "${CI_PREFIX}-minio" \
+                curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1 \
+              && docker exec "${CI_PREFIX}-livekit" \
+                wget -qO- http://127.0.0.1:7880/ >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" = 1
+          docker run --rm --network "${network}" --security-opt no-new-privileges:true \
+            --entrypoint /bin/sh \
+            -e MC_HOST_local="http://orbitchat_test:${MINIO_SECRET_KEY}@${CI_PREFIX}-minio:9000" \
+            "${MINIO_MC_IMAGE}" -c "mc mb --ignore-existing local/orbitchat"
+
+      - name: Upgrade empty database and verify schema drift
+        run: |
+          network="${CI_PREFIX}-net"
+          database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test"
+          docker run --rm --network "${network}" \
+            -e ORBITCHAT_DATABASE_URL="${database_url}" \
+            orbitchat-backend-test:ci alembic upgrade head
+          docker run --rm --network "${network}" \
+            -e ORBITCHAT_DATABASE_URL="${database_url}" \
+            orbitchat-backend-test:ci alembic check
+
+      - name: Run unit, API, WebSocket, storage, and LiveKit tests
+        run: |
+          network="${CI_PREFIX}-net"
+          reports="${RUNNER_TEMP}/orbitchat-backend-reports"
+          docker run --rm --network "${network}" \
+            --volume "${GITHUB_WORKSPACE}/contracts:/contracts:ro" \
+            --volume "${reports}:/reports" \
+            -e ORBITCHAT_RUN_INTEGRATION=1 \
+            -e "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test" \
+            -e "ORBITCHAT_REDIS_URL=redis://${CI_PREFIX}-redis:6379/0" \
+            -e "ORBITCHAT_MINIO_ENDPOINT=${CI_PREFIX}-minio:9000" \
+            -e "ORBITCHAT_MINIO_PUBLIC_ENDPOINT=${CI_PREFIX}-minio:9000" \
+            -e ORBITCHAT_MINIO_ACCESS_KEY=orbitchat_test \
+            -e "ORBITCHAT_MINIO_SECRET_KEY=${MINIO_SECRET_KEY}" \
+            -e "ORBITCHAT_LIVEKIT_URL=http://${CI_PREFIX}-livekit:7880" \
+            -e ORBITCHAT_LIVEKIT_PUBLIC_URL=ws://localhost:7880 \
+            -e ORBITCHAT_LIVEKIT_API_KEY=devkey \
+            -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \
+            orbitchat-backend-test:ci \
+            pytest -q -W error \
+              --junitxml=/reports/junit.xml \
+              --cov=orbitchat --cov-branch \
+              --cov-report=term \
+              --cov-report=xml:/reports/coverage.xml \
+              --cov-fail-under=90
+
+      - name: Verify complete downgrade and re-upgrade
+        run: |
+          network="${CI_PREFIX}-net"
+          database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test"
+          docker run --rm --network "${network}" \
+            -e ORBITCHAT_DATABASE_URL="${database_url}" \
+            orbitchat-backend-test:ci alembic downgrade base
+          docker run --rm --network "${network}" \
+            -e ORBITCHAT_DATABASE_URL="${database_url}" \
+            orbitchat-backend-test:ci alembic upgrade head
+          docker run --rm --network "${network}" \
+            -e ORBITCHAT_DATABASE_URL="${database_url}" \
+            orbitchat-backend-test:ci alembic check
+
+      - name: Smoke restricted non-root runtime
+        run: |
+          network="${CI_PREFIX}-net"
+          name="${CI_PREFIX}-api"
+          docker run -d --name "${name}" --network "${network}" \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16777216 \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e ORBITCHAT_ENVIRONMENT=test \
+            -e "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test" \
+            -e "ORBITCHAT_REDIS_URL=redis://${CI_PREFIX}-redis:6379/0" \
+            -e "ORBITCHAT_MINIO_ENDPOINT=${CI_PREFIX}-minio:9000" \
+            -e "ORBITCHAT_MINIO_PUBLIC_ENDPOINT=${CI_PREFIX}-minio:9000" \
+            -e ORBITCHAT_MINIO_ACCESS_KEY=orbitchat_test \
+            -e "ORBITCHAT_MINIO_SECRET_KEY=${MINIO_SECRET_KEY}" \
+            -e "ORBITCHAT_LIVEKIT_URL=http://${CI_PREFIX}-livekit:7880" \
+            -e ORBITCHAT_LIVEKIT_PUBLIC_URL=ws://localhost:7880 \
+            -e ORBITCHAT_LIVEKIT_API_KEY=devkey \
+            -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \
+            orbitchat-backend:ci
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec "${name}" python -c \
+              "import json,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready',timeout=3); d=json.load(r); assert r.status==200 and d['status']=='ready'"; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" = 1
+          test "$(docker exec "${name}" id -u)" = 10001
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "${name}")" = true
+
+      - name: Show service logs on failure
+        if: failure()
+        working-directory: .
+        run: |
+          for service in postgres redis minio livekit api; do
+            docker logs "${CI_PREFIX}-${service}" 2>&1 || true
+          done
+
+      - name: Remove test services
+        if: always()
+        working-directory: .
+        run: |
+          for service in api livekit minio redis postgres; do
+            docker rm -f "${CI_PREFIX}-${service}" >/dev/null 2>&1 || true
+          done
+          docker network rm "${CI_PREFIX}-net" >/dev/null 2>&1 || true
+
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backend-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/orbitchat-backend-reports
+          if-no-files-found: warn
+          retention-days: 14

@@ -19,11 +19,16 @@ from orbitchat.db.models import (
     DirectConversation,
     DirectConversationParticipant,
     Message,
+    MessageAttachment,
     MessageReaction,
     Permission,
     ReadState,
+    StorageObject,
+    UploadPurpose,
+    UploadState,
     User,
     UserBlock,
+    VoiceMessageMetadata,
 )
 from orbitchat.messages.schemas import (
     MessageCreate,
@@ -34,6 +39,7 @@ from orbitchat.messages.schemas import (
 )
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
+from orbitchat.uploads.schemas import MessageAttachmentResponse, VoiceMetadataResponse
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +138,7 @@ class MessageService:
             recipients=frozenset(participant_ids),
         )
 
-    async def _scope_for_message(
+    async def scope_for_message(
         self, user_id: UUID, message: Message, *, interactive: bool
     ) -> MessageScope:
         if message.channel_id is not None:
@@ -157,6 +163,31 @@ class MessageService:
                 )
             ).all()
         )
+        attachments: list[MessageAttachment] = []
+        voices: dict[UUID, VoiceMessageMetadata] = {}
+        if message.deleted_at is None:
+            attachments = list(
+                (
+                    await self.session.scalars(
+                        select(MessageAttachment)
+                        .where(MessageAttachment.message_id == message.id)
+                        .order_by(MessageAttachment.position)
+                    )
+                ).all()
+            )
+            if attachments:
+                voices = {
+                    voice.attachment_id: voice
+                    for voice in (
+                        await self.session.scalars(
+                            select(VoiceMessageMetadata).where(
+                                VoiceMessageMetadata.attachment_id.in_(
+                                    [attachment.id for attachment in attachments]
+                                )
+                            )
+                        )
+                    ).all()
+                }
         return MessageResponse(
             id=message.id,
             author_id=message.author_id,
@@ -177,6 +208,116 @@ class MessageService:
                 )
                 for reaction in reactions
             ],
+            attachments=[
+                self._attachment_response(attachment, voices.get(attachment.id))
+                for attachment in attachments
+            ],
+        )
+
+    async def _attach_uploads(
+        self,
+        owner_id: UUID,
+        message: Message,
+        scope: MessageScope,
+        upload_ids: list[UUID],
+    ) -> None:
+        if not upload_ids:
+            return
+        rows = list(
+            (
+                await self.session.scalars(
+                    select(StorageObject)
+                    .where(StorageObject.id.in_(upload_ids))
+                    .order_by(StorageObject.id)
+                    .with_for_update()
+                )
+            ).all()
+        )
+        uploads = {upload.id: upload for upload in rows}
+        if set(uploads) != set(upload_ids):
+            raise ApiError(422, "attachment_unavailable", "Attachment is unavailable")
+        already_attached = await self.session.scalar(
+            select(MessageAttachment.storage_object_id).where(
+                MessageAttachment.storage_object_id.in_(upload_ids)
+            )
+        )
+        if already_attached is not None:
+            raise ApiError(409, "attachment_in_use", "Attachment is already used by a message")
+        ordered_uploads = [uploads[upload_id] for upload_id in upload_ids]
+        if any(
+            upload.owner_id != owner_id
+            or upload.state is not UploadState.READY
+            or upload.scope_key != scope.key
+            for upload in ordered_uploads
+        ):
+            raise ApiError(422, "attachment_unavailable", "Attachment is unavailable")
+        voice_uploads = [
+            upload for upload in ordered_uploads if upload.purpose is UploadPurpose.VOICE_MESSAGE
+        ]
+        if voice_uploads and len(ordered_uploads) != 1:
+            raise ApiError(
+                422,
+                "voice_attachment_exclusive",
+                "A voice message must be the message's only attachment",
+            )
+        for position, upload in enumerate(ordered_uploads):
+            if (
+                upload.detected_content_type is None
+                or upload.actual_size is None
+                or upload.actual_checksum_sha256 is None
+            ):
+                raise ApiError(422, "attachment_unavailable", "Attachment is unavailable")
+            attachment = MessageAttachment(
+                id=uuid7(),
+                message_id=message.id,
+                storage_object_id=upload.id,
+                file_name=upload.display_filename,
+                content_type=upload.detected_content_type,
+                size=upload.actual_size,
+                checksum_sha256=upload.actual_checksum_sha256,
+                position=position,
+                image_width=upload.image_width,
+                image_height=upload.image_height,
+            )
+            self.session.add(attachment)
+            if upload.purpose is UploadPurpose.VOICE_MESSAGE:
+                if upload.audio_duration_ms is None or upload.audio_codec is None:
+                    raise ApiError(422, "attachment_unavailable", "Voice metadata is unavailable")
+                self.session.add(
+                    VoiceMessageMetadata(
+                        attachment_id=attachment.id,
+                        duration_ms=upload.audio_duration_ms,
+                        codec=upload.audio_codec,
+                        mime_type=upload.detected_content_type,
+                        waveform=upload.waveform,
+                    )
+                )
+        await self.session.flush()
+
+    @staticmethod
+    def _attachment_response(
+        attachment: MessageAttachment,
+        voice: VoiceMessageMetadata | None,
+    ) -> MessageAttachmentResponse:
+        voice_response = None
+        if voice is not None:
+            voice_response = VoiceMetadataResponse(
+                duration_ms=voice.duration_ms,
+                codec=voice.codec,
+                mime_type=voice.mime_type,
+                waveform=voice.waveform,
+            )
+        return MessageAttachmentResponse(
+            id=attachment.id,
+            upload_id=attachment.storage_object_id,
+            position=attachment.position,
+            filename=attachment.file_name,
+            content_type=attachment.content_type,
+            size=attachment.size,
+            checksum_sha256=attachment.checksum_sha256,
+            image_width=attachment.image_width,
+            image_height=attachment.image_height,
+            voice=voice_response,
         )
 
     async def _validate_reply(self, scope: MessageScope, reply_to_id: UUID | None) -> None:
@@ -226,10 +367,20 @@ class MessageService:
             )
             if existing is None:  # pragma: no cover - unique index invariant
                 raise RuntimeError("idempotent message lookup failed")
+            existing_attachment_ids = tuple(
+                (
+                    await self.session.scalars(
+                        select(MessageAttachment.storage_object_id)
+                        .where(MessageAttachment.message_id == existing.id)
+                        .order_by(MessageAttachment.position)
+                    )
+                ).all()
+            )
             if (
                 existing.content != payload.content
                 or existing.reply_to_id != payload.reply_to_id
                 or existing.client_nonce != payload.client_nonce
+                or existing_attachment_ids != tuple(payload.attachment_ids)
             ):
                 raise ApiError(
                     409,
@@ -240,28 +391,14 @@ class MessageService:
         message = await self.session.get(Message, inserted_id)
         if message is None:  # pragma: no cover - returned by insert
             raise RuntimeError("message insert failed")
-        event_data = {
-            "message": {
-                "id": str(message.id),
-                "author_id": str(context.user.id),
-                "direct_conversation_id": (
-                    str(scope.conversation_id) if scope.conversation_id is not None else None
-                ),
-                "channel_id": str(scope.channel_id) if scope.channel_id is not None else None,
-                "content": message.content,
-                "reply_to_id": str(message.reply_to_id)
-                if message.reply_to_id is not None
-                else None,
-                "created_at": now.isoformat(),
-                "client_nonce": message.client_nonce,
-            }
-        }
+        await self._attach_uploads(context.user.id, message, scope, payload.attachment_ids)
+        response = await self._response(message)
         await enqueue_events(
             self.session,
             recipient_user_ids=set(scope.recipients),
             event_type="message.created",
             occurred_at=now,
-            data=event_data,
+            data={"message": response.model_dump(mode="json")},
         )
         add_audit_event(
             self.session,
@@ -277,13 +414,13 @@ class MessageService:
         if scope.conversation is not None:
             scope.conversation.last_activity_at = now
         await self.session.commit()
-        return MessageMutationResult(message=await self._response(message), created=True)
+        return MessageMutationResult(message=response, created=True)
 
     async def get(self, user_id: UUID, message_id: UUID) -> MessageResponse:
         message = await self.session.get(Message, message_id)
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        await self._scope_for_message(user_id, message, interactive=False)
+        await self.scope_for_message(user_id, message, interactive=False)
         return await self._response(message)
 
     async def list(
@@ -345,7 +482,7 @@ class MessageService:
         )
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self._scope_for_message(context.user.id, message, interactive=False)
+        scope = await self.scope_for_message(context.user.id, message, interactive=False)
         if message.author_id != context.user.id:
             raise ApiError(403, "message_edit_denied", "Only the author can edit this message")
         if message.deleted_at is not None:
@@ -379,7 +516,7 @@ class MessageService:
         )
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self._scope_for_message(context.user.id, message, interactive=False)
+        scope = await self.scope_for_message(context.user.id, message, interactive=False)
         if message.author_id != context.user.id:
             if scope.channel is None:
                 raise ApiError(403, "message_delete_denied", "Cannot delete this message")
@@ -396,6 +533,22 @@ class MessageService:
         now = datetime.now(UTC)
         message.content = None
         message.deleted_at = now
+        storage_objects = list(
+            (
+                await self.session.scalars(
+                    select(StorageObject)
+                    .join(
+                        MessageAttachment,
+                        MessageAttachment.storage_object_id == StorageObject.id,
+                    )
+                    .where(MessageAttachment.message_id == message.id)
+                    .with_for_update()
+                )
+            ).all()
+        )
+        for storage_object in storage_objects:
+            storage_object.state = UploadState.DELETED
+            storage_object.deleted_at = None
         await enqueue_events(
             self.session,
             recipient_user_ids=set(scope.recipients),
@@ -425,7 +578,7 @@ class MessageService:
         message = await self.session.get(Message, message_id)
         if message is None or message.deleted_at is not None:
             raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self._scope_for_message(context.user.id, message, interactive=True)
+        scope = await self.scope_for_message(context.user.id, message, interactive=True)
         now = datetime.now(UTC)
         inserted = await self.session.scalar(
             insert(MessageReaction)
@@ -495,7 +648,7 @@ class MessageService:
         message = await self.session.get(Message, message_id)
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self._scope_for_message(context.user.id, message, interactive=True)
+        scope = await self.scope_for_message(context.user.id, message, interactive=True)
         await self.session.delete(reaction)
         now = datetime.now(UTC)
         await enqueue_events(

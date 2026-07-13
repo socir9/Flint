@@ -46,7 +46,7 @@ def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", "unknown"))
 
 
-def _response(
+def error_response(
     request: Request,
     status_code: int,
     code: str,
@@ -70,7 +70,7 @@ def _response(
 
 
 async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
-    return _response(
+    return error_response(
         request,
         exc.status_code,
         exc.code,
@@ -89,19 +89,21 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         }
         for error in exc.errors()
     ]
-    return _response(request, 422, "validation_failed", "Request validation failed", safe_errors)
+    return error_response(
+        request, 422, "validation_failed", "Request validation failed", safe_errors
+    )
 
 
 async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     code = "not_found" if exc.status_code == 404 else "http_error"
     message = "Resource not found" if exc.status_code == 404 else str(exc.detail)
     headers = dict(exc.headers) if exc.headers else None
-    return _response(request, exc.status_code, code, message, headers=headers)
+    return error_response(request, exc.status_code, code, message, headers=headers)
 
 
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("unhandled_request_error request_id=%s", _request_id(request), exc_info=exc)
-    return _response(request, 500, "internal_error", "An unexpected error occurred")
+    return error_response(request, 500, "internal_error", "An unexpected error occurred")
 
 
 def install_error_handlers(app: FastAPI) -> None:

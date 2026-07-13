@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
 from orbitchat.config import Settings
 from orbitchat.db.session import Database
 from orbitchat.realtime.publisher import OutboxPublisher
+from orbitchat.uploads.scanner import MalwareScanner, create_scanner
 
 
 @dataclass(slots=True)
@@ -14,6 +16,8 @@ class ApplicationResources:
     database: Database
     redis: RedisAdapter
     storage: StorageAdapter
+    scanner: MalwareScanner
+    livekit: LiveKitAdapter
     outbox_publisher: OutboxPublisher
 
     @classmethod
@@ -24,6 +28,8 @@ class ApplicationResources:
             database=database,
             redis=redis,
             storage=StorageAdapter(settings),
+            scanner=create_scanner(settings),
+            livekit=LiveKitAdapter(settings),
             outbox_publisher=OutboxPublisher(
                 database, redis, poll_seconds=settings.realtime_outbox_poll_seconds
             ),

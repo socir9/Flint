@@ -4,10 +4,12 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from redis.exceptions import RedisError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
 from orbitchat.communities.common import (
@@ -20,6 +22,7 @@ from orbitchat.communities.schemas import (
     InviteJoinResponse,
     InviteResponse,
 )
+from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.db.models import (
     Channel,
@@ -39,6 +42,32 @@ from orbitchat.realtime.outbox import enqueue_events
 class InviteService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    @staticmethod
+    async def _rate_limit(
+        redis: RedisAdapter,
+        settings: Settings,
+        *,
+        action: str,
+        user_id: UUID,
+    ) -> None:
+        try:
+            allowed, retry_after = await redis.rate_limit(
+                f"rate:invite:{action}:{user_id}",
+                settings.invite_rate_limit_attempts,
+                settings.invite_rate_limit_window_seconds,
+            )
+        except (RedisError, OSError, ConnectionError) as exc:
+            raise ApiError(
+                503, "invite_rate_limiter_unavailable", "Invitation service unavailable"
+            ) from exc
+        if not allowed:
+            raise ApiError(
+                429,
+                "invite_rate_limited",
+                "Too many invitation requests",
+                headers={"Retry-After": str(max(retry_after, 1))},
+            )
 
     @staticmethod
     def _usable(invite: Invite, now: datetime) -> bool:
@@ -70,7 +99,11 @@ class InviteService:
         server_id: UUID,
         payload: InviteCreate,
         request_id: str,
+        *,
+        redis: RedisAdapter,
+        settings: Settings,
     ) -> InviteResponse:
+        await self._rate_limit(redis, settings, action="create", user_id=context.user.id)
         await require_permission(
             self.session,
             server_id=server_id,
@@ -151,7 +184,15 @@ class InviteService:
             is not None
         )
 
-    async def preview(self, user_id: UUID, code: str) -> InviteResponse:
+    async def preview(
+        self,
+        user_id: UUID,
+        code: str,
+        *,
+        redis: RedisAdapter,
+        settings: Settings,
+    ) -> InviteResponse:
+        await self._rate_limit(redis, settings, action="preview", user_id=user_id)
         invite = await self.session.scalar(select(Invite).where(Invite.code == code))
         now = datetime.now(UTC)
         if invite is None or not self._usable(invite, now):
@@ -161,7 +202,16 @@ class InviteService:
             raise ApiError(404, "invite_not_found", "Invite not found")
         return await self._response(invite)
 
-    async def join(self, context: AuthContext, code: str, request_id: str) -> InviteJoinResponse:
+    async def join(
+        self,
+        context: AuthContext,
+        code: str,
+        request_id: str,
+        *,
+        redis: RedisAdapter,
+        settings: Settings,
+    ) -> InviteJoinResponse:
+        await self._rate_limit(redis, settings, action="join", user_id=context.user.id)
         invite = await self.session.scalar(
             select(Invite).where(Invite.code == code).with_for_update()
         )

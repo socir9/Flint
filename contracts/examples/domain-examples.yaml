@@ -27,17 +27,46 @@ message:
   id: 019f5b20-0000-7000-8000-000000000050
   channel_id: 019f5b20-0000-7000-8000-000000000040
   content: Hello from orbit
-attachment:
+  attachment_ids:
+    - 019f5b20-0000-7000-8000-000000000060
+upload_prepare:
   id: 019f5b20-0000-7000-8000-000000000060
-  filename: example.txt
-  content_type: text/plain
+  state: pending
+  purpose: attachment
+  filename: orbit.png
+  claimed_content_type: image/png
+  expected_size: 68
+  checksum_sha256: null
+  upload_method: POST
+  upload_url: http://localhost:9000/orbitchat
+  upload_fields:
+    key: uploads/019f5b20-0000-7000-8000-000000000001/2026/07/13/example
+attachment:
+  id: 019f5b20-0000-7000-8000-000000000061
+  upload_id: 019f5b20-0000-7000-8000-000000000060
+  position: 0
+  filename: orbit.png
+  content_type: image/png
+  size: 68
+  checksum_sha256: 7f9a4c2a77be45a11aeb9d17751f6f7410eb3c4228c85663702845a98047f570
+  image_width: 1
+  image_height: 1
 voice_message:
-  id: 019f5b20-0000-7000-8000-000000000070
-  attachment_id: 019f5b20-0000-7000-8000-000000000060
+  upload_id: 019f5b20-0000-7000-8000-000000000070
+  purpose: voice_message
+  filename: recording.ogg
+  content_type: audio/ogg
   duration_ms: 1200
+  codec: opus
+  waveform: [0, 32, 128, 255]
 media_token:
-  token: redacted
-  room: srv_019f5b20000070008000000000000030_voice_019f5b20000070008000000000000040
+  server_url: ws://localhost:7880
+  participant_token: redacted
+  room_name: oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000040
+  participant_identity: oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002
+  resource_type: voice_channel
+  resource_id: 019f5b20-0000-7000-8000-000000000040
+  publish_sources: [microphone]
   expires_at: '2026-07-13T10:05:00Z'
 realtime_event:
   version: 1
@@ -48,6 +77,21 @@ realtime_event:
   data:
     request_id: 019f5b20-0000-7000-8000-000000000010
     sender_id: 019f5b20-0000-7000-8000-000000000001
+media_realtime_event:
+  version: 1
+  event_id: 019f5b20-0000-7000-8000-000000000081
+  type: voice_channel.membership_changed
+  sequence: 43
+  occurred_at: '2026-07-13T10:00:01Z'
+  data:
+    room_name: oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000040
+    resource_type: voice_channel
+    resource_id: 019f5b20-0000-7000-8000-000000000040
+    server_id: 019f5b20-0000-7000-8000-000000000030
+    channel_id: 019f5b20-0000-7000-8000-000000000040
+    user_id: 019f5b20-0000-7000-8000-000000000001
+    participant_identity: oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002
+    state: joined
 realtime_command:
   op: ack
   sequence: 42

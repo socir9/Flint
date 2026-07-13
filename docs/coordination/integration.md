@@ -131,3 +131,108 @@ git -C I:\OrbitChat-client merge integration
 git -C I:\OrbitChat-backend merge integration
 git -C I:\OrbitChat-client merge integration
 ```
+
+## 2026-07-13 — Backend M4–M6 checkpoint accepted; client M1–M5 synchronization blocked
+
+Backend M4–M6 and its coverage follow-ups were merged into `integration` by merge commit
+`c917eefb0314a18f12cf94fda22961355f7fdfba`. The integrated backend range is
+`429c1858d709802464034d38b9468bea3a56d4f4` through
+`851630c3bac005d5ca4184f7917d59ea50ee7003`; it includes uploads/voice messages, scoped LiveKit
+authorization, security/retention/CI hardening, client-contract reconciliation, and the final
+coverage suite. No merge conflict occurred. Compose synchronization is commit
+`244d2d44239c8d170cce4ef16b7b6147b2ce4808`.
+
+Client commits `a7bdf03974486aaa8c421efdf6c0cc425130f125` through
+`b9813dca697ec4b3893ec4661e945396dff936d6` were reviewed and validated but were **not merged**.
+Their deterministic mock milestone is green, but the real contract boundary is not. This is not a
+jointly stable synchronization point and must not be presented as one.
+
+### Contracts, migrations, and conflict review
+
+- OpenAPI is now `0.7.0`. It adds the complete upload lifecycle, ordered message attachments and
+  verified voice metadata, scoped media-token issuance, the LiveKit webhook, `413` request limits,
+  and invitation `429`/`503` behavior. The version-1 realtime envelope and its 30 event names are
+  unchanged from M3.
+- Migrations `20260713_0002_upload_inspection_metadata.py` and
+  `20260713_0003_livekit_media_authorization.py` were added after the existing initial migration.
+  Empty upgrade, schema check, downgrade to base, re-upgrade, and a second schema check all exited
+  0.
+- Semantic merge conflicts: none. Review preserved server authorization, upload quarantine and
+  scanning controls, minimum LiveKit grants, WebSocket sequence handling, Electron isolation, and
+  deterministic fake-media boundaries.
+- Remaining blocking drift: `client/src/renderer/services/realtime/RealtimeClient.ts` sends an
+  in-band `{type:"auth",token,cursor}` frame, `{type:"ping"}`, `{type:"resume"}`, generic typing
+  frames, and `{type:"ack"}`. The accepted backend requires an HTTP `Authorization: Bearer` header,
+  `?after=N`, and schema-validated `{op:"ack"|"heartbeat"|"presence.update"|"typing.start"|
+  "typing.stop"}` commands. The browser WebSocket constructor used by that client cannot attach
+  the required bearer header. The client implementation is currently test-only and not wired into
+  default services, but it cannot be promoted to a real adapter until the transport/authentication
+  choice is reconciled and contract-tested.
+- The client `generated/contract.ts` remains a hand-written permissive subset rather than generated
+  OpenAPI 0.7/realtime types. Authentication identity/email fields, outgoing-request cancellation,
+  upload target/checksum mapping, media request/response mapping, event payload shapes, close-code
+  handling, and resync behavior therefore still need an explicit real-adapter compatibility gate.
+  Backend CR-005 and CR-006 capability now exists; the stale client-side “open” wording is not a
+  backend implementation gap.
+
+### Docker synchronization and executed validation
+
+- Isolated project: `orbitchat-sync-m6-20260713`, using an internal network and disposable
+  PostgreSQL/MinIO volumes. PostgreSQL 17.10, Redis 8.8.0, MinIO, and LiveKit 1.13.3 became
+  healthy; MinIO initialization and the migration job exited 0, and API readiness returned 200.
+  No host display/audio/media/device or Docker-socket mount was used.
+- Shared Compose now pins the tested LiveKit digest, uses a matching long development/test secret,
+  waits for real health/completion conditions, provides explicit migration and API configuration,
+  and gives the isolated test fixture its required `minio` service alias. Development and test
+  Compose both passed `docker compose config --quiet`.
+- Initial full-suite command: `ruff format --check --no-cache . && ruff check --no-cache . &&
+  pyright && pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch
+  --cov-report=term-missing:skip-covered --cov-report=json:/artifacts/full-suite-coverage.json
+  --cov-fail-under=90`. It exited 1 with **178 passed / 10 failed** and 95.76% combined coverage
+  because the separately running API consumed outbox rows and the test fixture's hard-coded
+  `minio:9000` alias was absent. Those were integration-orchestration defects, not ignored product
+  failures. Artifacts were retained under `artifacts/backend-sync/first-run-failed-*`.
+- After recreating the project from empty volumes, verifying the MinIO alias, health-smoking and
+  then stopping the isolated API, the exact complete gate passed: format clean; Ruff 0; Pyright 0
+  errors/0 warnings/0 information; pytest **188 passed / 0 failed / 0 skipped** in 86.31 seconds;
+  **100.00% statements and branches** (4,730 statements, 884 branches).
+- Contract selection `pytest -q -W error -p no:cacheprovider tests/contract` passed **5/5**.
+  Milestone acceptance selection passed **6/6**, covering friend request/accept and DM creation,
+  server/channel/invite/join, message realtime replay/ack/reconnect behavior, authenticated upload
+  and cleanup, synthetic voice-message validation, and authorized voice-channel token issuance.
+  Test data was created deterministically through the API fixtures; no reusable development
+  database or static production-like seed was used.
+- Locked backend `pip-audit --strict --disable-pip` and client `npm audit --audit-level=high` each
+  passed with 0 known vulnerabilities. One preliminary backend audit invocation exited 1 because
+  the internal test network intentionally has no external DNS; it produced no vulnerability
+  result and was rerun successfully in a separate short-lived audit container.
+- The client candidate image `orbitchat-client-e2e:sync-m5` passed Prettier, ESLint, TypeScript,
+  Vitest **82/82**, renderer Playwright **5/5**, and hidden Electron/Xvfb **1/1** with all Linux
+  capabilities dropped and `no-new-privileges`. Coverage was 96.26% statements, 88.99% branches,
+  96.67% functions, and 98.37% lines. Only deterministic media/color bars were used; both saved
+  color-bar frames were inspected.
+- Final logs were inspected. Teardown removed all project containers, its network, and both
+  temporary volumes; zero matching resources remain.
+
+### Artifacts, CI, and next synchronization
+
+- Backend JUnit/coverage: `artifacts/backend-sync/full-suite-junit.xml`,
+  `full-suite-coverage.json`, `contract-junit.xml`, and `acceptance-junit.xml`; the failed first run
+  is preserved beside them.
+- Client Electron report and deterministic media frames:
+  `artifacts/client-sync/electron-e2e/`.
+- The repository still has no Git remote, remote branches, owner/repository identity, or installed
+  `gh` CLI. The GitHub connector therefore had no repository to query. Backend/client draft PRs and
+  remote required checks could not be inspected or updated, and nothing was pushed.
+- Before either agent synchronizes, it must keep its worktree clean or commit/stash its own work.
+  Backend can consume the accepted Compose/documentation checkpoint. Client should consume it and
+  reconcile the real contract boundary before requesting another merge:
+
+```powershell
+git -C I:\OrbitChat-backend merge integration
+git -C I:\OrbitChat-client merge integration
+```
+
+Do not merge the current client M1–M5 range into `integration` until a real adapter generated from
+OpenAPI 0.7/realtime v1 passes cross-project contract tests, including the WebSocket authentication
+and command protocol above. Nothing was merged or pushed to `main`.

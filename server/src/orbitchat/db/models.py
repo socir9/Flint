@@ -96,6 +96,17 @@ class UploadPurpose(StrEnum):
     SERVER_ICON = "server_icon"
 
 
+class MediaResourceType(StrEnum):
+    VOICE_CHANNEL = "voice_channel"
+    DIRECT_CALL = "direct_call"
+
+
+class MediaParticipantState(StrEnum):
+    JOINED = "joined"
+    LEFT = "left"
+    ABORTED = "aborted"
+
+
 class Permission(IntFlag):
     VIEW_CHANNEL = 1 << 0
     SEND_MESSAGES = 1 << 1
@@ -536,6 +547,16 @@ class StorageObject(UUIDPrimaryKeyMixin, Base):
     owner_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    server_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "community_servers.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_storage_objects_server_id_community_servers",
+        ),
+    )
+    scope_key: Mapped[str | None] = mapped_column(String(38))
     bucket: Mapped[str] = mapped_column(String(63), nullable=False)
     object_key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
     display_filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -556,12 +577,32 @@ class StorageObject(UUIDPrimaryKeyMixin, Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scan_result: Mapped[str | None] = mapped_column(String(64))
+    image_width: Mapped[int | None] = mapped_column(Integer)
+    image_height: Mapped[int | None] = mapped_column(Integer)
+    audio_duration_ms: Mapped[int | None] = mapped_column(Integer)
+    audio_codec: Mapped[str | None] = mapped_column(String(32))
+    waveform: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
 
     __table_args__ = (
         CheckConstraint("expected_size > 0", name="positive_expected_size"),
         CheckConstraint("actual_size IS NULL OR actual_size > 0", name="positive_actual_size"),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "(image_width IS NULL AND image_height IS NULL) OR "
+            "(image_width > 0 AND image_height > 0)",
+            name="complete_image_dimensions",
+        ),
+        CheckConstraint(
+            "audio_duration_ms IS NULL OR audio_duration_ms > 0",
+            name="positive_audio_duration",
+        ),
+        CheckConstraint(
+            "waveform IS NULL OR CASE WHEN json_typeof(waveform) = 'array' "
+            "THEN json_array_length(waveform) <= 256 ELSE false END",
+            name="storage_waveform_limit",
+        ),
         Index("ix_storage_objects_owner_state", "owner_id", "state", "created_at"),
+        Index("ix_storage_objects_server_state", "server_id", "state", "created_at"),
         Index("ix_storage_objects_expiry", "state", "expires_at"),
     )
 
@@ -579,11 +620,14 @@ class MessageAttachment(UUIDPrimaryKeyMixin, Base):
     content_type: Mapped[str] = mapped_column(String(127), nullable=False)
     size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     checksum_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
     image_width: Mapped[int | None] = mapped_column(Integer)
     image_height: Mapped[int | None] = mapped_column(Integer)
 
     __table_args__ = (
         CheckConstraint("size > 0", name="positive_size"),
+        CheckConstraint("position >= 0", name="nonnegative_position"),
+        UniqueConstraint("message_id", "position", name="uq_message_attachments_message_position"),
         CheckConstraint(
             "(image_width IS NULL AND image_height IS NULL) OR "
             "(image_width > 0 AND image_height > 0)",
@@ -604,12 +648,14 @@ class VoiceMessageMetadata(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     codec: Mapped[str] = mapped_column(String(32), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(127), nullable=False)
-    waveform: Mapped[list[int] | None] = mapped_column(JSON)
+    waveform: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
 
     __table_args__ = (
         CheckConstraint("duration_ms > 0", name="positive_duration"),
         CheckConstraint(
-            "waveform IS NULL OR json_array_length(waveform) <= 256", name="waveform_limit"
+            "waveform IS NULL OR CASE WHEN json_typeof(waveform) = 'array' "
+            "THEN json_array_length(waveform) <= 256 ELSE false END",
+            name="waveform_limit",
         ),
     )
 
@@ -637,6 +683,84 @@ class ReadState(UUIDPrimaryKeyMixin, Base):
             "(direct_conversation_id IS NULL) <> (channel_id IS NULL)", name="exactly_one_target"
         ),
         UniqueConstraint("user_id", "scope_key", name="uq_read_states_user_scope"),
+    )
+
+
+class MediaRoomGrant(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "media_room_grants"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("device_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    resource_type: Mapped[MediaResourceType] = mapped_column(
+        enum_type(MediaResourceType, "media_resource_type"), nullable=False
+    )
+    resource_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    room_name: Mapped[str] = mapped_column(String(96), nullable=False)
+    participant_identity: Mapped[str] = mapped_column(String(80), nullable=False)
+    publish_sources: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("expires_at > issued_at", name="expiry_after_issue"),
+        Index(
+            "ix_media_room_grants_identity_room_expiry",
+            "participant_identity",
+            "room_name",
+            "expires_at",
+        ),
+        Index("ix_media_room_grants_resource", "resource_type", "resource_id", "issued_at"),
+    )
+
+
+class MediaWebhookEvent(Base):
+    __tablename__ = "media_webhook_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    room_name: Mapped[str | None] = mapped_column(String(96))
+    participant_identity: Mapped[str | None] = mapped_column(String(80))
+    event_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_media_webhook_events_received", "received_at"),)
+
+
+class MediaParticipant(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "media_participants"
+
+    room_name: Mapped[str] = mapped_column(String(96), nullable=False)
+    participant_identity: Mapped[str] = mapped_column(String(80), nullable=False)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("device_sessions.id", ondelete="SET NULL")
+    )
+    resource_type: Mapped[MediaResourceType] = mapped_column(
+        enum_type(MediaResourceType, "media_resource_type"), nullable=False
+    )
+    resource_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    state: Mapped[MediaParticipantState] = mapped_column(
+        enum_type(MediaParticipantState, "media_participant_state"), nullable=False
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_event_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("media_webhook_events.id", ondelete="RESTRICT"), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "room_name", "participant_identity", name="uq_media_participants_room_identity"
+        ),
+        Index("ix_media_participants_resource_state", "resource_type", "resource_id", "state"),
+        Index("ix_media_participants_user_state", "user_id", "state"),
     )
 
 

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from orbitchat.config import Settings
-from orbitchat.db.models import Message, OutboxEvent
+from orbitchat.core.pagination import encode_cursor
+from orbitchat.db.models import Message, OutboxEvent, Permission, ReadState
 from orbitchat.db.session import Database
 from tests.helpers import authorization, register
 
@@ -297,6 +299,167 @@ def test_reply_scope_input_and_horizontal_authorization(api_client: TestClient) 
     assert api_client.get(f"/api/v1/channels/{first_channel_id}/messages").status_code == 401
 
 
+async def test_message_target_failures_permissions_cursor_and_read_state_transitions(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, _ = _account(api_client, "owner")
+    bob_token, _ = _account(api_client, "bob")
+    owner_headers = authorization(owner_token)
+    bob_headers = authorization(bob_token)
+    server_id, channel_id, bob_member_id = _community_with_member(
+        api_client, owner_token, bob_token
+    )
+    missing_id = str(uuid4())
+
+    missing_requests = [
+        api_client.get(f"/api/v1/channels/{missing_id}/messages", headers=owner_headers),
+        api_client.post(
+            f"/api/v1/channels/{missing_id}/messages",
+            headers={**owner_headers, "Idempotency-Key": "missing-channel"},
+            json={"content": "No target"},
+        ),
+        api_client.get(
+            f"/api/v1/direct-conversations/{missing_id}/messages", headers=owner_headers
+        ),
+        api_client.post(
+            f"/api/v1/direct-conversations/{missing_id}/messages",
+            headers={**owner_headers, "Idempotency-Key": "missing-direct"},
+            json={"content": "No target"},
+        ),
+    ]
+    assert [
+        (response.status_code, response.json()["error"]["code"]) for response in missing_requests
+    ] == [
+        (404, "channel_not_found"),
+        (404, "channel_not_found"),
+        (404, "conversation_not_found"),
+        (404, "conversation_not_found"),
+    ]
+
+    first = _message(api_client, channel_id, owner_token, "First", "first-state")
+    second = _message(api_client, channel_id, owner_token, "Second", "second-state")
+    assert first.status_code == second.status_code == 201
+
+    missing_message_requests = [
+        api_client.get(f"/api/v1/messages/{missing_id}", headers=owner_headers),
+        api_client.patch(
+            f"/api/v1/messages/{missing_id}",
+            headers=owner_headers,
+            json={"content": "Still absent"},
+        ),
+        api_client.delete(f"/api/v1/messages/{missing_id}", headers=owner_headers),
+        api_client.post(
+            f"/api/v1/messages/{missing_id}/reactions",
+            headers=owner_headers,
+            json={"emoji": "x"},
+        ),
+    ]
+    assert [
+        (response.status_code, response.json()["error"]["code"])
+        for response in missing_message_requests
+    ] == [(404, "message_not_found")] * 4
+
+    denied_delete = api_client.delete(f"/api/v1/messages/{first.json()['id']}", headers=bob_headers)
+    assert denied_delete.status_code == 403
+    assert denied_delete.json()["error"]["code"] == "message_delete_denied"
+    preserved = api_client.get(
+        f"/api/v1/messages/{first.json()['id']}", headers=owner_headers
+    ).json()
+    assert preserved["content"] == "First"
+    assert preserved["deleted_at"] is None
+
+    first_state = api_client.put(
+        f"/api/v1/channels/{channel_id}/read-state",
+        headers=bob_headers,
+        json={"last_read_message_id": first.json()["id"]},
+    )
+    forward_state = api_client.put(
+        f"/api/v1/channels/{channel_id}/read-state",
+        headers=bob_headers,
+        json={"last_read_message_id": second.json()["id"]},
+    )
+    assert first_state.status_code == forward_state.status_code == 200
+    assert forward_state.json()["last_read_message_id"] == second.json()["id"]
+
+    other_channel = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=owner_headers,
+        json={"type": "text", "name": "other-state"},
+    ).json()
+    other_message = _message(
+        api_client, other_channel["id"], owner_token, "Other", "other-state"
+    ).json()
+    wrong_scope = api_client.put(
+        f"/api/v1/channels/{channel_id}/read-state",
+        headers=bob_headers,
+        json={"last_read_message_id": other_message["id"]},
+    )
+    assert wrong_scope.status_code == 422
+    assert wrong_scope.json()["error"]["code"] == "invalid_read_state"
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            state = await session.scalar(
+                select(ReadState).where(ReadState.id == first_state.json()["id"])
+            )
+            assert state is not None
+            state.last_read_message_id = None
+            await session.commit()
+        restored_state = api_client.put(
+            f"/api/v1/channels/{channel_id}/read-state",
+            headers=bob_headers,
+            json={"last_read_message_id": second.json()["id"]},
+        )
+        assert restored_state.status_code == 200
+        assert restored_state.json()["last_read_message_id"] == second.json()["id"]
+    finally:
+        await database.close()
+
+    read_only = api_client.put(
+        f"/api/v1/channels/{channel_id}/permission-overrides/member/{bob_member_id}",
+        headers=owner_headers,
+        json={"deny_permissions": int(Permission.SEND_MESSAGES)},
+    )
+    assert read_only.status_code == 200
+    assert (
+        api_client.get(f"/api/v1/channels/{channel_id}/messages", headers=bob_headers).status_code
+        == 200
+    )
+    denied_send = _message(api_client, channel_id, bob_token, "Denied", "denied-send")
+    assert denied_send.status_code == 403
+    assert denied_send.json()["error"]["code"] == "permission_denied"
+
+    hidden = api_client.put(
+        f"/api/v1/channels/{channel_id}/permission-overrides/member/{bob_member_id}",
+        headers=owner_headers,
+        json={"deny_permissions": int(Permission.VIEW_CHANNEL)},
+    )
+    assert hidden.status_code == 200
+    hidden_history = api_client.get(f"/api/v1/channels/{channel_id}/messages", headers=bob_headers)
+    assert hidden_history.status_code == 404
+    assert hidden_history.json()["error"]["code"] == "channel_not_found"
+
+    naive_cursor = encode_cursor(
+        {"created_at": "2026-01-01T00:00:00", "id": str(uuid4())}, integration_settings
+    )
+    invalid_cursor = api_client.get(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers=owner_headers,
+        params={"cursor": naive_cursor},
+    )
+    assert invalid_cursor.status_code == 400
+    assert invalid_cursor.json()["error"]["code"] == "invalid_cursor"
+
+    author_delete = api_client.delete(
+        f"/api/v1/messages/{first.json()['id']}", headers=owner_headers
+    )
+    assert author_delete.status_code == 204
+    deleted = api_client.get(f"/api/v1/messages/{first.json()['id']}", headers=owner_headers).json()
+    assert deleted["content"] is None
+    assert deleted["deleted_at"] is not None
+
+
 def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -> None:
     alice_token, alice_id = _account(api_client, "alice")
     bob_token, bob_id = _account(api_client, "bob")
@@ -326,6 +489,15 @@ def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -
         json={"content": "Private hello", "client_nonce": "alice-1"},
     )
     assert first.status_code == 201, first.text
+    denied_delete = api_client.delete(f"/api/v1/messages/{first.json()['id']}", headers=bob_headers)
+    assert denied_delete.status_code == 403
+    assert denied_delete.json()["error"]["code"] == "message_delete_denied"
+    assert (
+        api_client.get(f"/api/v1/messages/{first.json()['id']}", headers=alice_headers).json()[
+            "content"
+        ]
+        == "Private hello"
+    )
     assert (
         api_client.get(
             f"/api/v1/direct-conversations/{conversation_id}/messages",

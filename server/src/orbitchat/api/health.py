@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from orbitchat.config import Settings
 from orbitchat.resources import ApplicationResources
 
-EXPECTED_MIGRATION_REVISION = "20260713_0001"
+EXPECTED_MIGRATION_REVISION = "20260713_0003"
 
 
 class ComponentHealth(BaseModel):
@@ -60,6 +60,16 @@ async def _check_storage(resources: ApplicationResources) -> ComponentHealth:
     return ComponentHealth(status="ready")
 
 
+async def _check_scanner(resources: ApplicationResources) -> ComponentHealth:
+    await resources.scanner.ping()
+    return ComponentHealth(status="ready")
+
+
+async def _check_livekit(resources: ApplicationResources) -> ComponentHealth:
+    await resources.livekit.ping()
+    return ComponentHealth(status="ready")
+
+
 async def _bounded_check(
     name: str, check: Awaitable[ComponentHealth], timeout_seconds: float
 ) -> tuple[str, ComponentHealth]:
@@ -84,6 +94,8 @@ async def ready(request: Request, response: Response) -> HealthResponse:
         _bounded_check("database", _check_database(resources), timeout_seconds),
         _bounded_check("redis", _check_redis(resources), timeout_seconds),
         _bounded_check("storage", _check_storage(resources), timeout_seconds),
+        _bounded_check("scanner", _check_scanner(resources), timeout_seconds),
+        _bounded_check("livekit", _check_livekit(resources), timeout_seconds),
     )
     components = dict(checks)
     overall: Literal["ready", "degraded"] = (

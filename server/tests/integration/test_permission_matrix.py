@@ -22,7 +22,11 @@ from orbitchat.db.models import (
     ServerRole,
 )
 from orbitchat.db.session import Database
-from orbitchat.permissions.service import evaluate_permissions, require_permission
+from orbitchat.permissions.service import (
+    evaluate_permissions,
+    require_permission,
+    users_with_permission,
+)
 from tests.helpers import authorization, register
 
 pytestmark = pytest.mark.integration
@@ -172,6 +176,12 @@ async def test_complete_permission_override_matrix_and_fail_closed_invariants(
                     permission=Permission.MANAGE_SERVER,
                 )
             assert denied.value.code == "permission_denied"
+            managers = await users_with_permission(
+                session,
+                server_id=server_row.id,
+                permission=Permission.MANAGE_SERVER,
+            )
+            assert managers == {owner_id}
 
             admin = ServerRole(
                 server_id=server_row.id,
