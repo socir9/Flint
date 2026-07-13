@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
 from orbitchat.auth.security import TokenError, decode_access_token
@@ -48,6 +49,10 @@ def get_scanner(request: Request) -> MalwareScanner:
     return get_resources(request).scanner
 
 
+def get_livekit(request: Request) -> LiveKitAdapter:
+    return get_resources(request).livekit
+
+
 def get_request_id(request: Request) -> str:
     return str(request.state.request_id)
 
@@ -57,6 +62,7 @@ SettingsDependency = Annotated[Settings, Depends(get_settings)]
 RedisDependency = Annotated[RedisAdapter, Depends(get_redis)]
 StorageDependency = Annotated[StorageAdapter, Depends(get_storage)]
 ScannerDependency = Annotated[MalwareScanner, Depends(get_scanner)]
+LiveKitDependency = Annotated[LiveKitAdapter, Depends(get_livekit)]
 RequestIdDependency = Annotated[str, Depends(get_request_id)]
 
 

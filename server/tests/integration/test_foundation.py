@@ -21,7 +21,7 @@ pytestmark = pytest.mark.integration
 async def test_migration_is_at_expected_revision(integration_settings: Settings) -> None:
     database = Database(integration_settings)
     try:
-        assert await database.migration_revision() == "20260713_0002"
+        assert await database.migration_revision() == "20260713_0003"
     finally:
         await database.close()
 
@@ -34,6 +34,7 @@ def test_readiness_checks_real_dependencies(integration_settings: Settings) -> N
         "status": "ready",
         "components": {
             "database": {"status": "ready", "detail": None},
+            "livekit": {"status": "ready", "detail": None},
             "redis": {"status": "ready", "detail": None},
             "scanner": {"status": "ready", "detail": None},
             "storage": {"status": "ready", "detail": None},

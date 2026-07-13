@@ -36,6 +36,21 @@ def test_production_requires_https_livekit() -> None:
         )
 
 
+def test_production_requires_tls_public_livekit() -> None:
+    with pytest.raises(ValidationError, match="public LiveKit URL must use TLS"):
+        Settings(
+            environment="production",
+            jwt_secret="secure-jwt-value-with-at-least-32-characters",
+            privacy_hmac_secret="secure-privacy-value-with-at-least-32-characters",
+            minio_secret_key="secure-minio-value-with-at-least-32-characters",
+            minio_secure=True,
+            minio_public_secure=True,
+            malware_scanner_mode="clamav",
+            livekit_url="https://livekit.internal",
+            livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
+        )
+
+
 def test_production_requires_secure_public_storage_and_scanner() -> None:
     credentials = {
         "environment": "production",

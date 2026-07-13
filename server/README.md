@@ -145,6 +145,48 @@ The locked MinIO SDK is 7.2.20. Its POST-policy signer still calls Python's depr
 `datetime.utcnow`; the adapter suppresses only that exact upstream warning around signing so the
 suite can retain `-W error` everywhere else.
 
+## LiveKit media authorization
+
+`POST /api/v1/media/token` accepts an application resource, never a client-selected room name.
+For a `voice_channel` resource, the ID is a voice channel and the API rechecks active membership,
+view/connect permission, speak permission for microphone/camera, stream permission for screen
+tracks, and channel video/screen settings. For a `direct_call`, the ID is an existing direct
+conversation and every participant/block rule is rechecked. An empty `publish_sources` list creates
+a subscribe-only token; otherwise the resulting LiveKit `canPublishSources` grant contains exactly
+the requested/authorized subset of `microphone`, `camera`, `screen_share`, and
+`screen_share_audio`. LiveKit data publishing, room creation/list/admin, metadata mutation, and
+recording grants remain disabled.
+
+Rooms and identities are deterministic but only backend-generated:
+
+- voice channel: `oc_v1_vc_<server UUID hex>_<channel UUID hex>`;
+- direct call: `oc_v1_dm_<conversation UUID hex>`;
+- participant: `oc_u_<user UUID hex>_s_<device-session UUID hex>`.
+
+The per-session identity permits one account's devices to coexist without granting an arbitrary
+identity. Issued grants are recorded without storing the JWT, expire in at most 15 minutes (five
+minutes by default), and are rate-limited. The response follows LiveKit's endpoint naming with
+`server_url` and `participant_token`, plus the resolved room/resource details. Clients must never
+log or persist the participant token beyond connection/reconnect needs.
+
+`POST /api/v1/media/webhooks/livekit` accepts only `application/webhook+json` and the bounded raw
+body. The official Python server SDK verifies the Authorization JWT and its SHA-256 body claim
+before parsing. Event IDs are persisted transactionally for retry deduplication. Known OrbitChat
+rooms and issued participant identities update media membership and emit
+`voice_channel.membership_changed` or `call.state_changed` through the durable outbox; foreign
+rooms/identities are acknowledged without leaking application state. Current permission/block
+state is checked again on participant joins. Webhook delivery is push/retry based and not a durable
+source of truth by itself, so clients still reconcile call state after reconnect.
+
+Use `ORBITCHAT_LIVEKIT_URL` for the API's internal server-administration endpoint and
+`ORBITCHAT_LIVEKIT_PUBLIC_URL` for the desktop client's WebSocket endpoint. They are deliberately
+separate because container DNS is not client-routable. Production requires HTTPS internally and a
+TLS `wss://` or `https://` public endpoint, matching API key/secret configuration on LiveKit and the
+backend, and an HTTPS webhook URL. LiveKit must be deployed with routable UDP ports/public IP and
+TURN/TLS for networks where direct UDP fails. Token creation proves authorization only; camera,
+microphone, screen, and system-audio success still require headless/synthetic media tests plus
+platform capability checks. System-audio capture is a desktop/platform concern.
+
 ## Persistence decisions
 
 - UUIDv7 identifiers are RFC 9562 values stored as native PostgreSQL UUIDs. The local generator is
@@ -159,6 +201,8 @@ suite can retain `-W error` everywhere else.
   these rows; Redis is only fanout acceleration.
 - Upload records separate claimed and detected metadata and move through pending, quarantined,
   ready/rejected, and deletion/expiry states.
+- Media grant rows record authorized resource/source scope and expiry without storing tokens;
+  signed webhook IDs make participant/call state updates retry-idempotent.
 
 ## Deployment boundaries
 

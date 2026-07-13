@@ -44,6 +44,12 @@ def _string_example(name: str, schema: dict[str, Any]) -> str:
         "upload_method": "POST",
         "upload_url": "http://localhost:9000/orbitchat",
         "download_path": f"/api/v1/uploads/{UUID_EXAMPLE}/content",
+        "server_url": "ws://localhost:7880",
+        "participant_token": "eyJhbGciOiJIUzI1NiJ9.livekit-redacted.signature",
+        "room_name": ("oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000001"),
+        "participant_identity": (
+            "oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002"
+        ),
         "codec": "opus",
         "mime_type": "audio/ogg",
         "idempotency_key": "019f5b20-message-send-1",
@@ -123,7 +129,7 @@ def build_contract() -> dict[str, Any]:
     generated = cast(dict[str, Any], create_app(Settings(environment="test")).openapi())
     generated["info"] = {
         **cast(dict[str, Any], generated["info"]),
-        "version": "0.5.0",
+        "version": "0.6.0",
         "description": "Versioned REST contract for the OrbitChat desktop MVP.",
     }
     generated["servers"] = [{"url": "/api/v1", "description": "Same-origin API"}]

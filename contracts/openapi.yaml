@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.5.0
+  version: 0.6.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
 paths:
   /health/live:
@@ -6144,6 +6144,174 @@ paths:
                   code: orbit-crew-2026
                   message: Request could not be completed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /media/token:
+    post:
+      tags:
+      - media
+      summary: Create Media Token
+      operationId: mediaCreateToken
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaTokenRequest'
+            example:
+              resource_type: voice_channel
+              resource_id: 019f5b20-0000-7000-8000-000000000001
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaTokenResponse'
+              example:
+                server_url: ws://localhost:7880
+                participant_token: eyJhbGciOiJIUzI1NiJ9.livekit-redacted.signature
+                room_name: oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000001
+                participant_identity: oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002
+                resource_type: voice_channel
+                resource_id: 019f5b20-0000-7000-8000-000000000001
+                publish_sources:
+                - microphone
+                expires_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Media permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Media resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Media token request invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Media token rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Media authorization unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /media/webhooks/livekit:
+    post:
+      tags:
+      - media
+      summary: Receive Livekit Webhook
+      operationId: mediaReceiveLiveKitWebhook
+      requestBody:
+        content:
+          application/webhook+json:
+            schema:
+              additionalProperties: true
+              type: object
+            example:
+              event: participant_joined
+              id: EV_example
+              createdAt: 1783944000
+              room:
+                name: oc_v1_dm_019f5b20000070008000000000000020
+              participant:
+                identity: oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Malformed webhook payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Webhook authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Webhook payload too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '415':
+          description: Webhook content type unsupported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: orbit-crew-2026
+                  message: Request could not be completed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
 components:
   schemas:
     AuthResponse:
@@ -6744,6 +6912,84 @@ components:
       - password
       - device_name
       title: LoginRequest
+    MediaPublishSource:
+      type: string
+      enum:
+      - microphone
+      - camera
+      - screen_share
+      - screen_share_audio
+      title: MediaPublishSource
+    MediaResourceType:
+      type: string
+      enum:
+      - voice_channel
+      - direct_call
+      title: MediaResourceType
+    MediaTokenRequest:
+      properties:
+        resource_type:
+          $ref: '#/components/schemas/MediaResourceType'
+        resource_id:
+          type: string
+          format: uuid
+          title: Resource Id
+          description: Voice channel ID for voice_channel, or DM ID for direct_call
+        publish_sources:
+          items:
+            $ref: '#/components/schemas/MediaPublishSource'
+          type: array
+          maxItems: 4
+          title: Publish Sources
+          description: Exact LiveKit track sources requested; empty creates a subscribe-only token
+      additionalProperties: false
+      type: object
+      required:
+      - resource_type
+      - resource_id
+      title: MediaTokenRequest
+    MediaTokenResponse:
+      properties:
+        server_url:
+          type: string
+          title: Server Url
+          description: Public LiveKit WebSocket URL
+        participant_token:
+          type: string
+          title: Participant Token
+          description: Short-lived LiveKit join JWT
+        room_name:
+          type: string
+          title: Room Name
+        participant_identity:
+          type: string
+          title: Participant Identity
+        resource_type:
+          $ref: '#/components/schemas/MediaResourceType'
+        resource_id:
+          type: string
+          format: uuid
+          title: Resource Id
+        publish_sources:
+          items:
+            $ref: '#/components/schemas/MediaPublishSource'
+          type: array
+          title: Publish Sources
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - server_url
+      - participant_token
+      - room_name
+      - participant_identity
+      - resource_type
+      - resource_id
+      - publish_sources
+      - expires_at
+      title: MediaTokenResponse
     MembershipState:
       type: string
       enum:

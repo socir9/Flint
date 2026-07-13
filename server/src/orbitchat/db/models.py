@@ -96,6 +96,17 @@ class UploadPurpose(StrEnum):
     SERVER_ICON = "server_icon"
 
 
+class MediaResourceType(StrEnum):
+    VOICE_CHANNEL = "voice_channel"
+    DIRECT_CALL = "direct_call"
+
+
+class MediaParticipantState(StrEnum):
+    JOINED = "joined"
+    LEFT = "left"
+    ABORTED = "aborted"
+
+
 class Permission(IntFlag):
     VIEW_CHANNEL = 1 << 0
     SEND_MESSAGES = 1 << 1
@@ -672,6 +683,84 @@ class ReadState(UUIDPrimaryKeyMixin, Base):
             "(direct_conversation_id IS NULL) <> (channel_id IS NULL)", name="exactly_one_target"
         ),
         UniqueConstraint("user_id", "scope_key", name="uq_read_states_user_scope"),
+    )
+
+
+class MediaRoomGrant(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "media_room_grants"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("device_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    resource_type: Mapped[MediaResourceType] = mapped_column(
+        enum_type(MediaResourceType, "media_resource_type"), nullable=False
+    )
+    resource_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    room_name: Mapped[str] = mapped_column(String(96), nullable=False)
+    participant_identity: Mapped[str] = mapped_column(String(80), nullable=False)
+    publish_sources: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("expires_at > issued_at", name="expiry_after_issue"),
+        Index(
+            "ix_media_room_grants_identity_room_expiry",
+            "participant_identity",
+            "room_name",
+            "expires_at",
+        ),
+        Index("ix_media_room_grants_resource", "resource_type", "resource_id", "issued_at"),
+    )
+
+
+class MediaWebhookEvent(Base):
+    __tablename__ = "media_webhook_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    room_name: Mapped[str | None] = mapped_column(String(96))
+    participant_identity: Mapped[str | None] = mapped_column(String(80))
+    event_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_media_webhook_events_received", "received_at"),)
+
+
+class MediaParticipant(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "media_participants"
+
+    room_name: Mapped[str] = mapped_column(String(96), nullable=False)
+    participant_identity: Mapped[str] = mapped_column(String(80), nullable=False)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("device_sessions.id", ondelete="SET NULL")
+    )
+    resource_type: Mapped[MediaResourceType] = mapped_column(
+        enum_type(MediaResourceType, "media_resource_type"), nullable=False
+    )
+    resource_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    state: Mapped[MediaParticipantState] = mapped_column(
+        enum_type(MediaParticipantState, "media_participant_state"), nullable=False
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_event_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("media_webhook_events.id", ondelete="RESTRICT"), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "room_name", "participant_identity", name="uq_media_participants_room_identity"
+        ),
+        Index("ix_media_participants_resource_state", "resource_type", "resource_id", "state"),
+        Index("ix_media_participants_user_state", "user_id", "state"),
     )
 
 

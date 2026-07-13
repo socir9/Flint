@@ -60,8 +60,13 @@ voice_message:
   codec: opus
   waveform: [0, 32, 128, 255]
 media_token:
-  token: redacted
-  room: srv_019f5b20000070008000000000000030_voice_019f5b20000070008000000000000040
+  server_url: ws://localhost:7880
+  participant_token: redacted
+  room_name: oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000040
+  participant_identity: oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002
+  resource_type: voice_channel
+  resource_id: 019f5b20-0000-7000-8000-000000000040
+  publish_sources: [microphone]
   expires_at: '2026-07-13T10:05:00Z'
 realtime_event:
   version: 1
@@ -72,6 +77,21 @@ realtime_event:
   data:
     request_id: 019f5b20-0000-7000-8000-000000000010
     sender_id: 019f5b20-0000-7000-8000-000000000001
+media_realtime_event:
+  version: 1
+  event_id: 019f5b20-0000-7000-8000-000000000081
+  type: voice_channel.membership_changed
+  sequence: 43
+  occurred_at: '2026-07-13T10:00:01Z'
+  data:
+    room_name: oc_v1_vc_019f5b20000070008000000000000030_019f5b20000070008000000000000040
+    resource_type: voice_channel
+    resource_id: 019f5b20-0000-7000-8000-000000000040
+    server_id: 019f5b20-0000-7000-8000-000000000030
+    channel_id: 019f5b20-0000-7000-8000-000000000040
+    user_id: 019f5b20-0000-7000-8000-000000000001
+    participant_identity: oc_u_019f5b20000070008000000000000001_s_019f5b20000070008000000000000002
+    state: joined
 realtime_command:
   op: ack
   sequence: 42

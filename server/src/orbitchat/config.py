@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
+from pydantic import AnyHttpUrl, AnyUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -57,9 +57,14 @@ class Settings(BaseSettings):
     clamav_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
     livekit_url: AnyHttpUrl = AnyHttpUrl("http://livekit:7880")
+    livekit_public_url: AnyUrl = AnyUrl("ws://localhost:7880")
     livekit_api_key: str = "devkey"
-    livekit_api_secret: SecretStr = SecretStr("development-only-livekit-secret")
+    livekit_api_secret: SecretStr = SecretStr("development-only-livekit-secret-change-me")
     livekit_token_ttl_seconds: int = Field(default=300, ge=30, le=900)
+    livekit_webhook_clock_skew_seconds: int = Field(default=30, ge=0, le=300)
+    livekit_webhook_max_bytes: int = Field(default=256 * 1024, ge=1024, le=1024 * 1024)
+    media_token_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
+    media_token_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     realtime_heartbeat_seconds: int = Field(default=25, ge=5, le=120)
     realtime_idle_timeout_seconds: int = Field(default=75, ge=15, le=300)
@@ -107,6 +112,8 @@ class Settings(BaseSettings):
             raise ValueError("production uploads require the ClamAV scanner")
         if self.livekit_url.scheme != "https":
             raise ValueError("production LiveKit URL must use HTTPS")
+        if self.livekit_public_url.scheme not in {"wss", "https"}:
+            raise ValueError("production public LiveKit URL must use TLS")
         return self
 
 
