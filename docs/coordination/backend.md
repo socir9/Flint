@@ -662,17 +662,25 @@ Milestone implementation commit: `7ca815cec48552237c8098fe336315a0b01d3853`.
   `sha256:f16ff9e30855eb1f9507610063c462519c2c2e8538aa0a1bf9c7af7f63395c44`, user
   `10001:10001`. Final `docker build --pull --file server/Dockerfile.test --tag
   orbitchat-backend-test:m6 server` — passed; image ID
-  `sha256:f659498d97d3667d24ad6bdc0c952904ee768029673ff7ba886c2e817e6a92d7`, user
+  `sha256:9878d0f46b970eb27217795f84c9fce779ceec585b89a9a3806db7a259d59e67`, user
   `10001:10001`.
 - `docker run --rm --network orbitchat-backend-m0_dev -v <contracts>:/contracts:ro ...
   orbitchat-backend-test:m6 pytest -q -W error -p no:cacheprovider --cov=orbitchat --cov-branch
   --cov-report=term --cov-fail-under=90` — passed against real PostgreSQL 17.10, Redis 8.8.0,
-  MinIO, and LiveKit 1.13.3: **137 passed, 0 failed** in 72.02 seconds; **94.06%** branch-aware
-  coverage (4,736 statements, 187 missed, 890 branches, 133 partial).
+  MinIO, and LiveKit 1.13.3: **137 passed, 0 failed** in 75.73 seconds; **94.08%** branch-aware
+  coverage (4,736 statements, 187 missed, 890 branches, 132 partial). The final permission
+  evaluator has 100% statement and branch coverage and is one of 44 completely covered files.
 - Focused M6 unit/API/database command covering configuration, log redaction, metrics, invitation
   limits, retention, foundation middleware, communities, and maintenance — passed: 26 passed,
   0 failed. The final exception-redaction regression run passed 3/3. Final contract run
   `pytest -q -W error -p no:cacheprovider tests/contract` passed 5/5.
+- A post-handoff coverage audit found one unexercised true/false branch in
+  `users_with_permission`. The added mixed allowed/denied-member scenario passed. Its first focused
+  coverage invocation exited before collection because coverage attempted to write into the
+  read-only source mount; with `COVERAGE_FILE=/tmp/.coverage`, the test passed but the command
+  intentionally exited 1 because that one case alone covered 94.50%, below its standalone
+  `--cov-fail-under=100`. The authoritative complete-suite rerun above passed and removed
+  `permissions/service.py` from the missing-coverage table entirely.
 - `ruff format --check --no-cache .` — passed: 112 files already formatted. `ruff check --no-cache
   .` — passed with 0 errors. `pyright` — passed with 0 errors, 0 warnings, and 0 informational
   findings. `git diff --check` passed.
@@ -719,3 +727,4 @@ Milestone implementation commit: `7ca815cec48552237c8098fe336315a0b01d3853`.
   client-owned file.
 
 Milestone implementation commit: `c1356e3052b97806b9e131cac75ffe2c30194197`.
+Authorization coverage follow-up commit: `e45c238b130394fea24d5fc9c6ab4061ab1f2505`.
