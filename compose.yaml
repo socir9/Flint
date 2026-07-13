@@ -43,7 +43,7 @@ services:
     networks: [dev]
     security_opt: [no-new-privileges:true]
   livekit:
-    image: livekit/livekit-server:v1.9.10
+    image: livekit/livekit-server@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd
     command: ["--dev", "--bind", "0.0.0.0"]
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
@@ -51,10 +51,30 @@ services:
     ports: ["127.0.0.1:${LIVEKIT_HOST_PORT:-7880}:7880"]
     networks: [dev]
     security_opt: [no-new-privileges:true]
+  migrate:
+    build: {context: ./server, dockerfile: Dockerfile}
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      ORBITCHAT_ENVIRONMENT: development
+      ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-orbitchat_dev}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orbitchat_dev}"
+    depends_on: {postgres: {condition: service_healthy}}
+    networks: [dev]
+    security_opt: [no-new-privileges:true]
   api:
     build: {context: ./server, dockerfile: Dockerfile}
-    environment: {ORBITCHAT_ENVIRONMENT: development}
-    depends_on: {postgres: {condition: service_healthy}, redis: {condition: service_healthy}, minio: {condition: service_healthy}, livekit: {condition: service_started}}
+    environment:
+      ORBITCHAT_ENVIRONMENT: development
+      ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-orbitchat_dev}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orbitchat_dev}"
+      ORBITCHAT_REDIS_URL: redis://redis:6379/0
+      ORBITCHAT_MINIO_ENDPOINT: minio:9000
+      ORBITCHAT_MINIO_PUBLIC_ENDPOINT: localhost:${MINIO_HOST_PORT:-9000}
+      ORBITCHAT_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-orbitchat_dev}
+      ORBITCHAT_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      ORBITCHAT_LIVEKIT_URL: http://livekit:7880
+      ORBITCHAT_LIVEKIT_PUBLIC_URL: ws://localhost:${LIVEKIT_HOST_PORT:-7880}
+      ORBITCHAT_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      ORBITCHAT_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+    depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}, minio-init: {condition: service_completed_successfully}, livekit: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"], interval: 5s, timeout: 3s, retries: 20}
     ports: ["127.0.0.1:${API_HOST_PORT:-8000}:8000"]
     networks: [dev]
