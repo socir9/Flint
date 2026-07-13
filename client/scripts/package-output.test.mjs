@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { packagePaths, preparePackageOutput, verifyPackageOutput } from "./package-output.mjs";
+import {
+  packagePaths,
+  preparePackageOutput,
+  stagePackageOutput,
+  verifyPackageOutput,
+} from "./package-output.mjs";
 
 async function temporaryOutput(t) {
   const output = await mkdtemp(path.join(tmpdir(), "orbitchat-packages-"));
@@ -30,12 +35,29 @@ test("prepare creates nested platform output and removes stale unpacked content"
   const output = await temporaryOutput(t);
   const paths = packagePaths("windows", output);
   await writeNonEmpty(path.join(paths.artifactDirectory, "stale.exe"));
+  await writeNonEmpty(path.join(output, "OrbitChat-Setup-stale.exe"));
   await writeNonEmpty(paths.applicationArchive);
 
   await preparePackageOutput("windows", output);
 
   assert.deepEqual(await readdirNames(paths.artifactDirectory), []);
+  assert.deepEqual(await readdirNames(output), ["windows"]);
   await assert.rejects(() => verifyPackageOutput("windows", output), /No \.exe package/);
+});
+
+test("staging moves a flat Windows installer into the artifact directory", async (t) => {
+  const output = await temporaryOutput(t);
+  const paths = await preparePackageOutput("windows", output);
+  const installerName = "OrbitChat-Setup-0.1.0.exe";
+  await writeNonEmpty(path.join(output, installerName));
+  await writeUnpackedApplication(paths);
+
+  const staged = await stagePackageOutput("windows", output);
+  const verified = await verifyPackageOutput("windows", output);
+
+  assert.deepEqual(staged, [path.join(paths.artifactDirectory, installerName)]);
+  assert.deepEqual(verified, staged);
+  assert.deepEqual((await readdirNames(output)).sort(), ["win-unpacked", "windows"]);
 });
 
 test("verification requires non-empty Windows installer and unpacked application", async (t) => {

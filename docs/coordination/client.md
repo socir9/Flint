@@ -272,3 +272,15 @@ Remote run `29285914772` confirmed that electron-builder installs the Debian des
 `/usr/share/applications/OrbitChat.desktop` (preserving the product-name case). The lifecycle gate
 now verifies that exact packaged file, rejects an unconditional `--no-sandbox` flag, and confirms
 that the desktop entry, executable alternative, and installed application executable are removed.
+
+## 2026-07-13 — Windows NSIS nested-output correction
+
+Run `29280513961`, job `86920268678`, reached `makensis` but failed with `Can't open output file`
+for `dist/windows/OrbitChat-Setup-0.1.0-rc.0.exe`. Windows NSIS now writes the installer to the flat
+electron-builder output directory before a tested staging step moves it into `dist/windows`; signing,
+verification, smoke-test, checksum, and upload paths remain unchanged. Preparation also removes a
+stale flat installer before a retry.
+
+Local headless validation passed: `npm run format:check`, `npm run lint`, `npm run typecheck`,
+`npm test` (88/88), `npm run test:packaging` (5/5), and `npm run build`. The Windows-only NSIS
+compile and silent install/uninstall remain for the GitHub-hosted `windows-2022` job.
