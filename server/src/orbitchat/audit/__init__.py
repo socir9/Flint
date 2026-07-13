@@ -1,0 +1,1 @@
+"""Safe audit recording primitives."""

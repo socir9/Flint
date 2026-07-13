@@ -27,7 +27,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-  "httpx>=0.28,<1",
+  "httpx2>=2.5,<3",
   "jsonschema>=4.25,<5",
   "openapi-spec-validator>=0.7,<1",
   "pip-audit>=2.9,<3",
@@ -35,6 +35,7 @@ dev = [
   "pytest>=9,<10",
   "pytest-asyncio>=1.2,<2",
   "pytest-cov>=7,<8",
+  "pyyaml>=6,<7",
   "ruff>=0.12,<1",
 ]
 
@@ -56,6 +57,7 @@ markers = [
 
 [tool.coverage.run]
 branch = true
+concurrency = ["thread", "greenlet"]
 source = ["orbitchat"]
 
 [tool.coverage.report]

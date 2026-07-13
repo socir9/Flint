@@ -7,7 +7,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from orbitchat.api.auth import router as auth_router
 from orbitchat.api.health import router as health_router
+from orbitchat.api.users import router as users_router
 from orbitchat.config import Settings, get_settings
 from orbitchat.core.errors import install_error_handlers
 from orbitchat.core.logging import configure_logging
@@ -49,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     install_error_handlers(application)
     application.include_router(health_router, prefix="/api/v1")
+    application.include_router(auth_router, prefix="/api/v1")
+    application.include_router(users_router, prefix="/api/v1")
     # Compatibility aliases keep the bootstrap-owned Compose health check functional.
     application.include_router(health_router, include_in_schema=False)
     return application

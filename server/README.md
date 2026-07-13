@@ -27,6 +27,25 @@ Production startup never calls `metadata.create_all`; migrations are an explicit
 responds, and the configured object-storage bucket exists. Unversioned health aliases exist only to
 preserve the bootstrap Compose probe and are excluded from OpenAPI.
 
+## Authentication and sessions
+
+Passwords use Argon2id and are never logged or returned. Successful registration and login return a
+15-minute bearer JWT and set the rotating opaque refresh token in an HttpOnly, SameSite=Strict
+cookie. The cookie is named `__Host-orbitchat_refresh` with `Secure` enabled in production and
+`orbitchat_refresh` in local/test environments. Clients must include credentials on refresh/logout
+requests and replace their bearer token with each successful refresh; refresh-token reuse revokes
+the complete device-session family.
+
+Access JWTs use fixed HS256 validation with issuer, audience, subject, session, password-version,
+expiry, issued-at, not-before, type, and schema-version claims. Protected requests also recheck the
+user and device-session state, so disabled accounts, password changes, and explicit session
+revocations take effect before the JWT naturally expires. Login failures deliberately use one
+generic response and perform a dummy Argon2 verification for unknown usernames.
+
+Authentication routes are rate-limited with Redis and fail closed if the limiter is unavailable.
+Production deployments should use independent high-entropy JWT and privacy-HMAC secrets supplied
+through the secret manager; neither refresh values nor authorization headers belong in telemetry.
+
 ## Persistence decisions
 
 - UUIDv7 identifiers are RFC 9562 values stored as native PostgreSQL UUIDs. The local generator is

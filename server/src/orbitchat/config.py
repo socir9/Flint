@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
 
     jwt_secret: SecretStr = SecretStr("development-only-jwt-secret-change-me")
+    privacy_hmac_secret: SecretStr = SecretStr("development-only-privacy-hmac-change-me")
     jwt_issuer: str = "orbitchat-api"
     jwt_audience: str = "orbitchat-desktop"
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
@@ -79,11 +80,14 @@ class Settings(BaseSettings):
             return self
         secrets = (
             self.jwt_secret.get_secret_value(),
+            self.privacy_hmac_secret.get_secret_value(),
             self.minio_secret_key.get_secret_value(),
             self.livekit_api_secret.get_secret_value(),
         )
         if any("development-only" in value or "change-me" in value for value in secrets):
             raise ValueError("production credentials must be supplied through the environment")
+        if any(len(value) < 32 for value in secrets):
+            raise ValueError("production secrets must contain at least 32 characters")
         if not self.minio_secure:
             raise ValueError("production object storage must use TLS")
         if self.livekit_url.scheme != "https":

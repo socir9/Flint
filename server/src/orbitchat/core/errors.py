@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -7,6 +8,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorBody(BaseModel):
@@ -96,7 +99,13 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> J
     return _response(request, exc.status_code, code, message, headers=headers)
 
 
+async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled_request_error request_id=%s", _request_id(request), exc_info=exc)
+    return _response(request, 500, "internal_error", "An unexpected error occurred")
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, api_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(StarletteHTTPException, http_error_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(Exception, internal_error_handler)

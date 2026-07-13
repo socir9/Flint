@@ -144,3 +144,71 @@ Record backend changes affecting client contracts, migration dependencies, readi
   header, and parsing errors as `{error:{code,message,request_id,details?}}`.
 
 Milestone implementation commit: `57fa3de6679a147576499c014035b6d722b2e06f`.
+
+## 2026-07-13 — M1 authentication and users complete
+
+### Completed functionality
+
+- Registration and generic-failure login with normalized unique usernames, Argon2id password
+  hashing, safe profile creation, and security audit records.
+- Short-lived, fixed-algorithm HS256 access JWTs with issuer/audience/type/schema/session/password
+  version claims and bounded clock skew. Every authenticated request rechecks account and device
+  session state so disablement, password changes, and revocation take effect immediately.
+- Opaque 256-bit refresh tokens stored only as SHA-256 hashes, rotating in a locked transaction.
+  Reuse of any consumed token marks the device session suspicious and revokes its complete token
+  family. A two-connection concurrency test proves that simultaneous refresh attempts produce one
+  success and one reuse response, leaving the family revoked.
+- HttpOnly, SameSite=Strict refresh cookie (`Secure` and `__Host-` prefixed in production); refresh
+  values are absent from JSON responses and from OpenAPI. Login/register/refresh return only the
+  access token and public session metadata.
+- Current-user/public-user reads, profile updates, privacy-aware user lookup, and opaque signed
+  cursor search. Block relationships hide public lookups in both directions.
+- Device-session listing, individual termination, current-session logout, logout-all, and password
+  change foundations. Password change increments a credential version and revokes every session.
+- Redis-backed authentication rate limits keyed through a privacy HMAC and configured to fail
+  closed when Redis is unavailable. Audit metadata contains identifiers, never credentials.
+
+### Contract and migration changes
+
+- `contracts/openapi.yaml` is now version `0.2.0` and explicitly defines all M1 health,
+  authentication, session, password, profile, public-user, and search operations; bearer security,
+  examples, cursor pagination, stable enums, and the common error envelope are validated against
+  the implementation route set.
+- Client integration: store only the returned access JWT in process memory; let the platform HTTP
+  cookie jar retain the HttpOnly refresh cookie; send cookie credentials to refresh/logout; replace
+  the bearer after every successful refresh; on `AUTH_REFRESH_REUSED`, clear local authentication
+  state and require login. Never attempt to read the refresh cookie from application code.
+- No M1 migration was required: the reviewed M0 initial migration already contains the user,
+  profile, device-session, refresh-token, audit, and block tables used here. `alembic check` reports
+  no model/migration drift.
+
+### Exact verification results
+
+- `docker build --pull --file Dockerfile.test --tag orbitchat-backend-test:m1 .` — passed.
+- `docker build --pull --file Dockerfile --tag orbitchat-backend:m1 .` — passed.
+- `docker run --rm --network orbitchat-backend-m0_dev --volume <contracts>:/contracts:ro ... orbitchat-backend-test:m1 sh -ec 'ruff format --check .\nruff check .\npyright\npytest -q --cov=orbitchat --cov-branch --cov-report=term-missing'`
+  — passed: 47 files formatted; Ruff 0 errors; Pyright 0 errors/0 warnings; pytest 59 passed, 0
+  failed; branch-aware coverage 94% (1,333 statements, 55 missed, 114 branches, 22 partial).
+- Authentication HTTP adapters, dependencies, schemas, security primitives, and application service
+  reached complete branch coverage. Tests cover enumeration resistance, token expiry, malformed
+  tokens, revoked/expired sessions, disabled accounts, password-version invalidation, sequential
+  rotation, concurrent reuse, generic validation errors, rate limiting, session controls, and
+  horizontal profile privacy.
+- `docker run ... orbitchat-backend-test:m1 alembic check` — passed; no new upgrade operations
+  detected against containerized PostgreSQL 17.
+- `docker run --rm orbitchat-backend-test:m1 pip-audit` — passed: no known third-party dependency
+  vulnerabilities; only the local non-PyPI `orbitchat-server` package was skipped.
+- Test infrastructure uses current stable `httpx2==2.5.0`, matching Starlette 1.3's maintained test
+  client integration; the full final run completed without deprecation warnings.
+
+### Known limitations and client-impact notes
+
+- Account disablement and password change have service foundations, but an end-user password-change
+  route and administrative account-state route are intentionally deferred to hardening/moderation
+  policy work. No password-reset/email-verification workflow is claimed.
+- Rate limits are implemented for authentication entry points; per-route/user/server quotas are
+  expanded in their owning milestones.
+- Root Compose corrections and LiveKit-version update remain integration-owner work as recorded in
+  M0. No root/shared or client-owned file was modified.
+
+Milestone implementation commit: pending atomic M1 commit.
