@@ -1074,3 +1074,14 @@ long secret, TLS/public networking/TURN, ClamAV scheduling, and external cleanup
   **189 passed, 0 failed, 0 skipped** in 99.07 seconds with 100.00% statements and branches. The
   disposable containers, network, and volumes were removed.
 - No API, OpenAPI, realtime, configuration, storage, Redis, or client contract changed.
+
+## 2026-07-14 — post-audit documentation reconciliation
+
+The M5 note that shared Compose "still pins `livekit/livekit-server:v1.9.10`" and the later remark
+about the v1.9.10 `--dev` short-secret incompatibility are historical and resolved: bootstrap-owned
+`compose.yaml` now pins the tested `livekit/livekit-server:v1.13.3` digest
+`sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd`, has a real HTTP
+healthcheck, and requires `LIVEKIT_API_SECRET` from the environment instead of a default short
+secret. Client contract-request coordination remains empty of pending requests; CR-001–CR-009 are
+answered by OpenAPI 0.7.0 and realtime v1. Remaining production deployment requirements (TLS/public
+networking/TURN, ClamAV scheduling, external cleanup/metrics aggregation) are unchanged.

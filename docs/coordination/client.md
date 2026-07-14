@@ -284,3 +284,18 @@ stale flat installer before a retry.
 Local headless validation passed: `npm run format:check`, `npm run lint`, `npm run typecheck`,
 `npm test` (88/88), `npm run test:packaging` (5/5), and `npm run build`. The Windows-only NSIS
 compile and silent install/uninstall remain for the GitHub-hosted `windows-2022` job.
+
+## 2026-07-14 — post-audit documentation reconciliation
+
+Statements in the kickoff and M0–M5 sections describing deterministic mocks as the default
+transport, contract gaps blocking all real-adapter work, and the pre-reconciliation WebSocket
+protocol are historical and superseded. Current state: the renderer defaults to real services
+(`service-mode.ts` resolves `real` unless tests or an explicit non-production `VITE_SERVICE_MODE=mock`
+override it, and mock services throw in production builds); CR-001–CR-009 are answered by OpenAPI
+0.7.0 and realtime v1; the realtime adapter uses the contracted token-subprotocol/`?after=N`/`op`
+command transport. This checkpoint also removed the pre-filled `ada`/`orbit-demo` demo credentials
+from the production `AuthScreen`; deterministic mock credentials remain test-only, and the affected
+component/accessibility/renderer-E2E tests now type credentials explicitly. Verified headless:
+`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:unit` (50/50),
+`npm run test:component` (8/8), `npm run test:a11y` (4/4), `npm run test:security` (26/26), and
+`npm run test:e2e:renderer` (5/5) all exited 0 on 2026-07-14.

@@ -280,3 +280,34 @@ git -C "I:\OrbitChat-client" merge integration
 
 Do not run either command in a worktree with uncommitted changes. No external worktree was
 automatically switched or modified, and no remote push or `main` merge occurred.
+
+## 2026-07-14 — post-audit remediation checkpoint
+
+A read-only audit dated 2026-07-13 (reference points: `main` at `9de3f6a`, `integration` at
+`6d3c364`) identified four immediate remediation items. This checkpoint addresses them on a task
+branch targeting `integration`; `main` was not modified.
+
+- **Divergence:** `main` and `integration` had diverged from merge-base `eb91018`; the only
+  main-side commits missing from `integration` were merge `9de3f6a` and `8addfa9` (fix(ci): expose
+  MinIO test network alias in `.github/workflows/backend.yml`). `origin/main` was merged into the
+  task branch without conflicts, so the backend CI MinIO container keeps the stable `minio`
+  network alias required by the test fixture, alongside the existing `postgres`, `redis`, and
+  `livekit` aliases. No duplicate or conflicting alias exists; after this branch merges,
+  `integration` contains both histories and `main` is unchanged.
+- **Floating action tags:** every `@v4` reference in `.github/workflows/client.yml` and
+  `.github/workflows/integration.yml` is now pinned to a full commit SHA with a version comment
+  (`actions/checkout@34e11487…` v4.3.1, `actions/setup-node@49933ea5…` v4.4.0,
+  `actions/upload-artifact@ea165f8d…` v4.6.2), each resolved and verified against the official
+  `actions/*` repositories. `backend.yml` was already SHA-pinned. No floating `@vN`/`@main`
+  reference remains in any workflow.
+- **Demo credentials:** the production login screen no longer pre-fills `ada`/`orbit-demo` or
+  advertises them; tests supply the deterministic mock credentials explicitly.
+- **Stale documentation:** superseding notes were added to `docs/coordination/client.md`,
+  `docs/coordination/backend.md`, and `docs/coordination/client-contract-requests.md` covering the
+  mock-default, WebSocket-incompatibility, open-contract-request, and LiveKit v1.9.10 statements.
+
+Executed validation for this checkpoint (all exited 0): client `npm run format:check`,
+`npm run lint`, `npm run typecheck`, `npm run test:unit` (50/50), `npm run test:component` (8/8),
+`npm run test:a11y` (4/4), `npm run test:security` (26/26), `npm run test:e2e:renderer` (5/5), and
+YAML parsing of all three workflows. No push to `integration` or `main`, no merge, no force push,
+and no release/publication occurred.
