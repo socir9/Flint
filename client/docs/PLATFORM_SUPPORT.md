@@ -4,14 +4,16 @@ This file distinguishes executed evidence from configuration and intended behavi
 
 ## Executed environments
 
-| Area                | Executed evidence                                                                                       | Status and boundary                                                                                                                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows x64 package | Windows 11 host, Electron 43.1.0, electron-builder 26.15.3                                              | Unsigned NSIS installer and unpacked app built and structurally inspected. No GUI or real media was launched.                                                                                                                |
-| Linux Electron E2E  | Digest-pinned `node:22.16.0-bookworm-slim` (Debian 12), non-root user, D-Bus session, Xvfb 1920×1080×24 | Hidden Electron startup, sandbox/security preferences, narrow preload API, fake native adapters, call controls, clean shutdown, and synthetic screen-share color path passed. No additional container capability was needed. |
-| Linux packages      | Same Debian 12 container                                                                                | AppImage and deb built, extracted/inspected, and checksummed. The packages were not launched on a physical Linux desktop.                                                                                                    |
-| Renderer workflows  | Headless Playwright Chromium on the Windows host                                                        | Mock registration/login, relationships, direct/community navigation, messaging, settings, deterministic media controls, reduced motion, contrast, text scaling, and 720px navigation passed.                                 |
+| Area                | Executed evidence                                                                        | Status and boundary                                                                                                                                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows x64 package | Windows 11 host, Electron 43.1.0, electron-builder 26.15.3                               | Unsigned NSIS installer and unpacked app built and structurally inspected. No GUI or real media was launched.                                                                                                                |
+| Linux Electron E2E  | Digest-pinned Node 22.23.1 on Debian 13, non-root user, D-Bus session, Xvfb 1920×1080×24 | Hidden Electron startup, sandbox/security preferences, narrow preload API, fake native adapters, call controls, clean shutdown, and synthetic screen-share color path passed. No additional container capability was needed. |
+| Linux packages      | Same Debian 12 container                                                                 | AppImage and deb built, extracted/inspected, and checksummed. The packages were not launched on a physical Linux desktop.                                                                                                    |
+| Renderer workflows  | Headless Playwright Chromium on the Windows host                                         | Mock registration/login, relationships, direct/community navigation, messaging, settings, deterministic media controls, reduced motion, contrast, text scaling, and 720px navigation passed.                                 |
 
-The GitHub workflow targets Ubuntu 24.04 for quality, renderer E2E, container E2E, and Linux packaging plus Windows Server 2022 for packaging. That workflow is committed but has not run remotely because this worktree has no Git remote.
+The GitHub workflow targets Ubuntu 24.04 for quality, renderer E2E, container E2E, and Linux
+packaging plus Windows Server 2022 for packaging. It runs in the private repository; exact
+candidate run IDs and results belong in the release report rather than being inferred here.
 
 ## Display capture and system audio
 
@@ -32,4 +34,8 @@ The GitHub workflow targets Ubuntu 24.04 for quality, renderer E2E, container E2
 - The AppImage uses the pinned static `appimage` toolset `1.0.3`, so it has no legacy FUSE2 runtime dependency and does not place an unconditional `--no-sandbox` argument in its desktop entry.
 - Chromium sandbox availability still depends on the target kernel allowing the necessary user namespaces. OrbitChat does not silently disable the sandbox; incompatible environments are unsupported until tested and documented.
 - The deb metadata targets amd64 and installs the ASAR beneath `/opt/OrbitChat`. Only the exact Debian container build has been inspected; broad Linux distribution support is not claimed.
-- Windows output is unsigned but signing-ready. Production signing, installer reputation, real Start-menu/uninstall exercise, and Windows GUI/media validation require CI signing infrastructure or a dedicated VM.
+- Normal CI and development output remains unsigned. A manually dispatched protected CI path can
+  require Authenticode signing through the `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` repository
+  secrets; it fails closed when either secret is absent or the resulting installer signature is
+  invalid. No certificate or password belongs in the repository. Installer reputation and Windows
+  GUI/media validation still require a qualified production certificate and a dedicated VM.

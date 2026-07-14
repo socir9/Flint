@@ -1,9 +1,88 @@
 name: Integration
-on: [pull_request]
+
+on:
+  pull_request:
+  push:
+    branches: [integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DISABLE_TELEMETRY: "1"
+
 jobs:
   compose-validation:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --env-file .env.example -f compose.yaml -f compose.test.yaml config --quiet
-      - run: echo 'Two-user, migrations, LiveKit and Electron E2E gates are pending implementation; no fake pass is emitted.'
+
+  real-stack-e2e:
+    name: Real two-user service integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: orbitchat-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      API_HOST_PORT: "18000"
+      POSTGRES_HOST_PORT: "15432"
+      REDIS_HOST_PORT: "16379"
+      MINIO_HOST_PORT: "19000"
+      MINIO_CONSOLE_HOST_PORT: "19001"
+      LIVEKIT_HOST_PORT: "17880"
+      ORBITCHAT_ALLOWED_ORIGINS: '["http://127.0.0.1:5174"]'
+      DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Start isolated real-service stack
+        run: docker compose --env-file .env.example up --build --detach
+      - name: Wait for API readiness
+        shell: bash
+        run: |
+          for attempt in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:18000/api/v1/health/ready >/dev/null; then
+              docker compose --env-file .env.example ps --all
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose --env-file .env.example ps --all
+          docker compose --env-file .env.example logs --no-color
+          exit 1
+      - name: Install locked client dependencies
+        working-directory: client
+        run: npm ci --no-audit --no-fund
+      - name: Install pinned Playwright Chromium
+        working-directory: client
+        run: npx playwright install --with-deps chromium
+      - name: Run real HTTP, WebSocket, storage, refresh, and two-user flow
+        working-directory: client
+        env:
+          ORBITCHAT_INTEGRATION_API: http://127.0.0.1:18000/api/v1/
+        run: npm run test:e2e:integration
+      - name: Capture service diagnostics on failure
+        if: failure()
+        run: |
+          docker compose --env-file .env.example ps --all
+          docker compose --env-file .env.example logs --no-color
+      - name: Upload integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-e2e-evidence
+          path: client/artifacts/integration-e2e
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove isolated stack
+        if: always()
+        run: docker compose --env-file .env.example down --volumes --remove-orphans

@@ -21,7 +21,7 @@ extraResources:
   - from: ../THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 win:
-  artifactName: windows/OrbitChat-Setup-${version}.${ext}
+  artifactName: OrbitChat-Setup-${version}.${ext}
   target:
     - target: nsis
       arch: [x64]
