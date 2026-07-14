@@ -112,49 +112,63 @@ jobs:
           network="${CI_PREFIX}-net"
           docker network create --internal "${network}"
           docker run -d --name "${CI_PREFIX}-postgres" --network "${network}" \
+            --network-alias postgres \
             --security-opt no-new-privileges:true \
+            --health-cmd "pg_isready -U orbitchat_test -d orbitchat_test" \
+            --health-interval 1s --health-timeout 3s --health-start-period 5s --health-retries 60 \
             -e POSTGRES_DB=orbitchat_test \
             -e POSTGRES_USER=orbitchat_test \
             -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
             "${POSTGRES_IMAGE}"
           docker run -d --name "${CI_PREFIX}-redis" --network "${network}" \
+            --network-alias redis \
             --security-opt no-new-privileges:true \
+            --health-cmd "redis-cli ping | grep -q PONG" \
+            --health-interval 1s --health-timeout 3s --health-start-period 5s --health-retries 60 \
             "${REDIS_IMAGE}" redis-server --save "" --appendonly no
           docker run -d --name "${CI_PREFIX}-minio" --network "${network}" \
             --network-alias minio \
             --security-opt no-new-privileges:true \
+            --health-cmd "curl -fsS http://127.0.0.1:9000/minio/health/ready" \
+            --health-interval 1s --health-timeout 3s --health-start-period 5s --health-retries 60 \
             -e MINIO_ROOT_USER=orbitchat_test \
             -e MINIO_ROOT_PASSWORD="${MINIO_SECRET_KEY}" \
             "${MINIO_IMAGE}" server /data --console-address :9001
           docker run -d --name "${CI_PREFIX}-livekit" --network "${network}" \
+            --network-alias livekit \
             --security-opt no-new-privileges:true \
+            --health-cmd "wget -qO- http://127.0.0.1:7880/ >/dev/null" \
+            --health-interval 1s --health-timeout 3s --health-start-period 5s --health-retries 60 \
             -e "LIVEKIT_KEYS=devkey: ${LIVEKIT_API_SECRET}" \
             "${LIVEKIT_IMAGE}" --dev --bind 0.0.0.0
 
-          ready=0
-          for attempt in $(seq 1 60); do
-            if docker exec "${CI_PREFIX}-postgres" \
-              pg_isready -U orbitchat_test -d orbitchat_test >/dev/null 2>&1 \
-              && docker exec "${CI_PREFIX}-redis" redis-cli ping >/dev/null 2>&1 \
-              && docker exec "${CI_PREFIX}-minio" \
-                curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1 \
-              && docker exec "${CI_PREFIX}-livekit" \
-                wget -qO- http://127.0.0.1:7880/ >/dev/null 2>&1; then
-              ready=1
-              break
+          for service in postgres redis minio livekit; do
+            ready=0
+            for attempt in $(seq 1 60); do
+              if test "$(docker inspect --format '{{.State.Health.Status}}' "${CI_PREFIX}-${service}")" = healthy; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            if test "${ready}" != 1; then
+              docker inspect --format '{{json .State.Health}}' "${CI_PREFIX}-${service}"
+              exit 1
             fi
-            sleep 1
           done
-          test "${ready}" = 1
+
+          docker run --rm --network "${network}" \
+            orbitchat-backend-test:ci python -c \
+            "import socket, urllib.request; [socket.getaddrinfo(name, None) for name in ('postgres', 'redis', 'minio', 'livekit')]; response = urllib.request.urlopen('http://minio:9000/minio/health/ready', timeout=3); assert response.status == 200"
           docker run --rm --network "${network}" --security-opt no-new-privileges:true \
             --entrypoint /bin/sh \
-            -e MC_HOST_local="http://orbitchat_test:${MINIO_SECRET_KEY}@${CI_PREFIX}-minio:9000" \
+            -e MC_HOST_local="http://orbitchat_test:${MINIO_SECRET_KEY}@minio:9000" \
             "${MINIO_MC_IMAGE}" -c "mc mb --ignore-existing local/orbitchat"
 
       - name: Upgrade empty database and verify schema drift
         run: |
           network="${CI_PREFIX}-net"
-          database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test"
+          database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@postgres:5432/orbitchat_test"
           docker run --rm --network "${network}" \
             -e ORBITCHAT_DATABASE_URL="${database_url}" \
             orbitchat-backend-test:ci alembic upgrade head
@@ -170,13 +184,13 @@ jobs:
             --volume "${GITHUB_WORKSPACE}/contracts:/contracts:ro" \
             --volume "${reports}:/reports" \
             -e ORBITCHAT_RUN_INTEGRATION=1 \
-            -e "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test" \
-            -e "ORBITCHAT_REDIS_URL=redis://${CI_PREFIX}-redis:6379/0" \
-            -e "ORBITCHAT_MINIO_ENDPOINT=${CI_PREFIX}-minio:9000" \
-            -e "ORBITCHAT_MINIO_PUBLIC_ENDPOINT=${CI_PREFIX}-minio:9000" \
+            -e "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@postgres:5432/orbitchat_test" \
+            -e "ORBITCHAT_REDIS_URL=redis://redis:6379/0" \
+            -e "ORBITCHAT_MINIO_ENDPOINT=minio:9000" \
+            -e "ORBITCHAT_MINIO_PUBLIC_ENDPOINT=minio:9000" \
             -e ORBITCHAT_MINIO_ACCESS_KEY=orbitchat_test \
             -e "ORBITCHAT_MINIO_SECRET_KEY=${MINIO_SECRET_KEY}" \
-            -e "ORBITCHAT_LIVEKIT_URL=http://${CI_PREFIX}-livekit:7880" \
+            -e "ORBITCHAT_LIVEKIT_URL=http://livekit:7880" \
             -e ORBITCHAT_LIVEKIT_PUBLIC_URL=ws://localhost:7880 \
             -e ORBITCHAT_LIVEKIT_API_KEY=devkey \
             -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \
@@ -191,7 +205,7 @@ jobs:
       - name: Verify complete downgrade and re-upgrade
         run: |
           network="${CI_PREFIX}-net"
-          database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test"
+          database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@postgres:5432/orbitchat_test"
           docker run --rm --network "${network}" \
             -e ORBITCHAT_DATABASE_URL="${database_url}" \
             orbitchat-backend-test:ci alembic downgrade base
@@ -210,13 +224,13 @@ jobs:
             --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16777216 \
             --cap-drop ALL --security-opt no-new-privileges:true \
             -e ORBITCHAT_ENVIRONMENT=test \
-            -e "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@${CI_PREFIX}-postgres:5432/orbitchat_test" \
-            -e "ORBITCHAT_REDIS_URL=redis://${CI_PREFIX}-redis:6379/0" \
-            -e "ORBITCHAT_MINIO_ENDPOINT=${CI_PREFIX}-minio:9000" \
-            -e "ORBITCHAT_MINIO_PUBLIC_ENDPOINT=${CI_PREFIX}-minio:9000" \
+            -e "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@postgres:5432/orbitchat_test" \
+            -e "ORBITCHAT_REDIS_URL=redis://redis:6379/0" \
+            -e "ORBITCHAT_MINIO_ENDPOINT=minio:9000" \
+            -e "ORBITCHAT_MINIO_PUBLIC_ENDPOINT=minio:9000" \
             -e ORBITCHAT_MINIO_ACCESS_KEY=orbitchat_test \
             -e "ORBITCHAT_MINIO_SECRET_KEY=${MINIO_SECRET_KEY}" \
-            -e "ORBITCHAT_LIVEKIT_URL=http://${CI_PREFIX}-livekit:7880" \
+            -e "ORBITCHAT_LIVEKIT_URL=http://livekit:7880" \
             -e ORBITCHAT_LIVEKIT_PUBLIC_URL=ws://localhost:7880 \
             -e ORBITCHAT_LIVEKIT_API_KEY=devkey \
             -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \

@@ -89,7 +89,7 @@ export function AuthScreen() {
             </h2>
             <p>
               {mode === "login"
-                ? "Use ada and orbit-demo to explore the deterministic preview."
+                ? "Enter your email or username and password."
                 : "Choose a name people will recognize."}
             </p>
           </header>
@@ -133,13 +133,7 @@ export function AuthScreen() {
             {mode === "login" && (
               <label>
                 Email or username
-                <input
-                  autoCapitalize="none"
-                  autoComplete="username"
-                  defaultValue="ada"
-                  name="identifier"
-                  required
-                />
+                <input autoCapitalize="none" autoComplete="username" name="identifier" required />
               </label>
             )}
             <label>
@@ -147,7 +141,6 @@ export function AuthScreen() {
               <span className="password-field">
                 <input
                   autoComplete={mode === "login" ? "current-password" : "new-password"}
-                  defaultValue={mode === "login" ? "orbit-demo" : undefined}
                   minLength={8}
                   name="password"
                   required

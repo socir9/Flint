@@ -74,6 +74,7 @@ services:
       ORBITCHAT_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:${LIVEKIT_HOST_PORT:-7880}
       ORBITCHAT_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
       ORBITCHAT_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+      ORBITCHAT_ALLOWED_ORIGINS: ${ORBITCHAT_ALLOWED_ORIGINS:-[]}
     depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}, minio-init: {condition: service_completed_successfully}, livekit: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"], interval: 5s, timeout: 3s, retries: 20}
     ports: ["127.0.0.1:${API_HOST_PORT:-8000}:8000"]

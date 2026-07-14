@@ -12,6 +12,13 @@ on:
       - "client/**"
       - ".github/workflows/client.yml"
       - "docs/coordination/client*.md"
+  workflow_dispatch:
+    inputs:
+      sign_windows:
+        description: Sign the Windows package with the protected Authenticode secrets
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,8 +42,8 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.16.0
           cache: npm
@@ -51,6 +58,8 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm run test:unit
+      - name: Packaging output regression tests
+        run: npm run test:packaging
       - name: Component tests
         run: npm run test:component
       - name: Accessibility checks
@@ -65,7 +74,7 @@ jobs:
         run: npm audit --audit-level=high
       - name: Upload coverage and test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: client-quality-evidence
           path: |
@@ -82,8 +91,8 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.16.0
           cache: npm
@@ -95,7 +104,7 @@ jobs:
         run: npm run test:e2e:renderer
       - name: Upload renderer E2E evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: renderer-e2e-evidence
           path: |
@@ -109,7 +118,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: Build pinned isolated E2E image
         run: docker build --file client/Dockerfile.e2e --tag orbitchat-client-e2e:${{ github.sha }} client
       - name: Run hidden Electron with deterministic devices
@@ -124,7 +133,7 @@ jobs:
           docker rm -f orbitchat-client-e2e || true
       - name: Upload Electron evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: electron-xvfb-evidence
           path: client/artifacts/electron-container
@@ -139,33 +148,71 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.16.0
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - name: Build unsigned signing-ready installer
+        if: github.event_name != 'workflow_dispatch' || inputs.sign_windows != true
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          WIN_CSC_LINK: ""
+          WIN_CSC_KEY_PASSWORD: ""
         run: npm run dist:win
+      - name: Build signed installer on explicit protected request
+        if: github.event_name == 'workflow_dispatch' && inputs.sign_windows == true
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'WIN_CSC_LINK is required for a signed build' }
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) { throw 'WIN_CSC_KEY_PASSWORD is required for a signed build' }
+          npm run dist:win:signed
       - name: Smoke-check and checksum Windows artifacts
         shell: pwsh
+        env:
+          ORBITCHAT_SIGNING_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_windows && '1' || '0' }}
         run: |
-          $installer = Get-ChildItem release -Filter 'OrbitChat-*-win-*.exe' | Select-Object -First 1
+          $installer = Get-ChildItem ../dist/windows -Filter '*.exe' | Where-Object Length -GT 0 | Select-Object -First 1
           if (-not $installer) { throw 'NSIS installer not produced' }
-          if (-not (Test-Path release/win-unpacked/OrbitChat.exe)) { throw 'Unpacked executable not produced' }
-          if (-not (Test-Path release/win-unpacked/resources/app.asar)) { throw 'Packaged application ASAR not produced' }
+          if (-not (Test-Path ../dist/win-unpacked/OrbitChat.exe -PathType Leaf)) { throw 'Unpacked executable not produced' }
+          if (-not (Test-Path ../dist/win-unpacked/resources/app.asar -PathType Leaf)) { throw 'Packaged application ASAR not produced' }
           $signature = Get-AuthenticodeSignature $installer.FullName
-          "Status=$($signature.Status)`nStatusMessage=$($signature.StatusMessage)" | Set-Content release/SIGNING_STATUS.txt
-          Get-ChildItem release -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path | Split-Path -Leaf)" } | Set-Content release/SHA256SUMS.txt
+          if ($env:ORBITCHAT_SIGNING_REQUIRED -eq '1' -and $signature.Status -ne 'Valid') {
+            throw "Authenticode signature is required but status is $($signature.Status)"
+          }
+          if ($env:ORBITCHAT_SIGNING_REQUIRED -ne '1' -and $signature.Status -ne 'NotSigned') {
+            throw "Unsigned CI path produced unexpected signature status $($signature.Status)"
+          }
+          "Status=$($signature.Status)`nStatusMessage=$($signature.StatusMessage)" | Set-Content ../dist/windows/SIGNING_STATUS.txt
+          Get-ChildItem ../dist/windows -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path | Split-Path -Leaf)" } | Set-Content ../dist/windows/SHA256SUMS.txt
+      - name: Exercise silent per-user install and uninstall
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem ../dist/windows -Filter '*.exe' | Where-Object Length -GT 0 | Select-Object -First 1
+          $installRoot = Join-Path $env:RUNNER_TEMP 'OrbitChat-package-smoke'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installRoot") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "NSIS install failed with exit code $($install.ExitCode)" }
+          if (-not (Test-Path (Join-Path $installRoot 'OrbitChat.exe') -PathType Leaf)) { throw 'Installed executable not found' }
+          if (-not (Test-Path (Join-Path $installRoot 'resources\app.asar') -PathType Leaf)) { throw 'Installed ASAR not found' }
+          $uninstaller = Get-ChildItem $installRoot -Filter 'Uninstall*.exe' | Select-Object -First 1
+          if (-not $uninstaller) { throw 'NSIS uninstaller not found' }
+          $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall failed with exit code $($uninstall.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $installRoot 'OrbitChat.exe') -PathType Leaf) { throw 'Installed executable remained after uninstall' }
       - name: Upload Windows packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: orbitchat-windows-unsigned
           path: |
-            client/release/*.exe
-            client/release/SHA256SUMS.txt
-            client/release/SIGNING_STATUS.txt
+            dist/windows/*.exe
+            dist/windows/SHA256SUMS.txt
+            dist/windows/SIGNING_STATUS.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -177,8 +224,8 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.16.0
           cache: npm
@@ -190,13 +237,15 @@ jobs:
         run: npm run dist:linux
       - name: Smoke-check and checksum Linux artifacts
         run: |
-          appimage="$(find release -maxdepth 1 -name 'OrbitChat-*-linux-*.AppImage' -print -quit)"
-          deb="$(find release -maxdepth 1 -name 'OrbitChat-*-linux-*.deb' -print -quit)"
+          appimage="$(find ../dist/linux -maxdepth 1 -type f -size +0c -name '*.AppImage' -print -quit)"
+          deb="$(find ../dist/linux -maxdepth 1 -type f -size +0c -name '*.deb' -print -quit)"
           test -n "$appimage"
           test -n "$deb"
           chmod +x "$appimage"
           "$appimage" --appimage-extract >/dev/null
           test -f squashfs-root/resources/app.asar
+          test -s squashfs-root/resources/LICENSE
+          test -s squashfs-root/resources/THIRD_PARTY_NOTICES.md
           desktop="$(find squashfs-root -maxdepth 1 -name '*.desktop' -print -quit)"
           test -n "$desktop"
           grep -Fxq 'Exec=AppRun %U' "$desktop"
@@ -204,20 +253,37 @@ jobs:
             echo 'Unconditional Chromium sandbox bypass found in AppImage desktop entry' >&2
             exit 1
           fi
-          dpkg-deb --field "$deb" Package Version Architecture Maintainer Homepage > release/DEB_METADATA.txt
-          dpkg-deb --contents "$deb" > release/DEB_CONTENTS.txt
-          grep -Fq './opt/OrbitChat/resources/app.asar' release/DEB_CONTENTS.txt
-          cd release
+          dpkg-deb --field "$deb" Package Version Architecture Maintainer Homepage > ../dist/linux/DEB_METADATA.txt
+          dpkg-deb --contents "$deb" > ../dist/linux/DEB_CONTENTS.txt
+          grep -Fq './opt/OrbitChat/resources/app.asar' ../dist/linux/DEB_CONTENTS.txt
+          grep -Fq './opt/OrbitChat/resources/LICENSE' ../dist/linux/DEB_CONTENTS.txt
+          grep -Fq './opt/OrbitChat/resources/THIRD_PARTY_NOTICES.md' ../dist/linux/DEB_CONTENTS.txt
+          cd ../dist/linux
           sha256sum *.AppImage *.deb > SHA256SUMS.txt
+      - name: Exercise deb clean install and uninstall
+        run: |
+          deb="$(find ../dist/linux -maxdepth 1 -type f -size +0c -name '*.deb' -print -quit)"
+          sudo apt-get install --yes "$deb"
+          test -x /usr/bin/orbitchat
+          test -f /opt/OrbitChat/resources/app.asar
+          test -s /usr/share/applications/OrbitChat.desktop
+          if grep -Fq -- '--no-sandbox' /usr/share/applications/OrbitChat.desktop; then
+            echo 'Unconditional Chromium sandbox bypass found in installed desktop entry' >&2
+            exit 1
+          fi
+          sudo apt-get remove --yes orbitchat-client
+          test ! -e /usr/bin/orbitchat
+          test ! -e /usr/share/applications/OrbitChat.desktop
+          test ! -e /opt/OrbitChat/orbitchat
       - name: Upload Linux packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: orbitchat-linux-unsigned
           path: |
-            client/release/*.AppImage
-            client/release/*.deb
-            client/release/SHA256SUMS.txt
-            client/release/DEB_METADATA.txt
-            client/release/DEB_CONTENTS.txt
+            dist/linux/*.AppImage
+            dist/linux/*.deb
+            dist/linux/SHA256SUMS.txt
+            dist/linux/DEB_METADATA.txt
+            dist/linux/DEB_CONTENTS.txt
           if-no-files-found: error
           retention-days: 14

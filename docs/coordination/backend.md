@@ -1059,3 +1059,29 @@ resync, upload, and scoped media-token flows already documented above. Known dep
 are unchanged: the bootstrap-owned Compose LiveKit v1.9.10 `--dev` short secret is incompatible with
 the authoritative `-W error` media test; production still requires the documented v1.13.3-compatible
 long secret, TLS/public networking/TURN, ClamAV scheduling, and external cleanup/metrics aggregation.
+
+## 2026-07-13 — container base security stabilization
+
+- Production and test Dockerfiles now use digest-pinned Python 3.12.13 on Alpine 3.23 and preserve
+  UID/GID 10001 non-root execution. Application dependencies all resolved as musllinux wheels; no
+  compiler or additional runtime package was introduced.
+- A fresh Docker Scout 1.22.0 scan of the production image changed from 1 critical/2 high Debian
+  Perl findings to 0 critical/2 high Alpine SQLite findings. CVE-2026-11822 and CVE-2026-11824 are
+  in `sqlite` 3.51.2-r0, Scout layer `8: sha256:74feb77ce9a8…`, and both report no fixed version.
+  OrbitChat uses PostgreSQL, but the findings remain unwaived release blockers.
+- Against an isolated real PostgreSQL/Redis/MinIO/LiveKit network, `ruff format --check .`,
+  `ruff check .`, Pyright, empty-database Alembic upgrade, and the complete coverage command passed:
+  **189 passed, 0 failed, 0 skipped** in 99.07 seconds with 100.00% statements and branches. The
+  disposable containers, network, and volumes were removed.
+- No API, OpenAPI, realtime, configuration, storage, Redis, or client contract changed.
+
+## 2026-07-14 — post-audit documentation reconciliation
+
+The M5 note that shared Compose "still pins `livekit/livekit-server:v1.9.10`" and the later remark
+about the v1.9.10 `--dev` short-secret incompatibility are historical and resolved: bootstrap-owned
+`compose.yaml` now pins the tested `livekit/livekit-server:v1.13.3` digest
+`sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd`, has a real HTTP
+healthcheck, and requires `LIVEKIT_API_SECRET` from the environment instead of a default short
+secret. Client contract-request coordination remains empty of pending requests; CR-001–CR-009 are
+answered by OpenAPI 0.7.0 and realtime v1. Remaining production deployment requirements (TLS/public
+networking/TURN, ClamAV scheduling, external cleanup/metrics aggregation) are unchanged.

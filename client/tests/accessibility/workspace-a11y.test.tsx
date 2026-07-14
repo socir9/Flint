@@ -23,6 +23,8 @@ describe("workspace accessibility", () => {
     window.location.hash = "#/auth";
     const user = userEvent.setup();
     const { container } = render(<App services={createMockServices()} />);
+    await user.type(await screen.findByLabelText("Email or username"), "ada");
+    await user.type(screen.getByLabelText("Password"), "orbit-demo");
     const submit = (await screen.findAllByRole("button", { name: /^Sign in$/u })).find((button) =>
       button.classList.contains("auth-submit"),
     )!;

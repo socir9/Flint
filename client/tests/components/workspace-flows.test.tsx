@@ -9,7 +9,9 @@ async function renderAndLogin(services = createMockServices()) {
   window.location.hash = "#/auth";
   const user = userEvent.setup();
   const view = render(<App services={services} />);
-  const signInButtons = await screen.findAllByRole("button", { name: /^Sign in$/u });
+  await user.type(await screen.findByLabelText("Email or username"), "ada");
+  await user.type(screen.getByLabelText("Password"), "orbit-demo");
+  const signInButtons = screen.getAllByRole("button", { name: /^Sign in$/u });
   // The mode switch has the same text; the submit button carries the product button class.
   const authSubmit = signInButtons.find((button) => button.classList.contains("auth-submit"));
   expect(authSubmit).toBeDefined();
@@ -27,6 +29,7 @@ describe("authenticated workspace components", () => {
     const user = userEvent.setup();
     render(<App services={createMockServices()} />);
     const password = await screen.findByLabelText("Password");
+    await user.type(screen.getByLabelText("Email or username"), "ada");
     await user.clear(password);
     await user.type(password, "wrong-password");
     const submit = screen
