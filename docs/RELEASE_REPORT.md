@@ -1,5 +1,11 @@
 # OrbitChat 0.1.0-rc.0 release report
 
+> This file preserves the original RC baseline evidence. The later private-repository release
+> stabilization supersedes its container, signing, CI, licensing, and manual-gate status; see
+> `SECURITY_REVIEW.md`, `LICENSING_ARCHITECTURE.md`, `KNOWN_LIMITATIONS.md`, and
+> `MANUAL_RELEASE_CHECKLIST.md`. Historical hashes and “no remote” statements below describe the
+> earlier checkpoint only.
+
 Review date: 2026-07-13. Integrated source checkpoint: `169786b`. Contract: OpenAPI `0.7.0`,
 realtime `v1`. Recommendation: **BLOCK — do not merge to `main` or distribute**.
 

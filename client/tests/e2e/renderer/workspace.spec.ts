@@ -7,6 +7,8 @@ const screenshots = path.join(process.cwd(), "artifacts", "screenshots");
 
 async function login(page: Page) {
   await page.goto("/#/auth");
+  await page.getByLabel("Email or username").fill("ada");
+  await page.getByLabel("Password", { exact: true }).fill("orbit-demo");
   await page.locator(".auth-submit").click();
   await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
 }

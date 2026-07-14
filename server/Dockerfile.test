@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM python:3.12.13-slim-bookworm
+FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -9,8 +9,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
     UV_NO_PROGRESS=1 \
     DISABLE_TELEMETRY=1
 WORKDIR /app
-RUN groupadd --system --gid 10001 app \
-    && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home app \
+RUN addgroup --system --gid 10001 app \
+    && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app \
     && chown app:app /app
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --disable-pip-version-check "uv==0.11.8"

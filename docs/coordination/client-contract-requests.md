@@ -1,6 +1,6 @@
 # Client contract requests
 
-Backend responses belong in `docs/coordination/backend.md`. The client uses deterministic mocks until these requests are represented in owned contract files; mock behavior is not a claim of backend support.
+Backend responses belong in `docs/coordination/backend.md`. Historical checkpoints below reference the mock-first phase; since the final client/server synchronization the client defaults to real adapters (see the post-audit reconciliation note). Mock behavior is never a claim of backend support.
 
 ## Client implementation checkpoint — 2026-07-13
 
@@ -26,6 +26,17 @@ Backend responses belong in `docs/coordination/backend.md`. The client uses dete
 | CR-009  | Available with canonical names `presence.update`, `presence.changed`, `typing.start`, `typing.stop`, `typing.started`, and `typing.stopped`, including server-advertised expiry/heartbeat behavior.                                                                                        |
 
 The client still defaults to deterministic adapters. “Available” above means a contract and backend implementation now exist; it is not a claim that a real client adapter or cross-service E2E has passed. `docs/coordination/integration.md` still marks the M3 synchronization checkpoint unstable because of an intermittent backend asyncpg connection-lifecycle teardown error, so real-adapter acceptance must include a clean integration rerun.
+
+## Post-audit reconciliation — 2026-07-14
+
+The two checkpoints above are historical. After the final client/server synchronization recorded in
+`docs/coordination/integration.md`, all of CR-001 through CR-009 are answered by canonical OpenAPI
+0.7.0 and realtime protocol v1, including CR-005 uploads and CR-006 scoped media tokens. The client
+default service mode is `real` (`client/src/renderer/services/service-mode.ts`); mock services are
+test/dev opt-in only and are rejected in production builds. The realtime adapter now uses the
+contracted transport: token subprotocol handshake, `?after=N` cursor, and schema-validated
+`{op: "ack" | "heartbeat" | "typing.start" | "typing.stop"}` commands. No contract request is
+currently pending.
 
 ## CR-001 — authentication and session lifecycle
 
