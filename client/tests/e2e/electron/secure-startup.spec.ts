@@ -147,6 +147,8 @@ test("starts a hidden secure window with deterministic native adapters", async (
     await page.evaluate(() => {
       window.location.hash = "#/auth";
     });
+    await page.getByLabel("Email or username").fill("ada");
+    await page.getByLabel("Password", { exact: true }).fill("orbit-demo");
     await page.locator(".auth-submit").click();
     await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
     await page.getByRole("link", { name: "Drift Lab" }).click();
