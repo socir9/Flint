@@ -34,8 +34,9 @@ candidate run IDs and results belong in the release report rather than being inf
 - The AppImage uses the pinned static `appimage` toolset `1.0.3`, so it has no legacy FUSE2 runtime dependency and does not place an unconditional `--no-sandbox` argument in its desktop entry.
 - Chromium sandbox availability still depends on the target kernel allowing the necessary user namespaces. OrbitChat does not silently disable the sandbox; incompatible environments are unsupported until tested and documented.
 - The deb metadata targets amd64 and installs the ASAR beneath `/opt/OrbitChat`. Only the exact Debian container build has been inspected; broad Linux distribution support is not claimed.
-- Normal CI and development output remains unsigned. A manually dispatched protected CI path can
-  require Authenticode signing through the `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` repository
-  secrets; it fails closed when either secret is absent or the resulting installer signature is
-  invalid. No certificate or password belongs in the repository. Installer reputation and Windows
-  GUI/media validation still require a qualified production certificate and a dedicated VM.
+- Normal CI and development output remains unsigned. Release signing accepts only `main` or a
+  protected `v*` tag and uses credentials scoped to the reviewer-gated `release-signing` GitHub
+  Environment. Its signing job verifies the originating run metadata and SHA-256, does not check
+  out the repository, and invokes only Windows SDK SignTool after credentials become available.
+  No certificate or password belongs in repository scripts or repository-level secrets. Installer
+  reputation and Windows GUI/media validation still require a qualified certificate and VM.

@@ -1,0 +1,159 @@
+name: Windows release signing
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: windows-release-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: "1"
+  DISABLE_TELEMETRY: "1"
+
+jobs:
+  build-unsigned:
+    name: Build unsigned release artifact
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - name: Check out the exact trusted commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.16.0
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build without signing credentials
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          WIN_CSC_LINK: ""
+          WIN_CSC_KEY_PASSWORD: ""
+        run: npm run dist:win
+      - name: Record artifact origin and integrity
+        shell: pwsh
+        working-directory: .
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_REF: ${{ github.ref }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+          EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem dist/windows -Filter '*.exe' -File)
+          if ($installers.Count -ne 1 -or $installers[0].Length -le 0) { throw 'Expected exactly one non-empty unsigned installer' }
+          $manifest = [ordered]@{
+            schema = 1
+            repository = '${{ github.repository }}'
+            commit = $env:EXPECTED_SHA
+            ref = $env:EXPECTED_REF
+            run_id = $env:EXPECTED_RUN_ID
+            run_attempt = $env:EXPECTED_RUN_ATTEMPT
+            file = $installers[0].Name
+            sha256 = (Get-FileHash $installers[0].FullName -Algorithm SHA256).Hash
+          }
+          $manifest | ConvertTo-Json | Set-Content -Encoding utf8 dist/windows/UNSIGNED_PROVENANCE.json
+      - name: Upload unsigned signing input
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-unsigned-signing-input
+          path: |
+            dist/windows/*.exe
+            dist/windows/UNSIGNED_PROVENANCE.json
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign verified Windows release artifact
+    needs: build-unsigned
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2022
+    permissions: {}
+    timeout-minutes: 10
+    environment: release-signing
+    steps:
+      # Deliberately do not check out the repository or invoke npm in this job.
+      - name: Download this run's unsigned artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-unsigned-signing-input
+          path: signing-input
+      - name: Verify origin, integrity, and unsigned state
+        id: verify
+        shell: pwsh
+        env:
+          EXPECTED_REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_REF: ${{ github.ref }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+          EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content signing-input/UNSIGNED_PROVENANCE.json -Raw | ConvertFrom-Json
+          if ($manifest.schema -ne 1 -or $manifest.repository -ne $env:EXPECTED_REPOSITORY -or
+              $manifest.commit -ne $env:EXPECTED_SHA -or $manifest.ref -ne $env:EXPECTED_REF -or
+              "$($manifest.run_id)" -ne $env:EXPECTED_RUN_ID -or "$($manifest.run_attempt)" -ne $env:EXPECTED_RUN_ATTEMPT) {
+            throw 'Unsigned artifact origin does not match this trusted workflow run'
+          }
+          $installer = Join-Path signing-input ([IO.Path]::GetFileName([string]$manifest.file))
+          if (-not (Test-Path $installer -PathType Leaf)) { throw 'Manifest installer is missing' }
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $manifest.sha256) { throw 'Unsigned artifact checksum mismatch' }
+          if ((Get-AuthenticodeSignature $installer).Status -ne 'NotSigned') { throw 'Signing input must be unsigned' }
+          "installer=$installer" >> $env:GITHUB_OUTPUT
+      - name: Authenticode sign with protected environment credentials
+        shell: pwsh
+        env:
+          SIGNING_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PFX_BASE64 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+          INSTALLER: ${{ steps.verify.outputs.installer }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'orbitchat-release-signing.pfx'
+          try {
+            if ([string]::IsNullOrWhiteSpace($env:SIGNING_CERTIFICATE_PFX_BASE64) -or
+                [string]::IsNullOrWhiteSpace($env:SIGNING_CERTIFICATE_PASSWORD)) { throw 'Release signing credentials are not configured' }
+            [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:SIGNING_CERTIFICATE_PFX_BASE64))
+            $signTool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Filter signtool.exe -Recurse |
+              Where-Object FullName -Match '\\x64\\signtool\.exe$' | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signTool) { throw 'Windows SDK SignTool was not found' }
+            & $signTool.FullName sign /fd SHA256 /td SHA256 /tr 'http://timestamp.digicert.com' /f $certificatePath /p $env:SIGNING_CERTIFICATE_PASSWORD $env:INSTALLER
+            if ($LASTEXITCODE -ne 0) { throw "SignTool failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item $certificatePath -Force -ErrorAction SilentlyContinue
+          }
+      - name: Verify signature and publish checksums
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.verify.outputs.installer }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signature = Get-AuthenticodeSignature $env:INSTALLER
+          if ($signature.Status -ne 'Valid') { throw "Authenticode signature is not valid: $($signature.Status)" }
+          $output = New-Item -ItemType Directory -Force signed-output
+          Copy-Item $env:INSTALLER $output.FullName
+          Get-ChildItem $output.FullName -Filter '*.exe' | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $($_.Path | Split-Path -Leaf)" } | Set-Content (Join-Path $output.FullName SHA256SUMS.txt)
+          "Status=$($signature.Status)" | Set-Content (Join-Path $output.FullName SIGNING_STATUS.txt)
+      - name: Upload signed release artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: orbitchat-windows-signed
+          path: signed-output
+          if-no-files-found: error
+          retention-days: 14
