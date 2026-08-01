@@ -10,8 +10,9 @@ Status: 2026-07-13, integration release-readiness candidate.
 - The proprietary OrbitChat license is declared, but the pinned MinIO server/client (AGPL-3.0) and
   Redis 8 (RSALv2/SSPLv1/AGPLv3 choice) still require documented legal approval, replacement, or a
   commercial license before a proprietary release. See `THIRD_PARTY_NOTICES.md`.
-- The Windows installer is unsigned. A protected manually requested signing path is implemented,
-  but no production certificate or SmartScreen reputation exists and the signed path has not run.
+- Development Windows installers are unsigned. A reviewer-gated, trusted-ref release signing path
+  is implemented, but no production certificate or SmartScreen reputation exists and the signed
+  path has not run.
 - Normal sandboxed AppImage/deb launch was not verified in a representative Ubuntu VM. Hidden
   Electron E2E passes in the pinned container with its configured Chromium sandbox, but that does
   not validate the packaged app on target X11/Wayland kernels, portals, keyrings, or desktop menus.

@@ -13,12 +13,6 @@ on:
       - ".github/workflows/client.yml"
       - "docs/coordination/client*.md"
   workflow_dispatch:
-    inputs:
-      sign_windows:
-        description: Sign the Windows package with the protected Authenticode secrets
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -156,26 +150,15 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - name: Build unsigned signing-ready installer
-        if: github.event_name != 'workflow_dispatch' || inputs.sign_windows != true
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           WIN_CSC_LINK: ""
           WIN_CSC_KEY_PASSWORD: ""
         run: npm run dist:win
-      - name: Build signed installer on explicit protected request
-        if: github.event_name == 'workflow_dispatch' && inputs.sign_windows == true
-        shell: pwsh
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'WIN_CSC_LINK is required for a signed build' }
-          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) { throw 'WIN_CSC_KEY_PASSWORD is required for a signed build' }
-          npm run dist:win:signed
       - name: Smoke-check and checksum Windows artifacts
         shell: pwsh
         env:
-          ORBITCHAT_SIGNING_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_windows && '1' || '0' }}
+          ORBITCHAT_SIGNING_REQUIRED: "0"
         run: |
           $installer = Get-ChildItem ../dist/windows -Filter '*.exe' | Where-Object Length -GT 0 | Select-Object -First 1
           if (-not $installer) { throw 'NSIS installer not produced' }
