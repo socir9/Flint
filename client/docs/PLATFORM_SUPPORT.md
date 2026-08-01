@@ -36,7 +36,8 @@ candidate run IDs and results belong in the release report rather than being inf
 - The deb metadata targets amd64 and installs the ASAR beneath `/opt/OrbitChat`. Only the exact Debian container build has been inspected; broad Linux distribution support is not claimed.
 - Normal CI and development output remains unsigned. Release signing accepts only `main` or a
   protected `v*` tag and uses credentials scoped to the reviewer-gated `release-signing` GitHub
-  Environment. Its signing job verifies the originating run metadata and SHA-256, does not check
-  out the repository, and invokes only Windows SDK SignTool after credentials become available.
+  Environment. Its credential-bearing jobs verify the originating run metadata and SHA-256, do not
+  check out the repository, and invoke only Windows SDK SignTool after credentials become available.
+  Both the installed `OrbitChat.exe` and the outer NSIS installer are signed and verified.
   No certificate or password belongs in repository scripts or repository-level secrets. Installer
   reputation and Windows GUI/media validation still require a qualified certificate and VM.

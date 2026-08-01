@@ -9,12 +9,13 @@ Normal client CI always produces unsigned Windows packages and has no access to 
 a manual dispatch only when the selected ref is `main`; automatic releases accept `v*` tags. Tag
 immutability must be enforced with a repository ruleset so an accepted release tag cannot be moved.
 
-The workflow builds without credentials and uploads one unsigned installer plus a manifest binding
-its SHA-256 to the repository, commit, ref, run ID, and run attempt. A separate job downloads only
-that same-run artifact, verifies every binding and confirms the input is unsigned before entering
-the `release-signing` Environment. The signing job never checks out source and never runs npm,
-Electron Builder, or repository scripts. It uses Windows SDK SignTool directly, validates the
-timestamped signature, and uploads only the signed installer and public verification metadata.
+The workflow first builds an unsigned unpacked application and binds its SHA-256 to the repository,
+commit, ref, run ID, and run attempt. A no-checkout Environment job verifies those bindings and signs
+`OrbitChat.exe`. A credential-free job then packages that signed payload with Electron Builder. The
+final no-checkout Environment job extracts the NSIS payload and requires the embedded application
+to be the exact signed executable before signing the outer installer. Jobs with credentials never
+run npm, Electron Builder, or repository scripts. The workflow publishes only the doubly verified
+installer and public verification metadata.
 
 Repository administrators must configure all of the following before enabling releases:
 

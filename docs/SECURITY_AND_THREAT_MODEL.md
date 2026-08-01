@@ -4,6 +4,7 @@ Threats: account takeover/token theft, malicious uploads, XSS, unsafe Electron I
 
 Authenticode credentials are isolated in the reviewer-gated `release-signing` GitHub Environment.
 Unsigned packaging executes with no signing material. Signing is limited to protected `main` or
-immutable protected release tags and occurs in a separate no-checkout job only after same-run
-origin metadata, SHA-256, and unsigned state are verified. No repository npm or lifecycle script
-runs while signing credentials are available.
+immutable protected release tags and occurs in no-checkout jobs only after same-run origin metadata,
+SHA-256, and signature state are verified. The application executable is signed before credential-free
+NSIS packaging; the embedded executable is then re-verified before the outer installer is signed.
+No repository npm or lifecycle script runs while signing credentials are available.

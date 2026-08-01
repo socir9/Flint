@@ -54,9 +54,9 @@ socket. Do not run visible Electron on the user's active session.
 ## Packaging
 
 `npm run dist:win` builds unsigned NSIS on Windows. Repository scripts never receive production
-signing credentials. The dedicated Windows release-signing workflow builds an unsigned installer
-from `main` or a protected `v*` tag, then signs it in a separate `release-signing` Environment job
-that does not check out or execute repository code. `npm run dist:linux` builds Linux AppImage and
+signing credentials. The dedicated Windows release-signing workflow signs the unpacked application,
+packages it without credentials, verifies the installed `OrbitChat.exe`, and signs the outer
+installer. Its credential-bearing jobs do not check out or execute repository code. `npm run dist:linux` builds Linux AppImage and
 deb targets in Linux. Publishing is disabled. The release
 artifact templates are:
 
