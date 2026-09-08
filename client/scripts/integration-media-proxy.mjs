@@ -3,11 +3,22 @@ import https from "node:https";
 import http from "node:http";
 import net from "node:net";
 import fs from "node:fs";
+const upstreamHost = process.env.ORBITCHAT_MEDIA_HOST ?? "livekit";
+const upstreamPort = Number(process.env.ORBITCHAT_MEDIA_PORT ?? 7880);
 const server = https.createServer(
-  { key: fs.readFileSync("/tmp/media.key"), cert: fs.readFileSync("/tmp/media.crt") },
+  {
+    key: fs.readFileSync(process.env.ORBITCHAT_MEDIA_KEY ?? "/tmp/media.key"),
+    cert: fs.readFileSync(process.env.ORBITCHAT_MEDIA_CERT ?? "/tmp/media.crt"),
+  },
   (req, res) => {
     const upstream = http.request(
-      { hostname: "livekit", port: 7880, path: req.url, method: req.method, headers: req.headers },
+      {
+        hostname: upstreamHost,
+        port: upstreamPort,
+        path: req.url,
+        method: req.method,
+        headers: req.headers,
+      },
       (response) => {
         res.writeHead(response.statusCode, response.headers);
         response.pipe(res);
@@ -21,7 +32,7 @@ const server = https.createServer(
   },
 );
 server.on("upgrade", (req, socket, head) => {
-  const upstream = net.connect(7880, "livekit", () => {
+  const upstream = net.connect(upstreamPort, upstreamHost, () => {
     upstream.write(
       `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n${Object.entries(req.headers)
         .map(([k, v]) => `${k}: ${v}`)
@@ -34,4 +45,7 @@ server.on("upgrade", (req, socket, head) => {
   upstream.on("error", () => socket.destroy());
   socket.on("error", () => upstream.destroy());
 });
-server.listen(443, "0.0.0.0");
+server.listen(
+  Number(process.env.ORBITCHAT_MEDIA_LISTEN_PORT ?? 443),
+  process.env.ORBITCHAT_MEDIA_LISTEN_HOST ?? "0.0.0.0",
+);

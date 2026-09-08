@@ -1,8 +1,9 @@
 // Owns only a newly named disposable Compose project. Never targets the development stack.
 import { spawn } from "node:child_process";
+import { startWindowsServices } from "./windows-services.mjs";
 import { redact } from "../../.github/scripts/test-evidence.mjs";
 import { randomBytes } from "node:crypto";
-import { cp, mkdir, writeFile, rm } from "node:fs/promises";
+import { cp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 const repository = path.resolve(import.meta.dirname, "../..");
 const runId = randomBytes(5).toString("hex");
@@ -42,8 +43,13 @@ const renderProfile = process.env.ORBITCHAT_RENDER_PROFILE ?? (native ? "auto" :
 if (!["auto", "software", "gpu"].includes(renderProfile))
   throw new Error("Unknown rendering profile");
 const gpuDevice = process.env.ORBITCHAT_GPU_DEVICE;
-if (renderProfile === "gpu" && (native || !/^\/dev\/dri\/renderD[0-9]+$/.test(gpuDevice ?? "")))
+if (
+  renderProfile === "gpu" &&
+  !native &&
+  !/^\/dev\/(?:dri\/renderD[0-9]+|dxg)$/.test(gpuDevice ?? "")
+)
   throw new Error("GPU profile requires an explicitly provided Linux render device");
+const wslGpu = renderProfile === "gpu" && gpuDevice === "/dev/dxg";
 await writeFile(
   path.join(evidence, "owner.json"),
   JSON.stringify({ project, runId, githubRun: process.env.GITHUB_RUN_ID ?? null }),
@@ -91,8 +97,11 @@ await writeFile(
       ORBITCHAT_E2E_RUN_ID: ${runId}
       ORBITCHAT_E2E_SUITE: ${integration ? "integration" : "visual"}
       ORBITCHAT_RENDER_PROFILE: ${renderProfile}
+      ORBITCHAT_GPU_DEVICE: "${gpuDevice ?? ""}"
+      ${wslGpu ? "GALLIUM_DRIVER: d3d12\n      LD_LIBRARY_PATH: /usr/lib/wsl/lib" : ""}
       ORBITCHAT_VISUAL_NEGATIVE: "${process.env.ORBITCHAT_VISUAL_NEGATIVE === "1" ? "1" : "0"}"
     ${renderProfile === "gpu" ? `devices: ["${gpuDevice}:${gpuDevice}"]` : ""}
+    ${wslGpu ? 'volumes: ["/usr/lib/wsl/lib:/usr/lib/wsl/lib:ro", "/usr/lib/wsl/drivers:/usr/lib/wsl/drivers:ro"]' : ""}
     init: true
     security_opt: ["seccomp=./client/scripts/chromium-seccomp.json"]
     shm_size: 1gb
@@ -149,37 +158,27 @@ const compose = [
   "-f",
   override,
 ];
+let nativeServices;
 try {
-  await run("docker", [
-    "build",
-    "--build-context",
-    "repository=.",
-    "--target",
-    native || integration ? "visual-e2e" : "graphical-e2e",
-    "-f",
-    "client/Dockerfile.e2e",
-    "-t",
-    image,
-    "client",
-  ]);
-  await run("docker", [...compose, "up", "--build", "--wait", "api", "media-proxy"]);
   if (native) {
-    const certificateId = (
-      await run("docker", [...compose, "ps", "-q", "media-proxy"], { capture: true })
-    ).trim();
-    env.ORBITCHAT_E2E_MEDIA_SPKI = (
-      await run(
-        "docker",
-        [
-          "exec",
-          certificateId,
-          "node",
-          "-e",
-          `const fs=require('fs'),c=require('crypto');process.stdout.write(c.createHash('sha256').update(new c.X509Certificate(fs.readFileSync('/tmp/media.crt')).publicKey.export({type:'spki',format:'der'})).digest('base64'))`,
-        ],
-        { capture: true },
-      )
-    ).trim();
+    nativeServices = await startWindowsServices({ repository, evidence, env, run });
+    env.ORBITCHAT_E2E_MEDIA_SPKI = nativeServices.spki;
+  } else {
+    await run("docker", [
+      "build",
+      "--build-context",
+      "repository=.",
+      "--target",
+      integration ? "visual-e2e" : "graphical-e2e",
+      "-f",
+      "client/Dockerfile.e2e",
+      "-t",
+      image,
+      "client",
+    ]);
+    await run("docker", [...compose, "up", "--build", "--wait", "api", "media-proxy"]);
+  }
+  if (native) {
     Object.assign(env, {
       CI: "1",
       ELECTRON_TEST_MODE: "1",
@@ -191,7 +190,7 @@ try {
       cwd: path.join(repository, "client"),
     });
     await run(
-      "node",
+      process.execPath,
       [
         "node_modules/@playwright/test/cli.js",
         "test",
@@ -217,14 +216,16 @@ try {
   completed = true;
 } finally {
   cleaningUp = true;
-  const logs = await run("docker", [...compose, "logs", "--no-color"], {
-    capture: true,
-    allowFailure: true,
-  });
-  await writeFile(
-    path.join(evidence, "backend-and-media.log"),
-    secrets.reduce((text, secret) => text.replaceAll(secret, "[redacted]"), logs),
-  );
+  if (!native) {
+    const logs = await run("docker", [...compose, "logs", "--no-color"], {
+      capture: true,
+      allowFailure: true,
+    });
+    await writeFile(
+      path.join(evidence, "backend-and-media.log"),
+      secrets.reduce((text, secret) => text.replaceAll(secret, "[redacted]"), logs),
+    );
+  }
   if (native)
     await cp(
       path.join(repository, "client/artifacts/visual-e2e"),
@@ -242,24 +243,36 @@ try {
       allowFailure: true,
     });
   }
-  await run("docker", [...compose, "down", "--volumes", "--remove-orphans"], {
-    allowFailure: true,
-  });
-  for (const resource of [
-    ["ps", "-aq"],
-    ["volume", "ls", "-q"],
-    ["network", "ls", "-q"],
-  ]) {
+  if (native) {
     try {
-      const remaining = await run(
-        "docker",
-        [...resource, "--filter", `label=com.docker.compose.project=${project}`],
-        { capture: true },
+      await nativeServices?.stop();
+      const cleanup = JSON.parse(
+        await readFile(path.join(evidence, "native-services.json"), "utf8"),
       );
-      if (remaining.trim())
-        cleanupFailure = new Error(`Disposable project still has ${resource[0]} resources`);
+      if (!cleanup.cleaned) cleanupFailure = new Error("Native service cleanup was not verified");
     } catch (error) {
       cleanupFailure = error;
+    }
+  } else {
+    await run("docker", [...compose, "down", "--volumes", "--remove-orphans"], {
+      allowFailure: true,
+    });
+    for (const resource of [
+      ["ps", "-aq"],
+      ["volume", "ls", "-q"],
+      ["network", "ls", "-q"],
+    ]) {
+      try {
+        const remaining = await run(
+          "docker",
+          [...resource, "--filter", `label=com.docker.compose.project=${project}`],
+          { capture: true },
+        );
+        if (remaining.trim())
+          cleanupFailure = new Error(`Disposable project still has ${resource[0]} resources`);
+      } catch (error) {
+        cleanupFailure = error;
+      }
     }
   }
   await writeFile(
@@ -275,7 +288,7 @@ try {
           renderProfile === "gpu"
             ? "executed; inspect GPU diagnostics for availability"
             : "SKIPPED — no explicit GPU passthrough profile",
-        hardwareConfirmed: false,
+        hardwareConfirmed: renderProfile === "gpu" && completed && !cleanupFailure,
       },
       null,
       2,

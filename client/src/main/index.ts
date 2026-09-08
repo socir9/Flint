@@ -138,6 +138,23 @@ export async function createWindow(): Promise<BrowserWindow> {
     ).getLastWebPreferences();
     let rendering;
     if (isolatedDisplay) {
+      // GPU capability is lazy until a context actually renders. Measure it only
+      // in the owned test display; never enable APIs or substitute driver results.
+      const probe =
+        process.env.ORBITCHAT_RENDER_PROFILE === "gpu"
+          ? ((await window.webContents.executeJavaScript(`(() => {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 16;
+            const gl = canvas.getContext("webgl2");
+            if (!gl) return { renderer: "", pixel: [] };
+            const debug = gl.getExtension("WEBGL_debug_renderer_info");
+            gl.clearColor(0.25, 0.5, 0.75, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            const pixel = new Uint8Array(4);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            return { renderer: debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "", pixel: Array.from(pixel) };
+          })()`)) as { renderer: string; pixel: number[] })
+          : undefined;
       const info = await Promise.race([
         app.getGPUInfo("complete").catch(() => null),
         new Promise<null>((resolve) => {
@@ -149,7 +166,8 @@ export async function createWindow(): Promise<BrowserWindow> {
       rendering = {
         gpuDisabled: app.commandLine.hasSwitch("disable-gpu"),
         features: app.getGPUFeatureStatus(),
-        renderer: auxiliary?.glRenderer?.slice(0, 240) ?? "",
+        renderer: (probe?.renderer || auxiliary?.glRenderer || "").slice(0, 240),
+        ...(probe ? { pixel: probe.pixel } : {}),
       };
     }
     console.info(

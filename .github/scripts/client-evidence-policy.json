@@ -52,7 +52,7 @@
           "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"audit\",\"--audit-level=high\"]"
         ],
         "evidence-and-workflow-contracts": [
-          "[\"node\",\"--test\",\"../.github/scripts/test-evidence.test.mjs\",\"../.github/scripts/verify-machine-evidence.test.mjs\",\"scripts/render-profile.test.mjs\",\"scripts/workflow-contract.test.mjs\"]"
+          "[\"node\",\"--test\",\"../.github/scripts/test-evidence.test.mjs\",\"../.github/scripts/verify-machine-evidence.test.mjs\",\"scripts/render-profile.test.mjs\",\"scripts/workflow-contract.test.mjs\",\"scripts/windows-services.test.mjs\"]"
         ]
       },
       "artifacts": [
@@ -188,7 +188,7 @@
           "[\"npm\",\"audit\",\"--audit-level=high\"]"
         ],
         "evidence-and-workflow-contracts": [
-          "[\"node\",\"--test\",\"../.github/scripts/test-evidence.test.mjs\",\"../.github/scripts/verify-machine-evidence.test.mjs\",\"scripts/render-profile.test.mjs\",\"scripts/workflow-contract.test.mjs\"]"
+          "[\"node\",\"--test\",\"../.github/scripts/test-evidence.test.mjs\",\"../.github/scripts/verify-machine-evidence.test.mjs\",\"scripts/render-profile.test.mjs\",\"scripts/workflow-contract.test.mjs\",\"scripts/windows-services.test.mjs\"]"
         ]
       },
       "artifacts": [

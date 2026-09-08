@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { readFileSync } from "node:fs";
+import { verifyDigest, ownedPath } from "./windows-services.mjs";
+
+test("native service downloads reject modified bytes and malformed hashes before extraction", () => {
+  const bytes = Buffer.from("reviewed distribution");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  assert.doesNotThrow(() => verifyDigest(bytes, hash));
+  assert.throws(() => verifyDigest(Buffer.from("substitution"), hash), /SHA256/);
+  assert.throws(() => verifyDigest(bytes, "not-a-digest"), /SHA256/);
+});
+test("native service cleanup cannot target its parent, root, or another run", () => {
+  const root = path.resolve("owned-run");
+  assert.equal(
+    ownedPath(root, path.join(root, "native-runtime")),
+    path.join(root, "native-runtime"),
+  );
+  for (const target of [root, path.dirname(root), path.resolve("another-run")])
+    assert.throws(() => ownedPath(root, target), /outside/);
+});
+test("native Windows dependencies have explicit versions, HTTPS origins and SHA256 pins", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("./windows-service-dependencies.json", import.meta.url)),
+  );
+  assert.deepEqual(Object.keys(manifest).sort(), ["livekit", "minio", "postgres", "redis"]);
+  for (const item of Object.values(manifest)) {
+    assert.match(item.sha256, /^[a-f0-9]{64}$/);
+    assert.match(item.url, /^https:\/\//);
+    assert.ok(!item.url.includes("/latest/"));
+    assert.ok(item.version);
+  }
+});

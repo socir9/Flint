@@ -56,7 +56,13 @@ try {
   const readyLine = logs.join("").match(/ORBITCHAT_TEST_READY (\{[^\n]+\})/);
   if (!readyLine) throw new Error("Missing packaged runtime readiness");
   const ready = JSON.parse(readyLine[1]);
+  await writeFile(
+    out + "/rendering-attempt.json",
+    JSON.stringify({ profile, actual: ready.rendering }, null, 2),
+  );
   assertRenderProfile(profile, ready.rendering);
+  if (profile === "gpu" && JSON.stringify(ready.rendering.pixel) !== "[64,128,191,255]")
+    throw new Error("GPU context did not render the expected actual pixel");
   await writeFile(
     out + "/rendering.json",
     JSON.stringify({ result: "PASS", profile, actual: ready.rendering }, null, 2),

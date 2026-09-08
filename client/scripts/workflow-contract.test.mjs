@@ -174,6 +174,18 @@ test("installer jobs consume platform packages and exercise existing production 
   assert.ok(pkg.scripts["dist:linux"].includes("--linux"));
 });
 
+test("Windows visual and media use native real services on the standard runner", () => {
+  for (const id of ["visual-two-account-windows", "windows-media"]) {
+    const job = workflow.jobs[id];
+    assert.equal(job["runs-on"], "windows-2022");
+    assert.ok(job.steps.some((step) => step.uses?.startsWith("actions/setup-python@")));
+    assert.ok(!job.steps.some((step) => step.run?.includes("docker info")));
+    assert.ok(job.steps.some((step) => step.run?.includes("test-evidence.mjs run")));
+  }
+  assert.match(read("client/scripts/run-visual-stack.mjs"), /startWindowsServices/);
+  assert.doesNotMatch(read(".github/workflows/client.yml"), /ORBITCHAT_WINDOWS_VISUAL_RUNNER/);
+});
+
 test("service integration shares isolated TLS media and sanitized cleanup orchestration", () => {
   const integration = yaml.load(read(".github/workflows/integration.yml"));
   const job = integration.jobs["real-stack-e2e"];

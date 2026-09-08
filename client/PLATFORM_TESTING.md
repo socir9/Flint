@@ -29,7 +29,7 @@ $env:ORBITCHAT_VISUAL_PLATFORM='win32'
 node client/scripts/run-visual-stack.mjs
 ```
 
-The ordinary windows-2022 hosted image does not provide this backend topology. Configure repository variable ORBITCHAT_WINDOWS_VISUAL_RUNNER to a JSON label array for an EPHEMERAL Windows runner with Linux Docker, for example `["self-hosted","Windows","X64","orbitchat-ephemeral-linux-docker"]`. The required visual job deliberately fails its capability check when no suitable runner is configured. Never attach a persistent privileged personal machine to untrusted PR jobs; provision/reset the runner for each trusted test run. Provisioning this external runner and branch protection remain repository-administrator actions, not completed by this YAML.
+Windows visual/media runs on ordinary windows-2022 with Python3.12 and pinned uv tooling. The shared launcher starts real PostgreSQL18.4, Redis8.10.1 (community Windows build, test-only), MinIO and LiveKit1.13.3 plus the real API and TLS proxy as hidden native processes bound to loopback. Versions and SHA256 digests are in scripts/windows-service-dependencies.json. Downloads are verified before extraction; run-specific data and only owned child PIDs are cleaned up. Linux Docker is not required for this Windows path; the former ORBITCHAT_WINDOWS_VISUAL_RUNNER override is retired.
 
 ## Linux
 
@@ -103,3 +103,5 @@ as required by .gitattributes; the workflow contract tests reject CRLF.
 
 The integration evidence is in [the tracked integration report](../docs/coordination/integration-issues-15-18.md). Independent
 GitHub execution and required-check enforcement remain external prerequisites.
+
+Local GPU execution: use ORBITCHAT_RENDER_PROFILE=gpu. On Windows the native Electron test verifies hardware WebGL/compositing and an actual rendered pixel. On Linux use an explicit /dev/dri/renderD* node, or /dev/dxg on WSL with its GPU libraries. The /dev/dxg path mounts only /usr/lib/wsl/lib and /usr/lib/wsl/drivers read-only and uses Mesa D3D12 on isolated Xvfb; it does not mount host display/audio sockets. Both paths fail on software renderers. GPU is not a mandatory PR job unless explicitly requested.

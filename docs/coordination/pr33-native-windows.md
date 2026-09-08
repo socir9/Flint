@@ -1,0 +1,129 @@
+# PR #33: native Windows real services and local GPU verification
+
+Starting head: 3db32753d75d5a05f918199d517c4a1d87f3cbcd. Target integration. No main merge or repository-setting change.
+
+## Root cause and resolution
+
+Current-head runs34240957973 (PR) and34240951422 (push) were inspected through GitHub tooling and CodeAct, including exact failed logs. Both Windows visual/media jobs failed their Linux Docker prerequisite on windows-2022. Missing authoritative results correctly caused Windows machine evidence -> Windows required -> release readiness to fail. Linux succeeded; optional GPU jobs were skipped. These are dependent failures, not unrelated root causes.
+
+The same run-visual-stack orchestrator now delegates only Windows service startup to windows-services.mjs. Hidden native PostgreSQL18.4, community Cygwin Redis8.10.1 built from Redis source, MinIO RELEASE.2025-09-07 and LiveKit1.13.3 run with the real FastAPI backend and the existing TLS proxy. No mock backend, WSL virtualization, service installation or Docker Desktop is required on Windows. Archives have explicit URLs/versions/SHA256; Redis distribution is for test use, not a production recommendation. Data is run-specific, ports are loopback, and cleanup targets only recorded child PIDs and a checked owned path. Startup failures retain diagnostics and produce the real wrapper failure manifest.
+
+Production Electron A/B, registration/login, realtime, avatar, messages, invitations, calls, actual received audio and negative visual assertions remain unchanged. All54 baseline files remain unchanged. Windows CI uses windows-2022 plus Python3.12.13 and pinned uv. The machine verifier and final required gates are unchanged; policy merely adds the new dependency/cleanup regression tests to the actual command allowlist.
+
+## GPU
+
+Local Windows GPU passed on AMD Radeon RX9060XT/ANGLE D3D11 for both clients. Local Linux packaged OrbitChat plus A/B media/visual passed on the same hardware through /dev/dxg, Mesa D3D12 and isolated Xvfb. The bridge mounts graphics libraries/drivers read-only, without host display/audio/media sockets. Both verify enabled hardware composition/WebGL, a nonsoftware renderer and actual pixel [64,128,191,255]. Packaged Linux additionally verifies input, focus, resize and screenshot.
+
+An actual premature feature snapshot caused the first GPU attempts to fail: creating/rendering a real WebGL context changed disabled statuses to enabled. Measurement now happens after that operation. No driver blocklist, sandbox, CSP, API, screenshot tolerance or assertion was bypassed. /dev/dri/renderD128 is absent locally; the actual /dev/dxg bridge is used explicitly. Optional hosted GPU CI remains skipped unless requested; local evidence is not a hosted-GPU claim.
+
+## Tool review
+
+Graphify was queried before redesign; after changes a source-hashed13-file snapshot was re-extracted under ignored artifacts/native-graph-source. Extracted paths: startWindowsServices -> verifyDigest; verifyMicrophone -> requireAudioFlow. Commands: graphify path startWindowsServices verifyDigest and graphify path verifyMicrophone requireAudioFlow --graph artifacts/native-graph-source/graphify-out/graph.json. No directed run-visual-stack -> two-account path; required/release workflow nodes were not fully represented. Complete Windows runner -> services -> Electron A/B -> media -> artifacts -> verifier -> gate and combined release paths remain NOT VERIFIED BY GRAPHIFY.
+
+Serena inspected launcher/service/proxy/container/media/helper references, runner selectors, render profile, wrapper/verifier and policy. One service adapter is called by one existing E2E launcher. Old Windows Docker runner selector is removed from active workflow and documented as retired. Proxy defaults preserve Linux; native overrides are consumed. Policy names/artifacts/suites remain matched by regression tests. CodeAct executed inspection, edits, test commands and Git operations; buffer limits required bounded reads or its shell bridge.
+
+## Validation and limitations
+
+All commands below were executed through CodeAct where applicable. Environment assignments are shown as key=value; Windows executions used equivalent cmd set commands and explicit Node22 on PATH. Paths beginning visual-stack are under client/artifacts; logs under artifacts are local, ignored and not committed.
+
+Additional PASS commands (native Windows): explicit Node22 tsc -p client/tsconfig.json --noEmit and tsc -p client/tsconfig.electron.json --noEmit; from client, explicit Node22 node_modules/eslint/bin/eslint.js . --max-warnings 0 and node_modules/prettier/bin/prettier.cjs --check .; rtk proxy E:/Temp/orbit-actionlint/actionlint.exe .github/workflows/client.yml .github/workflows/integration.yml; rtk proxy git diff --check.
+
+Initial type/lint checks failed on the new .d.mts feature type/parser scope, missing Node globals and a throw in finally. Those defects were corrected without disabling lint rules, and checks rerun. Initial standalone GPU probe used an incorrect Electron import; its owned container was stopped and the corrected probe passed. Failed/successful native and Linux run directories retain sanitized logs/lifecycle metadata. No physical microphone/camera/desktop/notifications were accessed.
+
+This is the pre-push local report. New live CI must be checked after commit; local PASS is not evidence of GitHub execution. GitGuardian finding and repository required-check enforcement must be considered independently. Issues remain unclosed. Existing .gitignore, AGENTS.md (including the newly supplied RTK note) and .worktrees/ remain unstaged.
+
+## Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=win32 ORBITCHAT_RENDER_PROFILE=auto ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs",
+      "environment": "Native Windows 10.0.26200 x64, Node22.23.1, Electron43.1.0; real native services",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-windows-all.log; client/artifacts/visual-stack/22a2580b54/public; 3/3 projects"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=win32 ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Native Windows, AMD Radeon RX9060XT, actual ANGLE/D3D11",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-windows-gpu-final.log; visual-stack/9ce99e176b/public; client-A/B-gpu-rendering.json; 1/1"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_RENDER_PROFILE=software ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs",
+      "environment": "Actual Debian Linux Docker/WSL2, Node22.23.1, isolated Xvfb and PulseAudio",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-linux-regression.log; visual-stack/357f1eb543/public; packaged smoke plus 3/3"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_GPU_DEVICE=/dev/dxg ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Actual Debian Linux Docker/WSL2, AMD RX9060XT through Mesa D3D12; private Xvfb; GPU libraries read-only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/local-linux-gpu-final.log; visual-stack/07713b72f4/public; packaged rendering/input smoke and A/B GPU/pixel/media evidence; 1/1"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe --test client/scripts/windows-services.test.mjs client/scripts/workflow-contract.test.mjs .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs client/scripts/render-profile.test.mjs client/scripts/package-output.test.mjs",
+      "environment": "Native Windows, Node22.23.1; API fixtures are not live CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-focused-final.log; 56/56"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "rtk proxy docker run --rm --mount \"type=bind,source=I:/orbi chat/.github,target=/.github,readonly\" --mount \"type=bind,source=I:/orbi chat/client,target=/client,readonly\" --mount \"type=bind,source=I:/orbi chat/client/scripts,target=/app/scripts,readonly\" --mount \"type=bind,source=I:/orbi chat/client/package.json,target=/app/package.json,readonly\" --entrypoint node orbitchat-visual:07713b72f4 --test /.github/scripts/test-evidence.test.mjs /.github/scripts/verify-machine-evidence.test.mjs scripts/render-profile.test.mjs scripts/workflow-contract.test.mjs scripts/windows-services.test.mjs scripts/package-output.test.mjs",
+      "environment": "Actual Debian Linux, Node22.23.1, integrated scripts mounted read-only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-focused-linux.log; 56/56"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client && rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe node_modules/vitest/vitest.mjs run",
+      "environment": "Native Windows, Node22.23.1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-vitest-final.log; 152/152, 23 files"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "Initial local GPU package attempt with /dev/dxg",
+      "environment": "Actual Linux GPU environment, early capability snapshot",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "artifacts/local-linux-gpu.log; visual-stack/586649d6be/public",
+      "reason": "Premature feature measurement before a WebGL context rendered; diagnosed with actual before/after probe, corrected, and final packaged GPU run passed"
+    }
+  ],
+  "limitations": [
+    "All Markdown entries are self-reported. New hosted CI must be verified separately.",
+    "Hardware is actual local AMD/Windows and Linux WSL2/D3D12, not bare-metal Linux or hosted GPU.",
+    "External required-check enforcement and GitGuardian finding are not waived."
+  ]
+}
+```

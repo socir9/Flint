@@ -1,5 +1,6 @@
 import { deterministicMicrophone, observeAudio, verifyMicrophone } from "./media-probes";
 import path from "node:path";
+import { assertRenderProfile, renderArguments } from "../../../scripts/render-profile.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import {
   _electron as electron,
@@ -36,7 +37,7 @@ async function launch(label: string, info: TestInfo): Promise<Client> {
     chromiumSandbox: true,
     args: [
       ".",
-      ...(process.env.ORBITCHAT_RENDER_PROFILE === "software" ? ["--disable-gpu"] : []),
+      ...renderArguments(process.env.ORBITCHAT_RENDER_PROFILE ?? "auto"),
       ...(process.env.ORBITCHAT_E2E_MEDIA_SPKI
         ? [`--ignore-certificate-errors-spki-list=${process.env.ORBITCHAT_E2E_MEDIA_SPKI}`]
         : []),
@@ -65,6 +66,47 @@ async function launch(label: string, info: TestInfo): Promise<Client> {
   app.process().stdout?.on("data", capture);
   app.process().stderr?.on("data", capture);
   const page = await app.firstWindow();
+  if (process.env.ORBITCHAT_RENDER_PROFILE === "gpu") {
+    try {
+      const rendered = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 16;
+        const gl = canvas.getContext("webgl2");
+        if (!gl) throw new Error("Actual WebGL2 context unavailable");
+        const debug = gl.getExtension("WEBGL_debug_renderer_info");
+        gl.clearColor(0.25, 0.5, 0.75, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const pixel = new Uint8Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return {
+          renderer: debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "",
+          pixel: Array.from(pixel),
+        };
+      });
+      const features = await app.evaluate(({ app }) => app.getGPUFeatureStatus());
+      await writeFile(
+        info.outputPath(label + "-gpu-attempt.json"),
+        JSON.stringify(
+          { result: "NOT VERIFIED", platform: process.platform, features, ...rendered },
+          null,
+          2,
+        ),
+      );
+      assertRenderProfile("gpu", { gpuDisabled: false, features, renderer: rendered.renderer });
+      expect(rendered.pixel).toEqual([64, 128, 191, 255]);
+      await writeFile(
+        info.outputPath(label + "-gpu-rendering.json"),
+        JSON.stringify(
+          { result: "PASS", platform: process.platform, features, ...rendered },
+          null,
+          2,
+        ),
+      );
+    } catch (error) {
+      await app.close();
+      throw error;
+    }
+  }
   page.on("console", (message) => capture(`[renderer:${message.type()}] ${message.text()}`));
   page.on("pageerror", capture);
   page.on("console", (message) => {
