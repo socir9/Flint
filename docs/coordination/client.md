@@ -233,6 +233,12 @@ The merge and verification left the worktree clean before this documentation rec
 
 ## 2026-07-13 — release security, signing, and package lifecycle stabilization
 
+> Security correction (2026-08-01): the manual `sign_windows` design below was unsafe because a
+> dispatchable ref's npm scripts received Authenticode secrets. It has been replaced by a dedicated
+> trusted-ref workflow: an unprivileged unsigned build feeds a manifest-bound artifact to a
+> reviewer-gated `release-signing` Environment job with no checkout or repository script execution.
+> See `docs/RELEASE_PROCESS.md`; the historical description below is not current guidance.
+
 - The Linux Electron image moved from pinned Node 22.23.1/Debian 12 to pinned Debian 13. The app is
   built before global npm is removed, and Playwright is invoked directly with Node. The unused
   optional Squirrel/WiX target is also removed; OrbitChat packages Windows only with NSIS.

@@ -9,6 +9,24 @@ const policy = JSON.parse(
 );
 const read = (file) => readFileSync(new URL(file, root), "utf8");
 const expression = (value) => "$" + "{{ " + value + " }}";
+test("ordinary client CI retains evidence packaging without release signing credentials", () => {
+  const source = read(".github/workflows/client.yml");
+  const pkg = JSON.parse(read("client/package.json"));
+  assert.doesNotMatch(source, /secrets\.WIN_CSC|sign_windows|dist:win:signed/);
+  assert.equal(pkg.scripts["dist:win:signed"], undefined);
+  assert.ok(pkg.scripts["contracts:install"]);
+  const packaging = workflow.jobs["windows-package"].steps.find(
+    (step) => step.env?.ORBITCHAT_EVIDENCE_SUITE === "packaging",
+  );
+  assert.equal(packaging.if, undefined);
+  assert.equal(packaging.env.WIN_CSC_LINK, "");
+  assert.equal(packaging.env.WIN_CSC_KEY_PASSWORD, "");
+  assert.match(packaging.run, /test-evidence\.mjs run/);
+  assert.deepEqual(
+    policy.win32.find((entry) => entry.id === "windows-package").commands.packaging,
+    [JSON.stringify(["cmd", "/d", "/s", "/c", "npm", "run", "dist:win"])],
+  );
+});
 function verify(w, p) {
   assert.equal(w.concurrency["cancel-in-progress"], false);
   assert.equal(

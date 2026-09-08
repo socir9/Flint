@@ -67,8 +67,7 @@
       ],
       "commands": {
         "packaging": [
-          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win\"]",
-          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win:signed\"]"
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win\"]"
         ]
       },
       "artifacts": [

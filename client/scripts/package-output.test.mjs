@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -94,6 +94,23 @@ test("verification rejects an empty package", async (t) => {
   await writeUnpackedApplication(paths);
 
   await assert.rejects(() => verifyPackageOutput("windows", output), /empty or not a regular file/);
+});
+
+test("release workflow signs and verifies the installed application before the installer", async () => {
+  const workflow = await readFile(
+    new URL("../../.github/workflows/windows-release-signing.yml", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(workflow, /signing-work\/win-unpacked\/OrbitChat\.exe/);
+  assert.match(workflow, /--prepackaged packaging-input\/win-unpacked/);
+  assert.match(workflow, /Get-ChildItem payload-expanded -Filter 'OrbitChat\.exe'/);
+  assert.match(workflow, /Installer does not contain the verified signed application executable/);
+  assert.ok(
+    workflow.indexOf("signing-work/win-unpacked/OrbitChat.exe") <
+      workflow.indexOf("--prepackaged packaging-input/win-unpacked"),
+    "the application must be signed before it is packaged into NSIS",
+  );
 });
 
 async function readdirNames(directory) {

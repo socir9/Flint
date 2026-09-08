@@ -120,7 +120,6 @@ jobs:
     - name: Run reconnect and synchronization behavior tests
       run: npm run test:reconnect
     - name: Build unsigned signing-ready installer
-      if: github.event_name != 'workflow_dispatch' || inputs.sign_windows != true
       env:
         CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         WIN_CSC_LINK: ''
@@ -128,25 +127,10 @@ jobs:
         ORBITCHAT_EVIDENCE_SUITE: packaging
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-packaging.json -- cmd /d /s /c npm run
         dist:win
-    - name: Build signed installer on explicit protected request
-      if: github.event_name == 'workflow_dispatch' && inputs.sign_windows == true
-      shell: pwsh
-      env:
-        WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-        WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        ORBITCHAT_EVIDENCE_SUITE: packaging
-      run: 'if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw ''WIN_CSC_LINK is required for a signed build'' }
-
-        if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) { throw ''WIN_CSC_KEY_PASSWORD is required for a signed
-        build'' }
-
-        node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-packaging.json -- cmd /d /s /c npm run dist:win:signed
-
-        '
     - name: Smoke-check and checksum Windows artifacts
       shell: pwsh
       env:
-        ORBITCHAT_SIGNING_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.sign_windows && '1' || '0' }}
+        ORBITCHAT_SIGNING_REQUIRED: '0'
       run: "$installer = Get-ChildItem ../dist/windows -Filter '*.exe' | Where-Object Length -GT 0 | Select-Object -First\
         \ 1\nif (-not $installer) { throw 'NSIS installer not produced' }\nif (-not (Test-Path ../dist/win-unpacked/OrbitChat.exe\
         \ -PathType Leaf)) { throw 'Unpacked executable not produced' }\nif (-not (Test-Path ../dist/win-unpacked/resources/app.asar\
@@ -850,11 +834,6 @@ jobs:
     - integration
   workflow_dispatch:
     inputs:
-      sign_windows:
-        description: Sign the Windows package with the protected Authenticode secrets
-        required: false
-        type: boolean
-        default: false
       gpu:
         description: Require real Linux GPU rendering; software fallback fails
         required: false

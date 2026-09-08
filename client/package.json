@@ -4,7 +4,7 @@
   "version": "0.1.0-rc.0",
   "description": "Original, accessible desktop community chat client",
   "author": {
-    "name": "Michał"
+    "name": "Micha\u0142"
   },
   "homepage": "https://orbitchat.example",
   "desktopName": "OrbitChat",
@@ -46,7 +46,6 @@
     "pack": "npm run icons && npm run build && electron-builder --dir --publish never",
     "dist": "npm run icons && npm run build && electron-builder --publish never",
     "dist:win": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never && node scripts/stage-package-output.mjs windows && node scripts/verify-package-output.mjs windows",
-    "dist:win:signed": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never --config.forceCodeSigning=true && node scripts/stage-package-output.mjs windows && node scripts/verify-package-output.mjs windows",
     "dist:linux": "npm run icons && npm run build && node scripts/prepare-package-output.mjs linux && electron-builder --linux AppImage deb --publish never && node scripts/verify-package-output.mjs linux",
     "contracts:install": "npm ci --prefix scripts/contract-generator --no-audit --no-fund"
   },
