@@ -3,6 +3,11 @@
 Inventory date: 2026-07-13. OrbitChat is **Proprietary — All Rights Reserved**, but that project
 license does not replace or restrict the licenses of third-party software.
 
+Targeted refresh (2026-09-08): the js-yaml, brace-expansion, undici, tar and aiohttp
+rows were re-derived from the current lockfiles and installed Python distribution
+metadata. The separate contract-generator lock also resolves js-yaml 4.3.2 (MIT).
+Other rows and inventory totals retain the dated original inventory scope above.
+
 Do not remove third-party copyright, license, attribution, NOTICE, or source-offer material from
 source archives, containers, installers, or unpacked applications. Electron/Chromium notices and
 the license material installed by Debian, Alpine, Python, and npm must remain intact in distributed
@@ -55,7 +60,7 @@ Primary upstream references:
 | Package | Version | Declared license |
 | --- | --- | --- |
 | aiohappyeyeballs | 2.7.1 | PSF-2.0 |
-| aiohttp | 3.14.1 | Apache-2.0 AND MIT |
+| aiohttp | 3.14.3 | Apache-2.0 AND MIT |
 | aiosignal | 1.4.0 | Apache 2.0 |
 | alembic | 1.18.5 | MIT |
 | annotated-doc | 0.0.4 | MIT |
@@ -342,9 +347,9 @@ Primary upstream references:
 | bidi-js | 1.0.3 | MIT | Development |
 | bluebird | 3.7.2 | MIT | Development |
 | boolean | 3.2.0 | MIT | Development |
-| brace-expansion | 1.1.16 | MIT | Development |
-| brace-expansion | 2.1.2 | MIT | Development |
-| brace-expansion | 5.0.7 | MIT | Development |
+| brace-expansion | 1.1.18 | MIT | Development |
+| brace-expansion | 2.1.4 | MIT | Development |
+| brace-expansion | 5.0.9 | MIT | Development |
 | browserslist | 4.28.6 | MIT | Development |
 | buffer-from | 1.1.2 | MIT | Development |
 | builder-util | 26.15.3 | MIT | Development |
@@ -550,7 +555,7 @@ Primary upstream references:
 | jose | 6.2.3 | MIT | Runtime |
 | js-tokens | 10.0.0 | MIT | Development |
 | js-tokens | 4.0.0 | MIT | Development |
-| js-yaml | 4.3.0 | MIT | Development |
+| js-yaml | 4.3.2 | MIT | Development |
 | jsdom | 29.1.1 | MIT | Development |
 | jsesc | 3.1.0 | MIT | Development |
 | json-buffer | 3.0.1 | MIT | Development |
@@ -731,7 +736,7 @@ Primary upstream references:
 | sumchecker | 3.0.1 | Apache-2.0 | Development |
 | supports-color | 7.2.0 | MIT | Development |
 | symbol-tree | 3.2.4 | MIT | Development |
-| tar | 7.5.20 | BlueOak-1.0.0 | Development |
+| tar | 7.5.22 | BlueOak-1.0.0 | Development |
 | temp | 0.9.4 | MIT | Development |
 | temp-file | 3.4.0 | MIT | Development |
 | tiny-async-pool | 1.3.0 | MIT | Development |
@@ -758,8 +763,8 @@ Primary upstream references:
 | typescript | 6.0.3 | Apache-2.0 | Development |
 | typescript-eslint | 8.63.0 | MIT | Development |
 | unbox-primitive | 1.1.0 | MIT | Development |
-| undici | 6.27.0 | MIT | Development |
-| undici | 7.28.0 | MIT | Development |
+| undici | 6.28.1 | MIT | Development |
+| undici | 7.29.1 | MIT | Development |
 | undici-types | 6.21.0 | MIT | Development |
 | undici-types | 7.18.2 | MIT | Development |
 | universalify | 0.1.2 | MIT | Development |
