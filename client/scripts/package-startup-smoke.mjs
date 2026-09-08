@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-const [executable, output] = process.argv.slice(2);
+const [executable, output, ...args] = process.argv.slice(2);
 if (!executable || !output)
   throw new Error("Usage: package-startup-smoke.mjs executable output-directory");
 const profile = await mkdtemp(path.join(tmpdir(), "orbit-installed-smoke-"));
@@ -12,7 +12,7 @@ const env = { ...process.env, CI: "1", ELECTRON_TEST_MODE: "1", ORBITCHAT_TEST_U
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.ORBITCHAT_RENDERER_URL;
 let logs = "";
-const child = spawn(path.resolve(executable), [], {
+const child = spawn(path.resolve(executable), args, {
   env,
   windowsHide: true,
   stdio: ["ignore", "pipe", "pipe"],

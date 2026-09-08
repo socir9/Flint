@@ -1,5 +1,13 @@
 # Client coordination
 
+## 2026-09-08 — native Arch package and Wayland
+
+Added a real zstd pacman target, standalone dist:arch command, independent Arch CI
+gate, installed-package native Wayland/X11 lifecycle, and Wayland startup fix.
+No backend contract changes. See [the structured verification report](arch-wayland.md)
+for the final artifact/hash, exact executed tests, original failures and remaining
+portal/media/Windows-installer limitations.
+
 ## 2026-07-13 — implementation kickoff
 
 ### Current state

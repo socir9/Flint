@@ -9,6 +9,20 @@ const policy = JSON.parse(
 );
 const read = (file) => readFileSync(new URL(file, root), "utf8");
 const expression = (value) => "$" + "{{ " + value + " }}";
+test("Arch package job independently gates Linux and uploads only compiled release files", () => {
+  const job = workflow.jobs["arch-package"];
+  assert.ok(workflow.jobs["linux-required"].needs.includes("arch-package"));
+  assert.equal(job["continue-on-error"], undefined);
+  assert.ok(job.steps.some((step) => step.run?.includes("Dockerfile.arch")));
+  const lifecycle = job.steps.find((step) => step.run?.includes("--name orbitchat-arch"));
+  assert.match(lifecycle.run, /test-evidence\.mjs run/);
+  assert.match(lifecycle.run, /seccomp=client\/scripts\/chromium-seccomp\.json/);
+  assert.doesNotMatch(lifecycle.run, /--privileged|--no-sandbox|--device|--volume/);
+  const upload = job.steps.find((step) => step.name === "Upload standalone Arch package");
+  assert.equal(upload.with["if-no-files-found"], "error");
+  assert.match(upload.with.path, /dist\/arch\/\*\.pkg\.tar\.zst/);
+  assert.match(upload.with.path, /dist\/arch\/SHA256SUMS\.txt/);
+});
 test("ordinary client CI retains evidence packaging without release signing credentials", () => {
   const source = read(".github/workflows/client.yml");
   const pkg = JSON.parse(read("client/package.json"));

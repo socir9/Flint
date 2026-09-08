@@ -1,5 +1,8 @@
 # Platform validation and local reproduction
 
+Arch pacman and native Wayland: see [the standalone Arch guide](docs/ARCH_LINUX.md).
+The Arch job is independent of AppImage/deb and is required by the Linux gate.
+
 ## Evidence and status
 
 Shared report format: ../CONTRIBUTING.md. Wrap commands with `node ../.github/scripts/test-evidence.mjs run artifacts/evidence/<name>.json -- <executable> <args>` from client. Results derive from process exit code; GitHub identity is present only during actual Actions runs. PR Markdown validation checks structure only.

@@ -58,6 +58,22 @@ linux:
       StartupWMClass: OrbitChat
       Terminal: false
   executableName: orbitchat
+pacman:
+  artifactName: arch/orbitchat_${version}_x86_64.pkg.tar.zst
+  packageName: orbitchat
+  compression: zstd
+  fpm:
+    - --description=OrbitChat desktop chat client
+  synopsis: ""
+  description: OrbitChat desktop chat client
+  depends:
+    - gtk3
+    - nss
+    - alsa-lib
+    - libnotify
+    - libsecret
+    - mesa
+    - xdg-utils
 deb:
   priority: optional
   compression: xz
