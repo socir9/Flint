@@ -8,7 +8,7 @@ Current-head runs34240957973 (PR) and34240951422 (push) were inspected through G
 
 The same run-visual-stack orchestrator now delegates only Windows service startup to windows-services.mjs. Hidden native PostgreSQL18.4, community Cygwin Redis8.10.1 built from Redis source, MinIO RELEASE.2025-09-07 and LiveKit1.13.3 run with the real FastAPI backend and the existing TLS proxy. No mock backend, WSL virtualization, service installation or Docker Desktop is required on Windows. Archives have explicit URLs/versions/SHA256; Redis distribution is for test use, not a production recommendation. Data is run-specific, ports are loopback, and cleanup targets only recorded child PIDs and a checked owned path. Startup failures retain diagnostics and produce the real wrapper failure manifest.
 
-Production Electron A/B, registration/login, realtime, avatar, messages, invitations, calls, actual received audio and negative visual assertions remain unchanged. All54 baseline files remain unchanged. Windows CI uses windows-2022 plus Python3.12.13 and pinned uv. The machine verifier and final required gates are unchanged; policy merely adds the new dependency/cleanup regression tests to the actual command allowlist.
+Production Electron A/B, registration/login, realtime, avatar, messages, invitations, calls, actual received audio and negative visual assertions remain unchanged. All54 baseline files remain unchanged. Windows CI bootstraps pinned uv from hosted Python3.12.10, then runs the real backend on uv-managed Python3.12.13. The machine verifier and final required gates are unchanged; policy merely adds the new dependency/cleanup regression tests to the actual command allowlist.
 
 ## GPU
 
@@ -118,6 +118,37 @@ This is the pre-push local report. New live CI must be checked after commit; loc
       "source": "self-reported",
       "artifact": "artifacts/local-linux-gpu.log; visual-stack/586649d6be/public",
       "reason": "Premature feature measurement before a WebGL context rendered; diagnosed with actual before/after probe, corrected, and final packaged GPU run passed"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=win32 ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs",
+      "environment": "Native Windows x64, Node22.23.1, explicit uv-managed Python3.12.13; actual AMD GPU",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-windows-managed-final.log; client/artifacts/visual-stack/cae2b4e733/public; 3/3 and all six A/B GPU reports"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client && rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe node_modules/vitest/vitest.mjs run tests/components/registration.test.tsx",
+      "environment": "Native Windows Node22.23.1; mocked registration boundary component test",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-registration-final.log; 1/1"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "actions/setup-python requested3.12.13",
+      "environment": "GitHub Actions windows-2022, run34248317601",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "artifacts/native-ci-102135942045.log and native-ci-102135960754.log",
+      "reason": "setup-python has no Windows3.12.13 binary. Corrected to available bootstrap3.12.10 and explicitly installed/executed uv-managed3.12.13; new CI required."
     }
   ],
   "limitations": [
@@ -127,3 +158,9 @@ This is the pre-push local report. New live CI must be checked after commit; loc
   ]
 }
 ```
+
+## First live run and focused follow-up
+
+Commit ae225c2 reached GitHub Actions. Linux and other Windows jobs passed, but both real Windows E2E jobs stopped at setup-python: version3.12.13 unavailable for Windows2022. uv lists and installs cpython-3.12.13-windows-x86_64-none; the adapter now requests that runtime explicitly. Bootstrap3.12.10 is supported by setup-python. The exact managed backend was rerun locally with all3 GPU/native E2E projects passing. Workflow regression now pins both bootstrap and expected standard runner.
+
+GitGuardian bot comment https://github.com/socir9/OrbitChat/pull/33#issuecomment-5586593699 identifies client/tests/components/registration.test.tsx. It is an invalid11-character synthetic password in a mocked registration boundary test, not a real credential. The fixture is now explicitly generated with repeat(11) and one added character; the same invalid11/valid12 behavior passes. No scanner exclusion, alert dismissal, suppression, secret revocation or history rewrite was used. New GitGuardian status still needs verification.

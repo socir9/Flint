@@ -284,6 +284,8 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       "--project",
       path.join(repository, "server"),
       "--frozen",
+      "--python",
+      "3.12.13",
       "--no-dev",
       "--no-editable",
     ]);

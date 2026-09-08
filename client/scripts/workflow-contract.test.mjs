@@ -178,6 +178,12 @@ test("Windows visual and media use native real services on the standard runner",
   for (const id of ["visual-two-account-windows", "windows-media"]) {
     const job = workflow.jobs[id];
     assert.equal(job["runs-on"], "windows-2022");
+    assert.equal(
+      job.steps.find((step) => step.uses?.startsWith("actions/setup-python@")).with[
+        "python-version"
+      ],
+      "3.12.10",
+    );
     assert.ok(job.steps.some((step) => step.uses?.startsWith("actions/setup-python@")));
     assert.ok(!job.steps.some((step) => step.run?.includes("docker info")));
     assert.ok(job.steps.some((step) => step.run?.includes("test-evidence.mjs run")));

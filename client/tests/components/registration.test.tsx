@@ -20,12 +20,12 @@ describe("registration field errors", () => {
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Display name"), "Alice");
     await user.type(screen.getByLabelText("Username"), "alice");
-    await user.type(screen.getByLabelText("Password"), "abcdefghijk");
+    await user.type(screen.getByLabelText("Password"), "x".repeat(11));
     const form = screen.getByLabelText("Password").closest("form")!;
     fireEvent.submit(form);
     expect(await screen.findByText("Password must contain at least 12 characters.")).toBeVisible();
     expect(register).not.toHaveBeenCalled();
-    await user.type(screen.getByLabelText(/Password/), "l");
+    await user.type(screen.getByLabelText(/Password/), "x");
     fireEvent.submit(form);
     await waitFor(() => expect(register).toHaveBeenCalledOnce());
     expect(await screen.findByText("value cannot be blank")).toBeVisible();
