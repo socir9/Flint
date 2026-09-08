@@ -13,6 +13,14 @@ cleanup() {
 chmod +x "$appimage"
 "$appimage" --appimage-extract >/dev/null
 test -f squashfs-root/resources/app.asar
+# Extraction as the unprivileged runner cannot preserve the root-owned SUID
+# helper required when the host restricts unprivileged user namespaces.
+# Configure only this disposable extracted package; never disable the sandbox.
+test -f squashfs-root/chrome-sandbox
+test ! -L squashfs-root/chrome-sandbox
+sudo chown root:root squashfs-root/chrome-sandbox
+sudo chmod 4755 squashfs-root/chrome-sandbox
+test "$(stat -c '%u:%g:%a' squashfs-root/chrome-sandbox)" = '0:0:4755'
 dbus-run-session -- xvfb-run -a node scripts/package-startup-smoke.mjs squashfs-root/orbitchat artifacts/package-smoke/linux-appimage
 trap cleanup EXIT
 sudo apt-get install --yes "$deb"

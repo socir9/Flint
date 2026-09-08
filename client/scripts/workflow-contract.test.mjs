@@ -173,3 +173,18 @@ test("installer jobs consume platform packages and exercise existing production 
   assert.ok(pkg.scripts["dist:win"].includes("--win"));
   assert.ok(pkg.scripts["dist:linux"].includes("--linux"));
 });
+
+test("service integration shares isolated TLS media and sanitized cleanup orchestration", () => {
+  const integration = yaml.load(read(".github/workflows/integration.yml"));
+  const job = integration.jobs["real-stack-e2e"];
+  assert.equal(job.env.ORBITCHAT_E2E_SUITE, "integration");
+  assert.ok(job.steps.some((step) => step.run === "node client/scripts/run-visual-stack.mjs"));
+  assert.ok(job.steps.some((step) => step.with?.path === "client/artifacts/visual-stack/*/public"));
+  assert.ok(!job.steps.some((step) => step.run?.includes("--env-file .env.example up")));
+  const smoke = read("client/scripts/linux-package-smoke.sh");
+  assert.ok(
+    smoke.indexOf("sudo chmod 4755 squashfs-root/chrome-sandbox") <
+      smoke.indexOf("dbus-run-session"),
+  );
+  assert.match(smoke, /0:0:4755/);
+});

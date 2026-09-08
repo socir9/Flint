@@ -4,7 +4,15 @@ const apiBase = process.env.ORBITCHAT_INTEGRATION_API ?? "http://127.0.0.1:18000
 const password = "synthetic media test password";
 // Test-only synthetic devices. No host device or Electron permission change.
 test.use({
-  launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
+  launchOptions: {
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+      ...(process.env.ORBITCHAT_E2E_MEDIA_SPKI
+        ? [`--ignore-certificate-errors-spki-list=${process.env.ORBITCHAT_E2E_MEDIA_SPKI}`]
+        : []),
+    ],
+  },
   ignoreHTTPSErrors: true,
   permissions: ["microphone", "camera"],
 });

@@ -27,9 +27,11 @@ try {
       clearTimeout(timer);
       reject(error);
     });
-    child.once("exit", (code) => {
+    child.once("exit", (code, signal) => {
       clearTimeout(timer);
-      reject(new Error(`Installed application exited ${code}`));
+      reject(
+        new Error(`Installed application exited ${code ?? `on signal ${signal}`}; see startup.log`),
+      );
     });
     const capture = (chunk) => {
       logs += String(chunk);

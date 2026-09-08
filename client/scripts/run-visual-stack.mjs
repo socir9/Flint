@@ -36,6 +36,8 @@ if (!["linux", "win32"].includes(targetPlatform))
 if (targetPlatform === "win32" && process.platform !== "win32")
   throw new Error("Windows Electron requires a Windows host");
 const native = targetPlatform === "win32";
+const integration = process.env.ORBITCHAT_E2E_SUITE === "integration";
+if (integration && native) throw new Error("Service integration requires the isolated Linux stack");
 const renderProfile = process.env.ORBITCHAT_RENDER_PROFILE ?? (native ? "auto" : "software");
 if (!["auto", "software", "gpu"].includes(renderProfile))
   throw new Error("Unknown rendering profile");
@@ -87,6 +89,7 @@ await writeFile(
     image: ${image}
     environment:
       ORBITCHAT_E2E_RUN_ID: ${runId}
+      ORBITCHAT_E2E_SUITE: ${integration ? "integration" : "visual"}
       ORBITCHAT_RENDER_PROFILE: ${renderProfile}
       ORBITCHAT_VISUAL_NEGATIVE: "${process.env.ORBITCHAT_VISUAL_NEGATIVE === "1" ? "1" : "0"}"
     ${renderProfile === "gpu" ? `devices: ["${gpuDevice}:${gpuDevice}"]` : ""}
@@ -152,7 +155,7 @@ try {
     "--build-context",
     "repository=.",
     "--target",
-    native ? "visual-e2e" : "graphical-e2e",
+    native || integration ? "visual-e2e" : "graphical-e2e",
     "-f",
     "client/Dockerfile.e2e",
     "-t",

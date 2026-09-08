@@ -43,7 +43,9 @@ const child = spawn(
           "node_modules/@playwright/test/cli.js",
           "test",
           "--config",
-          "playwright.visual.config.ts",
+          process.env.ORBITCHAT_E2E_SUITE === "integration"
+            ? "playwright.integration.config.ts"
+            : "playwright.visual.config.ts",
         ]),
     ...process.argv.slice(2),
   ],
