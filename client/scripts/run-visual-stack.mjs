@@ -1,6 +1,6 @@
 // Owns only a newly named disposable Compose project. Never targets the development stack.
 import { spawn } from "node:child_process";
-import { startWindowsServices } from "./windows-services.mjs";
+import { startWindowsServices, isHostedWindowsRunner } from "./windows-services.mjs";
 import { redact } from "../../.github/scripts/test-evidence.mjs";
 import { randomBytes } from "node:crypto";
 import { cp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
@@ -163,8 +163,27 @@ const compose = [
   override,
 ];
 let nativeServices;
+let fontState;
+const fontCommand = [
+  "-NoProfile",
+  "-NonInteractive",
+  "-File",
+  path.join(repository, "client/scripts/windows-font-rendering.ps1"),
+];
 try {
   if (native) {
+    fontState = {
+      inspected: JSON.parse(
+        await run("pwsh.exe", [...fontCommand, "-Action", "Inspect"], { capture: true }),
+      ),
+    };
+    if (isHostedWindowsRunner(env)) {
+      // Save the original before mutation, so partial setup failures also restore it.
+      fontState.restoreRequired = true;
+      fontState.applied = JSON.parse(
+        await run("pwsh.exe", [...fontCommand, "-Action", "Disable"], { capture: true }),
+      );
+    }
     // Electron's lazy download must finish before the per-scenario Playwright timeout.
     // Use the locked package's checksum-validating installer, also on a cold local checkout.
     await run(process.execPath, [path.join(repository, "client/node_modules/electron/install.js")]);
@@ -229,6 +248,22 @@ try {
   completed = true;
 } finally {
   cleaningUp = true;
+  if (fontState?.restoreRequired) {
+    try {
+      fontState.restored = JSON.parse(
+        await run(
+          "pwsh.exe",
+          [...fontCommand, "-Action", "Restore", "-Value", String(fontState.inspected.before)],
+          { capture: true },
+        ),
+      );
+    } catch (error) {
+      cleanupFailure = error;
+      fontState.restoreError = String(error);
+    }
+  }
+  if (fontState)
+    await writeFile(path.join(evidence, "font-rendering.json"), JSON.stringify(fontState, null, 2));
   if (!native) {
     const logs = await run("docker", [...compose, "logs", "--no-color"], {
       capture: true,

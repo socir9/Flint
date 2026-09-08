@@ -271,6 +271,20 @@ Full Vitest runs with unrestricted local workers failed one server-management te
 
 Graphify's source-hashed snapshot now includes font imports/tokens/package and re-extracted195 nodes/289 edges. Complete process and CI paths remain NOT VERIFIED BY GRAPHIFY. Serena located the production font declaration/import and existing E2E font wait before the fix. The next hosted run must confirm the reviewed new baselines on Windows Server; local results do not replace that run.
 
+## Actual Windows font-parameter normalization
+
+Bundling the font removed system-family fallback but did not fully resolve hosted Windows comparisons: db80955 Windows media rejected2777 pixels, all in text. The actual/diff images from run34257559633 (artifacts/native-font-ci) were inspected. A trial --disable-lcd-text had no effect on local comparisons and was removed. Direct Windows SystemParametersInfo(SPI_GETFONTSMOOTHING) returned0 in the local hidden test desktop even though HKCU FontSmoothing was2. Chromium reads this API, not merely that registry value (https://chromium.googlesource.com/chromium/src/+/HEAD/ui/gfx/font_render_params_win.cc). The earlier font-family diagnosis was incomplete; the environment's actual rasterization parameters also matter.
+
+windows-font-rendering.ps1 reads the actual API setting. Only with GITHUB_ACTIONS=true and RUNNER_ENVIRONMENT=github-hosted can it set the ephemeral runner's in-memory parameter to0. It uses no registry-persistence or broadcast flags. The existing launcher stores the original before mutation, restores it in finally even after partial startup failure, verifies the result, and exports font-rendering.json. Restore errors fail cleanup. Local and self-hosted execution only inspect the setting and cannot invoke the mutating helper. GPU rendering, fonts, geometry, masks and tolerances remain unchanged.
+
+Actually executed:
+- Native Windows: pwsh.exe -NoProfile -NonInteractive -File client/scripts/windows-font-rendering.ps1 -Action Inspect -> exit0, before0/after0. The same command with -Action Disable outside hosted Actions -> exit1 with the required refusal. A second Inspect -> exit0, unchanged0. This negative guard is successful rejection, not a successful mutation.
+- Native Windows GPU: the exact Node22 launcher command with CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=win32 ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_VISUAL_NEGATIVE=1 ->3/3 in58.9s. artifacts/native-font-params-windows.log; visual-stack/1e0fac6fa0/public, including read-only font-rendering.json, actual A/B GPU/audio and cleanup. No baselines changed in this follow-up.
+- Windows and actual Linux: the six-file focused command previously documented ->59/59 each. artifacts/native-font-params-focused.log and native-font-params-linux-focused.log. New test: font environment mutation requires actual hosted-runner markers, not just a CI flag. This is a portable environment-guard test, not a hosted mutation claim.
+- ESLint on all changed JS/TS files passed. PowerShell parsing and real getter/guard execution passed. The hosted setter/restorer must be verified in the next actual CI run; they were deliberately not invoked on the user's machine.
+
+Serena traced inspection/application/restoration in the one existing launcher and the guard/test references. Graphify still does not prove the complete cross-process/CI path. No repository settings, scanner suppression or shared history changed.
+
 ## First live run and focused follow-up
 
 Commit ae225c2 reached GitHub Actions. Linux and other Windows jobs passed, but both real Windows E2E jobs stopped at setup-python: version3.12.13 unavailable for Windows2022. uv lists and installs cpython-3.12.13-windows-x86_64-none; the adapter now requests that runtime explicitly. Bootstrap3.12.10 is supported by setup-python. The exact managed backend was rerun locally with all3 GPU/native E2E projects passing. Workflow regression now pins both bootstrap and expected standard runner.

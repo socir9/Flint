@@ -3,8 +3,26 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { readFileSync } from "node:fs";
-import { verifyDigest, ownedPath, postgresIdentity } from "./windows-services.mjs";
+import {
+  verifyDigest,
+  ownedPath,
+  postgresIdentity,
+  isHostedWindowsRunner,
+} from "./windows-services.mjs";
 
+test("font environment mutation requires actual hosted-runner markers, not just a CI flag", () => {
+  for (const env of [
+    {},
+    { CI: "1" },
+    { GITHUB_ACTIONS: "true" },
+    { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" },
+  ])
+    assert.equal(isHostedWindowsRunner(env), false);
+  assert.equal(
+    isHostedWindowsRunner({ GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }),
+    true,
+  );
+});
 test("native service downloads reject modified bytes and malformed hashes before extraction", () => {
   const bytes = Buffer.from("reviewed distribution");
   const hash = createHash("sha256").update(bytes).digest("hex");

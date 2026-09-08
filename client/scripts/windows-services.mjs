@@ -10,6 +10,9 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { redact } from "../../.github/scripts/test-evidence.mjs";
 
+export function isHostedWindowsRunner(env) {
+  return env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted";
+}
 export function verifyDigest(bytes, expected) {
   if (
     !/^[a-f0-9]{64}$/.test(expected) ||
