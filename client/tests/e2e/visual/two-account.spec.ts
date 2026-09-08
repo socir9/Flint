@@ -152,6 +152,17 @@ async function register(client: Client, username: string, name: string) {
 }
 async function checkpoint(client: Client, name: string, usernames: string[], timeout?: number) {
   await client.page.evaluate(() => document.fonts.ready);
+  const fonts = await client.page.evaluate(() => ({
+    family: getComputedStyle(document.body).fontFamily,
+    loaded: [...document.fonts].some(
+      (font) => font.family.includes("Inter Variable") && font.status === "loaded",
+    ),
+  }));
+  expect(fonts.family).toContain("Inter Variable");
+  expect(
+    fonts.loaded,
+    "The bundled font must actually load; system fallback is not deterministic",
+  ).toBe(true);
   await expect(client.page).toHaveScreenshot(`${client.label}-${name}.png`, {
     ...(timeout ? { timeout } : {}),
     mask: [

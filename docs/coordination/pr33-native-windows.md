@@ -8,7 +8,7 @@ Current-head runs34240957973 (PR) and34240951422 (push) were inspected through G
 
 The same run-visual-stack orchestrator now delegates only Windows service startup to windows-services.mjs. Hidden native PostgreSQL18.4, community Cygwin Redis8.10.1 built from Redis source, MinIO RELEASE.2025-09-07 and LiveKit1.13.3 run with the real FastAPI backend and the existing TLS proxy. No mock backend, WSL virtualization, service installation or Docker Desktop is required on Windows. Archives have explicit URLs/versions/SHA256; Redis distribution is for test use, not a production recommendation. Data is run-specific, ports are loopback, and cleanup targets only recorded child PIDs and a checked owned path. Startup failures retain diagnostics and produce the real wrapper failure manifest.
 
-Production Electron A/B, registration/login, realtime, avatar, messages, invitations, calls, actual received audio and negative visual assertions remain unchanged. All54 baseline files remain unchanged. Windows CI bootstraps pinned uv from hosted Python3.12.10, then runs the real backend on uv-managed Python3.12.13. The machine verifier and final required gates are unchanged; policy merely adds the new dependency/cleanup regression tests to the actual command allowlist.
+Production Electron A/B, registration/login, realtime, avatar, messages, invitations, calls, actual received audio and negative visual assertions remain unchanged. The later bundled-font repair required a reviewed refresh of all54 baselines; tolerances and negative assertions remain unchanged. Windows CI bootstraps pinned uv from hosted Python3.12.10, then runs the real backend on uv-managed Python3.12.13. The machine verifier and final required gates are unchanged; policy merely adds the new dependency/cleanup regression tests to the actual command allowlist.
 
 ## GPU
 
@@ -149,6 +149,57 @@ This is the pre-push local report. New live CI must be checked after commit; loc
       "source": "self-reported",
       "artifact": "artifacts/native-ci-102135942045.log and native-ci-102135960754.log",
       "reason": "setup-python has no Windows3.12.13 binary. Corrected to available bootstrap3.12.10 and explicitly installed/executed uv-managed3.12.13; new CI required."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_NEGATIVE=1 ORBITCHAT_VISUAL_PLATFORM=win32 ORBITCHAT_RENDER_PROFILE=gpu rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs",
+      "environment": "Native Windows x64, Node22.23.1, AMD RX9060XT/ANGLE D3D11",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-font-windows-compare.log; visual-stack/857dee3d6a/public; 3/3, negative probes, actual received audio, six A/B GPU reports, cleanup"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_NEGATIVE=1 ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_GPU_DEVICE=/dev/dxg rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs",
+      "environment": "Actual Debian Linux Docker/WSL2, Node22.23.1, AMD RX9060XT/Mesa D3D12 through /dev/dxg",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-font-linux-gpu-compare.log; visual-stack/5e0e382ca2/public; packaged graphical/input/GPU smoke plus3/3, negative probes, received audio, screen sharing and cleanup"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client && rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe node_modules/vitest/vitest.mjs run --maxWorkers=4",
+      "environment": "Native Windows x64 Node22.23.1; Vitest/jsdom; four workers",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-font-vitest-four-workers.log; 152/152,23 files"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker run --rm --entrypoint node orbitchat-visual:5e0e382ca2 node_modules/vitest/vitest.mjs run --maxWorkers=4",
+      "environment": "Actual final Linux image; Vitest/jsdom; four workers",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-font-linux-vitest.log; 152/152,23 files"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client && rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe node_modules/vitest/vitest.mjs run",
+      "environment": "Native Windows; unrestricted local worker count concurrent with graphical build/tests",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "artifacts/native-font-vitest.log; 151/152. Diagnostic attempt native-font-vitest-final.log also151/152",
+      "reason": "Server-management startup query then global test budget exceeded under local parallel load. Trial per-query timeout change was reverted. Unmodified tests passed152/152 with four workers; no global timeout/assertion change."
     }
   ],
   "limitations": [
@@ -204,6 +255,21 @@ Windows and actual Docker Linux automated PASS: the six-file focused Node comman
 Read-only live API validation PASS: rtk proxy <the explicit Node22 path above> artifacts/native-live-verifier.mjs. The local Node verifier downloaded original machine manifests from run34253167380 and checked them against current actual API job details, accepting18 Linux suites. artifacts/native-live-verifier.log and native-live-verifier-result.json explicitly label execution as local; this is not a new hosted verifier job or a replacement for rerunning hosted CI.
 
 Both changes need a fresh hosted run. The machine verifier is changed only because the prerequisite really passed and its list status lagged, not to conceal a failed prerequisite. External artifact403 failures and historical GitGuardian incident remain unwaived.
+
+
+## Bundled font and reviewed baseline repair
+
+The final cold Windows jobs reached real Electron but rejected client-B-friend-request:2155 differing pixels. Downloaded expected/actual/diff screenshots were inspected from PR run34254610183, artifact windows-x64-media-b6bf001d4bfbd643914a9258c537643553bdf9eb, run directoryca24a3fd4f. The differences were text; the stylesheet declared Inter without providing it, allowing desktop Windows and Windows Server to choose different system fonts. Production now imports exact @fontsource-variable/inter@5.3.0 with its locked npm integrity; assets are bundled locally, and client/public/third-party/inter-OFL.txt preserves the OFL license. Every visual checkpoint requires the actual loaded font as well as its CSS family. No runtime font CDN, visual mask, tolerance or security exception was added.
+
+All54 baseline candidates were generated and manually inspected: nine checkpoints for each of dark-desktop/light-compact/dark-scaled on each OS. Contact sheets artifacts/font-review-<win32|linux>-<project>.png show every candidate. Profiles, settings/avatar, call, community, incoming request, member overlay, private chat, remote avatar and resized overlay remain correctly visible and contained. Only the existing time/username/video masks remain. Candidates: Windows a75a716bfa (native-font-windows-candidates.log), Linux software7d9bf77dbc (native-font-linux-candidates.log); these generation commands used ORBITCHAT_VISUAL_NEGATIVE=0 and --update-snapshots and are NOT independent comparison evidence.
+
+Independent final comparisons are the Windows857dee3d6a and Linux GPU5e0e382ca2 runs in the structured report: no --update-snapshots, negative regression enabled,3/3 each. Both use actual local AMD hardware; Linux additionally launches and controls the newly packaged build. Both lifecycle manifests report hardwareConfirmed true and destroyed true. Six A/B rendering reports on each OS verify actual hardware renderer/features/pixels. Actual remote audio packets, bytes, non-concealed samples and energy increase. Linux screen-sharing asserts a remote decoded video frame before stopping sharing. Hosted GPU is still separate and not claimed.
+
+Static verification: both TypeScript projects, full client ESLint and Prettier passed using explicit Node22. npm audit --prefix client --audit-level=high exited0 with0 vulnerabilities (artifacts/native-font-audit-final.log); an earlier sandbox-restricted registry request failed and is not a passing audit. Dependency installation used npm with --ignore-scripts and the exact font version; npm reported the host Node24 engine warning during installation only, while all test/build execution used Node22.
+
+Full Vitest runs with unrestricted local workers failed one server-management test during simultaneous local graphical work. A trial per-query wait did not resolve the overall5-second budget and was fully reverted. The original test source then passed with the rest of the152-test suite on actual Windows and Linux using --maxWorkers=4. Both commands and failed attempts are explicit above.
+
+Graphify's source-hashed snapshot now includes font imports/tokens/package and re-extracted195 nodes/289 edges. Complete process and CI paths remain NOT VERIFIED BY GRAPHIFY. Serena located the production font declaration/import and existing E2E font wait before the fix. The next hosted run must confirm the reviewed new baselines on Windows Server; local results do not replace that run.
 
 ## First live run and focused follow-up
 
