@@ -1,4 +1,11 @@
-import type { CallParticipant, CallSnapshot, MediaDevice, UserProfile } from "../../domain/models";
+import type { MediaDiagnostics } from "./media-capabilities";
+import type {
+  CallParticipant,
+  CallResourceType,
+  CallSnapshot,
+  MediaDevice,
+  UserProfile,
+} from "../../domain/models";
 import type { CallService, MediaTokensService } from "../ports";
 import type { OrbitChatPlatformApi } from "../../../shared/ipc";
 import { loadBrowserLiveKitDriver } from "./browser-driver";
@@ -12,7 +19,8 @@ import type {
 function initialSnapshot(): CallSnapshot {
   return {
     status: "idle",
-    channelId: null,
+    resourceType: null,
+    resourceId: null,
     participants: [],
     microphoneEnabled: false,
     deafened: false,
@@ -97,15 +105,20 @@ export class LiveKitCallAdapter implements CallService {
   private driver: MediaRoomDriver | null = null;
   private unsubscribeDriver: (() => void) | null = null;
   private leaving = false;
+  private generation = 0;
 
   public constructor(
     private readonly tokens: MediaTokensService,
     private readonly platform: OrbitChatPlatformApi,
-    private readonly loadDriver: MediaRoomDriverLoader = loadBrowserLiveKitDriver,
+    private readonly loadDriver: MediaRoomDriverLoader = () => loadBrowserLiveKitDriver(platform),
     private readonly allowedMediaOrigins: ReadonlySet<string> = new Set([
       "wss://media.orbitchat.example",
     ]),
   ) {}
+
+  public async getDiagnostics(): Promise<MediaDiagnostics | null> {
+    return (await this.driver?.getDiagnostics?.()) ?? null;
+  }
 
   private publish(patch: Partial<CallSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
@@ -156,17 +169,32 @@ export class LiveKitCallAdapter implements CallService {
     return () => this.listeners.delete(listener);
   }
 
-  public async join(channelId: string): Promise<void> {
+  public async join(
+    resourceId: string,
+    resourceType: CallResourceType = "voice_channel",
+  ): Promise<void> {
     if (this.driver) await this.leave();
-    this.publish({ status: "joining", channelId });
+    const generation = ++this.generation;
+    let joiningDriver: MediaRoomDriver | null = null;
+    this.publish({ status: "joining", resourceType, resourceId });
     try {
-      const token = await this.tokens.getMediaToken(channelId);
+      const token = await this.tokens.getMediaToken(resourceId, resourceType);
+      if (generation !== this.generation) return;
       if (!isAllowedMediaUrl(token.url, this.allowedMediaOrigins))
         throw new Error("Media URL is outside the configured allowlist");
       const driver = await this.loadDriver();
+      joiningDriver = driver;
+      if (generation !== this.generation) {
+        await driver.disconnect();
+        return;
+      }
       this.driver = driver;
       this.unsubscribeDriver = driver.subscribe((event) => this.handleDriverEvent(event));
       await driver.connect(token.url, token.token);
+      if (generation !== this.generation) {
+        await driver.disconnect();
+        return;
+      }
       let microphoneEnabled = false;
       let networkWarning: string | undefined;
       try {
@@ -177,6 +205,10 @@ export class LiveKitCallAdapter implements CallService {
       } catch {
         networkWarning = "Connected without a microphone. Check device permission and selection.";
       }
+      if (generation !== this.generation) {
+        await driver.disconnect();
+        return;
+      }
       this.publish({
         status: "connected",
         microphoneEnabled,
@@ -184,6 +216,11 @@ export class LiveKitCallAdapter implements CallService {
       });
       this.refreshParticipants();
     } catch {
+      if (generation !== this.generation) {
+        await joiningDriver?.disconnect().catch(() => undefined);
+        return;
+      }
+      await joiningDriver?.disconnect().catch(() => undefined);
       this.unsubscribeDriver?.();
       this.unsubscribeDriver = null;
       this.driver = null;
@@ -192,6 +229,7 @@ export class LiveKitCallAdapter implements CallService {
   }
 
   public async leave(): Promise<void> {
+    this.generation += 1;
     this.leaving = true;
     try {
       await this.driver?.disconnect();

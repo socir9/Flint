@@ -58,9 +58,17 @@ export function isAllowedRendererPermission(input: {
   requestingUrl: string;
   isMainFrame: boolean;
   testMode: boolean;
+  syntheticMedia?: boolean;
+  isolatedDisplay?: boolean;
   trustedEntries: ReadonlySet<string>;
 }): boolean {
-  if (input.testMode || !input.isMainFrame) return false;
+  if (!input.isMainFrame) return false;
+  if (
+    input.testMode &&
+    !(input.syntheticMedia && input.permission === "media") &&
+    !(input.isolatedDisplay && input.permission === "display-capture")
+  )
+    return false;
   if (!isTrustedRendererUrl(input.requestingUrl, input.trustedEntries)) return false;
   return ["display-capture", "media", "speaker-selection"].includes(input.permission);
 }

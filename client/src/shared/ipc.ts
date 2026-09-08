@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const ipcChannels = {
   appInfo: "app:get-info",
+  gpuDiagnostics: "app:gpu-diagnostics",
   sessionStatus: "session:status",
   sessionClear: "session:clear",
   filesPick: "files:pick",
@@ -121,6 +122,7 @@ export interface ScreenSourceSummary {
 
 export interface OrbitChatPlatformApi {
   getAppInfo(): Promise<AppInfo>;
+  getGpuDiagnostics?(): Promise<GpuDiagnostics>;
   getSessionStatus(): Promise<SessionStatus>;
   clearSession(): Promise<void>;
   pickFiles(request: FilePickerRequest): Promise<PickedFile[]>;
@@ -131,3 +133,24 @@ export interface OrbitChatPlatformApi {
   selectScreenSource(request: ScreenSelectionRequest): Promise<boolean>;
   openExternal(request: ExternalOpenRequest): Promise<boolean>;
 }
+
+export const gpuDiagnosticsSchema = z
+  .object({
+    platform: z.enum(["win32", "linux", "darwin", "unknown"]),
+    devices: z
+      .array(
+        z
+          .object({
+            vendorId: z.number().int().nonnegative(),
+            deviceId: z.number().int().nonnegative(),
+            name: z.string().max(120),
+          })
+          .strict(),
+      )
+      .max(8),
+    videoEncode: z.enum(["available", "unavailable", "unknown"]),
+    videoDecode: z.enum(["available", "unavailable", "unknown"]),
+    status: z.enum(["reported", "unavailable"]),
+  })
+  .strict();
+export type GpuDiagnostics = z.infer<typeof gpuDiagnosticsSchema>;

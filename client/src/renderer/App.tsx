@@ -5,6 +5,7 @@ import { HashRouter } from "react-router-dom";
 import { ErrorBoundary } from "./app/ErrorBoundary";
 import { StartupView } from "./app/StartupView";
 import { ThemeBridge } from "./app/ThemeBridge";
+import { OverlayProvider } from "./components/Overlay";
 import { LiveAnnouncer } from "./components/LiveAnnouncer";
 import { ServiceProvider, createDefaultServices, type AppServices } from "./services/context";
 import { WorkspaceProvider } from "./state/workspace";
@@ -34,16 +35,18 @@ export function App({ services, children }: AppProps) {
         <ServiceProvider value={serviceValue}>
           <WorkspaceProvider>
             <HashRouter>
-              <ThemeBridge />
-              <a className="skip-link" href="#main-content">
-                Skip to conversation
-              </a>
-              <LiveAnnouncer />
-              {children ?? (
-                <Suspense fallback={<StartupView message="Preparing your workspace…" />}>
-                  <ApplicationRoutes />
-                </Suspense>
-              )}
+              <OverlayProvider>
+                <ThemeBridge />
+                <a className="skip-link" href="#main-content">
+                  Skip to conversation
+                </a>
+                <LiveAnnouncer />
+                {children ?? (
+                  <Suspense fallback={<StartupView message="Preparing your workspace…" />}>
+                    <ApplicationRoutes />
+                  </Suspense>
+                )}
+              </OverlayProvider>
             </HashRouter>
           </WorkspaceProvider>
         </ServiceProvider>

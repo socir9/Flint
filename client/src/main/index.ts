@@ -1,4 +1,6 @@
+import { createGpuDiagnosticsReader } from "./gpu-diagnostics.js";
 import path from "node:path";
+import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -14,6 +16,7 @@ import {
 import {
   hasRemoteDebuggingArgument,
   isElectronTestMode,
+  isIsolatedDisplayTest,
   rendererDevelopmentUrl,
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
@@ -28,6 +31,19 @@ import { ProtectedTokenVault } from "./token-vault.js";
 import { FileVaultPersistence } from "./vault-persistence.js";
 
 const testMode = isElectronTestMode();
+if (testMode && process.env.CI === "1" && process.env.ORBITCHAT_TEST_USER_DATA) {
+  app.setPath("userData", path.resolve(process.env.ORBITCHAT_TEST_USER_DATA));
+}
+const syntheticMedia =
+  testMode &&
+  process.env.CI === "1" &&
+  app.commandLine.hasSwitch("use-fake-device-for-media-stream") &&
+  app.commandLine.hasSwitch("use-fake-ui-for-media-stream");
+const isolatedDisplay = isIsolatedDisplayTest(
+  process.env,
+  process.platform,
+  existsSync("/run/orbitchat-isolated-display"),
+);
 const developmentUrl = rendererDevelopmentUrl();
 const packagedRenderer = path.join(app.getAppPath(), "dist", "renderer", "index.html");
 const packagedRendererUrl = pathToFileURL(packagedRenderer).href;
@@ -46,7 +62,7 @@ const tokenVault = new ProtectedTokenVault(
   protectedStorage,
   new FileVaultPersistence(path.join(app.getPath("userData"), "session", "refresh-token.bin")),
 );
-const nativeServices = new NativeServices(testMode);
+const nativeServices = new NativeServices(testMode, isolatedDisplay);
 
 function currentDesktopPlatform(): "win32" | "linux" | "darwin" | "unknown" {
   return process.platform === "win32" ||
@@ -75,12 +91,15 @@ export function secureWindowOptions(): BrowserWindowConstructorOptions {
       allowRunningInsecureContent: false,
       devTools: shouldAllowDevTools(app.isPackaged, testMode),
       spellcheck: true,
+      // Hidden CI windows must keep synthetic media and adaptive subscriptions active.
+      ...(testMode ? { backgroundThrottling: false } : {}),
     },
   };
 }
 
 export async function createWindow(): Promise<BrowserWindow> {
   const window = new BrowserWindow(secureWindowOptions());
+  if (testMode) window.webContents.setAudioMuted(true);
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) void nativeServices.openExternal(url);
@@ -98,11 +117,55 @@ export async function createWindow(): Promise<BrowserWindow> {
     }
   });
   window.once("ready-to-show", () => {
-    if (!testMode) window.show();
+    if (
+      !testMode ||
+      (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
+    )
+      window.show();
   });
   if (developmentUrl) await window.loadURL(developmentUrl);
   else await window.loadFile(packagedRenderer);
   await window.webContents.setVisualZoomLevelLimits(1, 3);
+  if (testMode && process.env.CI === "1") {
+    const preferences = (
+      window.webContents as typeof window.webContents & {
+        getLastWebPreferences(): {
+          sandbox?: boolean;
+          contextIsolation?: boolean;
+          nodeIntegration?: boolean;
+        };
+      }
+    ).getLastWebPreferences();
+    let rendering;
+    if (isolatedDisplay) {
+      const info = await Promise.race([
+        app.getGPUInfo("complete").catch(() => null),
+        new Promise<null>((resolve) => {
+          const timer = setTimeout(() => resolve(null), 3000);
+          timer.unref();
+        }),
+      ]);
+      const auxiliary = (info as { auxAttributes?: { glRenderer?: string } } | null)?.auxAttributes;
+      rendering = {
+        gpuDisabled: app.commandLine.hasSwitch("disable-gpu"),
+        features: app.getGPUFeatureStatus(),
+        renderer: auxiliary?.glRenderer?.slice(0, 240) ?? "",
+      };
+    }
+    console.info(
+      "ORBITCHAT_TEST_READY " +
+        JSON.stringify({
+          packaged: app.isPackaged,
+          platform: process.platform,
+          hidden: !window.isVisible(),
+          sandbox: preferences.sandbox,
+          contextIsolation: preferences.contextIsolation,
+          nodeIntegration: preferences.nodeIntegration,
+          version: app.getVersion(),
+          ...(rendering ? { rendering } : {}),
+        }),
+    );
+  }
   return window;
 }
 
@@ -116,6 +179,8 @@ async function start(): Promise<void> {
           requestingUrl: details.requestingUrl || webContents.getURL(),
           isMainFrame: details.isMainFrame,
           testMode,
+          syntheticMedia,
+          isolatedDisplay,
           trustedEntries,
         }),
       );
@@ -127,6 +192,8 @@ async function start(): Promise<void> {
       requestingUrl: details.requestingUrl || webContents?.getURL() || "",
       isMainFrame: details.isMainFrame,
       testMode,
+      syntheticMedia,
+      isolatedDisplay,
       trustedEntries,
     }),
   );
@@ -138,6 +205,8 @@ async function start(): Promise<void> {
       requestingUrl: frameUrl,
       isMainFrame: request.frame === requestingContents?.mainFrame,
       testMode,
+      syntheticMedia,
+      isolatedDisplay,
       trustedEntries,
     });
     if (!trustedRequest || !request.userGesture) {
@@ -151,6 +220,7 @@ async function start(): Promise<void> {
   });
 
   registerIpcHandlers({
+    getGpuDiagnostics: createGpuDiagnosticsReader(app, currentDesktopPlatform()),
     ipcMain,
     trustedEntries,
     nativeServices,

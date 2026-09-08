@@ -31,7 +31,7 @@ class UploadPrepareRequest(BaseModel):
         pattern=r"^[0-9A-Fa-f]{64}$",
         description="Hex SHA-256 digest verified before the upload becomes ready",
     )
-    purpose: Literal[UploadPurpose.ATTACHMENT, UploadPurpose.VOICE_MESSAGE]
+    purpose: Literal[UploadPurpose.ATTACHMENT, UploadPurpose.VOICE_MESSAGE, UploadPurpose.AVATAR]
     channel_id: UUID | None = Field(default=None, description="Authorized channel target")
     conversation_id: UUID | None = Field(
         default=None, description="Authorized direct-conversation target"
@@ -39,6 +39,10 @@ class UploadPrepareRequest(BaseModel):
 
     @model_validator(mode="after")
     def exactly_one_target(self) -> Self:
+        if self.purpose is UploadPurpose.AVATAR:
+            if self.channel_id is not None or self.conversation_id is not None:
+                raise ValueError("avatars cannot have a message target")
+            return self
         if (self.channel_id is None) == (self.conversation_id is None):
             raise ValueError("exactly one upload target is required")
         return self

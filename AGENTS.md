@@ -15,3 +15,7 @@ Docker-first development; do not launch visible host GUIs or access host camera,
 ## Quality and truthfulness
 
 Use conventional, reviewable commits. Run applicable tests; report their exact command and outcome. A test is successful only if actually executed and exited 0; record blockers precisely. Update coordination docs for interface changes.
+
+## Test evidence
+
+Every final branch/task report and PR must include the structured Test Evidence format from CONTRIBUTING.md and the PR template: exact commands/manual actions, platform/environment, outcome, artifacts, CI links when available and limitations. Explicitly record failed/skipped/not-run checks with reasons and both Windows/Linux coverage. Commit trailers reference the report with `Test-Evidence:`. Self-reported PASS is not machine proof; CI manifests must derive results from process exit status. Never upload auth tokens, cookies, passwords, raw user-data or unsanitized traces.

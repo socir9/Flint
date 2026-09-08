@@ -1,0 +1,417 @@
+import { deterministicMicrophone, observeAudio, verifyMicrophone } from "./media-probes";
+import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+
+const password = "Orbit synthetic account password";
+const root = path.resolve(import.meta.dirname, "../../..");
+interface Client {
+  label: string;
+  app: ElectronApplication;
+  page: Page;
+  logs: string[];
+}
+async function launch(label: string, info: TestInfo): Promise<Client> {
+  const userData = info.outputPath(`${label}-user-data`);
+  await mkdir(userData, { recursive: true });
+  const syntheticVideo = info.outputPath(`${label}-camera.y4m`);
+  const frame = Buffer.alloc((320 * 240 * 3) / 2, 128);
+  for (let y = 0; y < 240; y++)
+    for (let x = 0; x < 320; x++) frame[y * 320 + x] = 32 + Math.floor(x / 40) * 28;
+  await writeFile(
+    syntheticVideo,
+    Buffer.concat([Buffer.from("YUV4MPEG2 W320 H240 F24:1 Ip A1:1 C420jpeg\nFRAME\n"), frame]),
+  );
+  const syntheticAudio = info.outputPath(label + "-microphone.wav");
+  await writeFile(syntheticAudio, deterministicMicrophone());
+  const app = await electron.launch({
+    cwd: root,
+    chromiumSandbox: true,
+    args: [
+      ".",
+      ...(process.env.ORBITCHAT_RENDER_PROFILE === "software" ? ["--disable-gpu"] : []),
+      ...(process.env.ORBITCHAT_E2E_MEDIA_SPKI
+        ? [`--ignore-certificate-errors-spki-list=${process.env.ORBITCHAT_E2E_MEDIA_SPKI}`]
+        : []),
+      ...(process.platform === "win32"
+        ? ["--host-resolver-rules=MAP media.orbitchat.example 127.0.0.1:18443"]
+        : []),
+      "--use-fake-device-for-media-stream",
+      "--use-file-for-fake-audio-capture=" + syntheticAudio,
+      "--use-fake-ui-for-media-stream",
+      `--use-file-for-fake-video-capture=${syntheticVideo}`,
+      `--force-device-scale-factor=${info.project.metadata.scale}`,
+    ],
+    env: {
+      ...process.env,
+      CI: "1",
+      ELECTRON_TEST_MODE: "1",
+      PLAYWRIGHT_HTML_OPEN: "never",
+      ORBITCHAT_TEST_USER_DATA: userData,
+      ORBITCHAT_RENDERER_URL: "http://127.0.0.1:5174",
+    },
+    recordVideo: { dir: info.outputPath(`${label}-video`) },
+  });
+  const logs: string[] = [];
+  const capture = (value: unknown) =>
+    logs.push(String(value).replace(/Bearer\s+\S+/gi, "Bearer [redacted]"));
+  app.process().stdout?.on("data", capture);
+  app.process().stderr?.on("data", capture);
+  const page = await app.firstWindow();
+  page.on("console", (message) => capture(`[renderer:${message.type()}] ${message.text()}`));
+  page.on("pageerror", capture);
+  page.on("console", (message) => {
+    if (!["warning", "error"].includes(message.type())) return;
+    for (const argument of message.args())
+      void argument
+        .evaluate((value: unknown) => {
+          if (value instanceof Error) return { name: value.name, message: value.message };
+          if (value && typeof value === "object")
+            return Object.fromEntries(
+              Object.entries(value).map(([key, item]) => [
+                key,
+                item instanceof Error ? { name: item.name, message: item.message } : item,
+              ]),
+            );
+          return value;
+        })
+        .then((value) => capture(JSON.stringify(value)))
+        .catch(() => undefined);
+  });
+  await app.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const window = BrowserWindow.getAllWindows()[0]!;
+      window.setContentSize(size.width, size.height);
+      if (window.isVisible()) throw new Error("E2E window must remain hidden");
+    },
+    { width: Number(info.project.metadata.width), height: Number(info.project.metadata.height) },
+  );
+  await page.waitForLoadState("domcontentloaded");
+  await observeAudio(page);
+  return { label, app, page, logs };
+}
+async function register(client: Client, username: string, name: string) {
+  const page = client.page;
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByLabel("Display name").fill(name);
+  await page.getByLabel("Username", { exact: true }).fill(username);
+  await page.locator('input[name="password"]').fill(password);
+  await page.locator(".auth-submit").click();
+  await expect(page.getByRole("heading", { name: /All friends/ })).toBeVisible();
+}
+async function checkpoint(client: Client, name: string, usernames: string[], timeout?: number) {
+  await client.page.evaluate(() => document.fonts.ready);
+  await expect(client.page).toHaveScreenshot(`${client.label}-${name}.png`, {
+    ...(timeout ? { timeout } : {}),
+    mask: [
+      client.page.locator("time"),
+      client.page.locator(".date-separator span"),
+      client.page.locator("video"),
+      ...usernames.map((username) => client.page.getByText(`@${username}`, { exact: true })),
+    ],
+  });
+}
+async function chooseTheme(page: Page, theme: string) {
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Appearance", exact: true }).click();
+  await page.getByRole("button", { name: theme, exact: true }).click();
+}
+
+test("two isolated production Electron clients exchange profiles, messages, invitations and synthetic media", async ({
+  browserName,
+}, info) => {
+  void browserName;
+  const clients: Client[] = [];
+  const suffix = `${process.env.ORBITCHAT_E2E_RUN_ID}_${info.project.name.replace(/-/g, "").slice(0, 5)}`;
+  const usernames = [`va_${suffix}`, `vb_${suffix}`];
+  await writeFile(
+    info.outputPath("scenario-accounts.json"),
+    JSON.stringify({ A: usernames[0], B: usernames[1] }),
+  );
+  try {
+    const a = await launch("client-A", info);
+    clients.push(a);
+    const b = await launch("client-B", info);
+    clients.push(b);
+    await register(a, usernames[0]!, "Visual Alice");
+    await register(b, usernames[1]!, "Visual Bob");
+    await chooseTheme(a.page, String(info.project.metadata.theme));
+    await chooseTheme(b.page, String(info.project.metadata.theme));
+    await a.page.evaluate(() => {
+      location.hash = "#/app/friends/add";
+    });
+    await a.page.getByLabel("Search people").fill(usernames[1]!);
+    await a.page.getByRole("button", { name: "Send request", exact: true }).click();
+    await b.page.evaluate(() => {
+      location.hash = "#/app/friends/incoming";
+    });
+    await expect(
+      b.page.getByRole("button", { name: "Accept Visual Alice's request" }),
+    ).toBeVisible();
+    await checkpoint(b, "friend-request", usernames);
+    await b.page.getByRole("button", { name: "Decline Visual Alice's request" }).click();
+    await a.page.getByRole("button", { name: "Send request", exact: true }).click();
+    await b.page.getByRole("button", { name: "Accept Visual Alice's request" }).click();
+    await a.page.evaluate(() => {
+      location.hash = "#/app/friends/all";
+    });
+    await a.page.getByRole("button", { name: "Message Visual Bob", exact: true }).click();
+    const composer = a.page.getByRole("textbox", { name: "Message Visual Bob", exact: true });
+    await composer.fill("A message through the real backend");
+    await composer.press("Enter");
+    await b.page.getByRole("link", { name: /Visual Alice/ }).click();
+    await expect(
+      b.page.getByText("A message through the real backend", { exact: true }),
+    ).toBeVisible();
+    await checkpoint(b, "private-chat", usernames);
+    await a.page.locator(".user-dock__identity").click();
+    await expect(
+      a.page
+        .locator("#orbit-overlays")
+        .getByRole("dialog", { name: "Your profile", includeHidden: true }),
+    ).toBeVisible();
+    await checkpoint(a, "profile-overlay", usernames);
+    if (process.env.ORBITCHAT_VISUAL_NEGATIVE === "1") {
+      const dialog = a.page.getByRole("dialog", { name: "Your profile", includeHidden: true });
+      const originalVisibility = await dialog.evaluate((element) => element.style.visibility);
+      await dialog.evaluate((element) => {
+        element.style.visibility = "hidden";
+      });
+      let mismatch = "";
+      try {
+        try {
+          await checkpoint(a, "profile-overlay", usernames, 1500);
+        } catch (error) {
+          mismatch = error instanceof Error ? error.message : String(error);
+        }
+      } finally {
+        await dialog.evaluate((element, original) => {
+          element.style.visibility = original;
+        }, originalVisibility);
+        await expect(dialog).toBeVisible();
+      }
+      expect(
+        mismatch,
+        "The deliberately hidden dialog must cause a pixel comparison failure",
+      ).toMatch(/pixels.*are different/s);
+      await checkpoint(a, "profile-overlay", usernames);
+      await writeFile(
+        info.outputPath("negative-visual-evidence.json"),
+        JSON.stringify(
+          {
+            result: "PASS",
+            defect: "profile dialog hidden",
+            comparisonRejected: true,
+            baseline: "client-A-profile-overlay.png",
+            baselineModified: false,
+            restoredComparisonPassed: true,
+          },
+          null,
+          2,
+        ),
+      );
+    }
+    await a.page.keyboard.press("Escape");
+    await a.page.getByRole("link", { name: "Settings", exact: true }).click();
+    await a.page.getByRole("button", { name: "Change avatar", exact: true }).click();
+    await expect(a.page.getByText("Avatar updated.", { exact: true })).toBeVisible();
+    await expect(a.page.locator(".account-card__identity .profile-avatar img")).toHaveJSProperty(
+      "naturalWidth",
+      1,
+    );
+    await expect(a.page.locator(".account-card__identity .profile-avatar")).toHaveCSS(
+      "width",
+      "72px",
+    );
+    await expect(a.page.locator(".account-card__identity .profile-avatar")).toHaveCSS(
+      "height",
+      "72px",
+    );
+    await checkpoint(a, "settings-avatar", usernames);
+    await expect(
+      b.page
+        .locator(".message__body")
+        .filter({ hasText: "A message through the real backend" })
+        .locator("..")
+        .locator(".profile-avatar img"),
+    ).toHaveJSProperty("naturalWidth", 1);
+    await checkpoint(b, "remote-avatar", usernames);
+    await a.page.getByRole("button", { name: "Add a community" }).click();
+    await a.page.getByRole("button", { name: /Create a community/ }).click();
+    await a.page.getByLabel("Community name").fill("Visual Orbit");
+    await a.page.getByRole("button", { name: "Create community", exact: true }).click();
+    await a.page.getByRole("button", { name: "Create channel", exact: true }).click();
+    await a.page.getByLabel("Channel name").fill("visual-general");
+    await a.page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(a.page.getByText("Channel created.")).toBeVisible();
+    await a.page.keyboard.press("Escape");
+    await a.page.getByRole("button", { name: "Invitations", exact: true }).click();
+    await a.page.getByRole("button", { name: "Create invitation", exact: true }).click();
+    const code = await a.page.getByLabel("Invitation code").inputValue();
+    await a.page.keyboard.press("Escape");
+    await b.page.getByRole("button", { name: "Add a community" }).click();
+    await b.page.getByRole("button", { name: /Join with an invitation/ }).click();
+    await b.page.getByLabel("Invitation code").fill(code);
+    await b.page.getByRole("button", { name: "Join community", exact: true }).click();
+    await b.page.getByRole("link", { name: "visual-general", exact: true }).click();
+    await b.page.getByRole("button", { name: "Show member panel", exact: true }).click();
+    await checkpoint(b, "community", usernames);
+    await b.page.getByRole("button", { name: /Visual Alice/ }).click();
+    await checkpoint(b, "member-overlay", usernames);
+    await b.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(800, 600),
+    );
+    const rect = await b.page.getByRole("dialog", { name: "Visual Alice profile" }).boundingBox();
+    expect(rect).not.toBeNull();
+    expect(rect!.x).toBeGreaterThanOrEqual(8);
+    expect(rect!.y).toBeGreaterThanOrEqual(8);
+    await checkpoint(b, "resized-overlay", usernames);
+    await b.page.keyboard.press("Escape");
+    await a.page.getByRole("link", { name: "Home and direct messages", exact: true }).click();
+    await a.page.getByRole("link", { name: /Visual Bob/ }).click();
+    await a.page.getByRole("button", { name: "Start a call with Visual Bob", exact: true }).click();
+    await b.page
+      .getByRole("dialog", { name: "Visual Alice is calling" })
+      .getByRole("button", { name: "Accept", exact: true })
+      .click();
+    await expect(a.page.getByText("2 in room", { exact: true })).toBeAttached({ timeout: 30_000 });
+    await expect(a.page.locator(".participant-tile")).toHaveCount(2);
+    await a.page.getByRole("button", { name: "Camera on", exact: true }).click();
+    await expect(a.page.getByRole("button", { name: "Camera off", exact: true })).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          b.page
+            .locator("video")
+            .evaluateAll((elements) =>
+              elements.some(
+                (element) =>
+                  element instanceof HTMLVideoElement &&
+                  element.videoWidth > 0 &&
+                  element.readyState >= 2,
+              ),
+            ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await verifyMicrophone(a.page, b.page, info);
+    await a.page.getByRole("button", { name: "Mute", exact: true }).click();
+    await b.page.getByRole("button", { name: "Mute", exact: true }).click();
+    await expect(a.page.locator(".participant-tile.is-speaking")).toHaveCount(0);
+    await checkpoint(a, "synthetic-call", usernames);
+    const gpu = await a.page.evaluate(() => window.orbitChat!.getGpuDiagnostics!());
+    await a.page.getByRole("button", { name: "Call device settings" }).click();
+    await a.page.getByRole("button", { name: "Refresh active call diagnostics" }).click();
+    const diagnostics = a.page.getByRole("region", { name: "Media diagnostics" });
+    await expect(diagnostics).toContainText(/camera: video\/(av1|vp9|vp8|h264)/i);
+    await writeFile(
+      info.outputPath("media-evidence.json"),
+      JSON.stringify(
+        {
+          platform: process.platform,
+          gpu,
+          reported: await diagnostics.innerText(),
+          hardwareConfirmed: false,
+        },
+        null,
+        2,
+      ),
+    );
+    await a.page.getByRole("button", { name: "Done", exact: true }).click();
+    if (process.env.ORBITCHAT_TEST_DISPLAY === "isolated-x11") {
+      await a.page.getByRole("button", { name: "Share screen", exact: true }).click();
+      await expect(a.page.getByRole("radio").first()).toBeVisible();
+      await a.page.getByRole("radio").first().click();
+      await a.page.getByRole("button", { name: "Start sharing", exact: true }).click();
+      await expect
+        .poll(() =>
+          b.page
+            .locator(".screen-share-stage video")
+            .evaluateAll((elements) =>
+              elements.some(
+                (element) =>
+                  element instanceof HTMLVideoElement &&
+                  element.videoWidth > 0 &&
+                  element.readyState >= 2,
+              ),
+            ),
+        )
+        .toBe(true);
+      await a.page.getByRole("button", { name: "Stop sharing", exact: true }).click();
+    }
+    await a.page.getByRole("button", { name: "Hang up", exact: true }).click();
+    await expect(b.page.getByRole("button", { name: "Hang up", exact: true })).not.toBeVisible();
+    await b.app.context().setOffline(true);
+    // Electron network emulation does not emit the OS connectivity event.
+    await b.page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expect(b.page.getByText(/offline/i).first()).toBeVisible();
+    await b.app.context().setOffline(false);
+    await b.page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await b.page.getByRole("link", { name: /Visual Alice/ }).click();
+    await expect(
+      b.page.getByRole("textbox", { name: "Message Visual Alice", exact: true }),
+    ).toBeEnabled();
+    const resumedComposer = b.page.getByRole("textbox", {
+      name: "Message Visual Alice",
+      exact: true,
+    });
+    await resumedComposer.fill("Message after network restoration");
+    await resumedComposer.press("Enter");
+    await expect(
+      a.page.getByText("Message after network restoration", { exact: true }),
+    ).toBeVisible();
+    await a.page.locator(".user-dock__identity").click();
+    await a.page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await a.page.getByLabel("Email or username").fill(usernames[0]!);
+    await a.page.getByLabel("Password", { exact: true }).fill(password);
+    await a.page.locator(".auth-submit").click();
+    await expect(a.page.getByRole("heading", { name: /All friends/ })).toBeVisible();
+    await b.page.reload();
+    await expect(
+      b.page.getByRole("textbox", { name: "Message Visual Alice", exact: true }),
+    ).toBeVisible();
+  } finally {
+    for (const client of clients) {
+      const gpu = await client.page
+        .evaluate(() => window.orbitChat?.getGpuDiagnostics?.())
+        .catch(() => null);
+      await writeFile(info.outputPath(`${client.label}-gpu.json`), JSON.stringify(gpu));
+      const state = await client.page
+        .evaluate(() => ({
+          visibility: document.visibilityState,
+          videos: Array.from(document.querySelectorAll("video"), (video) => ({
+            width: video.videoWidth,
+            ready: video.readyState,
+            tracks:
+              video.srcObject instanceof MediaStream
+                ? video.srcObject.getTracks().map((track) => ({
+                    kind: track.kind,
+                    enabled: track.enabled,
+                    state: track.readyState,
+                  }))
+                : [],
+          })),
+        }))
+        .catch(() => null);
+      await writeFile(info.outputPath(`${client.label}-media-state.json`), JSON.stringify(state));
+      await client.page
+        .screenshot({ path: info.outputPath(`${client.label}-final.png`) })
+        .catch(() => undefined);
+      await client.app
+        .context()
+        .tracing.stop({ path: info.outputPath(`${client.label}-trace.zip`) })
+        .catch(() => undefined);
+      await writeFile(info.outputPath(`${client.label}-console.log`), client.logs.join("\n"));
+    }
+    for (const client of clients) await client.app.close();
+  }
+});

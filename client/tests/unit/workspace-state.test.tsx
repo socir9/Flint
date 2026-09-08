@@ -1,3 +1,4 @@
+import { directCallSchema } from "../../src/renderer/features/calls/signaling";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -5,7 +6,11 @@ import type { ChatMessage, Session, WorkspaceSnapshot } from "../../src/renderer
 import { createOptimisticMessage } from "../../src/renderer/features/messages/optimistic";
 import { ServiceProvider, createMockServices } from "../../src/renderer/services/context";
 import { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
-import { createFixtureSnapshot, currentUser } from "../../src/renderer/services/mock/fixtures";
+import {
+  createFixtureSnapshot,
+  currentUser,
+  people,
+} from "../../src/renderer/services/mock/fixtures";
 import {
   WorkspaceProvider,
   initialWorkspaceState,
@@ -149,6 +154,109 @@ describe("workspace reducer", () => {
     expect(state.snapshot.messagesByScope["scope-2"]).toEqual([otherScope]);
   });
 
+  it("preserves unresolved messages and drops optimistic copies confirmed by refresh", () => {
+    const snapshot = createFixtureSnapshot();
+    const pending = createOptimisticMessage({
+      scopeId: "removed-scope",
+      content: "Still sending",
+      clientNonce: "pending-refresh",
+      author: currentUser,
+      createdAt: "2026-07-13T12:05:00.000Z",
+    });
+    const confirmedPending = createOptimisticMessage({
+      scopeId: "dm-niko",
+      content: "Confirmed during refresh",
+      clientNonce: "confirmed-refresh",
+      author: currentUser,
+      createdAt: "2026-07-13T12:06:00.000Z",
+    });
+    let state = workspaceReducer(readyState(snapshot), {
+      type: "optimistic-message",
+      message: pending,
+    });
+    state = workspaceReducer(state, {
+      type: "optimistic-message",
+      message: confirmedPending,
+    });
+    const confirmed = {
+      ...confirmedPending,
+      id: "confirmed-refresh-message",
+      delivery: "confirmed" as const,
+    };
+    state = workspaceReducer(state, {
+      type: "refresh",
+      snapshot: {
+        ...snapshot,
+        friends: [],
+        requests: [],
+        messagesByScope: {
+          ...snapshot.messagesByScope,
+          "dm-niko": [...snapshot.messagesByScope["dm-niko"]!, confirmed],
+        },
+      },
+    });
+    expect(state.snapshot.friends).toEqual([]);
+    expect(state.snapshot.messagesByScope["removed-scope"]).toEqual([pending]);
+    expect(
+      state.snapshot.messagesByScope["dm-niko"]?.filter(
+        (message) => message.clientNonce === "confirmed-refresh",
+      ),
+    ).toEqual([confirmed]);
+  });
+
+  it("handles message actions and unread updates for previously unseen scopes", () => {
+    const message: ChatMessage = {
+      id: "new-message",
+      scopeId: "new-scope",
+      author: currentUser,
+      content: "New",
+      createdAt: "2026-07-13T12:00:00.000Z",
+      reactions: [],
+      attachments: [],
+      delivery: "confirmed",
+    };
+    let state = readyState({
+      friends: [],
+      requests: [],
+      conversations: [],
+      servers: [],
+      messagesByScope: {},
+    });
+    state = workspaceReducer(state, { type: "mark-read", scopeId: "unknown" });
+    expect(state.unreadMarkers.unknown).toBe(0);
+    state = workspaceReducer(state, {
+      type: "prepend-messages",
+      scopeId: "prepend-scope",
+      messages: [message],
+    });
+    state = workspaceReducer(state, { type: "confirm-message", message });
+    state = workspaceReducer(state, {
+      type: "fail-message",
+      scopeId: "fail-scope",
+      clientNonce: "missing",
+    });
+    state = workspaceReducer(state, {
+      type: "retry-message",
+      scopeId: "retry-scope",
+      clientNonce: "missing",
+    });
+    state = workspaceReducer(state, {
+      type: "replace-message",
+      message: { ...message, scopeId: "replace-scope" },
+    });
+    expect(state.snapshot.messagesByScope["prepend-scope"]).toEqual([message]);
+    expect(state.snapshot.messagesByScope["new-scope"]).toEqual([message]);
+    expect(state.snapshot.messagesByScope["fail-scope"]).toEqual([]);
+    expect(state.snapshot.messagesByScope["retry-scope"]).toEqual([]);
+    expect(state.snapshot.messagesByScope["replace-scope"]).toEqual([]);
+    expect(
+      workspaceReducer(initialWorkspaceState, {
+        type: "update-profile",
+        user: currentUser,
+      }).session,
+    ).toBeNull();
+  });
+
   it("updates reply, upload queue, and typing state", () => {
     const message = createFixtureSnapshot().messagesByScope["dm-niko"]![0]!;
     let state = readyState();
@@ -193,6 +301,36 @@ describe("workspace reducer", () => {
     expect(state.typingUsers["dm-niko"]).toEqual(["Niko"]);
     state = workspaceReducer(state, { type: "reply", message: null });
     expect(state.replyTo).toBeNull();
+  });
+
+  it("validates direct-call events and deduplicates incoming call state", () => {
+    const signal = {
+      conversation_id: "dm-niko",
+      caller_id: "user-niko",
+      call_id: "call-1",
+      state: "ringing",
+      expires_at: "2026-09-05T13:00:00Z",
+    };
+    expect(directCallSchema.parse(signal)).toEqual(signal);
+    expect(
+      directCallSchema.safeParse({ resource_type: "voice_channel", state: "joined" }).success,
+    ).toBe(false);
+
+    const call = {
+      conversationId: "dm-niko",
+      caller: createFixtureSnapshot().conversations[0]!.participant,
+    };
+    let state = workspaceReducer(readyState(), { type: "incoming-call", call });
+    const deduplicated = workspaceReducer(state, { type: "incoming-call", call });
+    expect(deduplicated).toBe(state);
+    state = workspaceReducer(state, { type: "activate-direct-call", conversationId: "dm-niko" });
+    expect(state).toMatchObject({ activeDirectCallId: "dm-niko", incomingCall: null });
+    expect(workspaceReducer(state, { type: "incoming-call", call })).toBe(state);
+    state = workspaceReducer(state, {
+      type: "deactivate-direct-call",
+      conversationId: "dm-niko",
+    });
+    expect(state.activeDirectCallId).toBeNull();
   });
 });
 
@@ -358,6 +496,129 @@ describe("workspace provider orchestration", () => {
     expect(clearSession).toHaveBeenCalledOnce();
   });
 
+  it("revalidates relationship events once and refreshes all workspace state after reconnect", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const fixture = createFixtureSnapshot();
+    let requests = structuredClone(fixture.requests);
+    let friends = structuredClone(fixture.friends);
+    const listRequests = vi
+      .spyOn(mock, "listRequests")
+      .mockImplementation(async () => structuredClone(requests));
+    const listFriends = vi
+      .spyOn(mock, "listFriends")
+      .mockImplementation(async () => structuredClone(friends));
+    const listConversations = vi.spyOn(mock, "listConversations");
+    const listServers = vi.spyOn(mock, "listServers");
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+
+    requests = [
+      ...requests,
+      {
+        id: "request-live-mara",
+        direction: "incoming",
+        user: people.find((person) => person.id === "user-mara")!,
+        createdAt: "2026-07-17T10:00:00.000Z",
+      },
+    ];
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-live-request",
+        type: "friend.requested",
+        sequence: 901,
+        data: { request_id: "request-live-mara" },
+      });
+    });
+    await waitFor(() =>
+      expect(
+        result.current.state.snapshot.requests.some(
+          (request) => request.id === "request-live-mara",
+        ),
+      ).toBe(true),
+    );
+    expect(listRequests).toHaveBeenCalledTimes(2);
+    expect(listFriends).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      for (const type of ["friend.request.rejected", "friend.removed", "user.blocked"] as const) {
+        mock.emitDuplicate({
+          id: `event-${type}`,
+          type,
+          sequence: 902,
+          data: {},
+        });
+      }
+    });
+    await waitFor(() => expect(listRequests).toHaveBeenCalledTimes(3));
+
+    friends = [...friends, people.find((person) => person.id === "user-mara")!];
+    await act(async () => mock.simulateReconnect());
+    await waitFor(() =>
+      expect(
+        result.current.state.snapshot.friends.some((friend) => friend.id === "user-mara"),
+      ).toBe(true),
+    );
+    expect(listRequests).toHaveBeenCalledTimes(4);
+    expect(listFriends).toHaveBeenCalledTimes(4);
+    expect(listConversations).toHaveBeenCalledTimes(2);
+    expect(listServers).toHaveBeenCalledTimes(2);
+  });
+
+  it("polls selected state only while realtime is unavailable", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const listeners = new Set<(state: WorkspaceState["connection"]) => void>();
+    let connection: WorkspaceState["connection"] = "idle";
+    const publish = (next: WorkspaceState["connection"]) => {
+      connection = next;
+      listeners.forEach((listener) => listener(next));
+    };
+    services.realtime = {
+      getState: () => connection,
+      connect: async () => undefined,
+      disconnect: async () => publish("idle"),
+      sendTyping: async () => undefined,
+      subscribe: () => () => undefined,
+      subscribeState: (listener) => {
+        listeners.add(listener);
+        listener(connection);
+        return () => listeners.delete(listener);
+      },
+    };
+    const listFriends = vi.spyOn(mock, "listFriends");
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider fallbackPollMs={10}>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    expect(listFriends).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(listFriends.mock.calls.length).toBeGreaterThan(1));
+    const callsWhileIdle = listFriends.mock.calls.length;
+    act(() => publish("offline"));
+    await waitFor(() => expect(listFriends.mock.calls.length).toBeGreaterThan(callsWhileIdle));
+    act(() => publish("connected"));
+    await waitFor(() => expect(result.current.state.connection).toBe("connected"));
+    await waitFor(() => expect(listFriends.mock.calls.length).toBeGreaterThan(callsWhileIdle + 1));
+    const callsAfterReconnect = listFriends.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    expect(listFriends).toHaveBeenCalledTimes(callsAfterReconnect);
+  });
+
   it("registers a valid account through the same protected boundary", async () => {
     const services = createMockServices();
     const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -370,7 +631,6 @@ describe("workspace provider orchestration", () => {
     await act(async () => {
       expect(
         await result.current.register({
-          email: "orbit@example.com",
           username: "orbit.user",
           displayName: "Orbit User",
           password: "long-enough-password",
@@ -379,6 +639,220 @@ describe("workspace provider orchestration", () => {
     });
     expect(result.current.state.session?.user.displayName).toBe("Orbit User");
     await act(async () => result.current.logout());
+  });
+
+  it("handles incoming direct calls, accept, decline, dedupe, and active-call suppression", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-call-local",
+        type: "call.state_changed",
+        sequence: 700,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: currentUser.id,
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test",
+            caller_id: currentUser.id,
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    expect(result.current.state.incomingCall).toBeNull();
+
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-call-incoming",
+        type: "call.state_changed",
+        sequence: 701,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: "user-niko",
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test",
+            caller_id: "user-niko",
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    await waitFor(() =>
+      expect(result.current.state.incomingCall).toMatchObject({
+        conversationId: "dm-niko",
+        caller: { id: "user-niko" },
+      }),
+    );
+    const firstIncoming = result.current.state.incomingCall;
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-call-incoming-repeat",
+        type: "call.state_changed",
+        sequence: 702,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: "user-niko",
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test",
+            caller_id: "user-niko",
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    expect(result.current.state.incomingCall).toBe(firstIncoming);
+
+    await act(async () => {
+      expect(await result.current.acceptIncomingCall()).toBe("dm-niko");
+    });
+    expect(result.current.state).toMatchObject({
+      incomingCall: null,
+      activeDirectCallId: "dm-niko",
+    });
+    expect(services.calls.getSnapshot()).toMatchObject({
+      status: "connected",
+      resourceType: "direct_call",
+      resourceId: "dm-niko",
+    });
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-call-active-repeat",
+        type: "call.state_changed",
+        sequence: 703,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: "user-niko",
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test",
+            caller_id: "user-niko",
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    expect(result.current.state.incomingCall).toBeNull();
+
+    await act(async () => result.current.endDirectCall("dm-niko"));
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-call-decline",
+        type: "call.state_changed",
+        sequence: 704,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: "user-niko",
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test-next",
+            caller_id: "user-niko",
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.state.incomingCall).not.toBeNull());
+    act(() => result.current.declineIncomingCall());
+    await waitFor(() => expect(result.current.state.incomingCall).toBeNull());
+  });
+
+  it("does not resurrect a cancelled call from a late replay", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    const call = {
+      conversation_id: "dm-niko",
+      call_id: "late-call",
+      caller_id: "user-niko",
+      expires_at: new Date(Date.now() + 90000).toISOString(),
+    };
+    act(() => {
+      mock.emitDuplicate({
+        id: "terminal-first",
+        type: "call.state_changed",
+        sequence: 910,
+        data: { call: { ...call, state: "ended" } },
+      });
+    });
+    act(() => {
+      mock.emitDuplicate({
+        id: "late-ringing",
+        type: "call.state_changed",
+        sequence: 911,
+        data: { call: { ...call, state: "ringing" } },
+      });
+    });
+    expect(result.current.state.incomingCall).toBeNull();
+  });
+
+  it("retries a hangup after network restoration without rejoining media", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    await act(async () => {
+      await result.current.startDirectCall("dm-niko");
+    });
+    const command = vi
+      .spyOn(mock, "commandDirectCall")
+      .mockRejectedValueOnce(new TypeError("Network unavailable"));
+    await act(async () => {
+      await result.current.endDirectCall();
+    });
+    expect(result.current.state.activeDirectCallId).toBeNull();
+    await act(async () => {
+      await mock.simulateReconnect();
+    });
+    await waitFor(() => expect(command).toHaveBeenCalledTimes(2));
+    expect((await mock.listDirectCalls())[0]?.state).toBe("ended");
+    expect(result.current.state.activeDirectCallId).toBeNull();
   });
 
   it("suppresses duplicate incoming-message notifications", async () => {
@@ -395,22 +869,33 @@ describe("workspace provider orchestration", () => {
     );
     const { result } = renderHook(() => useWorkspace(), { wrapper });
     await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    const incoming = createFixtureSnapshot().messagesByScope["dm-niko"]![0]!;
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-anonymous-notification",
+        type: "message.created",
+        sequence: 899,
+        data: { message: { ...incoming, id: "message-anonymous-notification" } },
+      });
+    });
+    expect(showNotification).not.toHaveBeenCalled();
     await act(async () => {
       await result.current.login({ identifier: "ada", password: "orbit-demo" });
     });
-    const incoming = createFixtureSnapshot().messagesByScope["dm-niko"]![0]!;
     act(() => {
       mock.emitDuplicate({
         id: "event-incoming-notification",
         type: "message.created",
         sequence: 900,
-        data: { message: { ...incoming, id: "message-incoming-notification" } },
+        data: {
+          message: { ...incoming, id: "message-incoming-notification", content: "" },
+        },
       });
     });
     await waitFor(() => expect(showNotification).toHaveBeenCalledOnce());
     expect(showNotification).toHaveBeenCalledWith({
       title: incoming.author.displayName,
-      body: incoming.content,
+      body: "Sent an attachment",
     });
     usePreferences.setState({ desktopNotifications: false, mentionNotifications: true });
   });

@@ -41,9 +41,28 @@ export interface RealtimeScheduler {
   clearTimeout(handle: unknown): void;
 }
 
+export interface RealtimeConnectivity {
+  isOnline(): boolean;
+  subscribe(listener: (online: boolean) => void): () => void;
+}
+
 const browserScheduler: RealtimeScheduler = {
   setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
   clearTimeout: (handle) => window.clearTimeout(handle as number),
+};
+
+const browserConnectivity: RealtimeConnectivity = {
+  isOnline: () => navigator.onLine,
+  subscribe: (listener) => {
+    const onOnline = () => listener(true);
+    const onOffline = () => listener(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  },
 };
 
 export interface RealtimeClientOptions {
@@ -51,6 +70,7 @@ export interface RealtimeClientOptions {
   token: () => Promise<string>;
   socketFactory?: (url: string, protocols: string[]) => SocketLike;
   scheduler?: RealtimeScheduler;
+  connectivity?: RealtimeConnectivity;
   random?: () => number;
   reconnectPolicy?: ReconnectPolicy;
   heartbeatMs?: number;
@@ -64,6 +84,7 @@ export interface RealtimeClientOptions {
 export class RealtimeClient {
   private readonly sequencer: EventSequencer;
   private readonly scheduler: RealtimeScheduler;
+  private readonly connectivity: RealtimeConnectivity;
   private readonly reconnectPolicy: ReconnectPolicy;
   private readonly socketFactory: (url: string, protocols: string[]) => SocketLike;
   private readonly random: () => number;
@@ -71,7 +92,9 @@ export class RealtimeClient {
   private socket: SocketLike | null = null;
   private reconnectTimer: unknown;
   private heartbeatTimer: unknown;
+  private unsubscribeConnectivity: (() => void) | undefined;
   private stopped = true;
+  private online = true;
   private attempt = 0;
   private generation = 0;
   private state: RealtimeConnectionState = "idle";
@@ -81,6 +104,7 @@ export class RealtimeClient {
   public constructor(private readonly options: RealtimeClientOptions) {
     this.sequencer = new EventSequencer(options.initialSequence ?? 0);
     this.scheduler = options.scheduler ?? browserScheduler;
+    this.connectivity = options.connectivity ?? browserConnectivity;
     this.reconnectPolicy = options.reconnectPolicy ?? defaultReconnectPolicy;
     this.socketFactory =
       options.socketFactory ?? ((url, protocols) => new WebSocket(url, protocols));
@@ -116,6 +140,11 @@ export class RealtimeClient {
     this.stopped = false;
     this.attempt = 0;
     this.generation += 1;
+    this.startConnectivitySubscription();
+    if (!this.online) {
+      this.setState("offline");
+      return;
+    }
     await this.open(this.generation, false);
   }
 
@@ -124,6 +153,8 @@ export class RealtimeClient {
     this.generation += 1;
     this.cancelTimers();
     this.detachSocket(1000, "client shutdown");
+    this.unsubscribeConnectivity?.();
+    this.unsubscribeConnectivity = undefined;
     this.setState("idle");
     return Promise.resolve();
   }
@@ -140,7 +171,7 @@ export class RealtimeClient {
   }
 
   private async open(generation: number, reconnecting: boolean): Promise<void> {
-    if (this.stopped || generation !== this.generation) return;
+    if (this.stopped || !this.online || generation !== this.generation) return;
     this.setState(reconnecting ? "reconnecting" : "connecting");
     let token: string;
     try {
@@ -149,29 +180,35 @@ export class RealtimeClient {
       this.scheduleReconnect(generation);
       return;
     }
-    if (this.stopped || generation !== this.generation) return;
+    if (this.stopped || !this.online || generation !== this.generation) return;
     const url = new URL(this.options.url);
     url.searchParams.set("after", String(this.sequencer.cursor));
-    const socket = this.socketFactory(url.toString(), [
-      REALTIME_SUBPROTOCOL,
-      `${REALTIME_TOKEN_PROTOCOL_PREFIX}${token}`,
-    ]);
+    let socket: SocketLike;
+    try {
+      socket = this.socketFactory(url.toString(), [
+        REALTIME_SUBPROTOCOL,
+        `${REALTIME_TOKEN_PROTOCOL_PREFIX}${token}`,
+      ]);
+    } catch {
+      this.scheduleReconnect(generation);
+      return;
+    }
     this.socket = socket;
 
     const onOpen = () => {
       if (socket !== this.socket || this.stopped) return;
-      this.attempt = 0;
       this.scheduleHeartbeat(socket);
     };
     const onMessage = (event: MessageEvent<unknown>) => this.handleMessage(socket, event.data);
     const onClose = () => {
       this.removeSocketListeners(socket, onOpen, onMessage, onClose, onError);
-      if (socket === this.socket) this.socket = null;
+      if (socket !== this.socket) return;
+      this.socket = null;
       this.cancelHeartbeat();
-      if (!this.stopped) this.scheduleReconnect(generation);
+      if (!this.stopped && this.online) this.scheduleReconnect(generation);
     };
     const onError = () => {
-      if (socket === this.socket && socket.readyState < 2) socket.close(1011, "transport error");
+      if (socket === this.socket && socket.readyState < 2) socket.close(4002, "transport error");
     };
     socket.addEventListener("open", onOpen);
     socket.addEventListener("message", onMessage);
@@ -191,9 +228,21 @@ export class RealtimeClient {
     if (parsedError.success) return;
     const parsed = realtimeEnvelopeSchema.safeParse(parsedRaw);
     if (!parsed.success) return;
-    const event = this.options.normalizeEvent?.(parsed.data) ?? parsed.data;
+    const event = parsed.data;
     if (event.sequence === 0) {
-      if (event.type === "connection.ready") this.setState("connected");
+      if (event.type === "connection.ready") {
+        this.attempt = 0;
+        this.setState("connected");
+      } else if (event.type === "connection.resync_required") {
+        const currentSequence = event.data.current_sequence;
+        if (Number.isInteger(currentSequence) && Number(currentSequence) >= 0) {
+          this.options.onResyncRequired?.(this.sequencer.cursor + 1, Number(currentSequence));
+          this.sequencer.reset(Number(currentSequence));
+        }
+        this.dispatch(event);
+        socket.close(4001, "server resync required");
+        return;
+      }
       this.dispatch(event);
       return;
     }
@@ -208,7 +257,8 @@ export class RealtimeClient {
     this.sendCommand({ op: "ack", sequence: result.sequence });
   }
 
-  private dispatch(envelope: RealtimeEnvelope): void {
+  private dispatch(input: RealtimeEnvelope): void {
+    const envelope = this.options.normalizeEvent?.(input) ?? input;
     const event: RealtimeEvent = {
       id: envelope.event_id,
       type: envelope.type,
@@ -239,7 +289,11 @@ export class RealtimeClient {
   }
 
   private scheduleReconnect(generation: number): void {
-    if (this.stopped || generation !== this.generation) return;
+    if (this.stopped || generation !== this.generation || this.reconnectTimer !== undefined) return;
+    if (!this.online) {
+      this.setState("offline");
+      return;
+    }
     if (!canReconnect(this.attempt, this.reconnectPolicy)) {
       this.setState("failed");
       return;
@@ -247,7 +301,29 @@ export class RealtimeClient {
     const delay = reconnectDelay(this.attempt, this.reconnectPolicy, this.random);
     this.attempt += 1;
     this.setState("reconnecting");
-    this.reconnectTimer = this.scheduler.setTimeout(() => void this.open(generation, true), delay);
+    this.reconnectTimer = this.scheduler.setTimeout(() => {
+      this.reconnectTimer = undefined;
+      void this.open(generation, true);
+    }, delay);
+  }
+
+  private startConnectivitySubscription(): void {
+    this.online = this.connectivity.isOnline();
+    if (this.unsubscribeConnectivity) return;
+    this.unsubscribeConnectivity = this.connectivity.subscribe((online) => {
+      if (this.stopped || online === this.online) return;
+      this.online = online;
+      this.generation += 1;
+      const generation = this.generation;
+      this.cancelTimers();
+      this.detachSocket(1000, online ? "network restored" : "network offline");
+      if (!online) {
+        this.setState("offline");
+        return;
+      }
+      this.attempt = 0;
+      void this.open(generation, true);
+    });
   }
 
   private detachSocket(code: number, reason: string): void {

@@ -1,3 +1,4 @@
+import type { components } from "../generated/openapi";
 export type EntityId = string;
 export type Presence = "online" | "idle" | "busy" | "offline";
 export type FriendRequestDirection = "incoming" | "outgoing";
@@ -10,6 +11,7 @@ export interface UserProfile {
   displayName: string;
   initials: string;
   avatarUrl?: string;
+  avatarStorageId?: string;
   bio: string;
   status: Presence;
   customStatus?: string;
@@ -59,7 +61,10 @@ export interface Channel {
   permissions: PermissionSet;
 }
 
+export type ServerCapabilities = components["schemas"]["ServerCapabilities"];
+
 export interface CommunityServer {
+  capabilities?: ServerCapabilities;
   id: EntityId;
   name: string;
   initials: string;
@@ -115,6 +120,7 @@ export type RealtimeConnectionState =
   "idle" | "connecting" | "connected" | "reconnecting" | "offline" | "failed";
 
 export interface UploadItem {
+  purpose?: "avatar" | "attachment" | "voice-message";
   id: EntityId;
   name: string;
   contentType: string;
@@ -157,9 +163,17 @@ export interface CallParticipant {
   connectionQuality: "excellent" | "good" | "poor" | "unknown";
 }
 
+export type CallResourceType = "voice_channel" | "direct_call";
+
+export interface IncomingCall {
+  conversationId: EntityId;
+  caller: UserProfile;
+}
+
 export interface CallSnapshot {
   status: "idle" | "joining" | "connected" | "reconnecting" | "failed";
-  channelId: EntityId | null;
+  resourceType: CallResourceType | null;
+  resourceId: EntityId | null;
   participants: CallParticipant[];
   microphoneEnabled: boolean;
   deafened: boolean;

@@ -30,6 +30,7 @@ from orbitchat.communities.schemas import (
     RoleResponse,
     RolesResponse,
     RoleUpdate,
+    ServerCapabilities,
     ServerCreate,
     ServerMemberResponse,
     ServerMembersResponse,
@@ -40,7 +41,8 @@ from orbitchat.communities.schemas import (
 )
 from orbitchat.communities.server_service import ServerService
 from orbitchat.core.errors import ErrorEnvelope
-from orbitchat.db.models import OverrideTargetType
+from orbitchat.db.models import OverrideTargetType, Permission
+from orbitchat.permissions.service import evaluate_permissions
 
 router = APIRouter()
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -96,6 +98,24 @@ async def get_server(
     server_id: UUID, context: AuthDependency, session: SessionDependency
 ) -> ServerResponse:
     return await ServerService(session).get(context.user.id, server_id)
+
+
+@router.get(
+    "/servers/{server_id}/capabilities",
+    response_model=ServerCapabilities,
+    tags=["servers"],
+    responses=ERRORS,
+    operation_id="serversCapabilities",
+)
+async def server_capabilities(
+    server_id: UUID, context: AuthDependency, session: SessionDependency
+) -> ServerCapabilities:
+    permissions = await evaluate_permissions(session, server_id=server_id, user_id=context.user.id)
+    return ServerCapabilities(
+        create_invites=permissions.has(Permission.CREATE_INVITES),
+        manage_channels=permissions.has(Permission.MANAGE_CHANNELS),
+        manage_invites=permissions.has(Permission.MANAGE_SERVER),
+    )
 
 
 @router.patch(

@@ -1,3 +1,4 @@
+import { Overlay } from "../../components/Overlay";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   CornerUpLeft,
@@ -226,18 +227,8 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
-  const menuPanel = useRef<HTMLDivElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const own = state.session?.user.id === message.author.id;
-
-  useEffect(() => {
-    if (menu) menuPanel.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
-  }, [menu]);
-
-  function closeMenu(restoreFocus = false) {
-    setMenu(false);
-    if (restoreFocus) window.setTimeout(() => menuTrigger.current?.focus(), 0);
-  }
 
   async function commitEdit() {
     const content = draft.trim();
@@ -368,24 +359,24 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
         </button>
       )}
       {menu && (
-        <div
+        <Overlay
+          label={`Actions for message from ${message.author.displayName}`}
+          role="menu"
+          layer="menu"
+          anchor={menuTrigger}
+          onClose={() => setMenu(false)}
           className="message-menu"
           onKeyDown={(event) => {
-            if (event.key === "Escape") closeMenu(true);
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const items = [
-                ...(menuPanel.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? []),
+                ...event.currentTarget.querySelectorAll<HTMLElement>("[role='menuitem']"),
               ];
               const current = Math.max(0, items.indexOf(document.activeElement as HTMLElement));
               const offset = event.key === "ArrowDown" ? 1 : -1;
               items[(current + offset + items.length) % items.length]?.focus();
             }
           }}
-          onMouseLeave={() => setMenu(false)}
-          ref={menuPanel}
-          role="menu"
-          tabIndex={-1}
         >
           <button
             onClick={() => {
@@ -447,7 +438,7 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
               Delete
             </button>
           )}
-        </div>
+        </Overlay>
       )}
     </article>
   );

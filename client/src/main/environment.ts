@@ -17,3 +17,19 @@ export function rendererDevelopmentUrl(
 export function hasRemoteDebuggingArgument(args: readonly string[]): boolean {
   return args.some((argument) => /^--remote-debugging-(?:port|pipe)(?:=|$)/u.test(argument));
 }
+
+/** Only the versioned Linux container creates this marker; never enables host capture. */
+export function isIsolatedDisplayTest(
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  markerExists: boolean,
+): boolean {
+  return (
+    platform === "linux" &&
+    markerExists &&
+    environment.CI === "1" &&
+    environment.ELECTRON_TEST_MODE === "1" &&
+    environment.ORBITCHAT_TEST_DISPLAY === "isolated-x11" &&
+    /^:[0-9]+(?:\.[0-9]+)?$/.test(environment.DISPLAY ?? "")
+  );
+}

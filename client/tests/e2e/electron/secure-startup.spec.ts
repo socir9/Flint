@@ -46,11 +46,14 @@ test("starts a hidden secure window with deterministic native adapters", async (
 }, testInfo) => {
   void browserName;
   const mainLog: string[] = [];
+  const launchEnvironment = { ...process.env };
+  delete launchEnvironment.ELECTRON_RUN_AS_NODE;
   const application = await electron.launch({
+    chromiumSandbox: true,
     args: ["."],
     cwd: path.resolve(import.meta.dirname, "../../.."),
     env: {
-      ...process.env,
+      ...launchEnvironment,
       CI: "1",
       ELECTRON_TEST_MODE: "1",
       PLAYWRIGHT_HTML_OPEN: "never",
@@ -128,6 +131,7 @@ test("starts a hidden secure window with deterministic native adapters", async (
     expect(platform.keys).toEqual([
       "clearSession",
       "getAppInfo",
+      "getGpuDiagnostics",
       "getSessionStatus",
       "listScreenSources",
       "openExternal",

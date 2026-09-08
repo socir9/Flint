@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response, status
 
@@ -14,6 +15,12 @@ from orbitchat.api.dependencies import (
     SettingsDependency,
 )
 from orbitchat.core.errors import ApiError, ErrorEnvelope
+from orbitchat.media.calls import (
+    DirectCallCommand,
+    DirectCallResponse,
+    DirectCallService,
+    DirectCallsResponse,
+)
 from orbitchat.media.schemas import MediaTokenRequest, MediaTokenResponse
 from orbitchat.media.service import MediaService
 
@@ -44,6 +51,36 @@ def _service(
     settings: SettingsDependency,
 ) -> MediaService:
     return MediaService(session, redis, livekit, settings)
+
+
+@router.get(
+    "/direct-calls",
+    response_model=DirectCallsResponse,
+    responses=TOKEN_ERRORS,
+    operation_id="directCallsList",
+)
+async def list_direct_calls(
+    context: AuthDependency, session: SessionDependency, settings: SettingsDependency
+) -> DirectCallsResponse:
+    return await DirectCallService(session, settings).list(context.user.id)
+
+
+@router.post(
+    "/direct-calls/{conversation_id}",
+    response_model=DirectCallResponse,
+    responses={**TOKEN_ERRORS, 409: {"model": ErrorEnvelope}},
+    operation_id="directCallsCommand",
+)
+async def direct_call_command(
+    conversation_id: UUID,
+    payload: DirectCallCommand,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> DirectCallResponse:
+    return await DirectCallService(session, settings).command(
+        context.user.id, conversation_id, payload
+    )
 
 
 @router.post(

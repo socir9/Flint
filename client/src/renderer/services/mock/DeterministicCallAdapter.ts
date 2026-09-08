@@ -1,10 +1,11 @@
-import type { CallSnapshot, MediaDevice } from "../../domain/models";
+import type { CallResourceType, CallSnapshot, MediaDevice } from "../../domain/models";
 import type { CallService } from "../ports";
 import { currentUser, people } from "./fixtures";
 
 const initialSnapshot: CallSnapshot = {
   status: "idle",
-  channelId: null,
+  resourceType: null,
+  resourceId: null,
   participants: [],
   microphoneEnabled: false,
   deafened: false,
@@ -49,44 +50,46 @@ export class DeterministicCallAdapter implements CallService {
     return () => this.listeners.delete(listener);
   }
 
-  public async join(channelId: string): Promise<void> {
-    this.publish({ status: "joining", channelId });
+  public async join(
+    resourceId: string,
+    resourceType: CallResourceType = "voice_channel",
+  ): Promise<void> {
+    this.publish({ status: "joining", resourceType, resourceId });
     await this.pause();
+    const local = {
+      id: "participant-local",
+      user: currentUser,
+      isLocal: true,
+      microphone: "on" as const,
+      camera: "off" as const,
+      screenShare: "off" as const,
+      speaking: false,
+      connectionQuality: "excellent" as const,
+    };
+    const niko = {
+      id: "participant-niko",
+      user: people[0]!,
+      isLocal: false,
+      microphone: "on" as const,
+      camera: "on" as const,
+      screenShare: "off" as const,
+      speaking: true,
+      connectionQuality: "good" as const,
+    };
+    const luma = {
+      id: "participant-luma",
+      user: people[1]!,
+      isLocal: false,
+      microphone: "muted" as const,
+      camera: "off" as const,
+      screenShare: "off" as const,
+      speaking: false,
+      connectionQuality: "excellent" as const,
+    };
     this.publish({
       status: "connected",
       microphoneEnabled: true,
-      participants: [
-        {
-          id: "participant-local",
-          user: currentUser,
-          isLocal: true,
-          microphone: "on",
-          camera: "off",
-          screenShare: "off",
-          speaking: false,
-          connectionQuality: "excellent",
-        },
-        {
-          id: "participant-niko",
-          user: people[0]!,
-          isLocal: false,
-          microphone: "on",
-          camera: "on",
-          screenShare: "off",
-          speaking: true,
-          connectionQuality: "good",
-        },
-        {
-          id: "participant-luma",
-          user: people[1]!,
-          isLocal: false,
-          microphone: "muted",
-          camera: "off",
-          screenShare: "off",
-          speaking: false,
-          connectionQuality: "excellent",
-        },
-      ],
+      participants: resourceType === "direct_call" ? [local, niko] : [local, niko, luma],
     });
   }
 

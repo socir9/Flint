@@ -95,6 +95,11 @@ class MessagesResponse(BaseModel):
     next_cursor: str | None
 
 
+class UnreadStateResponse(BaseModel):
+    unread_count: int
+    last_read_message_id: UUID | None
+
+
 class ReadStateUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

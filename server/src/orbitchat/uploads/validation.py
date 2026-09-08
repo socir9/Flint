@@ -10,6 +10,7 @@ from pathlib import PurePath
 from typing import cast
 
 import filetype
+from PIL import Image, UnidentifiedImageError
 
 from orbitchat.db.models import UploadPurpose
 
@@ -92,6 +93,8 @@ def validate_claim(
         raise UploadValidationError(
             "voice_mime_not_allowed", "Voice messages must use WAV, Ogg Opus, or WebM Opus"
         )
+    if purpose is UploadPurpose.AVATAR and normalized_type not in {"image/png", "image/jpeg"}:
+        raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG or JPEG")
     suffix = PurePath(safe_filename).suffix.casefold()
     if suffix and suffix not in MIME_EXTENSIONS[normalized_type]:
         raise UploadValidationError(
@@ -120,6 +123,20 @@ def inspect_upload(
             or width * height > MAX_IMAGE_PIXELS
         ):
             raise UploadValidationError("image_dimensions_invalid", "Image dimensions are invalid")
+    if purpose is UploadPurpose.AVATAR:
+        if detected not in {"image/png", "image/jpeg"} or len(data) > 5 * 1024 * 1024:
+            raise UploadValidationError("avatar_invalid", "Avatars must be PNG or JPEG up to 5 MiB")
+        if width is None or height is None or max(width, height) > 4096:
+            raise UploadValidationError(
+                "avatar_dimensions_invalid", "Avatars must be at most 4096 by 4096 pixels"
+            )
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.verify()
+            with Image.open(io.BytesIO(data)) as image:
+                image.load()
+        except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+            raise UploadValidationError("avatar_invalid", "The avatar image is malformed") from exc
     duration: int | None = None
     codec: str | None = None
     if purpose is UploadPurpose.VOICE_MESSAGE:

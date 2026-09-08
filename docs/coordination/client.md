@@ -299,3 +299,14 @@ component/accessibility/renderer-E2E tests now type credentials explicitly. Veri
 `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:unit` (50/50),
 `npm run test:component` (8/8), `npm run test:a11y` (4/4), `npm run test:security` (26/26), and
 `npm run test:e2e:renderer` (5/5) all exited 0 on 2026-07-14.
+
+
+## 2026-09-08 — Issues #15–#18 incorporated into integration
+
+The verified desktop testing, machine-evidence and disposable Linux environment
+implementation is incorporated directly into integration, including the production
+registration/realtime/server/call/avatar dependencies exercised by its two-account
+scenario. Existing integration history and local unrelated edits were preserved.
+See [the integration report](integration-issues-15-18.md) for the explicit transferred
+file list, source-identity check, rerun tests and structured evidence. #15, #16, #17
+and #18 remain PARTIAL; live CI/enforcement and actual GPU execution are not claimed.

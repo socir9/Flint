@@ -1,9 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../src/renderer/App";
 import { createMockServices } from "../../src/renderer/services/context";
+import { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
+import { createFixtureSnapshot, people } from "../../src/renderer/services/mock/fixtures";
 
 async function renderAndLogin(services = createMockServices()) {
   window.location.hash = "#/auth";
@@ -41,7 +43,7 @@ describe("authenticated workspace components", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
     await user.type(screen.getByLabelText("Display name"), "New Orbit");
     await user.type(screen.getByLabelText("Username"), "new.orbit");
-    await user.type(screen.getByLabelText("Email"), "orbit@example.com");
+    expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Password"), "long-enough-password");
     const createSubmit = screen
       .getAllByRole("button", { name: /^Create account$/u })
@@ -69,6 +71,49 @@ describe("authenticated workspace components", () => {
     expect(await screen.findByText(/sent to Mara/u)).toBeVisible();
     await user.click(screen.getByRole("link", { name: /Niko Vale/u }));
     expect(await screen.findByRole("textbox", { name: "Message Niko Vale" })).toBeVisible();
+  });
+
+  it("shows an incoming friend request from realtime without remounting", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    let requests = structuredClone(createFixtureSnapshot().requests);
+    const listRequests = vi
+      .spyOn(mock, "listRequests")
+      .mockImplementation(async () => structuredClone(requests));
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Requests" }));
+
+    requests = [
+      ...requests,
+      {
+        id: "request-live-mara",
+        direction: "incoming",
+        user: people.find((person) => person.id === "user-mara")!,
+        createdAt: "2026-07-17T10:00:00.000Z",
+      },
+    ];
+    act(() => {
+      mock.emitDuplicate({
+        id: "event-live-request",
+        type: "friend.requested",
+        sequence: 901,
+        data: { request_id: "request-live-mara" },
+      });
+    });
+
+    expect(await screen.findByText("Mara Sol")).toBeVisible();
+    expect(listRequests).toHaveBeenCalledTimes(2);
+  });
+
+  it("declines a request and removes it from the request view immediately", async () => {
+    const { user } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: "Requests" }));
+    await user.click(screen.getByRole("button", { name: "Decline Jules North's request" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Decline Jules North's request" }),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it("sends multiline messages and exposes reply and voice controls", async () => {
@@ -148,6 +193,105 @@ describe("authenticated workspace components", () => {
       "src",
       expect.stringMatching(/^data:image\/svg\+xml/u),
     );
+  });
+
+  it("starts a private call from a DM and operates deterministic media controls", async () => {
+    const services = createMockServices();
+    services.platform = {
+      ...services.platform,
+      listScreenSources: async () => [
+        {
+          id: "screen:color-bars",
+          name: "Synthetic color bars",
+          kind: "screen",
+          thumbnailDataUrl: "",
+          systemAudio: "unavailable",
+        },
+      ],
+      selectScreenSource: async () => true,
+    };
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: /Niko Vale/u }));
+    await user.click(await screen.findByRole("button", { name: "Start a call with Niko Vale" }));
+
+    const mute = await screen.findByRole("button", { name: /^Mute$/u });
+    expect(mute).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("2 in room")).toBeVisible();
+    await user.click(mute);
+    expect(await screen.findByRole("button", { name: /^Unmute$/u })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Camera on$/u }));
+    expect(await screen.findByRole("button", { name: /^Camera off$/u })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Call device settings" }));
+    expect(await screen.findByRole("dialog", { name: "Call devices" })).toBeVisible();
+    await user.selectOptions(screen.getByLabelText("Microphone"), "fake-microphone");
+    await user.selectOptions(screen.getByLabelText("Output"), "fake-speaker");
+    await user.selectOptions(screen.getByLabelText("Camera"), "fake-camera");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    await user.click(screen.getByRole("button", { name: "Share screen" }));
+    expect(await screen.findByRole("dialog", { name: "Share a screen or window" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Start sharing" }));
+    expect(await screen.findByRole("button", { name: "Stop sharing" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Stop sharing" }));
+    await user.click(screen.getByRole("button", { name: "Hang up" }));
+    expect(await screen.findByRole("textbox", { name: "Message Niko Vale" })).toBeVisible();
+  });
+
+  it("renders incoming private calls and supports decline and accept", async () => {
+    const services = createMockServices();
+    const { user } = await renderAndLogin(services);
+    act(() => {
+      services.scenario?.emitDuplicate({
+        id: "incoming-call-decline",
+        type: "call.state_changed",
+        sequence: 800,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: "user-niko",
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test",
+            caller_id: "user-niko",
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    expect(await screen.findByRole("dialog", { name: "Niko Vale is calling" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Niko Vale is calling" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    act(() => {
+      services.scenario?.emitDuplicate({
+        id: "incoming-call-accept",
+        type: "call.state_changed",
+        sequence: 801,
+        data: {
+          resource_type: "direct_call",
+          conversation_id: "dm-niko",
+          user_id: "user-niko",
+          state: "joined",
+          call: {
+            conversation_id: "dm-niko",
+            call_id: "call-test-next",
+            caller_id: "user-niko",
+            state: "ringing",
+            expires_at: new Date(Date.now() + 90000).toISOString(),
+          },
+        },
+      });
+    });
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("button", { name: "Hang up" })).toBeVisible();
+    expect(window.location.hash).toContain("/app/dm/dm-niko");
   });
 
   it("creates a community and operates confirmed call controls", async () => {

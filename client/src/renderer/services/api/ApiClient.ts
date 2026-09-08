@@ -1,7 +1,9 @@
+import { AsyncGate, mapConcurrent } from "../../../shared/concurrency";
 import type { components } from "../../generated/openapi";
 import type { RealtimeEnvelope } from "../../generated/realtime";
 import type {
   Attachment,
+  CallResourceType,
   Channel,
   ChatMessage,
   CommunityServer,
@@ -15,6 +17,11 @@ import type {
 import type { OrbitChatPlatformApi } from "../../../shared/ipc";
 import type {
   AuthenticationService,
+  Invitation,
+  InvitationInput,
+  ChannelInput,
+  DirectCall,
+  DirectCallCommand,
   ChannelsService,
   ConversationsService,
   FriendsService,
@@ -48,6 +55,7 @@ export class ApiClientError extends Error {
     message: string,
     public readonly status: number,
     public readonly code: string,
+    public readonly fieldErrors: Record<string, string> = {},
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -73,6 +81,7 @@ function profileFromUser(user: UserResponse | UserProfileResponse): UserProfile 
     displayName: user.display_name,
     initials: initials(user.display_name),
     bio: profile.bio ?? "",
+    ...(user.avatar_storage_id ? { avatarStorageId: user.avatar_storage_id } : {}),
     status: "online",
     ...(profile.status_text ? { customStatus: profile.status_text } : {}),
   };
@@ -140,6 +149,9 @@ export class ApiClient
     UploadsService,
     MediaTokensService
 {
+  private readonly network = new AsyncGate(6, 128);
+  private readonly uploadQueue = new AsyncGate(2, 8);
+  private sessionAbort = new AbortController();
   private readonly baseUrl: URL;
   private readonly fetchImplementation: typeof fetch;
   private accessToken: string | null = null;
@@ -170,6 +182,27 @@ export class ApiClient
   }
 
   public normalizeRealtimeEvent(event: RealtimeEnvelope): RealtimeEnvelope {
+    if (event.type === "user.profile_updated") {
+      const candidate = event.data.user;
+      if (!candidate || typeof candidate !== "object") return event;
+      const user = candidate as Partial<UserResponse>;
+      if (
+        typeof user.id !== "string" ||
+        typeof user.username !== "string" ||
+        typeof user.display_name !== "string" ||
+        typeof user.created_at !== "string" ||
+        !(user.avatar_storage_id === null || typeof user.avatar_storage_id === "string")
+      )
+        return event;
+      const previous = this.profileCache.get(user.id);
+      const profile = this.cacheProfile({
+        ...profileFromUser(user as UserResponse),
+        bio: previous?.bio ?? "",
+        status: previous?.status ?? "offline",
+        ...(previous?.customStatus ? { customStatus: previous.customStatus } : {}),
+      });
+      return { ...event, data: { user: profile } };
+    }
     if (
       !["message.created", "message.updated", "message.deleted", "reaction.updated"].includes(
         event.type,
@@ -272,11 +305,12 @@ export class ApiClient
     return this.cacheProfile(profileFromUser(response));
   }
 
-  public updateAvatar(attachmentId: string): Promise<UserProfile> {
-    void attachmentId;
-    return Promise.reject(
-      new Error("Avatar updates are not yet supported by the server contract."),
-    );
+  public async updateAvatar(attachmentId: string): Promise<UserProfile> {
+    const response = await this.request<UserProfileResponse>("users/me", {
+      method: "PATCH",
+      body: { avatar_upload_id: attachmentId },
+    });
+    return this.cacheProfile(profileFromUser(response));
   }
 
   public async searchUsers(query: string): Promise<UserProfile[]> {
@@ -342,11 +376,26 @@ export class ApiClient
     await this.request(`friends/${encodeURIComponent(userId)}`, { method: "DELETE" });
   }
 
+  public async listDirectCalls(): Promise<DirectCall[]> {
+    const response = await this.request<Schemas["DirectCallsResponse"]>("media/direct-calls");
+    return [...response.items];
+  }
+
+  public commandDirectCall(
+    conversationId: string,
+    command: DirectCallCommand,
+  ): Promise<DirectCall> {
+    return this.request(`media/direct-calls/${encodeURIComponent(conversationId)}`, {
+      method: "POST",
+      body: command,
+    });
+  }
+
   public async listConversations(): Promise<ConversationSummary[]> {
     const response = await this.request<{ items: DirectConversationResponse[] }>(
       "direct-conversations",
     );
-    return response.items.map((item) => this.conversationFromResponse(item));
+    return mapConcurrent(response.items, (item) => this.conversationFromResponse(item));
   }
 
   public async openOrCreate(userId: string): Promise<ConversationSummary> {
@@ -367,7 +416,7 @@ export class ApiClient
 
   public async listServers(): Promise<CommunityServer[]> {
     const response = await this.request<{ items: ServerResponse[] }>("servers");
-    return Promise.all(response.items.map((item) => this.serverFromResponse(item)));
+    return mapConcurrent(response.items, (item) => this.serverFromResponse(item));
   }
 
   public async createServer(name: string): Promise<CommunityServer> {
@@ -384,6 +433,33 @@ export class ApiClient
     return this.serverFromResponse(response.server);
   }
 
+  public createInvitation(serverId: string, input: InvitationInput): Promise<Invitation> {
+    return this.request(`servers/${encodeURIComponent(serverId)}/invites`, {
+      method: "POST",
+      body: input,
+    });
+  }
+
+  public async listInvitations(serverId: string): Promise<Invitation[]> {
+    const response = await this.request<Schemas["InvitesResponse"]>(
+      `servers/${encodeURIComponent(serverId)}/invites`,
+    );
+    return [...response.items];
+  }
+
+  public async revokeInvitation(inviteId: string): Promise<void> {
+    await this.request(`invites/${encodeURIComponent(inviteId)}`, { method: "DELETE" });
+  }
+
+  public async createChannel(serverId: string, input: ChannelInput): Promise<Channel> {
+    const response = await this.request<ChannelResponse>(
+      `servers/${encodeURIComponent(serverId)}/channels`,
+      { method: "POST", body: input },
+    );
+    this.channelIds.add(response.id);
+    return channelFromResponse(response);
+  }
+
   public async listMembers(serverId: string): Promise<UserProfile[]> {
     const response = await this.request<{ items: ServerMemberResponse[] }>(
       `servers/${encodeURIComponent(serverId)}/members`,
@@ -395,12 +471,21 @@ export class ApiClient
     const response = await this.request<{ items: ChannelResponse[] }>(
       `servers/${encodeURIComponent(serverId)}/channels`,
     );
-    return response.items
-      .filter((item) => item.type !== "category")
-      .map((item) => {
+    return mapConcurrent(
+      response.items.filter((item) => item.type !== "category"),
+      async (item) => {
         this.channelIds.add(item.id);
-        return channelFromResponse(item);
-      });
+        const channel = channelFromResponse(item);
+        if (item.type === "text")
+          channel.unreadCount =
+            (
+              await this.request<Schemas["UnreadStateResponse"]>(
+                `channels/${encodeURIComponent(item.id)}/read-state`,
+              )
+            )?.unread_count ?? 0;
+        return channel;
+      },
+    );
   }
 
   public async listMessages(scopeId: string, cursor?: string): Promise<MessagePage> {
@@ -410,7 +495,7 @@ export class ApiClient
       `${base}?limit=50${selectedCursor ? `&cursor=${encodeURIComponent(selectedCursor)}` : ""}`,
     );
     if (response.next_cursor) this.cursors.set(scopeId, response.next_cursor);
-    const items = await Promise.all(response.items.map((item) => this.messageFromResponse(item)));
+    const items = await mapConcurrent(response.items, (item) => this.messageFromResponse(item));
     return { items, ...(response.next_cursor ? { nextCursor: response.next_cursor } : {}) };
   }
 
@@ -463,32 +548,56 @@ export class ApiClient
     onProgress: (progress: number) => void,
     signal: AbortSignal,
   ): Promise<Attachment> {
-    if (!request.targetId) throw new Error("Uploads require an active conversation or channel.");
+    const combined = AbortSignal.any([
+      signal,
+      this.sessionAbort.signal,
+      AbortSignal.timeout(120_000),
+    ]);
+    return this.uploadQueue.run(() => this.performUpload(request, onProgress, combined), combined);
+  }
+
+  private async performUpload(
+    request: UploadRequest,
+    onProgress: (progress: number) => void,
+    signal: AbortSignal,
+  ): Promise<Attachment> {
+    signal.throwIfAborted();
+    if (!request.targetId && request.purpose !== "avatar")
+      throw new Error("Uploads require an active conversation or channel.");
     if (!request.source) throw new Error("The selected file is no longer available.");
-    const blob = await this.readUploadSource(request);
+    const blob = await this.readUploadSource(request, signal);
     if (blob.size !== request.size) throw new Error("The selected file changed before upload.");
     const checksum = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    signal.throwIfAborted();
     const checksumHex = [...new Uint8Array(checksum)]
       .map((value) => value.toString(16).padStart(2, "0"))
       .join("");
-    const target = this.realtimeTargetKind(request.targetId);
+    const target = request.targetId ? this.realtimeTargetKind(request.targetId) : null;
     const prepared = await this.request<UploadPrepareResponse>("uploads/prepare", {
+      signal,
       method: "POST",
       body: {
         filename: request.name,
         content_type: request.contentType,
         size: request.size,
         checksum_sha256: checksumHex,
-        purpose: request.purpose === "voice-message" ? "voice_message" : "attachment",
-        ...(target === "channel"
-          ? { channel_id: request.targetId }
-          : { conversation_id: request.targetId }),
+        purpose:
+          request.purpose === "avatar"
+            ? "avatar"
+            : request.purpose === "voice-message"
+              ? "voice_message"
+              : "attachment",
+        ...(request.purpose === "avatar"
+          ? {}
+          : target === "channel"
+            ? { channel_id: request.targetId }
+            : { conversation_id: request.targetId }),
       },
     });
     await this.uploadToStorage(prepared, blob, request.name, onProgress, signal);
     const completed = await this.request<UploadResponse>(
       `uploads/${encodeURIComponent(prepared.id)}/complete`,
-      { method: "POST", body: {} },
+      { method: "POST", body: {}, signal },
     );
     onProgress(1);
     return attachmentFromUpload(completed);
@@ -499,12 +608,15 @@ export class ApiClient
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  public async getMediaToken(channelId: string): Promise<MediaToken> {
+  public async getMediaToken(
+    resourceId: string,
+    resourceType: CallResourceType = "voice_channel",
+  ): Promise<MediaToken> {
     const response = await this.request<Schemas["MediaTokenResponse"]>("media/token", {
       method: "POST",
       body: {
-        resource_type: "voice_channel",
-        resource_id: channelId,
+        resource_type: resourceType,
+        resource_id: resourceId,
         publish_sources: ["microphone", "camera", "screen_share", "screen_share_audio"],
       },
     });
@@ -537,6 +649,8 @@ export class ApiClient
   }
 
   private clearAuthentication(): void {
+    this.sessionAbort.abort(new DOMException("Session closed", "AbortError"));
+    this.sessionAbort = new AbortController();
     this.accessToken = null;
     this.session = null;
     this.profileCache.clear();
@@ -558,7 +672,9 @@ export class ApiClient
     };
   }
 
-  private conversationFromResponse(response: DirectConversationResponse): ConversationSummary {
+  private async conversationFromResponse(
+    response: DirectConversationResponse,
+  ): Promise<ConversationSummary> {
     this.conversationIds.add(response.id);
     const currentId = this.session?.user.id;
     const participant =
@@ -569,15 +685,23 @@ export class ApiClient
       participant: this.cacheProfile(profileFromUser(participant)),
       lastMessage: "No messages yet",
       lastMessageAt: response.last_activity_at,
-      unreadCount: 0,
+      unreadCount:
+        (
+          await this.request<Schemas["UnreadStateResponse"]>(
+            `direct-conversations/${encodeURIComponent(response.id)}/read-state`,
+          )
+        )?.unread_count ?? 0,
       muted: false,
     };
   }
 
   private async serverFromResponse(response: ServerResponse): Promise<CommunityServer> {
-    const [channels, members] = await Promise.all([
+    const [channels, members, capabilities] = await Promise.all([
       this.listChannels(response.id),
       this.listMembers(response.id),
+      this.request<Schemas["ServerCapabilities"]>(
+        `servers/${encodeURIComponent(response.id)}/capabilities`,
+      ),
     ]);
     return {
       id: response.id,
@@ -586,6 +710,7 @@ export class ApiClient
       accent: "mint",
       channels,
       members,
+      capabilities,
     };
   }
 
@@ -658,18 +783,20 @@ export class ApiClient
     return message;
   }
 
-  private async readUploadSource(request: UploadRequest): Promise<Blob> {
+  private async readUploadSource(request: UploadRequest, signal: AbortSignal): Promise<Blob> {
     if (request.source?.kind === "blob") return request.source.blob;
     if (request.source?.kind !== "native-handle") throw new Error("Upload source is unavailable.");
     const chunks: ArrayBuffer[] = [];
     let offset = 0;
     while (offset < request.size) {
+      signal.throwIfAborted();
       const chunk = await this.options.platform.readFileChunk({
         id: request.source.handleId,
         offset,
         length: Math.min(1024 * 1024, request.size - offset),
       });
       if (chunk.byteLength === 0) throw new Error("The selected file ended unexpectedly.");
+      signal.throwIfAborted();
       chunks.push(new Uint8Array(chunk).buffer);
       offset += chunk.byteLength;
     }
@@ -714,17 +841,28 @@ export class ApiClient
       body?: unknown;
       headers?: Record<string, string>;
       retryAuthentication?: boolean;
+      signal?: AbortSignal;
     } = {},
   ): Promise<Response> {
     const headers = new Headers(options.headers);
     if (options.body !== undefined) headers.set("Content-Type", "application/json");
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
-    const response = await this.fetchImplementation(new URL(path, this.baseUrl), {
-      method: options.method ?? "GET",
-      headers,
-      credentials: "include",
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-    });
+    const signal = AbortSignal.any([
+      this.sessionAbort.signal,
+      AbortSignal.timeout(30_000),
+      ...(options.signal ? [options.signal] : []),
+    ]);
+    const response = await this.network.run(
+      () =>
+        this.fetchImplementation(new URL(path, this.baseUrl), {
+          signal,
+          method: options.method ?? "GET",
+          headers,
+          credentials: "include",
+          ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        }),
+      signal,
+    );
     if (response.status === 401 && options.retryAuthentication !== false && this.accessToken) {
       await this.refresh();
       return this.rawRequest(path, { ...options, retryAuthentication: false });
@@ -736,10 +874,35 @@ export class ApiClient
       } catch {
         error = undefined;
       }
+      const fieldErrors: Record<string, string> = {};
+      if (response.status === 422 && Array.isArray(error?.error?.details)) {
+        for (const detail of error.error.details) {
+          if (!detail || typeof detail !== "object") continue;
+          const item = detail as Record<string, unknown>;
+          if (!Array.isArray(item.location) || typeof item.message !== "string") continue;
+          const field = item.location
+            .filter((part) => typeof part === "string" && part !== "body")
+            .join(".");
+          if (!field) continue;
+          const key = field === "display_name" ? "displayName" : field;
+          fieldErrors[key] = [fieldErrors[key], item.message].filter(Boolean).join(" ");
+        }
+      }
+      const labels: Record<string, string> = {
+        displayName: "Display name",
+        username: "Username",
+        password: "Password",
+      };
+      const validationMessage = Object.entries(fieldErrors)
+        .map(([field, reason]) => `${labels[field] ?? field}: ${reason}`)
+        .join(" ");
       throw new ApiClientError(
-        error?.error?.message ?? `OrbitChat API request failed (${response.status}).`,
+        validationMessage ||
+          error?.error?.message ||
+          `OrbitChat API request failed (${response.status}).`,
         response.status,
         error?.error?.code ?? "request_failed",
+        fieldErrors,
       );
     }
     return response;
@@ -752,6 +915,7 @@ export class ApiClient
       body?: unknown;
       headers?: Record<string, string>;
       retryAuthentication?: boolean;
+      signal?: AbortSignal;
     } = {},
   ): Promise<T> {
     const response = await this.rawRequest(path, options);

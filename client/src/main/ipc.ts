@@ -11,6 +11,8 @@ import {
   screenSelectionRequestSchema,
   screenSourceRequestSchema,
   type AppInfo,
+  type GpuDiagnostics,
+  gpuDiagnosticsSchema,
 } from "../shared/ipc.js";
 import { parsePayload } from "../shared/validation.js";
 import type { NativeServices } from "./native-services.js";
@@ -23,6 +25,7 @@ interface RegisterIpcOptions {
   nativeServices: NativeServices;
   tokenVault: ProtectedTokenVault;
   appInfo: AppInfo;
+  getGpuDiagnostics: () => Promise<GpuDiagnostics>;
 }
 
 type Handler<T> = (event: IpcMainInvokeEvent, payload: unknown) => Promise<T> | T;
@@ -40,6 +43,10 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   handle(ipcChannels.appInfo, (_event, payload) => {
     parsePayload(emptyPayloadSchema, payload);
     return options.appInfo;
+  });
+  handle(ipcChannels.gpuDiagnostics, async (_event, payload) => {
+    parsePayload(emptyPayloadSchema, payload);
+    return gpuDiagnosticsSchema.parse(await options.getGpuDiagnostics());
   });
   handle(ipcChannels.sessionStatus, async (_event, payload) => {
     parsePayload(emptyPayloadSchema, payload);

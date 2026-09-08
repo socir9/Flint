@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   RealtimeClient,
+  type RealtimeConnectivity,
   type RealtimeScheduler,
   type SocketLike,
 } from "../../src/renderer/services/realtime/RealtimeClient";
@@ -29,6 +30,9 @@ class FakeSocket implements SocketLike {
   }
 
   public close(code?: number, reason?: string): void {
+    // Match browser WebSocket.close validation so server-only codes cannot slip through.
+    if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999))
+      throw new DOMException("Invalid client close code", "InvalidAccessError");
     this.closes.push({ ...(code === undefined ? {} : { code }), ...(reason ? { reason } : {}) });
     this.readyState = 3;
   }
@@ -37,6 +41,58 @@ class FakeSocket implements SocketLike {
     if (type === "open") this.readyState = 1;
     const event = type === "message" ? { data } : {};
     this.listeners.get(type)?.forEach((listener) => listener(event as never));
+  }
+}
+
+describe("socket construction recovery", () => {
+  it("retries factory exceptions through the single bounded reconnect loop", async () => {
+    const scheduler = new ManualScheduler();
+    const socket = new FakeSocket();
+    let attempts = 0;
+    const client = new RealtimeClient({
+      url: "ws://api.test/realtime",
+      token: async () => "token",
+      scheduler,
+      connectivity: new FakeConnectivity(),
+      socketFactory: () => {
+        if (++attempts < 3) throw new Error("network unavailable");
+        return socket;
+      },
+    });
+    await client.connect();
+    expect(client.getState()).toBe("reconnecting");
+    scheduler.runNext();
+    await Promise.resolve();
+    expect(scheduler.size).toBe(1);
+    scheduler.runNext();
+    await Promise.resolve();
+    expect(attempts).toBe(3);
+    await client.disconnect();
+    expect(scheduler.size).toBe(0);
+  });
+});
+
+class FakeConnectivity implements RealtimeConnectivity {
+  private readonly listeners = new Set<(online: boolean) => void>();
+
+  public constructor(private online = true) {}
+
+  public isOnline(): boolean {
+    return this.online;
+  }
+
+  public subscribe(listener: (online: boolean) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  public setOnline(online: boolean): void {
+    this.online = online;
+    this.listeners.forEach((listener) => listener(online));
+  }
+
+  public get listenerCount(): number {
+    return this.listeners.size;
   }
 }
 
@@ -91,6 +147,17 @@ function readyEnvelope() {
   });
 }
 
+function resyncEnvelope(currentSequence: number) {
+  return JSON.stringify({
+    version: 1,
+    event_id: "connection-resync",
+    type: "connection.resync_required",
+    sequence: 0,
+    occurred_at: "2026-07-13T12:00:00.000Z",
+    data: { current_sequence: currentSequence, reason: "cursor_out_of_range" },
+  });
+}
+
 describe("typed realtime client", () => {
   it("authenticates, heartbeats, validates, sequences, acknowledges, and resynchronizes", async () => {
     const sockets: FakeSocket[] = [];
@@ -110,6 +177,7 @@ describe("typed realtime client", () => {
       heartbeatMs: 1_000,
       initialSequence: 4,
       onResyncRequired: resync,
+      targetKind: (scopeId) => (scopeId.startsWith("channel-") ? "channel" : "conversation"),
       requestId: () => "request-1",
     });
     const states: string[] = [];
@@ -152,11 +220,18 @@ describe("typed realtime client", () => {
       request_id: "request-1",
     });
     socket.emit("message", validEnvelope(5));
+    socket.emit("message", JSON.parse(validEnvelope(5, "event-object")));
     expect(events).toHaveLength(2);
     await client.sendTyping("dm-niko", true);
     expect(JSON.parse(socket.sent.at(-1)!)).toEqual({
       op: "typing.start",
       conversation_id: "dm-niko",
+      request_id: "request-1",
+    });
+    await client.sendTyping("channel-lobby", false);
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({
+      op: "typing.stop",
+      channel_id: "channel-lobby",
       request_id: "request-1",
     });
     socket.emit("message", validEnvelope(8));
@@ -204,6 +279,130 @@ describe("typed realtime client", () => {
     expect(scheduler.size).toBe(0);
   });
 
+  it("pauses while offline and reconnects once when connectivity returns", async () => {
+    const sockets: FakeSocket[] = [];
+    const scheduler = new ManualScheduler();
+    const connectivity = new FakeConnectivity();
+    const client = new RealtimeClient({
+      url: "wss://chat.example/realtime",
+      token: async () => "token",
+      socketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      scheduler,
+      connectivity,
+    });
+
+    await client.connect();
+    sockets[0]!.emit("open");
+    sockets[0]!.emit("message", readyEnvelope());
+    expect(connectivity.listenerCount).toBe(1);
+
+    connectivity.setOnline(false);
+    expect(client.getState()).toBe("offline");
+    expect(scheduler.size).toBe(0);
+    expect(sockets[0]!.closes).toContainEqual({ code: 1000, reason: "network offline" });
+    sockets[0]!.emit("close");
+    expect(scheduler.size).toBe(0);
+
+    connectivity.setOnline(true);
+    connectivity.setOnline(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client.getState()).toBe("reconnecting");
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.emit("open");
+    sockets[1]!.emit("message", readyEnvelope());
+    expect(client.getState()).toBe("connected");
+    await client.sendTyping("dm-niko", true);
+    expect((JSON.parse(sockets[1]!.sent.at(-1)!) as { request_id: unknown }).request_id).toEqual(
+      expect.any(String),
+    );
+
+    await client.disconnect();
+    expect(connectivity.listenerCount).toBe(0);
+    connectivity.setOnline(false);
+    expect(client.getState()).toBe("idle");
+  });
+
+  it("bounds failures before authenticated readiness and resets only after ready", async () => {
+    const sockets: FakeSocket[] = [];
+    const scheduler = new ManualScheduler();
+    const client = new RealtimeClient({
+      url: "wss://chat.example/realtime",
+      token: async () => "token",
+      socketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      scheduler,
+      random: () => 0.5,
+      reconnectPolicy: { baseDelayMs: 10, maxDelayMs: 20, jitterRatio: 0, maxAttempts: 2 },
+    });
+
+    await client.connect();
+    sockets[0]!.emit("open");
+    sockets[0]!.emit("close");
+    scheduler.runNext();
+    await Promise.resolve();
+    sockets[1]!.emit("open");
+    sockets[1]!.emit("close");
+    scheduler.runNext();
+    await Promise.resolve();
+    sockets[2]!.emit("open");
+    sockets[2]!.emit("close");
+    expect(client.getState()).toBe("failed");
+    expect(scheduler.scheduledDelays.filter((delay) => delay <= 20)).toEqual([10, 20]);
+
+    await client.connect();
+    expect(sockets).toHaveLength(4);
+    sockets[3]!.emit("open");
+    sockets[3]!.emit("message", readyEnvelope());
+    sockets[3]!.emit("close");
+    expect(client.getState()).toBe("reconnecting");
+    expect(scheduler.scheduledDelays.at(-1)).toBe(10);
+    await client.disconnect();
+  });
+
+  it("advances the reconnect cursor after a server-directed resync", async () => {
+    const sockets: FakeSocket[] = [];
+    const handshakes: string[] = [];
+    const scheduler = new ManualScheduler();
+    const resync = vi.fn();
+    const client = new RealtimeClient({
+      url: "wss://chat.example/realtime",
+      token: async () => "token",
+      socketFactory: (url) => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        handshakes.push(url);
+        return socket;
+      },
+      scheduler,
+      initialSequence: 4,
+      onResyncRequired: resync,
+      random: () => 0.5,
+    });
+
+    await client.connect();
+    sockets[0]!.emit("open");
+    sockets[0]!.emit("message", resyncEnvelope(12));
+    expect(resync).toHaveBeenCalledWith(5, 12);
+    expect(client.cursor).toBe(12);
+    expect(sockets[0]!.closes).toContainEqual({ code: 4001, reason: "server resync required" });
+    sockets[0]!.emit("close");
+    scheduler.runNext();
+    await Promise.resolve();
+    expect(handshakes).toEqual([
+      "wss://chat.example/realtime?after=4",
+      "wss://chat.example/realtime?after=12",
+    ]);
+    await client.disconnect();
+  });
+
   it("handles token failures, retry exhaustion, transport errors, and disconnected typing", async () => {
     const scheduler = new ManualScheduler();
     const client = new RealtimeClient({
@@ -233,7 +432,7 @@ describe("typed realtime client", () => {
     });
     await errorClient.connect();
     socket.emit("error");
-    expect(socket.closes).toContainEqual({ code: 1011, reason: "transport error" });
+    expect(socket.closes).toContainEqual({ code: 4002, reason: "transport error" });
     socket.readyState = 3;
     socket.emit("error");
     await errorClient.disconnect();

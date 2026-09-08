@@ -15,7 +15,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ScreenSourceSummary } from "../../../shared/ipc";
 import { Avatar } from "../../components/Avatar";
 import { Dialog } from "../../components/Dialog";
-import type { CallSnapshot, Channel } from "../../domain/models";
+import { MediaDiagnosticsPanel } from "../settings/MediaDiagnosticsPanel";
+import type { CallResourceType, CallSnapshot, Channel } from "../../domain/models";
 import { useServices } from "../../services/context";
 
 function SourcePreview({ source }: { source: ScreenSourceSummary }) {
@@ -217,6 +218,7 @@ function DeviceDialog({ onClose }: { onClose: () => void }) {
           <small>Synthetic preview in test mode</small>
         </div>
       </div>
+      <MediaDiagnosticsPanel />
       <div className="dialog-actions">
         <button className="button button--primary" onClick={onClose} type="button">
           Done
@@ -299,24 +301,48 @@ function ParticipantTile({
   );
 }
 
-export function CallView({ channel }: { channel: Channel }) {
+export function CallView({
+  channel,
+  resourceType = "voice_channel",
+  onLeave,
+}: {
+  channel: Channel;
+  resourceType?: CallResourceType;
+  onLeave?: () => Promise<void>;
+}) {
   const services = useServices();
   const [snapshot, setSnapshot] = useState(() => services.calls.getSnapshot());
   const [sourceDialog, setSourceDialog] = useState(false);
   const [deviceDialog, setDeviceDialog] = useState(false);
   const [focusShare, setFocusShare] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const onLeaveRef = useRef(onLeave);
+  const closedRef = useRef(false);
+  const directCall = resourceType === "direct_call";
   const screenSharer = snapshot.participants.find(
     (participant) => participant.screenShare === "on",
   );
 
   useEffect(() => services.calls.subscribe(setSnapshot), [services]);
-  useEffect(
-    () => () => {
-      void services.calls.leave();
-    },
-    [channel.id, services],
-  );
+  useEffect(() => {
+    onLeaveRef.current = onLeave;
+  }, [onLeave]);
+  useEffect(() => {
+    closedRef.current = false;
+    return () => {
+      if (closedRef.current) return;
+      closedRef.current = true;
+      const close = onLeaveRef.current;
+      if (close) void close();
+      else void services.calls.leave();
+    };
+  }, [channel.id, services]);
+
+  async function leaveCall(): Promise<void> {
+    closedRef.current = true;
+    if (onLeave) await onLeave();
+    else await services.calls.leave();
+  }
 
   async function operation(name: string, task: () => Promise<void>) {
     setPending(name);
@@ -349,19 +375,23 @@ export function CallView({ channel }: { channel: Channel }) {
           <i />
           <i />
         </div>
-        <p className="eyebrow">Voice room</p>
+        <p className="eyebrow">{directCall ? "Private call" : "Voice room"}</p>
         <h1>{channel.name}</h1>
         <p>
           {channel.topic ??
-            "Drop in when you are ready. Your microphone only turns on after the connection is confirmed."}
+            (directCall
+              ? "Start a private voice call. Camera and screen sharing remain off until you enable them."
+              : "Drop in when you are ready. Your microphone only turns on after the connection is confirmed.")}
         </p>
         <button
           className="button button--primary"
-          onClick={() => void operation("join", () => services.calls.join(channel.id))}
+          onClick={() =>
+            void operation("join", () => services.calls.join(channel.id, resourceType))
+          }
           type="button"
         >
           <Mic size={18} />
-          Join room
+          {directCall ? "Start call" : "Join room"}
         </button>
         <small>Camera and screen sharing start off.</small>
       </main>
@@ -375,22 +405,28 @@ export function CallView({ channel }: { channel: Channel }) {
           <Volume2 />
         </div>
         <p className="eyebrow">Connection lost</p>
-        <h1>Could not stay in {channel.name}</h1>
+        <h1>
+          {directCall
+            ? `Could not stay in the call with ${channel.name}`
+            : `Could not stay in ${channel.name}`}
+        </h1>
         <p role="alert">{snapshot.networkWarning ?? "The media session ended unexpectedly."}</p>
         <div className="dialog-actions">
           <button
             className="button button--primary"
-            onClick={() => void operation("join", () => services.calls.join(channel.id))}
+            onClick={() =>
+              void operation("join", () => services.calls.join(channel.id, resourceType))
+            }
             type="button"
           >
-            Rejoin room
+            {directCall ? "Rejoin call" : "Rejoin room"}
           </button>
           <button
             className="button button--quiet"
-            onClick={() => void operation("leave", () => services.calls.leave())}
+            onClick={() => void operation("leave", leaveCall)}
             type="button"
           >
-            Return to room details
+            {directCall ? "Return to conversation" : "Return to room details"}
           </button>
         </div>
       </main>
@@ -426,7 +462,7 @@ export function CallView({ channel }: { channel: Channel }) {
         </div>
       )}
       <section className="call-stage" aria-label="Call participants">
-        {snapshot.screenShare.status === "active" && (
+        {(screenSharer || snapshot.screenShare.status === "active") && (
           <article className="screen-share-stage">
             <div
               className="synthetic-color-bars"
@@ -443,10 +479,15 @@ export function CallView({ channel }: { channel: Channel }) {
             </div>
             <footer>
               <span>
-                <strong>{snapshot.screenShare.sourceName}</strong>
+                <strong>
+                  {screenSharer && !screenSharer.isLocal
+                    ? `${screenSharer.user.displayName} — shared screen`
+                    : snapshot.screenShare.sourceName}
+                </strong>
                 <small>
-                  {snapshot.screenShare.systemAudioActive ? "Video and system audio" : "Video only"}{" "}
-                  · {snapshot.screenShare.frameRate} fps
+                  {screenSharer && !screenSharer.isLocal
+                    ? "Remote screen"
+                    : `${snapshot.screenShare.systemAudioActive ? "Video and system audio" : "Video only"} · ${snapshot.screenShare.frameRate} fps`}
                 </small>
               </span>
               <button
@@ -528,11 +569,11 @@ export function CallView({ channel }: { channel: Channel }) {
         <button
           className="call-toolbar__leave"
           disabled={pending !== null}
-          onClick={() => void operation("leave", () => services.calls.leave())}
+          onClick={() => void operation("leave", leaveCall)}
           type="button"
         >
           <PhoneOff />
-          <span>Leave</span>
+          <span>{directCall ? "Hang up" : "Leave"}</span>
         </button>
       </footer>
       {sourceDialog && <ScreenSourceDialog onClose={() => setSourceDialog(false)} />}

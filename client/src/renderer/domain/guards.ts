@@ -4,7 +4,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isUserProfile(value: unknown): value is UserProfile {
+export function isUserProfile(value: unknown): value is UserProfile {
   return (
     isRecord(value) &&
     typeof value.id === "string" &&

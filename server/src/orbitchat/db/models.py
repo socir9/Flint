@@ -316,6 +316,27 @@ class DirectConversation(UUIDPrimaryKeyMixin, Base):
     last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class DirectCall(Base):
+    __tablename__ = "direct_calls"
+
+    conversation_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("direct_conversations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    call_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    caller_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('ringing','accepted','declined','ended','expired')", name="valid_state"
+        ),
+    )
+
+
 class DirectConversationParticipant(Base):
     __tablename__ = "direct_conversation_participants"
 
