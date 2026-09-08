@@ -177,6 +177,20 @@ GitGuardian still identifies the synthetic registration fixture in historical co
 
 Serena verified pg_ctl/owned PID helper/start/stop references and no direct postgres launch remains. Graphify refreshed the final source snapshot (72 nodes,161 edges); full workflow/cross-process paths remain NOT VERIFIED BY GRAPHIFY. New hosted CI for this fix is still pending. Existing actual Linux GPU evidence07713b72f4 remains applicable: this fix changes only the Windows service path; Linux default command-output behavior is unchanged.
 
+## Cold Electron installation follow-up
+
+Run34251931736 and push34251928016 confirm PostgreSQL now starts under runneradmin and cleanup stops it. Windows media then timed out at180000ms immediately after "Downloading Electron binary...", before Client A launched. The locked Electron43.1.0 package performs a lazy download when Playwright resolves its executable. run-visual-stack now executes that same official checksum-validating install.js before starting native services and before entering the per-scenario test budget. No timeout, assertion or retry was relaxed.
+
+Additional actually executed local evidence:
+- Windows / automated installation / PASS: rtk proxy C:/Python312/python.exe artifacts/native-cold-electron.py invokes explicit Node22 on an isolated copy of the locked electron/install.js with a new empty electron_config_cache; exit0, installed43.1.0 and real electron.exe exists. Artifact: artifacts/native-cold-electron.log. Existing installation/cache preserved.
+- Windows / automated visual-media / PASS: CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=win32 ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs --project=dark-desktop. Same named two-account test1/1; actual AMD GPU, negative comparison, received audio and cleanup. artifacts/native-electron-preflight.log; client/artifacts/visual-stack/4499cadd07/public.
+- Windows / automated helpers / PASS: the same six-file Node22 --test command above,57/57; artifacts/native-preflight-focused.log. ESLint for scripts/run-visual-stack.mjs exited0.
+- CI / FAIL: Windows media jobs102148191783 and102148199582 timed out during lazy download; exact logs under artifacts/native-third-<job>.log. Failed-run public artifacts downloaded to artifacts/native-electron-ci; backend logs and native-services cleanup retained.
+- CI / PASS: push34251928016 Linux required, including media, negative visual, installed package lifecycle and machine verifier. PR34251931736 Windows NSIS package and actual install/start/uninstall passed.
+- CI / FAIL: PR Linux media and push Windows packaging failed artifact FinalizeArtifact HTTP403 from intermediary. Those jobs are not considered PASS despite successful test/build processes. New run will verify them independently; no artifact permissions or enforcement weakened.
+
+Graphify still cannot prove the complete cross-process path. Serena confirmed the Linux Dockerfile already preinstalls Electron and that the native path lacked that preparation. New hosted execution of this correction remains pending.
+
 ## First live run and focused follow-up
 
 Commit ae225c2 reached GitHub Actions. Linux and other Windows jobs passed, but both real Windows E2E jobs stopped at setup-python: version3.12.13 unavailable for Windows2022. uv lists and installs cpython-3.12.13-windows-x86_64-none; the adapter now requests that runtime explicitly. Bootstrap3.12.10 is supported by setup-python. The exact managed backend was rerun locally with all3 GPU/native E2E projects passing. Workflow regression now pins both bootstrap and expected standard runner.
