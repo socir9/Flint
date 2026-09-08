@@ -2340,6 +2340,88 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/capabilities:
+    get:
+      tags:
+      - servers
+      summary: Server Capabilities
+      operationId: serversCapabilities
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerCapabilities'
+              example:
+                create_invites: false
+                manage_channels: false
+                manage_invites: false
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members:
     get:
       tags:
@@ -5577,6 +5659,97 @@ paths:
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/read-state:
+    get:
+      tags:
+      - read-state
+      summary: Get Channel Read State
+      operationId: channelReadStateGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadStateResponse'
+              example:
+                unread_count: 1
+                last_read_message_id: 019f5b20-0000-7000-8000-000000000001
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
     put:
       tags:
       - read-state
@@ -5692,6 +5865,97 @@ paths:
                   message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /direct-conversations/{conversation_id}/read-state:
+    get:
+      tags:
+      - read-state
+      summary: Get Direct Read State
+      operationId: directReadStateGet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadStateResponse'
+              example:
+                unread_count: 1
+                last_read_message_id: 019f5b20-0000-7000-8000-000000000001
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
     put:
       tags:
       - read-state
@@ -6441,6 +6705,220 @@ paths:
                   code: service_unavailable
                   message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /media/direct-calls:
+    get:
+      tags:
+      - media
+      summary: List Direct Calls
+      operationId: directCallsList
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectCallsResponse'
+              example:
+                items:
+                - conversation_id: 019f5b20-0000-7000-8000-000000000001
+                  call_id: 019f5b20-0000-7000-8000-000000000001
+                  caller_id: 019f5b20-0000-7000-8000-000000000001
+                  state: ringing
+                  expires_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Media permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Media permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Media resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Media resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Media token request invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Media token request invalid
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Media token rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Media token rate limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Media authorization unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Media authorization unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /media/direct-calls/{conversation_id}:
+    post:
+      tags:
+      - media
+      summary: Direct Call Command
+      operationId: directCallsCommand
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DirectCallCommand'
+            example:
+              call_id: 019f5b20-0000-7000-8000-000000000001
+              action: start
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectCallResponse'
+              example:
+                conversation_id: 019f5b20-0000-7000-8000-000000000001
+                call_id: 019f5b20-0000-7000-8000-000000000001
+                caller_id: 019f5b20-0000-7000-8000-000000000001
+                state: ringing
+                expires_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Media permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Media permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Media resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Media resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Media token request invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Media token request invalid
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Media token rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Media token rate limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Media authorization unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Media authorization unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+          description: Conflict
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /media/token:
     post:
       tags:
@@ -6890,6 +7368,72 @@ components:
       required:
       - status
       title: ComponentHealth
+    DirectCallCommand:
+      properties:
+        call_id:
+          type: string
+          format: uuid
+          title: Call Id
+        action:
+          type: string
+          enum:
+          - start
+          - accept
+          - decline
+          - end
+          title: Action
+      additionalProperties: false
+      type: object
+      required:
+      - call_id
+      - action
+      title: DirectCallCommand
+    DirectCallResponse:
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+          title: Conversation Id
+        call_id:
+          type: string
+          format: uuid
+          title: Call Id
+        caller_id:
+          type: string
+          format: uuid
+          title: Caller Id
+        state:
+          type: string
+          enum:
+          - ringing
+          - accepted
+          - declined
+          - ended
+          - expired
+          title: State
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - conversation_id
+      - call_id
+      - caller_id
+      - state
+      - expires_at
+      title: DirectCallResponse
+    DirectCallsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/DirectCallResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: DirectCallsResponse
     DirectConversationCreate:
       properties:
         participant_id:
@@ -7781,6 +8325,23 @@ components:
       required:
       - items
       title: RolesResponse
+    ServerCapabilities:
+      properties:
+        create_invites:
+          type: boolean
+          title: Create Invites
+        manage_channels:
+          type: boolean
+          title: Manage Channels
+        manage_invites:
+          type: boolean
+          title: Manage Invites
+      type: object
+      required:
+      - create_invites
+      - manage_channels
+      - manage_invites
+      title: ServerCapabilities
     ServerCreate:
       properties:
         name:
@@ -7981,8 +8542,30 @@ components:
       required:
       - items
       title: SessionsResponse
+    UnreadStateResponse:
+      properties:
+        unread_count:
+          type: integer
+          title: Unread Count
+        last_read_message_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Last Read Message Id
+      type: object
+      required:
+      - unread_count
+      - last_read_message_id
+      title: UnreadStateResponse
     UpdateMeRequest:
       properties:
+        avatar_upload_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Avatar Upload Id
         display_name:
           anyOf:
           - type: string
@@ -8059,6 +8642,7 @@ components:
           enum:
           - attachment
           - voice_message
+          - avatar
           title: Purpose
         channel_id:
           anyOf:

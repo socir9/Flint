@@ -1,3 +1,4 @@
+import type { MediaDiagnostics } from "./media-capabilities";
 export type MediaDriverEvent =
   "participants-changed" | "tracks-changed" | "reconnecting" | "reconnected" | "disconnected";
 
@@ -26,6 +27,7 @@ export interface ScreenCaptureResult {
 }
 
 export interface MediaRoomDriver {
+  getDiagnostics?: () => Promise<MediaDiagnostics | null>;
   subscribe: (listener: (event: MediaDriverEvent) => void) => () => void;
   connect: (url: string, token: string) => Promise<void>;
   disconnect: () => Promise<void>;

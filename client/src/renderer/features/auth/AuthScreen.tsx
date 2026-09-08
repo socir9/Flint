@@ -1,6 +1,8 @@
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { registrationErrors } from "./validation";
+
 import { useWorkspace } from "../../state/workspace";
 
 type AuthMode = "login" | "register";
@@ -14,6 +16,15 @@ export function AuthScreen() {
   const { clearError, login, register, state } = useWorkspace();
   const [mode, setMode] = useState<AuthMode>("login");
   const [showPassword, setShowPassword] = useState(false);
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const errors = { ...state.fieldErrors, ...localErrors };
+  function fieldError(name: string) {
+    return errors[name] ? (
+      <span id={`${name}-error`} className="form-error" role="alert">
+        {errors[name]}
+      </span>
+    ) : null;
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,17 +35,22 @@ export function AuthScreen() {
         password: formText(data, "password"),
       });
     } else {
-      await register({
-        email: formText(data, "email"),
+      const input = {
         username: formText(data, "username"),
         displayName: formText(data, "displayName"),
         password: formText(data, "password"),
-      });
+      };
+      clearError();
+      const nextErrors = registrationErrors(input);
+      setLocalErrors(nextErrors);
+      if (Object.keys(nextErrors).length) return;
+      await register(input);
     }
   }
 
   function switchMode(nextMode: AuthMode) {
     clearError();
+    setLocalErrors({});
     setMode(nextMode);
   }
 
@@ -94,7 +110,11 @@ export function AuthScreen() {
             </p>
           </header>
 
-          <form className="auth-form" onSubmit={(event) => void submit(event)}>
+          <form
+            className="auth-form"
+            noValidate={mode === "register"}
+            onSubmit={(event) => void submit(event)}
+          >
             {mode === "register" && (
               <>
                 <label>
@@ -102,9 +122,13 @@ export function AuthScreen() {
                   <input
                     autoComplete="name"
                     name="displayName"
+                    maxLength={64}
+                    aria-invalid={Boolean(errors.displayName)}
+                    aria-describedby={errors.displayName ? "displayName-error" : undefined}
                     placeholder="How people see you"
                     required
                   />
+                  {fieldError("displayName")}
                 </label>
                 <label>
                   Username
@@ -112,21 +136,15 @@ export function AuthScreen() {
                     autoCapitalize="none"
                     autoComplete="username"
                     minLength={3}
+                    maxLength={32}
+                    aria-invalid={Boolean(errors.username)}
+                    aria-describedby={errors.username ? "username-error" : undefined}
                     name="username"
                     pattern="[a-zA-Z0-9._]+"
                     placeholder="your.handle"
                     required
                   />
-                </label>
-                <label>
-                  Email
-                  <input
-                    autoComplete="email"
-                    name="email"
-                    placeholder="you@example.com"
-                    required
-                    type="email"
-                  />
+                  {fieldError("username")}
                 </label>
               </>
             )}
@@ -141,7 +159,9 @@ export function AuthScreen() {
               <span className="password-field">
                 <input
                   autoComplete={mode === "login" ? "current-password" : "new-password"}
-                  minLength={8}
+                  minLength={mode === "register" ? 12 : 1}
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={errors.password ? "password-error" : undefined}
                   name="password"
                   required
                   type={showPassword ? "text" : "password"}
@@ -154,6 +174,7 @@ export function AuthScreen() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </span>
+              {fieldError("password")}
             </label>
 
             {state.error && (

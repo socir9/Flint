@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,7 @@ from orbitchat.messages.schemas import (
     MessagesResponse,
     ReactionResponse,
     ReadStateResponse,
+    UnreadStateResponse,
 )
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
@@ -670,6 +671,34 @@ class MessageService:
             metadata_safe={"emoji": emoji},
         )
         await self.session.commit()
+
+    async def unread_state(self, user_id: UUID, scope: MessageScope) -> UnreadStateResponse:
+        marker = await self.session.scalar(
+            select(ReadState).where(ReadState.user_id == user_id, ReadState.scope_key == scope.key)
+        )
+        query = select(func.count(Message.id)).where(
+            Message.scope_key == scope.key,
+            Message.deleted_at.is_(None),
+            or_(Message.author_id != user_id, Message.author_id.is_(None)),
+        )
+        target = (
+            await self.session.get(Message, marker.last_read_message_id)
+            if marker and marker.last_read_message_id
+            else None
+        )
+        if target is not None:
+            query = query.where(
+                or_(
+                    Message.created_at > target.created_at,
+                    and_(Message.created_at == target.created_at, Message.id > target.id),
+                )
+            )
+        elif marker is not None:
+            query = query.where(Message.created_at > marker.last_read_at)
+        return UnreadStateResponse(
+            unread_count=await self.session.scalar(query) or 0,
+            last_read_message_id=marker.last_read_message_id if marker else None,
+        )
 
     async def update_read_state(
         self,

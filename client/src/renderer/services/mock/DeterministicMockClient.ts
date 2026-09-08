@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  CallResourceType,
   Channel,
   ChatMessage,
   CommunityServer,
@@ -16,6 +17,11 @@ import type {
 } from "../../domain/models";
 import type {
   AuthenticationService,
+  Invitation,
+  InvitationInput,
+  ChannelInput,
+  DirectCall,
+  DirectCallCommand,
   ChannelsService,
   ConversationsService,
   FriendsService,
@@ -33,6 +39,8 @@ import type {
   UploadsService,
   UsersService,
 } from "../ports";
+import { directCallSchema } from "../../features/calls/signaling";
+import { registrationErrors } from "../../features/auth/validation";
 import { createFixtureSnapshot, currentUser, people } from "./fixtures";
 
 export class MockServiceError extends Error {
@@ -118,7 +126,7 @@ export class DeterministicMockClient
     return structuredClone(message);
   }
 
-  private emit(type: string, data: Record<string, unknown>): void {
+  private emit(type: RealtimeEvent["type"], data: Record<string, unknown>): void {
     this.sequence += 1;
     const event = { id: `event-${this.sequence}`, type, sequence: this.sequence, data };
     this.eventListeners.forEach((listener) => listener(structuredClone(event)));
@@ -159,7 +167,7 @@ export class DeterministicMockClient
 
   public async register(input: RegistrationInput): Promise<Session> {
     await this.pause("auth.register");
-    if (!input.email.includes("@") || input.username.length < 3 || input.password.length < 10) {
+    if (Object.keys(registrationErrors(input)).length > 0) {
       throw new MockServiceError(
         "validation_failed",
         "Review the highlighted registration details.",
@@ -239,7 +247,7 @@ export class DeterministicMockClient
       createdAt: "2026-07-13T12:00:00.000Z",
     };
     this.workspace.requests.push(request);
-    this.emit("friend_request.created", { request });
+    this.emit("friend.requested", { request });
     return structuredClone(request);
   }
 
@@ -252,7 +260,7 @@ export class DeterministicMockClient
     if (!request) throw new MockServiceError("not_found", "Friend request not found");
     this.workspace.requests.splice(index, 1);
     this.workspace.friends.push(request.user);
-    this.emit("friend.updated", { user: request.user });
+    this.emit("friend.request.accepted", { user: request.user });
     return structuredClone(request.user);
   }
 
@@ -269,6 +277,46 @@ export class DeterministicMockClient
   public async removeFriend(userId: string): Promise<void> {
     await this.pause("friends.remove");
     this.workspace.friends = this.workspace.friends.filter((friend) => friend.id !== userId);
+  }
+
+  private readonly directCalls = new Map<string, DirectCall>();
+
+  public async listDirectCalls(): Promise<DirectCall[]> {
+    await this.pause("calls.list");
+    return structuredClone([...this.directCalls.values()]);
+  }
+
+  public async commandDirectCall(
+    conversationId: string,
+    command: DirectCallCommand,
+  ): Promise<DirectCall> {
+    await this.pause("calls.command");
+    if (!this.workspace.conversations.some((item) => item.id === conversationId))
+      throw new Error("Conversation not found");
+    const previous = this.directCalls.get(conversationId);
+    if (
+      command.action !== "start" &&
+      (!previous ||
+        previous.call_id !== command.call_id ||
+        !["ringing", "accepted"].includes(previous.state))
+    )
+      throw new Error("This call is no longer available");
+    const call: DirectCall = {
+      conversation_id: conversationId,
+      call_id: command.call_id,
+      caller_id: previous?.caller_id ?? this.profile.id,
+      state:
+        command.action === "start"
+          ? "ringing"
+          : command.action === "accept"
+            ? "accepted"
+            : command.action === "decline"
+              ? "declined"
+              : "ended",
+      expires_at: new Date(Date.now() + 90000).toISOString(),
+    };
+    this.directCalls.set(conversationId, call);
+    return structuredClone(call);
   }
 
   public async listConversations(): Promise<ConversationSummary[]> {
@@ -325,6 +373,7 @@ export class DeterministicMockClient
         .slice(0, 2)
         .toUpperCase(),
       accent: "sky",
+      capabilities: { create_invites: true, manage_channels: true, manage_invites: true },
       members: [this.profile],
       channels: [
         {
@@ -364,6 +413,81 @@ export class DeterministicMockClient
     const server = this.workspace.servers.find((candidate) => candidate.id === serverId);
     if (!server) throw new MockServiceError("not_found", "Server not found");
     return structuredClone(server.members);
+  }
+
+  private readonly invitations = new Map<string, Invitation>();
+
+  public async createInvitation(serverId: string, input: InvitationInput): Promise<Invitation> {
+    await this.pause("invites.create");
+    const server = this.workspace.servers.find((item) => item.id === serverId);
+    if (!server?.capabilities?.create_invites)
+      throw new MockServiceError("permission_denied", "You do not have permission for this action");
+    const id = this.nextId("invite");
+    const invite: Invitation = {
+      id,
+      code: id,
+      server: {
+        id: server.id,
+        name: server.name,
+        owner_id: this.profile.id,
+        description: null,
+        icon_storage_id: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      channel_id: null,
+      creator_id: this.profile.id,
+      created_at: new Date().toISOString(),
+      expires_at:
+        input.expires_in_seconds === null
+          ? null
+          : new Date(Date.now() + (input.expires_in_seconds ?? 86400) * 1000).toISOString(),
+      max_uses: input.max_uses ?? null,
+      uses: 0,
+    };
+    this.invitations.set(id, invite);
+    return structuredClone(invite);
+  }
+
+  public async listInvitations(serverId: string): Promise<Invitation[]> {
+    await this.pause("invites.list");
+    if (!this.workspace.servers.find((item) => item.id === serverId)?.capabilities?.manage_invites)
+      throw new MockServiceError("permission_denied", "You do not have permission for this action");
+    return structuredClone(
+      [...this.invitations.values()].filter((item) => item.server.id === serverId),
+    );
+  }
+
+  public async revokeInvitation(inviteId: string): Promise<void> {
+    await this.pause("invites.revoke");
+    this.invitations.delete(inviteId);
+  }
+
+  public async createChannel(serverId: string, input: ChannelInput): Promise<Channel> {
+    await this.pause("channels.create");
+    const server = this.workspace.servers.find((item) => item.id === serverId);
+    if (!server?.capabilities?.manage_channels)
+      throw new MockServiceError("permission_denied", "You do not have permission for this action");
+    const channel: Channel = {
+      id: this.nextId("channel"),
+      serverId,
+      name: input.name,
+      kind: input.type,
+      unreadCount: 0,
+      muted: false,
+      permissions: {
+        viewChannel: true,
+        sendMessages: true,
+        attachFiles: true,
+        manageMessages: true,
+        connectVoice: true,
+        shareVideo: true,
+        shareScreen: true,
+      },
+    };
+    server.channels.push(channel);
+    this.workspace.messagesByScope[channel.id] = [];
+    return structuredClone(channel);
   }
 
   public async listChannels(serverId: string): Promise<Channel[]> {
@@ -502,12 +626,15 @@ export class DeterministicMockClient
     return new TextEncoder().encode("OrbitChat deterministic attachment\n");
   }
 
-  public async getMediaToken(channelId: string): Promise<MediaToken> {
+  public async getMediaToken(
+    resourceId: string,
+    resourceType: CallResourceType = "voice_channel",
+  ): Promise<MediaToken> {
     await this.pause("media.token");
     return {
       url: "wss://livekit.invalid",
       token: "mock-scoped-token",
-      room: `channel-${channelId}`,
+      room: `${resourceType === "direct_call" ? "direct" : "channel"}-${resourceId}`,
       expiresAt: "2026-07-13T13:00:00.000Z",
     };
   }
@@ -588,6 +715,10 @@ export class DeterministicMockClient
   }
 
   public emitDuplicate(event: RealtimeEvent): void {
+    if (event.type === "call.state_changed") {
+      const parsed = directCallSchema.safeParse(event.data.call);
+      if (parsed.success) this.directCalls.set(parsed.data.conversation_id, parsed.data);
+    }
     this.eventListeners.forEach((listener) => {
       listener(structuredClone(event));
       listener(structuredClone(event));

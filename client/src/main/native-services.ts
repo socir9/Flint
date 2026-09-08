@@ -27,6 +27,12 @@ import type {
 } from "../shared/ipc.js";
 import { isAllowedExternalUrl } from "./security.js";
 
+const syntheticAvatar = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
+const syntheticAttachment = new TextEncoder().encode("Deterministic OrbitChat test file");
+
 const mimeByExtension: Readonly<Record<string, string>> = {
   ".gif": "image/gif",
   ".jpeg": "image/jpeg",
@@ -56,15 +62,24 @@ export class NativeServices {
     ScreenSelectionRequest & { expiresAt: number }
   >();
 
-  public constructor(private readonly testMode: boolean) {}
+  public constructor(
+    private readonly testMode: boolean,
+    private readonly isolatedDisplay = false,
+  ) {}
 
   public async pickFiles(request: FilePickerRequest): Promise<PickedFile[]> {
     if (this.testMode) {
       return [
         {
-          id: "10000000-0000-4000-8000-000000000001",
+          id:
+            request.purpose === "avatar"
+              ? "10000000-0000-4000-8000-000000000002"
+              : "10000000-0000-4000-8000-000000000001",
           name: request.purpose === "avatar" ? "avatar.png" : "orbit-note.txt",
-          size: request.purpose === "avatar" ? 4096 : 128,
+          size:
+            request.purpose === "avatar"
+              ? syntheticAvatar.byteLength
+              : syntheticAttachment.byteLength,
           type: request.purpose === "avatar" ? "image/png" : "text/plain",
           lastModified: 1_700_000_000_000,
         },
@@ -98,8 +113,10 @@ export class NativeServices {
 
   public async readFileChunk(request: ReadFileChunkRequest): Promise<Uint8Array> {
     if (this.testMode && request.id === "10000000-0000-4000-8000-000000000001") {
-      return new TextEncoder().encode("Deterministic OrbitChat test file").slice(0, request.length);
+      return syntheticAttachment.slice(request.offset, request.offset + request.length);
     }
+    if (this.testMode && request.id === "10000000-0000-4000-8000-000000000002")
+      return syntheticAvatar.subarray(request.offset, request.offset + request.length);
     const filePath = this.files.get(request.id);
     if (!filePath) throw new Error("Unknown native file handle");
     const handle = await open(filePath, "r");
@@ -135,7 +152,7 @@ export class NativeServices {
   }
 
   public async listScreenSources(request: ScreenSourceRequest): Promise<ScreenSourceSummary[]> {
-    if (this.testMode) {
+    if (this.testMode && !this.isolatedDisplay) {
       return [
         {
           id: "screen:test:0",
@@ -173,14 +190,15 @@ export class NativeServices {
     webContentsId: number,
     request: ScreenSelectionRequest,
   ): Promise<boolean> {
-    const knownSource = this.testMode
-      ? request.sourceId === "screen:test:0" || request.sourceId === "window:test:0"
-      : (
-          await desktopCapturer.getSources({
-            types: ["screen", "window"],
-            thumbnailSize: { width: 0, height: 0 },
-          })
-        ).some((source) => source.id === request.sourceId);
+    const knownSource =
+      this.testMode && !this.isolatedDisplay
+        ? request.sourceId === "screen:test:0" || request.sourceId === "window:test:0"
+        : (
+            await desktopCapturer.getSources({
+              types: ["screen", "window"],
+              thumbnailSize: { width: 0, height: 0 },
+            })
+          ).some((source) => source.id === request.sourceId);
     if (!knownSource) return false;
     this.screenSelections.set(webContentsId, {
       ...request,
@@ -192,7 +210,12 @@ export class NativeServices {
   public async resolveDisplayMediaRequest(
     request: DisplayMediaRequestHandlerHandlerRequest,
   ): Promise<Streams> {
-    if (this.testMode || !request.frame || !request.userGesture || !request.videoRequested)
+    if (
+      (this.testMode && !this.isolatedDisplay) ||
+      !request.frame ||
+      !request.userGesture ||
+      !request.videoRequested
+    )
       return {};
     const requestingContents = webContents.fromFrame(request.frame);
     if (!requestingContents) return {};

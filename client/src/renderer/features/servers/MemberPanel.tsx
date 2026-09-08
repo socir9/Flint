@@ -1,6 +1,7 @@
+import { Overlay } from "../../components/Overlay";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { BellOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Avatar } from "../../components/Avatar";
@@ -8,9 +9,9 @@ import type { UserProfile } from "../../domain/models";
 import { useWorkspace } from "../../state/workspace";
 
 export function MemberPanel({ members, label }: { members: UserProfile[]; label: string }) {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const profile = members.find((member) => member.id === profileId) ?? null;
   const scroll = useRef<HTMLDivElement>(null);
-  const profileCard = useRef<HTMLDivElement>(null);
   const profileTrigger = useRef<HTMLButtonElement | null>(null);
   const navigate = useNavigate();
   const { openConversation } = useWorkspace();
@@ -25,21 +26,8 @@ export function MemberPanel({ members, label }: { members: UserProfile[]; label:
     initialRect: { width: 230, height: 650 },
   });
 
-  useEffect(() => {
-    if (!profile) return;
-    profileCard.current?.querySelector<HTMLElement>("button")?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setProfile(null);
-      window.setTimeout(() => profileTrigger.current?.focus(), 0);
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [profile]);
-
   function closeProfile() {
-    setProfile(null);
-    window.setTimeout(() => profileTrigger.current?.focus(), 0);
+    setProfileId(null);
   }
 
   async function messageProfile() {
@@ -71,7 +59,7 @@ export function MemberPanel({ members, label }: { members: UserProfile[]; label:
                   aria-haspopup="dialog"
                   onClick={(event) => {
                     profileTrigger.current = event.currentTarget;
-                    setProfile(member);
+                    setProfileId(member.id);
                   }}
                   type="button"
                 >
@@ -88,12 +76,11 @@ export function MemberPanel({ members, label }: { members: UserProfile[]; label:
         </ul>
       </div>
       {profile && (
-        <div
+        <Overlay
           className="profile-card"
-          ref={profileCard}
-          role="dialog"
-          tabIndex={-1}
-          aria-label={`${profile.displayName} profile`}
+          anchor={profileTrigger}
+          label={`${profile.displayName} profile`}
+          onClose={closeProfile}
         >
           <button
             className="profile-card__close"
@@ -122,7 +109,7 @@ export function MemberPanel({ members, label }: { members: UserProfile[]; label:
           >
             Message
           </button>
-        </div>
+        </Overlay>
       )}
     </aside>
   );

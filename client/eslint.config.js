@@ -18,7 +18,7 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["**/*.{ts,tsx,mts}"],
     languageOptions: {
       parserOptions: {
         project: ["./tsconfig.json", "./tsconfig.electron.json"],
@@ -46,6 +46,8 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         Buffer: "readonly",
+        fetch: "readonly",
+        AbortSignal: "readonly",
         process: "readonly",
         URL: "readonly",
       },

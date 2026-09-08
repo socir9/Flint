@@ -178,7 +178,7 @@ async def test_physical_delete_distinguishes_missing_denied_and_transport_failur
 async def test_service_rejects_missing_upload_target_even_beyond_schema_boundary() -> None:
     payload = cast(
         UploadPrepareRequest,
-        SimpleNamespace(channel_id=None, conversation_id=None),
+        SimpleNamespace(channel_id=None, conversation_id=None, purpose=UploadPurpose.ATTACHMENT),
     )
     auth = cast(AuthContext, SimpleNamespace(user=SimpleNamespace(id=uuid7())))
 

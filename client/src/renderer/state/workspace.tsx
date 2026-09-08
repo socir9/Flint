@@ -1,3 +1,5 @@
+import { mapConcurrent } from "../../shared/concurrency";
+import { useDirectCallSignaling } from "../features/calls/useDirectCallSignaling";
 import {
   createContext,
   useCallback,
@@ -15,13 +17,14 @@ import type {
   CommunityServer,
   ConversationSummary,
   FriendRequest,
+  IncomingCall,
   RealtimeConnectionState,
   Session,
   UploadItem,
   UserProfile,
   WorkspaceSnapshot,
 } from "../domain/models";
-import { isChatMessage, readTypingEvent } from "../domain/guards";
+import { isChatMessage, isUserProfile, readTypingEvent } from "../domain/guards";
 import {
   createOptimisticMessage,
   failOptimisticMessage,
@@ -31,6 +34,7 @@ import {
 } from "../features/messages/optimistic";
 import { uploadQueueReducer, validateUpload } from "../features/uploads/upload-queue";
 import { useServices } from "../services/context";
+import { ApiClientError } from "../services/api/ApiClient";
 import type { LoginInput, RegistrationInput, UploadRequest } from "../services/ports";
 import { usePreferences } from "./preferences";
 import { useUiStore } from "./ui";
@@ -41,10 +45,13 @@ export interface WorkspaceState {
   snapshot: WorkspaceSnapshot;
   connection: RealtimeConnectionState;
   error: string | null;
+  fieldErrors: Record<string, string>;
   uploads: UploadItem[];
   replyTo: ChatMessage | null;
   typingUsers: Record<string, string[]>;
   unreadMarkers: Record<string, number>;
+  incomingCall: IncomingCall | null;
+  activeDirectCallId: string | null;
 }
 
 const emptySnapshot: WorkspaceSnapshot = {
@@ -61,10 +68,13 @@ export const initialWorkspaceState: WorkspaceState = {
   snapshot: emptySnapshot,
   connection: "idle",
   error: null,
+  fieldErrors: {},
   uploads: [],
   replyTo: null,
   typingUsers: {},
   unreadMarkers: {},
+  incomingCall: null,
+  activeDirectCallId: null,
 };
 
 export type WorkspaceAction =
@@ -72,8 +82,9 @@ export type WorkspaceAction =
   | { type: "authenticating" }
   | { type: "loading"; session: Session }
   | { type: "ready"; session: Session; snapshot: WorkspaceSnapshot }
+  | { type: "refresh"; snapshot: WorkspaceSnapshot }
   | { type: "logout" }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; fieldErrors?: Record<string, string> }
   | { type: "clear-error" }
   | { type: "connection"; state: RealtimeConnectionState }
   | { type: "set-friends"; friends: UserProfile[]; requests: FriendRequest[] }
@@ -91,14 +102,40 @@ export type WorkspaceAction =
   | { type: "reply"; message: ChatMessage | null }
   | { type: "upload"; action: Parameters<typeof uploadQueueReducer>[1] }
   | { type: "typing"; scopeId: string; users: string[] }
-  | { type: "typing-event"; scopeId: string; userId: string; typing: boolean };
+  | { type: "typing-event"; scopeId: string; userId: string; typing: boolean }
+  | { type: "incoming-call"; call: IncomingCall }
+  | { type: "dismiss-incoming-call"; conversationId?: string }
+  | { type: "activate-direct-call"; conversationId: string }
+  | { type: "deactivate-direct-call"; conversationId?: string };
+
+function mergeRefreshedSnapshot(
+  current: WorkspaceSnapshot,
+  refreshed: WorkspaceSnapshot,
+): WorkspaceSnapshot {
+  const messagesByScope = { ...refreshed.messagesByScope };
+  Object.entries(current.messagesByScope).forEach(([scopeId, messages]) => {
+    const unsent = messages.filter((message) => message.delivery !== "confirmed");
+    if (!unsent.length) return;
+    const refreshedMessages = messagesByScope[scopeId] ?? [];
+    const refreshedNonces = new Set(
+      refreshedMessages.map((message) => message.clientNonce).filter(Boolean),
+    );
+    messagesByScope[scopeId] = [
+      ...refreshedMessages,
+      ...unsent.filter(
+        (message) => !message.clientNonce || !refreshedNonces.has(message.clientNonce),
+      ),
+    ];
+  });
+  return { ...refreshed, messagesByScope };
+}
 
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
   switch (action.type) {
     case "anonymous":
       return { ...initialWorkspaceState, authStatus: "anonymous", connection: "idle" };
     case "authenticating":
-      return { ...state, authStatus: "authenticating", error: null };
+      return { ...state, authStatus: "authenticating", error: null, fieldErrors: {} };
     case "loading":
       return { ...state, authStatus: "loading-workspace", session: action.session, error: null };
     case "ready":
@@ -109,6 +146,8 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         snapshot: action.snapshot,
         error: null,
       };
+    case "refresh":
+      return { ...state, snapshot: mergeRefreshedSnapshot(state.snapshot, action.snapshot) };
     case "logout":
       return { ...initialWorkspaceState, authStatus: "anonymous" };
     case "error":
@@ -116,9 +155,10 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         ...state,
         authStatus: state.session ? "ready" : "anonymous",
         error: action.message,
+        fieldErrors: action.fieldErrors ?? {},
       };
     case "clear-error":
-      return { ...state, error: null };
+      return { ...state, error: null, fieldErrors: {} };
     case "connection":
       return { ...state, connection: action.state };
     case "set-friends":
@@ -290,6 +330,27 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         : current.filter((userId) => userId !== action.userId);
       return { ...state, typingUsers: { ...state.typingUsers, [action.scopeId]: users } };
     }
+    case "incoming-call":
+      if (
+        state.activeDirectCallId === action.call.conversationId ||
+        state.incomingCall?.conversationId === action.call.conversationId
+      )
+        return state;
+      return { ...state, incomingCall: action.call };
+    case "dismiss-incoming-call":
+      if (action.conversationId && state.incomingCall?.conversationId !== action.conversationId)
+        return state;
+      return { ...state, incomingCall: null };
+    case "activate-direct-call":
+      return {
+        ...state,
+        activeDirectCallId: action.conversationId,
+        incomingCall:
+          state.incomingCall?.conversationId === action.conversationId ? null : state.incomingCall,
+      };
+    case "deactivate-direct-call":
+      if (action.conversationId && state.activeDirectCallId !== action.conversationId) return state;
+      return { ...state, activeDirectCallId: null };
   }
 }
 
@@ -303,6 +364,7 @@ interface WorkspaceContextValue {
   ) => Promise<UserProfile>;
   updateAvatar: (attachmentId: string) => Promise<UserProfile>;
   refreshRelationships: () => Promise<void>;
+  refreshServers: () => Promise<void>;
   searchUsers: (query: string) => Promise<UserProfile[]>;
   sendFriendRequest: (userId: string) => Promise<void>;
   acceptFriendRequest: (requestId: string) => Promise<void>;
@@ -323,6 +385,10 @@ interface WorkspaceContextValue {
   queueUpload: (input: UploadRequest) => Promise<Attachment | null>;
   retryUpload: (id: string) => Promise<Attachment | null>;
   cancelUpload: (id: string) => void;
+  startDirectCall: (conversationId: string) => Promise<void>;
+  acceptIncomingCall: () => Promise<string | null>;
+  declineIncomingCall: () => void;
+  endDirectCall: (conversationId?: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -333,16 +399,38 @@ function userFacingError(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+export const DEFAULT_REALTIME_FALLBACK_POLL_MS = 30_000;
+
+export function WorkspaceProvider({
+  children,
+  fallbackPollMs = DEFAULT_REALTIME_FALLBACK_POLL_MS,
+}: {
+  children: ReactNode;
+  fallbackPollMs?: number;
+}) {
   const services = useServices();
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
+  const callSignaling = useDirectCallSignaling(services, state, dispatch);
   const abortControllers = useRef(new Map<string, AbortController>());
   const uploadRequests = useRef(new Map<string, UploadRequest>());
   const processedRealtimeEventIds = useRef(new Set<string>());
+  const previousConnection = useRef<RealtimeConnectionState>("idle");
+  const sessionGeneration = useRef(0);
+  const dirtyRefresh = useRef({
+    workspace: false,
+    relationships: false,
+    conversations: false,
+    servers: false,
+  });
+  const workspaceRefresh = useRef<Promise<void> | null>(null);
+  const relationshipRefresh = useRef<Promise<void> | null>(null);
+  const conversationRefresh = useRef<Promise<void> | null>(null);
+  const serverRefresh = useRef<Promise<void> | null>(null);
   const notificationContext = useRef<{
     user: UserProfile | null;
     conversationScopes: Set<string>;
-  }>({ user: null, conversationScopes: new Set() });
+    conversations: Map<string, ConversationSummary>;
+  }>({ user: null, conversationScopes: new Set(), conversations: new Map() });
   const announce = useUiStore((store) => store.announce);
 
   useEffect(() => {
@@ -351,40 +439,133 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       conversationScopes: new Set(
         state.snapshot.conversations.map((conversation) => conversation.id),
       ),
+      conversations: new Map(
+        state.snapshot.conversations.map((conversation) => [conversation.id, conversation]),
+      ),
     };
   }, [state.session?.user, state.snapshot.conversations]);
+
+  const fetchWorkspaceSnapshot = useCallback(async (): Promise<WorkspaceSnapshot> => {
+    const [friends, requests, conversations, servers] = await Promise.all([
+      services.friends.listFriends(),
+      services.friends.listRequests(),
+      services.conversations.listConversations(),
+      services.servers.listServers(),
+    ]);
+    const scopes = [
+      ...conversations.map((conversation) => conversation.id),
+      ...servers.flatMap((server) =>
+        server.channels.filter((channel) => channel.kind === "text").map((channel) => channel.id),
+      ),
+    ];
+    const pages = await mapConcurrent(
+      scopes,
+      async (scopeId) => [scopeId, await services.messages.listMessages(scopeId)] as const,
+    );
+    const messagesByScope = Object.fromEntries(
+      pages.map(([scopeId, page]) => [scopeId, page.items]),
+    );
+    return { friends, requests, conversations, servers, messagesByScope };
+  }, [services]);
+
+  const refreshWorkspace = useCallback((): Promise<void> => {
+    dirtyRefresh.current.workspace = true;
+    if (workspaceRefresh.current) return workspaceRefresh.current;
+    const generation = sessionGeneration.current;
+    const refresh = (async () => {
+      await Promise.resolve(); // Coalesce synchronous events before issuing a request.
+      do {
+        dirtyRefresh.current.workspace = false;
+        const snapshot = await fetchWorkspaceSnapshot();
+        if (generation !== sessionGeneration.current) return;
+        if (!dirtyRefresh.current.workspace) dispatch({ type: "refresh", snapshot });
+      } while (dirtyRefresh.current.workspace);
+    })().finally(() => {
+      if (workspaceRefresh.current === refresh) workspaceRefresh.current = null;
+    });
+    workspaceRefresh.current = refresh;
+    return refresh;
+  }, [fetchWorkspaceSnapshot]);
+
+  const refreshRelationships = useCallback((): Promise<void> => {
+    dirtyRefresh.current.relationships = true;
+    if (workspaceRefresh.current) dirtyRefresh.current.workspace = true;
+    if (relationshipRefresh.current) return relationshipRefresh.current;
+    const generation = sessionGeneration.current;
+    const refresh = (async () => {
+      await Promise.resolve(); // Coalesce synchronous events before issuing a request.
+      do {
+        dirtyRefresh.current.relationships = false;
+        const [friends, requests] = await Promise.all([
+          services.friends.listFriends(),
+          services.friends.listRequests(),
+        ]);
+        if (generation !== sessionGeneration.current) return;
+        dispatch({ type: "set-friends", friends, requests });
+      } while (dirtyRefresh.current.relationships);
+    })().finally(() => {
+      if (relationshipRefresh.current === refresh) relationshipRefresh.current = null;
+    });
+    relationshipRefresh.current = refresh;
+    return refresh;
+  }, [services]);
+
+  const refreshConversations = useCallback((): Promise<void> => {
+    dirtyRefresh.current.conversations = true;
+    if (workspaceRefresh.current) dirtyRefresh.current.workspace = true;
+    if (conversationRefresh.current) return conversationRefresh.current;
+    const generation = sessionGeneration.current;
+    const refresh = (async () => {
+      await Promise.resolve(); // Coalesce synchronous events before issuing a request.
+      do {
+        dirtyRefresh.current.conversations = false;
+        const conversations = await services.conversations.listConversations();
+        if (generation !== sessionGeneration.current) return;
+        dispatch({ type: "set-conversations", conversations });
+      } while (dirtyRefresh.current.conversations);
+    })().finally(() => {
+      if (conversationRefresh.current === refresh) conversationRefresh.current = null;
+    });
+    conversationRefresh.current = refresh;
+    return refresh;
+  }, [services]);
+
+  const refreshServers = useCallback((): Promise<void> => {
+    dirtyRefresh.current.servers = true;
+    if (workspaceRefresh.current) dirtyRefresh.current.workspace = true;
+    if (serverRefresh.current) return serverRefresh.current;
+    const generation = sessionGeneration.current;
+    const refresh = (async () => {
+      await Promise.resolve(); // Coalesce synchronous events before issuing a request.
+      do {
+        dirtyRefresh.current.servers = false;
+        const servers = await services.servers.listServers();
+        if (generation !== sessionGeneration.current) return;
+        dispatch({ type: "set-servers", servers });
+      } while (dirtyRefresh.current.servers);
+    })().finally(() => {
+      if (serverRefresh.current === refresh) serverRefresh.current = null;
+    });
+    serverRefresh.current = refresh;
+    return refresh;
+  }, [services]);
+
+  const refreshSelectedState = useCallback(
+    () =>
+      Promise.all([refreshRelationships(), refreshConversations(), refreshServers()]).then(
+        () => undefined,
+      ),
+    [refreshConversations, refreshRelationships, refreshServers],
+  );
 
   const loadWorkspace = useCallback(
     async (session: Session) => {
       dispatch({ type: "loading", session });
-      const [friends, requests, conversations, servers] = await Promise.all([
-        services.friends.listFriends(),
-        services.friends.listRequests(),
-        services.conversations.listConversations(),
-        services.servers.listServers(),
-      ]);
-      const scopes = [
-        ...conversations.map((conversation) => conversation.id),
-        ...servers.flatMap((server) =>
-          server.channels.filter((channel) => channel.kind === "text").map((channel) => channel.id),
-        ),
-      ];
-      const pages = await Promise.all(
-        scopes.map(
-          async (scopeId) => [scopeId, await services.messages.listMessages(scopeId)] as const,
-        ),
-      );
-      const messagesByScope = Object.fromEntries(
-        pages.map(([scopeId, page]) => [scopeId, page.items]),
-      );
-      dispatch({
-        type: "ready",
-        session,
-        snapshot: { friends, requests, conversations, servers, messagesByScope },
-      });
+      const snapshot = await fetchWorkspaceSnapshot();
+      dispatch({ type: "ready", session, snapshot });
       await services.realtime.connect();
     },
-    [services],
+    [fetchWorkspaceSnapshot, services.realtime],
   );
 
   useEffect(() => {
@@ -401,7 +582,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (active) dispatch({ type: "anonymous" });
       });
     const unsubscribeState = services.realtime.subscribeState((connection) => {
-      if (active) dispatch({ type: "connection", state: connection });
+      if (!active) return;
+      const previous = previousConnection.current;
+      previousConnection.current = connection;
+      dispatch({ type: "connection", state: connection });
+      if (
+        connection === "connected" &&
+        (previous === "offline" || previous === "reconnecting" || previous === "failed")
+      ) {
+        void refreshWorkspace().catch(() => undefined);
+      }
     });
     const unsubscribeEvents = services.realtime.subscribe((event) => {
       if (!active) return;
@@ -411,11 +601,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const oldest = processedRealtimeEventIds.current.values().next().value;
         if (oldest) processedRealtimeEventIds.current.delete(oldest);
       }
-      if (
+      if (event.type === "user.profile_updated") {
+        if (isUserProfile(event.data.user))
+          dispatch({ type: "update-profile", user: event.data.user });
+      } else if (
         event.type === "message.created" ||
         event.type === "message.updated" ||
         event.type === "message.deleted" ||
-        event.type === "reaction.updated"
+        event.type === "reaction.added" ||
+        event.type === "reaction.removed"
       ) {
         const message = event.data.message;
         if (isChatMessage(message)) {
@@ -454,6 +648,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             ...typing,
             typing: event.type === "typing.started",
           });
+      } else if (
+        event.type === "friend.requested" ||
+        event.type === "friend.request.accepted" ||
+        event.type === "friend.request.rejected" ||
+        event.type === "friend.removed" ||
+        event.type === "user.blocked"
+      ) {
+        void refreshRelationships().catch(() => undefined);
+      } else if (event.type === "conversation.created" || event.type === "conversation.updated") {
+        void refreshConversations().catch(() => undefined);
+      } else if (event.type === "read_state.updated") {
+        void Promise.all([refreshConversations(), refreshServers()]).catch(() => undefined);
+      } else if (
+        event.type === "server.updated" ||
+        event.type === "member.joined" ||
+        event.type === "member.updated" ||
+        event.type === "member.left" ||
+        event.type === "channel.created" ||
+        event.type === "channel.updated" ||
+        event.type === "channel.deleted" ||
+        event.type === "role.updated"
+      ) {
+        void refreshServers().catch(() => undefined);
       }
     });
     return () => {
@@ -463,7 +680,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       controllers.forEach((controller) => controller.abort());
       void services.realtime.disconnect();
     };
-  }, [loadWorkspace, services]);
+  }, [
+    loadWorkspace,
+    refreshConversations,
+    refreshRelationships,
+    refreshServers,
+    refreshWorkspace,
+    services,
+  ]);
+
+  useEffect(() => {
+    if (state.authStatus !== "ready" || state.connection === "connected" || fallbackPollMs <= 0) {
+      return;
+    }
+    const interval = window.setInterval(() => {
+      void refreshSelectedState().catch(() => undefined);
+    }, fallbackPollMs);
+    return () => window.clearInterval(interval);
+  }, [fallbackPollMs, refreshSelectedState, state.authStatus, state.connection]);
 
   useEffect(() => {
     if (state.connection === "reconnecting") announce("Connection lost. Reconnecting.");
@@ -473,36 +707,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const authenticate = useCallback(
     async (operation: () => Promise<Session>): Promise<boolean> => {
+      sessionGeneration.current += 1;
       dispatch({ type: "authenticating" });
       try {
         const session = await operation();
         await loadWorkspace(session);
         return true;
       } catch (error) {
-        dispatch({ type: "error", message: userFacingError(error) });
+        dispatch({
+          type: "error",
+          message: userFacingError(error),
+          fieldErrors: error instanceof ApiClientError ? error.fieldErrors : {},
+        });
         return false;
       }
     },
     [loadWorkspace],
   );
 
-  const refreshRelationships = useCallback(async () => {
-    const [friends, requests] = await Promise.all([
-      services.friends.listFriends(),
-      services.friends.listRequests(),
-    ]);
-    dispatch({ type: "set-friends", friends, requests });
-  }, [services]);
-
-  const value = useMemo<WorkspaceContextValue>(() => {
-    async function runUpload(id: string, input: UploadRequest): Promise<Attachment | null> {
+  const runUpload = useCallback(
+    async (id: string, input: UploadRequest): Promise<Attachment | null> => {
       dispatch({ type: "upload", action: { type: "start", id } });
       const controller = new AbortController();
       abortControllers.current.set(id, controller);
       try {
         const attachment = await services.uploads.upload(
           input,
-          (progress) => dispatch({ type: "upload", action: { type: "progress", id, progress } }),
+          (progress) => {
+            dispatch({ type: "upload", action: { type: "progress", id, progress } });
+          },
           controller.signal,
         );
         dispatch({ type: "upload", action: { type: "complete", id, attachment } });
@@ -519,13 +752,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       } finally {
         abortControllers.current.delete(id);
       }
-    }
+    },
+    [services],
+  );
 
+  const value = useMemo<WorkspaceContextValue>(() => {
     return {
       state,
       login: (input) => authenticate(() => services.auth.login(input)),
       register: (input) => authenticate(() => services.auth.register(input)),
       logout: async (allSessions = false) => {
+        sessionGeneration.current += 1;
+        await callSignaling.endDirectCall();
         if (allSessions) await services.auth.logoutAll();
         else await services.auth.logout();
         await services.platform.clearSession();
@@ -543,6 +781,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return user;
       },
       refreshRelationships,
+      refreshServers,
       searchUsers: (query) => services.users.searchUsers(query),
       sendFriendRequest: async (userId) => {
         await services.friends.sendRequest(userId);
@@ -680,6 +919,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           name: input.name,
           contentType: input.contentType,
           size: input.size,
+          purpose: input.purpose ?? "attachment",
           progress: 0,
           status: "queued",
         };
@@ -702,9 +942,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         abortControllers.current.get(id)?.abort();
         dispatch({ type: "upload", action: { type: "cancel", id } });
       },
+      ...callSignaling,
       clearError: () => dispatch({ type: "clear-error" }),
     };
-  }, [authenticate, refreshRelationships, services, state]);
+  }, [
+    authenticate,
+    callSignaling,
+    refreshRelationships,
+    refreshServers,
+    services,
+    state,
+    runUpload,
+  ]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

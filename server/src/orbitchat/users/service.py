@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.audit.service import add_audit_event
@@ -12,7 +12,20 @@ from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.pagination import decode_cursor, encode_cursor
-from orbitchat.db.models import AccountState, User, UserBlock, UserProfile
+from orbitchat.db.models import (
+    AccountState,
+    DirectConversationParticipant,
+    Friendship,
+    MembershipState,
+    ServerMember,
+    StorageObject,
+    UploadPurpose,
+    UploadState,
+    User,
+    UserBlock,
+    UserProfile,
+)
+from orbitchat.realtime.outbox import enqueue_events
 from orbitchat.users.schemas import UpdateMeRequest, UserProfileResponse, UserResponse
 
 
@@ -69,6 +82,20 @@ class UserService:
         )
         if user is None or profile is None:
             raise ApiError(500, "profile_missing", "User profile is unavailable")
+        if "avatar_upload_id" in update_request.model_fields_set:
+            avatar_id = update_request.avatar_upload_id
+            if avatar_id is not None:
+                avatar = await self.session.scalar(
+                    select(StorageObject).where(StorageObject.id == avatar_id).with_for_update()
+                )
+                if (
+                    avatar is None
+                    or avatar.owner_id != user.id
+                    or avatar.purpose is not UploadPurpose.AVATAR
+                    or avatar.state is not UploadState.READY
+                ):
+                    raise ApiError(422, "avatar_invalid", "Choose a completed avatar upload")
+            profile.avatar_storage_id = avatar_id
         now = datetime.now(UTC)
         changes = update_request.model_fields_set
         if "display_name" in changes:
@@ -96,8 +123,49 @@ class UserService:
             target_id=user.id,
             metadata_safe={"fields": sorted(changes)},
         )
+        await enqueue_events(
+            self.session,
+            recipient_user_ids=await self._profile_recipients(user.id),
+            event_type="user.profile_updated",
+            occurred_at=now,
+            data={"user": _user_response(user, profile).model_dump(mode="json")},
+        )
         await self.session.commit()
         return _profile_response(user, profile)
+
+    async def _profile_recipients(self, user_id: UUID) -> set[UUID]:
+        """Notify existing relationships; never disclose profile changes across blocks."""
+        servers = select(ServerMember.server_id).where(
+            ServerMember.user_id == user_id, ServerMember.state == MembershipState.ACTIVE
+        )
+        conversations = select(DirectConversationParticipant.conversation_id).where(
+            DirectConversationParticipant.user_id == user_id
+        )
+        candidates = union(
+            select(Friendship.user_high_id).where(Friendship.user_low_id == user_id),
+            select(Friendship.user_low_id).where(Friendship.user_high_id == user_id),
+            select(ServerMember.user_id).where(
+                ServerMember.server_id.in_(servers), ServerMember.state == MembershipState.ACTIVE
+            ),
+            select(DirectConversationParticipant.user_id).where(
+                DirectConversationParticipant.conversation_id.in_(conversations)
+            ),
+        ).subquery()
+        blocked = exists().where(
+            or_(
+                and_(UserBlock.blocker_id == user_id, UserBlock.blocked_id == User.id),
+                and_(UserBlock.blocked_id == user_id, UserBlock.blocker_id == User.id),
+            )
+        )
+        recipients = set(
+            await self.session.scalars(
+                select(User.id).where(
+                    User.id.in_(select(candidates)), User.state == AccountState.ACTIVE, ~blocked
+                )
+            )
+        )
+        recipients.add(user_id)
+        return recipients
 
     async def get_user(self, requester_id: UUID, user_id: UUID) -> UserResponse:
         blocked = exists().where(

@@ -15,7 +15,7 @@ describe("deterministic application adapter", () => {
       code: "invalid_credentials",
     });
     await expect(
-      client.register({ email: "bad", username: "x", displayName: "X", password: "short" }),
+      client.register({ username: "x", displayName: "X", password: "short" }),
     ).rejects.toMatchObject({ code: "validation_failed" });
     const session = await client.login({ identifier: "ada", password: "orbit-demo" });
     expect(session.accessToken).toContain("mock-access");
@@ -37,7 +37,6 @@ describe("deterministic application adapter", () => {
     await client.logout();
     await expect(client.restoreSession()).resolves.toBeNull();
     await client.register({
-      email: "new@example.com",
       username: "new.user",
       displayName: "New User",
       password: "long-enough-password",
@@ -69,7 +68,7 @@ describe("deterministic application adapter", () => {
     expect(await client.listFriends()).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: "user-niko" })]),
     );
-    expect(events.some((event) => event.type === "friend.updated")).toBe(true);
+    expect(events.some((event) => event.type === "friend.request.accepted")).toBe(true);
 
     const existingConversation = await client.openOrCreate("user-niko");
     expect(existingConversation.id).toBe("dm-niko");
@@ -187,6 +186,9 @@ describe("deterministic application adapter", () => {
     await expect(client.getMediaToken("voice-room")).resolves.toMatchObject({
       room: "channel-voice-room",
     });
+    await expect(client.getMediaToken("dm-niko", "direct_call")).resolves.toMatchObject({
+      room: "direct-dm-niko",
+    });
     await expect(client.listDevices()).resolves.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: "fake-microphone" })]),
     );
@@ -216,7 +218,12 @@ describe("deterministic application adapter", () => {
     await client.sendTyping("dm-niko", true);
     await client.sendTyping("dm-niko", false);
     await client.simulateReconnect();
-    const duplicate = { id: "dup", type: "presence.changed", sequence: 99, data: {} };
+    const duplicate: RealtimeEvent = {
+      id: "dup",
+      type: "presence.changed",
+      sequence: 99,
+      data: {},
+    };
     client.emitDuplicate(duplicate);
     await client.disconnect();
     expect(states).toEqual([
@@ -248,7 +255,8 @@ describe("deterministic call adapter", () => {
     expect(adapter.getSnapshot()).toMatchObject({
       status: "connected",
       microphoneEnabled: true,
-      channelId: "channel-hush",
+      resourceType: "voice_channel",
+      resourceId: "channel-hush",
     });
     expect(adapter.getSnapshot().participants).toHaveLength(3);
     await adapter.setMicrophone(false);
@@ -284,7 +292,18 @@ describe("deterministic call adapter", () => {
     await adapter.stopScreenShare();
     expect(adapter.getSnapshot().screenShare.status).toBe("idle");
     await adapter.leave();
-    expect(adapter.getSnapshot()).toMatchObject({ status: "idle", channelId: null });
+    expect(adapter.getSnapshot()).toMatchObject({
+      status: "idle",
+      resourceType: null,
+      resourceId: null,
+    });
+    await adapter.join("dm-niko", "direct_call");
+    expect(adapter.getSnapshot()).toMatchObject({
+      resourceType: "direct_call",
+      resourceId: "dm-niko",
+    });
+    expect(adapter.getSnapshot().participants).toHaveLength(2);
+    await adapter.leave();
     expect(snapshots).toContain("joining");
     unsubscribe();
   });

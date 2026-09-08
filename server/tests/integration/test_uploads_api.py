@@ -1188,3 +1188,114 @@ async def test_cleanup_records_expiry_but_retries_failed_physical_delete(
             assert removed.deleted_at is not None
     finally:
         await database.close()
+
+
+async def test_avatar_assignment_access_replacement_and_profile_events(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    alice, alice_id = _account(api_client, "avatar.alice")
+    bob, bob_id = _account(api_client, "avatar.bob")
+    _community(api_client, alice, bob)
+    alice_headers, bob_headers = authorization(alice), authorization(bob)
+    prepared = _prepare(
+        api_client,
+        alice,
+        None,
+        PNG_1X1,
+        filename="avatar.png",
+        content_type="image/png",
+        purpose="avatar",
+    )
+    assert prepared.status_code == 201, prepared.text
+    upload = prepared.json()
+    assert (
+        api_client.patch(
+            "/api/v1/users/me", headers=alice_headers, json={"avatar_upload_id": upload["id"]}
+        ).status_code
+        == 422
+    )
+    _upload(upload, PNG_1X1, "avatar.png", "image/png")
+    assert (
+        api_client.post(
+            f"/api/v1/uploads/{upload['id']}/complete", headers=alice_headers, json={}
+        ).status_code
+        == 200
+    )
+    assert (
+        api_client.patch(
+            "/api/v1/users/me", headers=bob_headers, json={"avatar_upload_id": upload["id"]}
+        ).status_code
+        == 422
+    )
+    updated = api_client.patch(
+        "/api/v1/users/me", headers=alice_headers, json={"avatar_upload_id": upload["id"]}
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["avatar_storage_id"] == upload["id"]
+    content = f"/api/v1/uploads/{upload['id']}/content"
+    assert api_client.get(content, headers=bob_headers).content == PNG_1X1
+    assert api_client.get(content).status_code == 401
+    assert (
+        api_client.delete(f"/api/v1/uploads/{upload['id']}", headers=alice_headers).status_code
+        == 409
+    )
+    from orbitchat.db.models import OutboxEvent
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            events = list(
+                await session.scalars(
+                    select(OutboxEvent).where(OutboxEvent.event_type == "user.profile_updated")
+                )
+            )
+            assert {str(event.recipient_user_id) for event in events} == {alice_id, bob_id}
+            assert all(event.data["user"]["avatar_storage_id"] == upload["id"] for event in events)
+    finally:
+        await database.close()
+    cleared = api_client.patch(
+        "/api/v1/users/me", headers=alice_headers, json={"avatar_upload_id": None}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["avatar_storage_id"] is None
+    assert api_client.get(content, headers=bob_headers).status_code == 404
+
+
+def test_avatar_upload_policy(api_client: TestClient) -> None:
+    token, _ = _account(api_client, "avatar.policy")
+    for mime, name in [
+        ("text/plain", "file.txt"),
+        ("image/gif", "file.gif"),
+        ("image/webp", "file.webp"),
+    ]:
+        response = _prepare(
+            api_client, token, None, b"invalid", filename=name, content_type=mime, purpose="avatar"
+        )
+        assert response.status_code == 422
+    oversized = _prepare(
+        api_client,
+        token,
+        None,
+        PNG_1X1,
+        filename="avatar.png",
+        content_type="image/png",
+        purpose="avatar",
+        size=5 * 1024 * 1024 + 1,
+    )
+    assert oversized.status_code == 413
+    malformed = PNG_1X1[:-12]
+    response = _prepare(
+        api_client,
+        token,
+        None,
+        malformed,
+        filename="avatar.png",
+        content_type="image/png",
+        purpose="avatar",
+    )
+    assert response.status_code == 201
+    _upload(response.json(), malformed, "avatar.png", "image/png")
+    completed = api_client.post(
+        f"/api/v1/uploads/{response.json()['id']}/complete", headers=authorization(token), json={}
+    )
+    assert completed.status_code == 422

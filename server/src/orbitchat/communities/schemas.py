@@ -15,6 +15,12 @@ from orbitchat.db.models import (
 from orbitchat.users.schemas import UserResponse
 
 
+class ServerCapabilities(BaseModel):
+    create_invites: bool
+    manage_channels: bool
+    manage_invites: bool
+
+
 class ServerCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

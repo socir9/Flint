@@ -136,3 +136,18 @@ currently pending.
 - **Urgency:** Medium.
 - **Client milestone blocked:** M2 polish and presence integration.
 - **Backwards compatibility:** statuses are extensible; unknown values display as offline/unknown rather than causing validation failure.
+
+## CR-010 — direct-call invitation and decline signaling
+
+- **Use case:** distinguish a deliberate outgoing 1:1 call invitation from passive room state, and let the caller learn that the recipient declined or timed out.
+- **Requested events/operation:** an authorized direct-call invitation event with caller and conversation IDs, plus an accept/decline/cancel operation or equivalent server-mediated state transition.
+- **Expected behavior:** invitation IDs are idempotent and expire; only current DM participants receive updates; blocks and membership authorization are rechecked; decline does not disclose unrelated presence or device state.
+- **Resolved 2026-09-05:** generated direct-call REST commands start/accept/decline/end plus persisted snapshots on `call.state_changed.data.call` replace the former local-only fallback. Invitation IDs are idempotent, ringing expires, and reconnect/polling revalidates current state. Decline and cancel reach the other participant.
+- **Urgency:** Medium.
+- **Backwards compatibility:** additive event/operation; existing `call.state_changed` room and participant membership semantics remain unchanged.
+
+## Issue #12: avatar contract — implemented and verified
+
+Backend commits `a03e6d2` and `39609cc`; integrated into agent/client via `a0bfb1d` and `02293b9`. Existing upload prepare accepts a targetless avatar (PNG/JPEG, 5 MiB, decoded maximum 4096 pixels per side). PATCH users/me accepts an owned READY avatar_upload_id or null. Authenticated upload content permits current-avatar reads subject to access/block policy.
+
+Transactional user.profile_updated events carry data.user as public UserResponse. Client normalization follows realtime sequence checks, replaces immutable storage IDs in the existing profile cache and updates all profile views through the existing reducer. Generated REST/realtime schemas are synchronized. Verification: 195 backend tests, 150 client tests, and real cross-account MinIO/avatar propagation in production Electron on Linux and Windows. See client-issues-11-15.md for commands and evidence.

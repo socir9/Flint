@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const GENERATOR_VERSION = "7.13.0";
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const clientDirectory = resolve(scriptDirectory, "..");
 const repositoryRoot = resolve(clientDirectory, "..");
@@ -76,29 +75,18 @@ export interface RealtimeError {
 
 function generateOpenApi(output) {
   const input = join(contractDirectory, "openapi.yaml");
-  const arguments_ = [
-    "--yes",
-    `openapi-typescript@${GENERATOR_VERSION}`,
-    input,
-    "--output",
-    output,
-    "--alphabetize",
-    "--immutable",
-  ];
-  if (process.platform === "win32") {
-    const windowsInput = relative(clientDirectory, input);
-    const windowsOutput = relative(clientDirectory, output);
-    if (windowsInput.includes(" ") || windowsOutput.includes(" ")) {
-      throw new Error("Contract generation temporary paths must not contain spaces on Windows");
-    }
-    const command = `npx --yes openapi-typescript@${GENERATOR_VERSION} ${windowsInput} --output ${windowsOutput} --alphabetize --immutable`;
-    execFileSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", command], {
-      cwd: clientDirectory,
-      stdio: "inherit",
-    });
-    return;
-  }
-  execFileSync("npx", arguments_, { cwd: clientDirectory, stdio: "inherit" });
+  const cli = join(
+    scriptDirectory,
+    "contract-generator",
+    "node_modules",
+    "openapi-typescript",
+    "bin",
+    "cli.js",
+  );
+  execFileSync(process.execPath, [cli, input, "--output", output, "--alphabetize", "--immutable"], {
+    cwd: clientDirectory,
+    stdio: "inherit",
+  });
 }
 
 function assertOrWrite(name, content) {

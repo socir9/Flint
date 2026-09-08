@@ -26,6 +26,7 @@ from orbitchat.db.models import (
     UploadPurpose,
     UploadState,
     User,
+    UserProfile,
 )
 from orbitchat.messages.service import MessageScope, MessageService
 from orbitchat.uploads.scanner import MalwareScanner, ScanStatus
@@ -82,6 +83,8 @@ class UploadService:
             if payload.purpose is UploadPurpose.VOICE_MESSAGE
             else self.settings.upload_max_bytes
         )
+        if payload.purpose is UploadPurpose.AVATAR:
+            maximum_size = min(maximum_size, 5 * 1024 * 1024)
         if payload.size > maximum_size:
             raise ApiError(413, "upload_too_large", "Upload exceeds the allowed size")
         scope = await self._target_scope(context, payload)
@@ -168,7 +171,9 @@ class UploadService:
             raise ApiError(422, "waveform_not_allowed", "Waveform is only valid for voice messages")
         data = await self._verified_bytes(upload)
         try:
-            inspection = inspect_upload(data, upload.claimed_content_type, upload.purpose)
+            inspection = await asyncio.to_thread(
+                inspect_upload, data, upload.claimed_content_type, upload.purpose
+            )
         except UploadValidationError as exc:
             await self._reject(upload, exc.code)
             raise ApiError(422, exc.code, exc.message) from exc
@@ -244,6 +249,11 @@ class UploadService:
         attached = await self.session.scalar(
             select(MessageAttachment.id).where(MessageAttachment.storage_object_id == upload.id)
         )
+        avatar_profile = await self.session.scalar(
+            select(UserProfile.user_id).where(UserProfile.avatar_storage_id == upload.id)
+        )
+        if avatar_profile is not None:
+            raise ApiError(409, "upload_in_use", "Change the profile avatar before deleting it")
         if attached is not None:
             raise ApiError(409, "upload_in_use", "Attached uploads are deleted with their message")
         now = datetime.now(UTC)
@@ -300,6 +310,13 @@ class UploadService:
     async def _target_scope(
         self, context: AuthContext, payload: UploadPrepareRequest
     ) -> MessageScope:
+        if payload.purpose is UploadPurpose.AVATAR:
+            return MessageScope(
+                key=f"u:{context.user.id}",
+                channel=None,
+                conversation=None,
+                recipients=frozenset({context.user.id}),
+            )
         messages = MessageService(self.session, self.settings)
         if payload.channel_id is not None:
             return await messages.channel_scope(
@@ -363,6 +380,15 @@ class UploadService:
         if upload is None:
             raise ApiError(404, "upload_not_found", "Upload not found")
         if upload.owner_id == user_id:
+            return upload
+        if upload.purpose is UploadPurpose.AVATAR:
+            from orbitchat.users.service import UserService
+
+            profile = await UserService(self.session, self.settings).get_user(
+                user_id, upload.owner_id
+            )
+            if profile.avatar_storage_id != upload.id:
+                raise ApiError(404, "upload_not_found", "Upload not found")
             return upload
         message = await self.session.scalar(
             select(Message)

@@ -1,0 +1,30 @@
+{
+  "postgres": {
+    "version": "18.4",
+    "url": "https://get.enterprisedb.com/postgresql/postgresql-18.4-1-windows-x64-binaries.zip",
+    "sha256": "7effe34c0bf89027b3f171447d351cbc460f4566c8d0f643daec67f140787858",
+    "archive": "postgres.zip",
+    "binary": "pgsql/bin/postgres.exe"
+  },
+  "redis": {
+    "version": "8.10.1 (community Cygwin build of Redis; test-only)",
+    "url": "https://github.com/redis-windows/redis-windows/releases/download/8.10.1/Redis-8.10.1-Windows-x64-cygwin.zip",
+    "sha256": "5532f2cc38a0185556b648d25a0c2ff1cc58029f37fd76eceb38736976dcb056",
+    "archive": "redis.zip",
+    "binary": "redis-server.exe"
+  },
+  "livekit": {
+    "version": "1.13.3",
+    "url": "https://github.com/livekit/livekit/releases/download/v1.13.3/livekit_1.13.3_windows_amd64.zip",
+    "sha256": "d29786e63a11de390fb8051191a30520cfb687d8f6cb5063b6ef0f748f029727",
+    "archive": "livekit.zip",
+    "binary": "livekit-server.exe"
+  },
+  "minio": {
+    "version": "RELEASE.2025-09-07T16-13-09Z",
+    "url": "https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.windows-amd64.RELEASE.2025-09-07T16-13-09Z.exe",
+    "sha256": "af709e6ba68488404e85acdd22a3030d0f5e56a108d4b27d744f18ceb50861b4",
+    "archive": "minio.exe",
+    "binary": "minio.exe"
+  }
+}

@@ -1,5 +1,9 @@
+import type { MediaDiagnostics } from "./livekit/media-capabilities";
+import type { components } from "../generated/openapi";
+import type { RealtimeEventType } from "../generated/realtime";
 import type {
   Attachment,
+  CallResourceType,
   CallSnapshot,
   Channel,
   ChatMessage,
@@ -22,7 +26,6 @@ export interface LoginInput {
 }
 
 export interface RegistrationInput {
-  email: string;
   username: string;
   displayName: string;
   password: string;
@@ -55,13 +58,27 @@ export interface FriendsService {
   removeFriend: (userId: string) => Promise<void>;
 }
 
+export type DirectCall = components["schemas"]["DirectCallResponse"];
+export type DirectCallCommand = components["schemas"]["DirectCallCommand"];
+
 export interface ConversationsService {
+  listDirectCalls: () => Promise<DirectCall[]>;
+  commandDirectCall: (conversationId: string, command: DirectCallCommand) => Promise<DirectCall>;
   listConversations: () => Promise<ConversationSummary[]>;
   openOrCreate: (userId: string) => Promise<ConversationSummary>;
   markRead: (conversationId: string, messageId: string) => Promise<void>;
 }
 
+export type Invitation = components["schemas"]["InviteResponse"];
+export type InvitationInput = components["schemas"]["InviteCreate"];
+export type ChannelInput = Pick<components["schemas"]["ChannelCreate"], "name"> & {
+  type: "text" | "voice";
+};
+
 export interface ServersService {
+  createInvitation: (serverId: string, input: InvitationInput) => Promise<Invitation>;
+  listInvitations: (serverId: string) => Promise<Invitation[]>;
+  revokeInvitation: (inviteId: string) => Promise<void>;
   listServers: () => Promise<CommunityServer[]>;
   createServer: (name: string) => Promise<CommunityServer>;
   joinInvitation: (code: string) => Promise<CommunityServer>;
@@ -69,6 +86,7 @@ export interface ServersService {
 }
 
 export interface ChannelsService {
+  createChannel: (serverId: string, input: ChannelInput) => Promise<Channel>;
   listChannels: (serverId: string) => Promise<Channel[]>;
 }
 
@@ -107,7 +125,7 @@ export interface UploadsService {
 }
 
 export interface MediaTokensService {
-  getMediaToken: (channelId: string) => Promise<MediaToken>;
+  getMediaToken: (resourceId: string, resourceType?: CallResourceType) => Promise<MediaToken>;
 }
 
 export interface MediaDevicesService {
@@ -128,9 +146,10 @@ export interface MediaTestSession {
 }
 
 export interface CallService {
+  getDiagnostics?: () => Promise<MediaDiagnostics | null>;
   getSnapshot: () => CallSnapshot;
   subscribe: (listener: (snapshot: CallSnapshot) => void) => () => void;
-  join: (channelId: string) => Promise<void>;
+  join: (resourceId: string, resourceType?: CallResourceType) => Promise<void>;
   leave: () => Promise<void>;
   setMicrophone: (enabled: boolean) => Promise<void>;
   setDeafened: (deafened: boolean) => Promise<void>;
@@ -154,7 +173,7 @@ export interface CallService {
 
 export interface RealtimeEvent {
   id: string;
-  type: string;
+  type: RealtimeEventType;
   sequence: number;
   data: Record<string, unknown>;
 }

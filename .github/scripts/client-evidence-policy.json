@@ -1,0 +1,289 @@
+{
+  "win32": [
+    {
+      "id": "windows-quality",
+      "name": "Windows quality, unit, component and security",
+      "suites": [
+        "verify-formatting",
+        "lint",
+        "typescript",
+        "unit-tests",
+        "packaging-output-regression-tests",
+        "component-tests",
+        "accessibility-checks",
+        "electron-security-tests",
+        "coverage-gate",
+        "production-build",
+        "dependency-audit",
+        "evidence-and-workflow-contracts"
+      ],
+      "commands": {
+        "verify-formatting": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"format:check\"]"
+        ],
+        "lint": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"lint\"]"
+        ],
+        "typescript": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"typecheck\"]"
+        ],
+        "unit-tests": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:unit\"]"
+        ],
+        "packaging-output-regression-tests": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:packaging\"]"
+        ],
+        "component-tests": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:component\"]"
+        ],
+        "accessibility-checks": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:a11y\"]"
+        ],
+        "electron-security-tests": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:security\"]"
+        ],
+        "coverage-gate": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:coverage\"]"
+        ],
+        "production-build": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"build\"]"
+        ],
+        "dependency-audit": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"audit\",\"--audit-level=high\"]"
+        ],
+        "evidence-and-workflow-contracts": [
+          "[\"node\",\"--test\",\"../.github/scripts/test-evidence.test.mjs\",\"../.github/scripts/verify-machine-evidence.test.mjs\",\"scripts/render-profile.test.mjs\",\"scripts/workflow-contract.test.mjs\",\"scripts/windows-services.test.mjs\"]"
+        ]
+      },
+      "artifacts": [
+        "windows-quality-{sha}"
+      ]
+    },
+    {
+      "id": "windows-package",
+      "name": "Windows NSIS packaging",
+      "suites": [
+        "packaging"
+      ],
+      "commands": {
+        "packaging": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win\"]"
+        ]
+      },
+      "artifacts": [
+        "windows-x64-package-{sha}"
+      ]
+    },
+    {
+      "id": "windows-installer",
+      "name": "Windows NSIS install startup and uninstall",
+      "suites": [
+        "exercise-silent-per-user-install-and-uninstall"
+      ],
+      "commands": {
+        "exercise-silent-per-user-install-and-uninstall": [
+          "[\"pwsh\",\"-NoProfile\",\"-File\",\"scripts/windows-installer-smoke.ps1\"]"
+        ]
+      },
+      "artifacts": [
+        "windows-x64-installer-{sha}"
+      ]
+    },
+    {
+      "id": "windows-electron",
+      "name": "Windows hidden Electron security",
+      "suites": [
+        "exercise-native-hidden-electron"
+      ],
+      "commands": {
+        "exercise-native-hidden-electron": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:e2e:electron\"]"
+        ]
+      },
+      "artifacts": [
+        "windows-x64-electron-{sha}"
+      ]
+    },
+    {
+      "id": "visual-two-account-windows",
+      "name": "Windows two-account visual and negative regression",
+      "suites": [
+        "disposable-backend-and-hidden-production-electron"
+      ],
+      "commands": {
+        "disposable-backend-and-hidden-production-electron": [
+          "[\"node\",\"client/scripts/run-visual-stack.mjs\"]"
+        ]
+      },
+      "artifacts": [
+        "windows-x64-visual-media-{sha}"
+      ]
+    },
+    {
+      "id": "windows-media",
+      "name": "Windows microphone and camera media",
+      "suites": [
+        "disposable-backend-and-hidden-production-electron"
+      ],
+      "commands": {
+        "disposable-backend-and-hidden-production-electron": [
+          "[\"node\",\"client/scripts/run-visual-stack.mjs\",\"--project=dark-desktop\"]"
+        ]
+      },
+      "artifacts": [
+        "windows-x64-media-{sha}"
+      ]
+    }
+  ],
+  "linux": [
+    {
+      "id": "linux-quality",
+      "name": "Linux quality, unit, component and security",
+      "suites": [
+        "verify-formatting",
+        "lint",
+        "typescript",
+        "unit-tests",
+        "packaging-output-regression-tests",
+        "component-tests",
+        "accessibility-checks",
+        "electron-security-tests",
+        "coverage-gate",
+        "production-build",
+        "dependency-audit",
+        "evidence-and-workflow-contracts"
+      ],
+      "commands": {
+        "verify-formatting": [
+          "[\"npm\",\"run\",\"format:check\"]"
+        ],
+        "lint": [
+          "[\"npm\",\"run\",\"lint\"]"
+        ],
+        "typescript": [
+          "[\"npm\",\"run\",\"typecheck\"]"
+        ],
+        "unit-tests": [
+          "[\"npm\",\"run\",\"test:unit\"]"
+        ],
+        "packaging-output-regression-tests": [
+          "[\"npm\",\"run\",\"test:packaging\"]"
+        ],
+        "component-tests": [
+          "[\"npm\",\"run\",\"test:component\"]"
+        ],
+        "accessibility-checks": [
+          "[\"npm\",\"run\",\"test:a11y\"]"
+        ],
+        "electron-security-tests": [
+          "[\"npm\",\"run\",\"test:security\"]"
+        ],
+        "coverage-gate": [
+          "[\"npm\",\"run\",\"test:coverage\"]"
+        ],
+        "production-build": [
+          "[\"npm\",\"run\",\"build\"]"
+        ],
+        "dependency-audit": [
+          "[\"npm\",\"audit\",\"--audit-level=high\"]"
+        ],
+        "evidence-and-workflow-contracts": [
+          "[\"node\",\"--test\",\"../.github/scripts/test-evidence.test.mjs\",\"../.github/scripts/verify-machine-evidence.test.mjs\",\"scripts/render-profile.test.mjs\",\"scripts/workflow-contract.test.mjs\",\"scripts/windows-services.test.mjs\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-quality-{sha}"
+      ]
+    },
+    {
+      "id": "linux-package",
+      "name": "Linux AppImage and deb packaging",
+      "suites": [
+        "packaging"
+      ],
+      "commands": {
+        "packaging": [
+          "[\"npm\",\"run\",\"dist:linux\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-x64-package-{sha}"
+      ]
+    },
+    {
+      "id": "linux-package-smoke",
+      "name": "Linux AppImage and deb installed startup",
+      "suites": [
+        "install-launch-and-remove-linux-packages"
+      ],
+      "commands": {
+        "install-launch-and-remove-linux-packages": [
+          "[\"sh\",\"scripts/linux-package-smoke.sh\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-x64-installed-{sha}"
+      ]
+    },
+    {
+      "id": "renderer-e2e",
+      "name": "Linux renderer E2E",
+      "suites": [
+        "run-headless-renderer-workflows"
+      ],
+      "commands": {
+        "run-headless-renderer-workflows": [
+          "[\"npm\",\"run\",\"test:e2e:renderer\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-x64-renderer-{sha}"
+      ]
+    },
+    {
+      "id": "electron-e2e",
+      "name": "Linux Electron E2E under Xvfb",
+      "suites": [
+        "run-hidden-electron-with-deterministic-devices"
+      ],
+      "commands": {
+        "run-hidden-electron-with-deterministic-devices": [
+          "[\"docker\",\"run\",\"--name\",\"orbitchat-client-e2e\",\"--security-opt\",\"seccomp=client/scripts/chromium-seccomp.json\",\"--init\",\"--shm-size=1g\",\"orbitchat-client-e2e:{sha}\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-x64-electron-{sha}"
+      ]
+    },
+    {
+      "id": "visual-two-account-linux",
+      "name": "Linux two-account visual and negative regression",
+      "suites": [
+        "disposable-backend-and-hidden-production-electron"
+      ],
+      "commands": {
+        "disposable-backend-and-hidden-production-electron": [
+          "[\"node\",\"client/scripts/run-visual-stack.mjs\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-x64-visual-media-{sha}"
+      ]
+    },
+    {
+      "id": "linux-media",
+      "name": "Linux microphone and camera media",
+      "suites": [
+        "disposable-backend-and-hidden-production-electron"
+      ],
+      "commands": {
+        "disposable-backend-and-hidden-production-electron": [
+          "[\"node\",\"client/scripts/run-visual-stack.mjs\",\"--project=dark-desktop\"]"
+        ]
+      },
+      "artifacts": [
+        "linux-x64-media-{sha}"
+      ]
+    }
+  ]
+}

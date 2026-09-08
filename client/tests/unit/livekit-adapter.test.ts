@@ -148,6 +148,30 @@ const tokens: MediaTokensService = {
 };
 
 describe("LiveKit call adapter", () => {
+  it("does not open media after hangup while a token request is pending", async () => {
+    let release: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const loader = vi.fn(async () => new FakeMediaRoom());
+    const adapter = new LiveKitCallAdapter(
+      {
+        getMediaToken: async (...args) => {
+          await waiting;
+          return tokens.getMediaToken(...args);
+        },
+      },
+      platform(),
+      loader,
+    );
+    const join = adapter.join("dm-niko", "direct_call");
+    await adapter.leave();
+    release!();
+    await join;
+    expect(loader).not.toHaveBeenCalled();
+    expect(adapter.getSnapshot().status).toBe("idle");
+  });
+
   it("accepts only credential-free WSS media origins from the build allowlist", () => {
     const allowed = new Set(["wss://media.orbitchat.example"]);
     expect(isAllowedMediaUrl("wss://media.orbitchat.example/rtc", allowed)).toBe(true);
@@ -183,8 +207,9 @@ describe("LiveKit call adapter", () => {
   it("joins, publishes only confirmed device state, reconnects, and falls back to video-only", async () => {
     const driver = new FakeMediaRoom();
     const selectScreenSource = vi.fn(async () => true);
+    const getMediaToken = vi.fn(tokens.getMediaToken);
     const adapter = new LiveKitCallAdapter(
-      tokens,
+      { getMediaToken },
       platform(selectScreenSource),
       async () => driver,
     );
@@ -193,8 +218,11 @@ describe("LiveKit call adapter", () => {
 
     await adapter.selectDevice("audioinput", "microphone-1");
     await adapter.join("voice-1");
+    expect(getMediaToken).toHaveBeenCalledWith("voice-1", "voice_channel");
     expect(adapter.getSnapshot()).toMatchObject({
       status: "connected",
+      resourceType: "voice_channel",
+      resourceId: "voice-1",
       microphoneEnabled: true,
       selectedDevices: { microphoneId: "microphone-1" },
     });
@@ -239,6 +267,14 @@ describe("LiveKit call adapter", () => {
     await adapter.stopScreenShare();
     await adapter.leave();
     expect(adapter.getSnapshot().status).toBe("idle");
+    await adapter.join("dm-niko", "direct_call");
+    expect(getMediaToken).toHaveBeenLastCalledWith("dm-niko", "direct_call");
+    expect(adapter.getSnapshot()).toMatchObject({
+      status: "connected",
+      resourceType: "direct_call",
+      resourceId: "dm-niko",
+    });
+    await adapter.leave();
     expect(states).toContain("joining");
     unsubscribe();
   });

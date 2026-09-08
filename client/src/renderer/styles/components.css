@@ -1000,6 +1000,23 @@
   gap: var(--space-3);
   margin-top: var(--space-5);
 }
+.incoming-call-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+.incoming-call-profile > div {
+  display: grid;
+  gap: var(--space-1);
+}
+.incoming-call-profile span {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
 
 /* Conversations and messages */
 .conversation-view {
@@ -2171,7 +2188,7 @@
   margin-top: -2rem;
   border: 0.25rem solid var(--bg-surface);
 }
-.account-card__identity > span {
+.account-card__identity > span:not(.profile-avatar) {
   display: grid;
   min-width: 0;
   flex: 1;
@@ -2939,4 +2956,46 @@
     min-height: calc(100vh - 17rem);
     padding: var(--space-6);
   }
+}
+
+/* A single portal escapes sidebar/main clipping. Stack order also supports nested layers. */
+.application-surface {
+  height: 100vh;
+  isolation: isolate;
+  position: relative;
+  z-index: var(--layer-app);
+}
+#orbit-overlays {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlays);
+  pointer-events: none;
+}
+.overlay-host {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--overlay-order);
+}
+.overlay-host > * {
+  pointer-events: auto;
+}
+.overlay-host--modal {
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  pointer-events: auto;
+  background: rgb(2 6 16 / 72%);
+  backdrop-filter: blur(0.4rem);
+}
+.overlay-host .profile-card,
+.overlay-host .user-popover,
+.overlay-host .message-menu {
+  position: fixed;
+  bottom: auto;
+  right: auto;
+  margin: 0;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
 }

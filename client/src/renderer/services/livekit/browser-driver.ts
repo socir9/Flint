@@ -1,4 +1,19 @@
-import type { ConnectionQuality, Participant, Room, RoomEvent, Track } from "livekit-client";
+import type { OrbitChatPlatformApi, GpuDiagnostics } from "../../../shared/ipc";
+import {
+  readVideoCapabilities,
+  selectVideoCodec,
+  readNegotiatedVideo,
+  type MediaDiagnostics,
+  type CodecSelection,
+} from "./media-capabilities";
+import type {
+  ConnectionQuality,
+  Participant,
+  Room,
+  RoomEvent,
+  RoomOptions,
+  Track,
+} from "livekit-client";
 
 import type {
   MediaDriverEvent,
@@ -9,7 +24,9 @@ import type {
 } from "./driver";
 
 interface LiveKitModule {
-  Room: new (options?: { adaptiveStream?: boolean; dynacast?: boolean }) => Room;
+  Room: new (options?: RoomOptions) => Room;
+  supportsAV1: () => boolean;
+  supportsVP9: () => boolean;
   RoomEvent: typeof RoomEvent;
   Track: typeof Track;
 }
@@ -25,9 +42,25 @@ function connectionQuality(
 
 class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   private readonly room: Room;
+  private diagnosticRead: Promise<MediaDiagnostics> | null = null;
 
-  public constructor(private readonly livekit: LiveKitModule) {
-    this.room = new livekit.Room({ adaptiveStream: true, dynacast: true });
+  public constructor(
+    private readonly livekit: LiveKitModule,
+    private readonly selection: CodecSelection,
+    private readonly gpu: GpuDiagnostics | null,
+  ) {
+    this.room = new livekit.Room({
+      adaptiveStream: true,
+      dynacast: true,
+      publishDefaults: {
+        ...(selection.preferred ? { videoCodec: selection.preferred } : {}),
+        ...(selection.backup
+          ? { backupCodec: { codec: selection.backup } }
+          : selection.preferred
+            ? { backupCodec: false }
+            : {}),
+      },
+    });
   }
 
   public subscribe(listener: (event: MediaDriverEvent) => void): () => void {
@@ -58,6 +91,26 @@ class BrowserLiveKitRoomDriver implements MediaRoomDriver {
     return () => removers.forEach((remove) => remove());
   }
 
+  public getDiagnostics(): Promise<MediaDiagnostics> {
+    if (this.diagnosticRead) return this.diagnosticRead;
+    this.diagnosticRead = this.collectDiagnostics().finally(() => {
+      this.diagnosticRead = null;
+    });
+    return this.diagnosticRead;
+  }
+
+  private async collectDiagnostics(): Promise<MediaDiagnostics> {
+    const negotiated: MediaDiagnostics["negotiated"] = [];
+    for (const publication of [...this.room.localParticipant.videoTrackPublications.values()].slice(
+      0,
+      2,
+    )) {
+      const report = await publication.track?.getRTCStatsReport();
+      if (report) negotiated.push(...readNegotiatedVideo(report, String(publication.source)));
+    }
+    return { ...this.selection, gpu: this.gpu, negotiated, hardwareEncoding: "unknown" };
+  }
+
   public async connect(url: string, token: string): Promise<void> {
     await this.room.connect(url, token, { autoSubscribe: true });
   }
@@ -78,9 +131,17 @@ class BrowserLiveKitRoomDriver implements MediaRoomDriver {
       ...(participant.metadata ? { metadata: participant.metadata } : {}),
       isLocal: participant.isLocal,
       isSpeaking: participant.isSpeaking,
-      microphoneEnabled: participant.isMicrophoneEnabled,
-      cameraEnabled: participant.isCameraEnabled,
-      screenShareEnabled: participant.isScreenShareEnabled,
+      // A remote publication can arrive before its subscribed track. Mount the
+      // media element only once attachTrack can attach an actual track.
+      microphoneEnabled:
+        participant.isMicrophoneEnabled &&
+        Boolean(participant.getTrackPublication(this.livekit.Track.Source.Microphone)?.track),
+      cameraEnabled:
+        participant.isCameraEnabled &&
+        Boolean(participant.getTrackPublication(this.livekit.Track.Source.Camera)?.track),
+      screenShareEnabled:
+        participant.isScreenShareEnabled &&
+        Boolean(participant.getTrackPublication(this.livekit.Track.Source.ScreenShare)?.track),
       connectionQuality: connectionQuality(participant.connectionQuality),
     }));
   }
@@ -148,7 +209,16 @@ class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   }
 }
 
-export async function loadBrowserLiveKitDriver(): Promise<MediaRoomDriver> {
+export async function loadBrowserLiveKitDriver(
+  platform?: OrbitChatPlatformApi,
+): Promise<MediaRoomDriver> {
   const livekit: LiveKitModule = await import("livekit-client");
-  return new BrowserLiveKitRoomDriver(livekit);
+  const gpu = (await platform?.getGpuDiagnostics?.().catch(() => null)) ?? null;
+  const capabilities = readVideoCapabilities(gpu?.videoEncode);
+  const compatible = capabilities.supported.filter(
+    (codec) =>
+      (codec !== "av1" || livekit.supportsAV1()) && (codec !== "vp9" || livekit.supportsVP9()),
+  );
+  const selection = selectVideoCodec(compatible, gpu?.videoEncode);
+  return new BrowserLiveKitRoomDriver(livekit, selection, gpu);
 }

@@ -25,6 +25,7 @@ class UserProfileResponse(UserResponse):
 
 
 class UpdateMeRequest(BaseModel):
+    avatar_upload_id: UUID | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=64)
     bio: str | None = Field(default=None, max_length=500)
     accent_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")

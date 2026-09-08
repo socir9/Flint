@@ -4,6 +4,7 @@ import {
   externalOpenRequestSchema,
   filePickerRequestSchema,
   ipcChannels,
+  gpuDiagnosticsSchema,
   notificationRequestSchema,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
@@ -26,6 +27,8 @@ import {
 import { parsePayload } from "../shared/validation.js";
 
 const api: OrbitChatPlatformApi = Object.freeze({
+  getGpuDiagnostics: async () =>
+    gpuDiagnosticsSchema.parse(await ipcRenderer.invoke(ipcChannels.gpuDiagnostics, {})),
   getAppInfo: () => ipcRenderer.invoke(ipcChannels.appInfo, {}) as Promise<AppInfo>,
   getSessionStatus: () =>
     ipcRenderer.invoke(ipcChannels.sessionStatus, {}) as Promise<SessionStatus>,

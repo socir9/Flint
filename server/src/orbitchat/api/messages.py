@@ -21,6 +21,7 @@ from orbitchat.messages.schemas import (
     ReactionResponse,
     ReadStateResponse,
     ReadStateUpdate,
+    UnreadStateResponse,
 )
 from orbitchat.messages.service import MessageService
 
@@ -231,6 +232,42 @@ async def delete_reaction(
 ) -> Response:
     await MessageService(session, settings).remove_reaction(context, message_id, emoji, request_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/channels/{channel_id}/read-state",
+    response_model=UnreadStateResponse,
+    tags=["read-state"],
+    responses=ERRORS,
+    operation_id="channelReadStateGet",
+)
+async def get_channel_read_state(
+    channel_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> UnreadStateResponse:
+    service = MessageService(session, settings)
+    scope = await service.channel_scope(context.user.id, channel_id, interactive=False)
+    return await service.unread_state(context.user.id, scope)
+
+
+@router.get(
+    "/direct-conversations/{conversation_id}/read-state",
+    response_model=UnreadStateResponse,
+    tags=["read-state"],
+    responses=ERRORS,
+    operation_id="directReadStateGet",
+)
+async def get_direct_read_state(
+    conversation_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> UnreadStateResponse:
+    service = MessageService(session, settings)
+    scope = await service.direct_scope(context.user.id, conversation_id, interactive=False)
+    return await service.unread_state(context.user.id, scope)
 
 
 @router.put(

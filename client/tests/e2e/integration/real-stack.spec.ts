@@ -16,13 +16,14 @@ async function registerAlice(page: Page, username: string) {
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByLabel("Display name").fill("Alice Integration");
   await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Email").fill(`${username}@example.test`);
+  await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
   await page.locator('input[name="password"]').fill(password);
   await page.locator(".auth-submit").click();
   await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
 }
 
-test("real renderer completes HTTP, WebSocket, messaging, upload, refresh, and logout", async ({
+test("real renderer completes HTTP, WebSocket, messaging, reconnect, upload, and logout", async ({
+  context,
   page,
   request,
 }) => {
@@ -35,32 +36,32 @@ test("real renderer completes HTTP, WebSocket, messaging, upload, refresh, and l
 
   const suffix = Date.now().toString().slice(-8);
   const bobUsername = `bob_${suffix}`;
+  const aliceUsername = `alice_${suffix}`;
   const bob = await registerApi(request, bobUsername, "Bob Integration");
-  await registerAlice(page, `alice_${suffix}`);
+  await registerAlice(page, aliceUsername);
   await expect
     .poll(() => receivedFrames.some((frame) => frame.includes("connection.ready")))
     .toBe(true);
 
-  await page.getByRole("link", { name: "Add friend" }).click();
-  await page.getByRole("textbox", { name: "Search people" }).fill(bobUsername);
-  await page.getByRole("button", { name: "Send request" }).click();
-  await expect(page.getByText("Friend request sent to Bob Integration.")).toBeVisible();
-
-  const requestList = await request.get(`${apiBase}friends/requests`, {
-    headers: { Authorization: `Bearer ${bob.access_token}` },
-  });
-  expect(requestList.ok(), await requestList.text()).toBeTruthy();
-  const incoming = (await requestList.json()) as { items: Array<{ id: string }> };
-  expect(incoming.items).toHaveLength(1);
-  const accepted = await request.post(
-    `${apiBase}friends/requests/${incoming.items[0]!.id}/accept`,
-    {
-      headers: { Authorization: `Bearer ${bob.access_token}` },
-    },
+  const aliceSearch = await request.get(
+    `${apiBase}users/search?q=${encodeURIComponent(aliceUsername)}`,
+    { headers: { Authorization: `Bearer ${bob.access_token}` } },
   );
-  expect(accepted.ok(), await accepted.text()).toBeTruthy();
+  expect(aliceSearch.ok(), await aliceSearch.text()).toBeTruthy();
+  const aliceResults = (await aliceSearch.json()) as { items: Array<{ id: string }> };
+  const aliceId = aliceResults.items[0]!.id;
+  const sentRequest = await request.post(`${apiBase}friends/requests`, {
+    headers: { Authorization: `Bearer ${bob.access_token}` },
+    data: { recipient_id: aliceId },
+  });
+  expect(sentRequest.status(), await sentRequest.text()).toBe(201);
+  await expect
+    .poll(() => receivedFrames.some((frame) => frame.includes("friend.requested")))
+    .toBe(true);
 
-  await page.reload();
+  await page.getByRole("link", { name: "Requests" }).click();
+  await expect(page.getByText("Bob Integration")).toBeVisible();
+  await page.getByRole("button", { name: "Accept Bob Integration's request" }).click();
   await page.getByRole("link", { name: "All", exact: true }).click();
   await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
   await expect(page.getByText("Bob Integration")).toBeVisible();
@@ -111,6 +112,91 @@ test("real renderer completes HTTP, WebSocket, messaging, upload, refresh, and l
       return await uploadedHistory.text();
     })
     .toContain("orbit.png");
+
+  // A persisted invitation reaches the real renderer through the existing outbox/WebSocket.
+  for (const action of ["decline", "end"] as const) {
+    const callId = crypto.randomUUID();
+    const started = await request.post(`${apiBase}media/direct-calls/${conversationId}`, {
+      headers: { Authorization: `Bearer ${bob.access_token}` },
+      data: { action: "start", call_id: callId },
+    });
+    expect(started.status(), await started.text()).toBe(200);
+    await expect(page.getByRole("dialog", { name: "Bob Integration is calling" })).toBeVisible();
+    if (action === "decline")
+      await page.getByRole("button", { name: "Decline", exact: true }).click();
+    else {
+      const ended = await request.post(`${apiBase}media/direct-calls/${conversationId}`, {
+        headers: { Authorization: `Bearer ${bob.access_token}` },
+        data: { action: "end", call_id: callId },
+      });
+      expect(ended.status(), await ended.text()).toBe(200);
+    }
+    await expect(
+      page.getByRole("dialog", { name: "Bob Integration is calling" }),
+    ).not.toBeVisible();
+    await expect
+      .poll(async () => {
+        const response = await request.get(`${apiBase}media/direct-calls`, {
+          headers: { Authorization: `Bearer ${bob.access_token}` },
+        });
+        const body = (await response.json()) as { items: Array<{ state: string }> };
+        return body.items[0]?.state;
+      })
+      .toBe(action === "decline" ? "declined" : "ended");
+  }
+
+  // A real new server has no default channel; management must still be reachable.
+  await page.getByRole("button", { name: "Add a community" }).click();
+  await page.getByRole("button", { name: /Create a community/u }).click();
+  await page.getByLabel("Community name").fill(`Integration ${suffix}`);
+  await page.getByRole("button", { name: "Create community", exact: true }).click();
+  await expect(
+    page.getByText("Create your first channel using Create channel in the sidebar."),
+  ).toBeVisible();
+  for (const type of ["text", "voice"]) {
+    await page.getByRole("button", { name: "Create channel", exact: true }).click();
+    await page.getByLabel("Channel name").fill(`${type}-integration`);
+    await page.getByLabel("Channel type").selectOption(type);
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByText("Channel created.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("link", { name: `${type}-integration`, exact: true }),
+    ).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Invitations", exact: true }).click();
+  await page.getByLabel("Invitation expiry").selectOption("3600");
+  await page.getByRole("button", { name: "Create invitation", exact: true }).click();
+  const inviteCode = await page.getByLabel("Invitation code").inputValue();
+  const joined = await request.post(`${apiBase}invites/${inviteCode}/join`, {
+    headers: { Authorization: `Bearer ${bob.access_token}` },
+  });
+  expect(joined.status(), await joined.text()).toBe(200);
+  await page.getByRole("button", { name: "Revoke invitation", exact: true }).click();
+  await expect(page.getByText("Invitation revoked.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const readyFramesBeforeOffline = receivedFrames.filter((frame) =>
+    frame.includes("connection.ready"),
+  ).length;
+  await context.setOffline(true);
+  try {
+    const removed = await request.delete(`${apiBase}friends/${aliceId}`, {
+      headers: { Authorization: `Bearer ${bob.access_token}` },
+    });
+    expect(removed.status(), await removed.text()).toBe(204);
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect
+    .poll(() => receivedFrames.filter((frame) => frame.includes("connection.ready")).length)
+    .toBeGreaterThan(readyFramesBeforeOffline);
+  await page.getByRole("link", { name: "Home and direct messages", exact: true }).click();
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Remove Bob Integration from friends" }),
+  ).not.toBeVisible();
 
   await page.getByRole("button", { name: "Alice Integration Online" }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();

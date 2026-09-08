@@ -21,6 +21,7 @@ EVENT_TYPES = frozenset(
         "friend.request.rejected",
         "friend.removed",
         "user.blocked",
+        "user.profile_updated",
         "conversation.created",
         "conversation.updated",
         "message.created",

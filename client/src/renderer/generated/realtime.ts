@@ -19,6 +19,7 @@ export const REALTIME_EVENT_TYPES = [
   "friend.request.rejected",
   "friend.removed",
   "user.blocked",
+  "user.profile_updated",
   "conversation.created",
   "conversation.updated",
   "message.created",

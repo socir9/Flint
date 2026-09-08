@@ -1,8 +1,9 @@
-import { Hash, Search, Users, X } from "lucide-react";
+import { Hash, Phone, Search, Users, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { Avatar } from "../../components/Avatar";
+import type { Channel } from "../../domain/models";
 import { useWorkspace } from "../../state/workspace";
 import { MemberPanel } from "../servers/MemberPanel";
 import { MessageComposer } from "./MessageComposer";
@@ -14,7 +15,7 @@ const CallView = lazy(() =>
 
 export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const { scopeId = "", serverId } = useParams();
-  const { markRead, state } = useWorkspace();
+  const { endDirectCall, markRead, startDirectCall, state } = useWorkspace();
   const [membersOpen, setMembersOpen] = useState(kind === "server");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -45,6 +46,18 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
     shareVideo: true,
     shareScreen: true,
   };
+  const directCallChannel: Channel | null = conversation
+    ? {
+        id: conversation.id,
+        serverId: "direct",
+        name: conversation.participant.displayName,
+        kind: "voice",
+        topic: `Private call with ${conversation.participant.displayName}`,
+        unreadCount: 0,
+        muted: false,
+        permissions,
+      }
+    : null;
   const members =
     server?.members ?? (conversation ? [state.session!.user, conversation.participant] : []);
   const searchResults = searchQuery.trim()
@@ -52,6 +65,20 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
         message.content.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()),
       )
     : [];
+
+  if (kind === "server" && !channel)
+    return (
+      <main className="conversation-view" id="main-content">
+        <div className="empty-state">
+          <h2>{server?.name ?? "Server unavailable"}</h2>
+          <p>
+            {server?.capabilities?.manage_channels
+              ? "Create your first channel using Create channel in the sidebar."
+              : "No channels are available. Select another channel or contact a server manager."}
+          </p>
+        </div>
+      </main>
+    );
 
   if (channel?.kind === "voice")
     return (
@@ -64,6 +91,24 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
         }
       >
         <CallView channel={channel} />
+      </Suspense>
+    );
+
+  if (directCallChannel && state.activeDirectCallId === scopeId)
+    return (
+      <Suspense
+        fallback={
+          <main className="route-fallback" id="main-content">
+            <span className="loading-orbit" aria-hidden="true" />
+            <p role="status">Preparing private call controls…</p>
+          </main>
+        }
+      >
+        <CallView
+          channel={directCallChannel}
+          resourceType="direct_call"
+          onLeave={() => endDirectCall(scopeId)}
+        />
       </Suspense>
     );
 
@@ -82,6 +127,16 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           </span>
         </div>
         <div className="context-header__actions">
+          {conversation && (
+            <button
+              className="icon-button"
+              aria-label={`Start a call with ${conversation.participant.displayName}`}
+              onClick={() => void startDirectCall(conversation.id)}
+              type="button"
+            >
+              <Phone size={18} />
+            </button>
+          )}
           <button
             aria-expanded={searchOpen}
             className="icon-button"

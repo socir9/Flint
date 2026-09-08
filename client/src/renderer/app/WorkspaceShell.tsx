@@ -1,3 +1,4 @@
+import { Overlay } from "../components/Overlay";
 import {
   Bell,
   CircleUserRound,
@@ -7,6 +8,8 @@ import {
   LogOut,
   Mic,
   PanelLeft,
+  PhoneIncoming,
+  PhoneOff,
   Plus,
   Settings,
   SlidersHorizontal,
@@ -16,9 +19,10 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
+import { ServerManagement } from "../features/servers/ServerManagement";
 import { Avatar } from "../components/Avatar";
 import { Dialog } from "../components/Dialog";
 import type { CommunityServer } from "../domain/models";
@@ -112,7 +116,9 @@ function ServerDialog({
     <Dialog
       title={screen === "create" ? "Create a community" : "Join a community"}
       description={
-        screen === "create" ? "Give your new corner a welcoming name." : "Preview code: ORBIT-2026"
+        screen === "create"
+          ? "Give your new corner a welcoming name."
+          : "Enter the invitation code shared with you."
       }
       onClose={onClose}
     >
@@ -125,12 +131,7 @@ function ServerDialog({
         ) : (
           <label className="form-field">
             Invitation code
-            <input
-              autoCapitalize="characters"
-              defaultValue="ORBIT-2026"
-              name="inviteCode"
-              required
-            />
+            <input autoCapitalize="characters" name="inviteCode" required />
           </label>
         )}
         <div className="dialog-actions">
@@ -256,6 +257,7 @@ function ServerSidebar({ server }: { server: CommunityServer }) {
       <header className="sidebar-title">
         <span>{server.name}</span>
       </header>
+      <ServerManagement key={server.id} server={server} />
       <div className="sidebar-section-heading">
         <span>Text channels</span>
       </div>
@@ -309,34 +311,15 @@ function UserDock() {
   const { logout, state } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
   const identity = useRef<HTMLButtonElement>(null);
-  const popover = useRef<HTMLDivElement>(null);
   const user = state.session?.user;
-  useEffect(() => {
-    if (!expanded) return;
-    popover.current?.querySelector<HTMLElement>("button")?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setExpanded(false);
-      window.setTimeout(() => identity.current?.focus(), 0);
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [expanded]);
   function close() {
     setExpanded(false);
-    window.setTimeout(() => identity.current?.focus(), 0);
   }
   if (!user) return null;
   return (
     <div className="user-dock">
       {expanded && (
-        <div
-          className="user-popover"
-          ref={popover}
-          role="dialog"
-          tabIndex={-1}
-          aria-label="Your profile"
-        >
+        <Overlay className="user-popover" anchor={identity} label="Your profile" onClose={close}>
           <button
             aria-label="Close your profile"
             className="profile-card__close"
@@ -353,7 +336,7 @@ function UserDock() {
             <LogOut size={17} />
             Sign out
           </button>
-        </div>
+        </Overlay>
       )}
       <button
         className="user-dock__identity"
@@ -403,6 +386,60 @@ function RouteFallback() {
       <span className="loading-orbit" aria-hidden="true" />
       <p role="status">Preparing this space…</p>
     </main>
+  );
+}
+
+function IncomingCallDialog() {
+  const { acceptIncomingCall, declineIncomingCall, state } = useWorkspace();
+  const navigate = useNavigate();
+  const [accepting, setAccepting] = useState(false);
+  const call = state.incomingCall;
+  if (!call) return null;
+
+  async function accept() {
+    setAccepting(true);
+    try {
+      const conversationId = await acceptIncomingCall();
+      if (conversationId) await navigate(`/app/dm/${conversationId}`);
+    } finally {
+      setAccepting(false);
+    }
+  }
+
+  return (
+    <Dialog
+      title={`${call.caller.displayName} is calling`}
+      description="Private voice call"
+      onClose={declineIncomingCall}
+    >
+      <div className="incoming-call-profile">
+        <Avatar size="large" user={call.caller} />
+        <div>
+          <strong>{call.caller.displayName}</strong>
+          <span>@{call.caller.username}</span>
+        </div>
+      </div>
+      <div className="dialog-actions">
+        <button
+          className="button button--quiet"
+          disabled={accepting}
+          onClick={declineIncomingCall}
+          type="button"
+        >
+          <PhoneOff size={17} />
+          Decline
+        </button>
+        <button
+          className="button button--primary"
+          disabled={accepting}
+          onClick={() => void accept()}
+          type="button"
+        >
+          <PhoneIncoming size={17} />
+          {accepting ? "Connecting…" : "Accept"}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -460,13 +497,14 @@ export function WorkspaceShell() {
           <Routes>
             <Route path="friends/:tab?" element={<FriendsView />} />
             <Route path="dm/:scopeId" element={<ConversationView kind="dm" />} />
-            <Route path="server/:serverId/:scopeId" element={<ConversationView kind="server" />} />
+            <Route path="server/:serverId/:scopeId?" element={<ConversationView kind="server" />} />
             <Route path="settings/:section?" element={<SettingsView />} />
             <Route path="*" element={<Navigate replace to="friends" />} />
           </Routes>
         </Suspense>
       </div>
       {serverDialog && <ServerDialog mode={serverDialog} onClose={() => setServerDialog(null)} />}
+      <IncomingCallDialog />
     </div>
   );
 }

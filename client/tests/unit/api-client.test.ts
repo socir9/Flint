@@ -127,6 +127,105 @@ async function login(client: ApiClient) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("backend registration validation", () => {
+  it("preserves safe 422 field locations and reasons", async () => {
+    const client = api(() =>
+      json(
+        {
+          error: {
+            code: "validation_failed",
+            message: "Request validation failed",
+            details: [
+              {
+                location: ["body", "password"],
+                message: "String should have at least 12 characters",
+              },
+              { location: ["body", "display_name"], message: "Value error, value cannot be blank" },
+              null,
+              { location: "bad", message: 1 },
+            ],
+          },
+        },
+        422,
+      ),
+    );
+    await expect(
+      client.register({ username: "alice", displayName: "Alice", password: "short" }),
+    ).rejects.toMatchObject({
+      status: 422,
+      fieldErrors: {
+        password: "String should have at least 12 characters",
+        displayName: "Value error, value cannot be blank",
+      },
+      message:
+        "Password: String should have at least 12 characters Display name: Value error, value cannot be blank",
+    });
+  });
+  it("retains a useful fallback for malformed error bodies", async () => {
+    const client = api(() => json({ error: { details: "bad" } }, 422));
+    await expect(
+      client.register({ username: "alice", displayName: "Alice", password: "abcdefghijkl" }),
+    ).rejects.toThrow("OrbitChat API request failed (422)");
+  });
+});
+describe("server management API", () => {
+  it("uses canonical request types and endpoints for channels and invitations", async () => {
+    const requests: Array<{ path: string; method: string; body: unknown }> = [];
+    const invite = {
+      id: "invite-id",
+      code: "invite-code",
+      server,
+      creator_id: user.id,
+      expires_at: null,
+    };
+    const client = api((url, method, init) => {
+      requests.push({
+        path: url.pathname,
+        method,
+        body: typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+      });
+      if (url.pathname.endsWith("/channels")) return json({ ...channel, type: "voice" }, 201);
+      if (method === "DELETE") return json(null, 204);
+      return json(method === "GET" ? { items: [invite] } : invite);
+    });
+    expect((await client.createChannel(server.id, { type: "voice", name: "voice" })).kind).toBe(
+      "voice",
+    );
+    expect(client.realtimeTargetKind(channel.id)).toBe("channel");
+    expect((await client.createInvitation(server.id, { expires_in_seconds: 3600 })).code).toBe(
+      "invite-code",
+    );
+    expect(await client.listInvitations(server.id)).toHaveLength(1);
+    await client.revokeInvitation("invite-id");
+    expect(requests.map((item) => [item.method, item.body])).toEqual([
+      ["POST", { type: "voice", name: "voice" }],
+      ["POST", { expires_in_seconds: 3600 }],
+      ["GET", null],
+      ["DELETE", null],
+    ]);
+  });
+  it("surfaces permission denial from the backend for manually attempted mutations", async () => {
+    const client = api(() =>
+      json(
+        {
+          error: {
+            code: "permission_denied",
+            message: "You do not have permission for this action",
+          },
+        },
+        403,
+      ),
+    );
+    await expect(
+      client.createChannel(server.id, { type: "text", name: "hidden" }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      client.createInvitation(server.id, { expires_in_seconds: 86400 }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(client.revokeInvitation("unrelated")).rejects.toMatchObject({ status: 403 });
+  });
+});
+
 describe("production service selection", () => {
   it("defaults release builds to real services and confines mocks to tests", () => {
     expect(resolveServiceMode({ MODE: "production", PROD: true })).toBe("real");
@@ -209,7 +308,7 @@ describe("real API client", () => {
     ).toBe("Alice Updated");
     expect(await client.searchUsers("bo")).toEqual([expect.objectContaining({ username: "bob" })]);
     expect((await client.getProfile(bob.id)).username).toBe("bob");
-    await expect(client.updateAvatar("upload")).rejects.toThrow("not yet supported");
+    await expect(client.updateAvatar("upload")).resolves.toMatchObject({ id: user.id });
     await client.logout();
     expect((await client.restoreSession())?.user.id).toBe(user.id);
     await expect(client.getProfile("missing")).rejects.toMatchObject({
@@ -262,6 +361,8 @@ describe("real API client", () => {
       if (url.pathname === `/api/v1/servers/${server.id}/channels`)
         return json({ items: [channel] });
       if (url.pathname === `/api/v1/servers/${server.id}/members`) return json({ items: [member] });
+      if (url.pathname.endsWith("/capabilities"))
+        return json({ create_invites: true, manage_channels: true, manage_invites: true });
       if (url.pathname.endsWith("/join")) return json({ server, member });
       return json(null, 204);
     });
@@ -464,14 +565,17 @@ describe("real API client", () => {
       checksum_sha256: "a".repeat(64),
       download_path: `/api/v1/uploads/${prepared.id}/content`,
     };
-    const client = api((url, method) => {
+    const mediaRequests: Record<string, unknown>[] = [];
+    const client = api((url, method, init) => {
       const common = authenticationRoutes(url, method);
       if (common) return common;
       if (url.pathname === "/api/v1/direct-conversations") return json({ items: [conversation] });
       if (url.pathname === "/api/v1/uploads/prepare") return json(prepared, 201);
       if (url.pathname.endsWith("/complete")) return json(completed);
       if (url.pathname.endsWith("/content")) return new Response(new Uint8Array([1, 2, 3]));
-      if (url.pathname === "/api/v1/media/token")
+      if (url.pathname === "/api/v1/media/token") {
+        if (typeof init.body !== "string") throw new Error("Expected a JSON media request body");
+        mediaRequests.push(JSON.parse(init.body) as Record<string, unknown>);
         return json({
           server_url: "ws://livekit.test",
           participant_token: "media",
@@ -482,6 +586,7 @@ describe("real API client", () => {
           publish_sources: ["microphone"],
           expires_at: "2026-07-13T11:00:00Z",
         });
+      }
       return json({ method });
     });
     await login(client);
@@ -503,6 +608,22 @@ describe("real API client", () => {
     expect(progress.at(-1)).toBe(1);
     expect(await client.download(prepared.id)).toEqual(new Uint8Array([1, 2, 3]));
     expect(await client.getMediaToken(channel.id)).toMatchObject({ token: "media", room: "room" });
+    expect(await client.getMediaToken(conversation.id, "direct_call")).toMatchObject({
+      token: "media",
+      room: "room",
+    });
+    expect(mediaRequests).toEqual([
+      {
+        resource_type: "voice_channel",
+        resource_id: channel.id,
+        publish_sources: ["microphone", "camera", "screen_share", "screen_share_audio"],
+      },
+      {
+        resource_type: "direct_call",
+        resource_id: conversation.id,
+        publish_sources: ["microphone", "camera", "screen_share", "screen_share_audio"],
+      },
+    ]);
     await expect(
       client.upload(
         { name: "x", contentType: "text/plain", size: 1, purpose: "attachment" },
@@ -510,5 +631,76 @@ describe("real API client", () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow("active conversation");
+  });
+});
+
+describe("read-state recovery", () => {
+  it("loads authoritative unread counters each time conversations and channels are revalidated", async () => {
+    let unread = 3;
+    const client = api((url, method) => {
+      const authenticated = authenticationRoutes(url, method);
+      if (authenticated) return authenticated;
+      if (url.pathname.endsWith("/read-state"))
+        return json({ unread_count: unread, last_read_message_id: null });
+      if (url.pathname.endsWith("/direct-conversations")) return json({ items: [conversation] });
+      if (url.pathname.endsWith("/channels")) return json({ items: [channel] });
+      return json({});
+    });
+    await login(client);
+    expect((await client.listConversations())[0]?.unreadCount).toBe(3);
+    expect((await client.listChannels(server.id))[0]?.unreadCount).toBe(3);
+    unread = 0;
+    expect((await client.listConversations())[0]?.unreadCount).toBe(0);
+    expect((await client.listChannels(server.id))[0]?.unreadCount).toBe(0);
+  });
+});
+
+describe("real avatar profile contract", () => {
+  it("assigns the uploaded resource and refreshes the existing profile cache on realtime changes", async () => {
+    const client = api((url, method, init) => {
+      if (url.pathname === "/api/v1/users/me" && method === "PATCH") {
+        expect(JSON.parse(typeof init.body === "string" ? init.body : "null")).toEqual({
+          avatar_upload_id: "avatar-one",
+        });
+        return json({ ...profile, avatar_storage_id: "avatar-one" });
+      }
+      return json(user);
+    });
+    const updated = await client.updateAvatar("avatar-one");
+    expect(updated.avatarStorageId).toBe("avatar-one");
+    const event = client.normalizeRealtimeEvent({
+      version: 1,
+      event_id: "event",
+      sequence: 1,
+      occurred_at: user.created_at,
+      type: "user.profile_updated",
+      data: { user: { ...user, avatar_storage_id: "avatar-two" } },
+    });
+    expect(event.data.user).toMatchObject({ avatarStorageId: "avatar-two" });
+    expect((await client.getProfile(user.id)).avatarStorageId).toBe("avatar-two");
+    client.normalizeRealtimeEvent({
+      ...event,
+      data: { user: { ...user, avatar_storage_id: null } },
+    });
+    expect((await client.getProfile(user.id)).avatarStorageId).toBeUndefined();
+  });
+  it("preserves the current cache when an avatar assignment fails", async () => {
+    const client = api((_url, method) =>
+      method === "PATCH"
+        ? json(
+            {
+              error: {
+                code: "avatar_invalid",
+                message: "Choose a completed avatar upload",
+                request_id: "r",
+              },
+            },
+            422,
+          )
+        : json({ ...user, avatar_storage_id: "existing" }),
+    );
+    await client.getProfile(user.id);
+    await expect(client.updateAvatar("invalid")).rejects.toMatchObject({ code: "avatar_invalid" });
+    expect((await client.getProfile(user.id)).avatarStorageId).toBe("existing");
   });
 });

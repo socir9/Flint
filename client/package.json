@@ -4,7 +4,7 @@
   "version": "0.1.0-rc.0",
   "description": "Original, accessible desktop community chat client",
   "author": {
-    "name": "Michał"
+    "name": "Micha\u0142"
   },
   "homepage": "https://orbitchat.example",
   "desktopName": "OrbitChat",
@@ -31,11 +31,14 @@
     "test:watch": "vitest",
     "test:unit": "vitest run tests/unit",
     "test:component": "vitest run tests/components",
+    "test:reconnect": "vitest run tests/unit/realtime-client.test.ts tests/unit/workspace-state.test.tsx tests/components/workspace-flows.test.tsx",
     "test:a11y": "vitest run tests/accessibility",
     "test:security": "vitest run tests/security",
     "test:packaging": "node --test scripts/package-output.test.mjs",
     "test:coverage": "vitest run --coverage",
     "test:release": "npm run contracts:check && npm run format:check && npm run lint && npm run typecheck && npm run test:coverage",
+    "test:e2e:visual:stack": "node scripts/run-visual-stack.mjs",
+    "test:e2e:visual": "playwright test --config playwright.visual.config.ts",
     "test:e2e:renderer": "playwright test --config playwright.renderer.config.ts",
     "test:e2e:integration": "playwright test --config playwright.integration.config.ts",
     "test:e2e:electron": "npm run build:test && playwright test --config playwright.electron.config.ts",
@@ -43,16 +46,18 @@
     "pack": "npm run icons && npm run build && electron-builder --dir --publish never",
     "dist": "npm run icons && npm run build && electron-builder --publish never",
     "dist:win": "npm run icons && npm run build && node scripts/prepare-package-output.mjs windows && electron-builder --win nsis --publish never && node scripts/stage-package-output.mjs windows && node scripts/verify-package-output.mjs windows",
-    "dist:linux": "npm run icons && npm run build && node scripts/prepare-package-output.mjs linux && electron-builder --linux AppImage deb --publish never && node scripts/verify-package-output.mjs linux"
+    "dist:linux": "npm run icons && npm run build && node scripts/prepare-package-output.mjs linux && electron-builder --linux AppImage deb --publish never && node scripts/verify-package-output.mjs linux",
+    "contracts:install": "npm ci --prefix scripts/contract-generator --no-audit --no-fund"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
     "@tanstack/react-query": "5.101.2",
     "@tanstack/react-virtual": "3.14.6",
     "livekit-client": "2.20.1",
     "lucide-react": "1.24.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "react-router-dom": "7.18.1",
+    "react-router-dom": "7.18.3",
     "zod": "4.4.3",
     "zustand": "5.0.14"
   },
@@ -73,6 +78,7 @@
     "eslint": "9.39.5",
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-react-hooks": "7.1.1",
+    "js-yaml": "4.3.2",
     "jsdom": "29.1.1",
     "prettier": "3.9.5",
     "typescript": "6.0.3",

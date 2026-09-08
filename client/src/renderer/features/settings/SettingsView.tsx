@@ -1,3 +1,4 @@
+import { MediaDiagnosticsPanel } from "./MediaDiagnosticsPanel";
 import {
   Camera,
   Check,
@@ -91,6 +92,10 @@ function AccountSettings() {
     { kind: "status" | "error"; message: string } | undefined
   >();
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarProgress =
+    avatarStatus?.message === "Choosing an image…"
+      ? 0
+      : (state.uploads.filter((item) => item.purpose === "avatar").at(-1)?.progress ?? 0);
   const user = state.session!.user;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,20 +118,24 @@ function AccountSettings() {
       const [file] = await services.platform.pickFiles({
         multiple: false,
         purpose: "avatar",
-        accept: ["image/png", "image/jpeg", "image/webp"],
+        accept: ["image/png", "image/jpeg"],
       });
       if (!file) {
         setAvatarStatus(undefined);
         return;
       }
-      if (!new Set(["image/png", "image/jpeg", "image/webp"]).has(file.type)) {
-        setAvatarStatus({ kind: "error", message: "Choose a PNG, JPEG, or WebP image." });
+      if (!new Set(["image/png", "image/jpeg"]).has(file.type)) {
+        setAvatarStatus({ kind: "error", message: "Choose a PNG or JPEG image." });
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        setAvatarStatus({ kind: "error", message: "Avatar images must be 5 MB or smaller." });
+      if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+        setAvatarStatus({
+          kind: "error",
+          message: "Choose a nonempty image up to 5 MiB and 4096 × 4096 pixels.",
+        });
         return;
       }
+      setAvatarStatus({ kind: "status", message: "Uploading and validating image…" });
       const attachment = await queueUpload({
         name: file.name,
         contentType: file.type,
@@ -138,6 +147,7 @@ function AccountSettings() {
         setAvatarStatus({ kind: "error", message: "The avatar could not be uploaded." });
         return;
       }
+      setAvatarStatus({ kind: "status", message: "Saving avatar…" });
       await updateAvatar(attachment.id);
       setAvatarStatus({ kind: "status", message: "Avatar updated." });
     } catch {
@@ -169,6 +179,9 @@ function AccountSettings() {
               {avatarBusy ? "Updating…" : "Change avatar"}
             </button>
           </div>
+          {avatarBusy && (
+            <progress aria-label="Avatar upload progress" max={1} value={avatarProgress} />
+          )}
           {avatarStatus && (
             <p role={avatarStatus.kind === "error" ? "alert" : "status"}>{avatarStatus.message}</p>
           )}
@@ -710,6 +723,7 @@ function AboutSettings() {
           Accessible light and dark themes
         </span>
       </div>
+      <MediaDiagnosticsPanel />
       <p className="legal-note">
         OrbitChat is Proprietary — All Rights Reserved and independent software. It does not use
         Discord branding, artwork, sounds, or proprietary interface assets.

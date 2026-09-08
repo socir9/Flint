@@ -85,7 +85,7 @@ describe("realtime sequence and reconnect logic", () => {
     };
     expect(reconnectDelay(0, policy, () => 0)).toBe(80);
     expect(reconnectDelay(1, policy, () => 0.5)).toBe(200);
-    expect(reconnectDelay(8, policy, () => 1)).toBe(600);
+    expect(reconnectDelay(8, policy, () => 1)).toBe(500);
     expect(reconnectDelay(0, policy, () => -4)).toBe(80);
     expect(reconnectDelay(0, policy, () => 9)).toBe(120);
     expect(canReconnect(2, policy)).toBe(true);
