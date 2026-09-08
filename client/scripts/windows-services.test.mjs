@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { readFileSync } from "node:fs";
-import { verifyDigest, ownedPath } from "./windows-services.mjs";
+import { verifyDigest, ownedPath, postgresIdentity } from "./windows-services.mjs";
 
 test("native service downloads reject modified bytes and malformed hashes before extraction", () => {
   const bytes = Buffer.from("reviewed distribution");
@@ -21,6 +21,19 @@ test("native service cleanup cannot target its parent, root, or another run", ()
   for (const target of [root, path.dirname(root), path.resolve("another-run")])
     assert.throws(() => ownedPath(root, target), /outside/);
 });
+test("PostgreSQL cleanup rejects foreign data directories and invalid server PIDs", () => {
+  const data = path.resolve("owned-run/postgres");
+  assert.equal(postgresIdentity("1234\r\n" + data + "\r\n123456\r\n", data), 1234);
+  for (const contents of [
+    "0\n" + data,
+    "-1\n" + data,
+    "NaN\n" + data,
+    "1234\n" + path.resolve("another-run/postgres"),
+    "1234",
+  ])
+    assert.throws(() => postgresIdentity(contents, data), /owned data directory/);
+});
+
 test("native Windows dependencies have explicit versions, HTTPS origins and SHA256 pins", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("./windows-service-dependencies.json", import.meta.url)),

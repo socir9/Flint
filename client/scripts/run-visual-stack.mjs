@@ -109,12 +109,16 @@ await writeFile(
 `,
 );
 let runnerLog = "";
-function run(command, args, { capture = false, cwd = repository, allowFailure = false } = {}) {
+function run(
+  command,
+  args,
+  { capture = false, cwd = repository, allowFailure = false, quiet = false } = {},
+) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
       env,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: quiet ? "ignore" : ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
     activeChild = child;

@@ -23,6 +23,27 @@ export function ownedPath(root, candidate) {
     throw new Error("Refusing operation outside the owned service directory");
   return path.resolve(candidate);
 }
+export function postgresIdentity(contents, directory) {
+  const [pidText, dataDirectory] = contents.trim().split(/\r?\n/);
+  const pid = Number(pidText);
+  if (
+    !Number.isSafeInteger(pid) ||
+    pid <= 0 ||
+    !dataDirectory ||
+    path.resolve(dataDirectory) !== path.resolve(directory)
+  )
+    throw new Error("PostgreSQL PID file does not identify the owned data directory");
+  return pid;
+}
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    throw error;
+  }
+}
 async function findBinary(directory, name) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const candidate = path.join(directory, item.name);
@@ -71,7 +92,10 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
     return record;
   }
   function checkProcesses() {
-    const dead = records.find((record) => record.error || record.exit);
+    const dead = records.find(
+      (record) =>
+        record.error || record.exit || (record.managed && record.pid && !processAlive(record.pid)),
+    );
     if (dead) throw new Error("Native service stopped: " + dead.name + "; see service log");
   }
   async function ready(url) {
@@ -92,6 +116,38 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
     stopped = true;
     const errors = [];
     for (const record of records.toReversed()) {
+      if (record.managed) {
+        try {
+          let identity;
+          try {
+            identity = await readFile(path.join(record.data, "postmaster.pid"), "utf8");
+          } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+          }
+          if (identity) {
+            const pid = postgresIdentity(identity, record.data);
+            if (record.pid && record.pid !== pid) throw new Error("PostgreSQL PID changed");
+            record.pid = pid;
+            await run(record.control, ["stop", "-D", record.data, "-m", "fast", "-w", "-t", "30"]);
+          }
+          if (record.pid && processAlive(record.pid)) throw new Error("PostgreSQL did not stop");
+          try {
+            await access(path.join(record.data, "postmaster.pid"));
+            throw new Error("PostgreSQL PID file remains after stop");
+          } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+          }
+          record.stopped = true;
+        } catch (error) {
+          errors.push(String(error));
+        }
+        try {
+          record.logs = await readFile(record.logFile, "utf8");
+        } catch (error) {
+          if (error.code !== "ENOENT") errors.push(String(error));
+        }
+        continue;
+      }
       if (!record.child.pid || record.exit || record.error) continue;
       try {
         // PID and descendants belong to this run; never kill by executable name.
@@ -131,7 +187,9 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
           cleaned: errors.length === 0,
           services: records.map((r) => ({
             name: r.name,
-            pid: r.child.pid,
+            pid: r.managed ? r.pid : r.child.pid,
+            control: r.managed ? "pg_ctl" : "child-process",
+            stopped: r.managed ? r.stopped : Boolean(r.exit),
             exit: r.exit,
             error: r.error,
           })),
@@ -224,7 +282,42 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       "--locale=C",
     ]);
     await rm(passwordFile);
-    start("postgres", binaries.postgres, ["-D", pgData, "-h", "127.0.0.1", "-p", "15432"]);
+    // pg_ctl uses PostgreSQL's restricted-token launch on elevated Windows runners.
+    // Track the actual server via its owned data directory, not the short-lived pg_ctl PID.
+    const postgres = {
+      name: "postgres",
+      managed: true,
+      pid: null,
+      exit: null,
+      error: null,
+      stopped: false,
+      logs: "",
+      data: pgData,
+      control: path.join(pg, "pg_ctl.exe"),
+      logFile: path.join(runtime, "postgres.log"),
+    };
+    records.push(postgres); // Also clean up a server whose startup only partially succeeds.
+    await run(
+      postgres.control,
+      [
+        "start",
+        "-D",
+        pgData,
+        "-l",
+        postgres.logFile,
+        "-w",
+        "-t",
+        "60",
+        "-o",
+        "-h 127.0.0.1 -p 15432",
+      ],
+      { quiet: true },
+    ); // Server logs go to -l; inherited pipes keep Node's close event open.
+    postgres.pid = postgresIdentity(
+      await readFile(path.join(pgData, "postmaster.pid"), "utf8"),
+      pgData,
+    );
+
     const pgDeadline = Date.now() + 60000;
     while (true) {
       checkProcesses();
