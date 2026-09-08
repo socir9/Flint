@@ -18,7 +18,7 @@ function fixture() {
     jobs:{total_count:1,jobs:[{id:7,run_id:42,name:"Linux quality",status:"completed",conclusion:"success",started_at:start,completed_at:finish}]},
     artifacts:{total_count:2,artifacts:[name,`linux-quality-${sha}`].map((name,i)=>({id:i+1,name,size_in_bytes:100,expired:false,workflow_run:{id:42,head_sha:sha}}))},
   };
-  return {record,data,api:async route => structuredClone(route.includes("/jobs?")?data.jobs:route.includes("/artifacts?")?data.artifacts:data.run)};
+  return {record,data,api:async route => structuredClone(route.includes("/actions/jobs/")?data.jobs.jobs.find(j=>route.endsWith("/"+j.id)):route.includes("/jobs?")?data.jobs:route.includes("/artifacts?")?data.artifacts:data.run)};
 }
 test("bare PASS and invented CI URL cannot establish automated evidence",()=>{
   assert.ok(validateReport("PASS").length);
@@ -43,6 +43,32 @@ for (const [name, mutate] of [
   ["missing output artifact", f=>{f.data.artifacts.artifacts.pop();}],
   ["expired artifact", f=>{f.data.artifacts.artifacts[0].expired=true;}],
 ]) test(`${name} cannot satisfy platform gate`,async()=>{const f=fixture();mutate(f);await assert.rejects(verifyMachineEvidence([f.record],expected,f.api));});
+test("stale job listing requires successful matching job detail, never an assumed PASS",async()=>{
+  const f=fixture();
+  const api=async route=>{
+    if(route.includes("/jobs?")) {
+      const result=await f.api(route);
+      result.jobs[0].status="in_progress";result.jobs[0].conclusion=null;result.jobs[0].completed_at=null;
+      return result;
+    }
+    return f.api(route);
+  };
+  assert.equal((await verifyMachineEvidence([f.record],expected,api)).result,"PASS");
+  for(const change of [
+    j=>{j.status="in_progress";j.conclusion=null;},
+    j=>{j.conclusion="failure";},
+    j=>{j.id=99;},
+    j=>{j.name="Another job";},
+    j=>{j.run_id=99;},
+  ]) {
+    const invalidApi=async route=>{
+      const result=await api(route);
+      if(route.includes("/actions/jobs/"))change(result);
+      return result;
+    };
+    await assert.rejects(verifyMachineEvidence([f.record],expected,invalidApi));
+  }
+});
 test("nonexistent run/API denial fails closed",async()=>{
   const f=fixture();
   for(const status of [403,404])await assert.rejects(verifyMachineEvidence([f.record],expected,githubApi("fake",async()=>({ok:false,status}))));

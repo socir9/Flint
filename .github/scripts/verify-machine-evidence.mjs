@@ -22,8 +22,13 @@ export async function verifyMachineEvidence(records, expected, api) {
   demand(jobs.total_count <= 100 && artifacts.total_count <= 100, "Pagination limit exceeded; fail closed");
   const verified = [];
   for (const policy of expected.jobs) {
-    const job = jobs.jobs.filter(j => j.name === policy.name);
-    demand(job.length === 1 && job[0].status === "completed" && job[0].conclusion === "success", `Missing/failed job ${policy.id}`);
+    const listed = jobs.jobs.filter(j => j.name === policy.name);
+    demand(listed.length === 1 && Number.isSafeInteger(listed[0].id) && listed[0].id > 0, `Missing/ambiguous job ${policy.id}`);
+    // The attempt-list endpoint can lag behind completed jobs. Confirm the exact job,
+    // retaining all identity, outcome, interval and artifact checks below.
+    const job = [await api(`/repos/${expected.repository}/actions/jobs/${listed[0].id}`)];
+    demand(job[0].id === listed[0].id && job[0].name === policy.name, "Job detail identity mismatch");
+    demand(job[0].status === "completed" && job[0].conclusion === "success", `Missing/failed job ${policy.id}`);
     demand(String(job[0].run_id) === String(expected.run), "Wrong job run");
     const artifactName = `machine-evidence-${policy.id}-${expected.run}-${expected.attempt}`;
     const checkArtifact = name => {
@@ -68,7 +73,7 @@ export function githubApi(token, fetcher = fetch) {
   return async route => {
     demand(route.startsWith("/repos/"), "Unexpected API route");
     const response = await fetcher(`https://api.github.com${route}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Cache-Control": "no-cache", "X-GitHub-Api-Version": "2022-11-28" },
       signal: AbortSignal.timeout(30000), redirect: "error",
     });
     demand(response.ok, `GitHub API ${response.status}: evidence cannot be established`);

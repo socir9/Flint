@@ -168,6 +168,12 @@ try {
     // Electron's lazy download must finish before the per-scenario Playwright timeout.
     // Use the locked package's checksum-validating installer, also on a cold local checkout.
     await run(process.execPath, [path.join(repository, "client/node_modules/electron/install.js")]);
+    // recordVideo requires Playwright's pinned encoder even when no Chromium browser is used.
+    await run(process.execPath, [
+      path.join(repository, "client/node_modules/playwright/cli.js"),
+      "install",
+      "ffmpeg",
+    ]);
     nativeServices = await startWindowsServices({ repository, evidence, env, run });
     env.ORBITCHAT_E2E_MEDIA_SPKI = nativeServices.spki;
   } else {
