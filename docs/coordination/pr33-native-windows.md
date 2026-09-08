@@ -285,6 +285,19 @@ Actually executed:
 
 Serena traced inspection/application/restoration in the one existing launcher and the guard/test references. Graphify still does not prove the complete cross-process/CI path. No repository settings, scanner suppression or shared history changed.
 
+## Last scaled Linux baseline follow-up
+
+Commit133b993 reached actual hosted Windows success: quality, hidden Electron, visual/negative, media, NSIS build/install/uninstall, Windows machine evidence and Windows required passed. Downloaded windows-verified-evidence from push run34259411837 authenticates17 suites (source github-api-verified). font-rendering.json proves Inspect1 -> Disable0 -> Restore1, with no persistence. The Linux PR failure was a real comparison, not an infrastructure error: job102173315724 rejected2312 pixels in linux/dark-scaled/client-A-synthetic-call.png;2 other projects passed.
+
+The previous font refresh reviewed54 candidates but changed53 PNG files. Playwright's --update-snapshots preset is changed, so this one older-font image remained because local differences were within tolerance. Actual/expected/diff images from PR artifact linux-x64-visual-media-0db18fa5cfff699b0b4e568ee7e8ae493619ce88, run directorydc7259b0b0, were inspected. Differences are text plus the small live connection-quality indicator; the layout, two participants, muted controls and existing video mask are correct. Only this stale PNG was replaced with the reviewed actual image. No mask, threshold, tolerance, assertion or executable source changed. README now explicitly uses --update-snapshots=all for intentional whole-set refreshes.
+
+Exact independent focused checks, both exit0:
+- CI=1 DISABLE_TELEMETRY=1 ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_RENDER_PROFILE=software ORBITCHAT_VISUAL_NEGATIVE=1 rtk proxy C:/Users/scr/AppData/Local/npm-cache/_npx/d295cebdb7c54afe/node_modules/node/bin/node.exe client/scripts/run-visual-stack.mjs --project=dark-scaled. Actual Linux Docker/WSL2;1/1 in24.6s plus packaged/input smoke. artifacts/native-linux-call-software.log; visual-stack/75e650631a/public.
+- Same command with ORBITCHAT_RENDER_PROFILE=gpu ORBITCHAT_GPU_DEVICE=/dev/dxg. Actual AMD Linux GPU;1/1 in25.9s, packaged GPU/input, actual remote audio/camera/screen sharing, negative probe, cleanup and hardwareConfirmed true. artifacts/native-linux-call-gpu.log; visual-stack/2b4acedba7/public.
+
+The other Linux projects and all Windows baseline/source behavior are unchanged from their verified runs. The affected case was independently rerun on software and GPU; candidate generation is not counted as comparison. New CI still must verify the final committed baseline.
+Before SHA256:a7a70e9d6bba8e639b73d8bd2f009096b3a517898a6642fe2c3d17c16a34fce7. Reviewed actual SHA256:8aa504c5c9873b4aa80170d925e00a3cf3e2086dba9541bc92b41984f3fd9b78.
+
 ## First live run and focused follow-up
 
 Commit ae225c2 reached GitHub Actions. Linux and other Windows jobs passed, but both real Windows E2E jobs stopped at setup-python: version3.12.13 unavailable for Windows2022. uv lists and installs cpython-3.12.13-windows-x86_64-none; the adapter now requests that runtime explicitly. Bootstrap3.12.10 is supported by setup-python. The exact managed backend was rerun locally with all3 GPU/native E2E projects passing. Workflow regression now pins both bootstrap and expected standard runner.
