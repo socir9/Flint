@@ -13,3 +13,9 @@ artifacts/*
 !artifacts/.gitkeep
 .docker/mcp-profile.local.json
 *.log
+.claude
+.serena
+graphify-out
+docker-report.txt
+RTK.md
+.worktrees/

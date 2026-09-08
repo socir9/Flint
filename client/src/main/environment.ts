@@ -29,7 +29,10 @@ export function isIsolatedDisplayTest(
     markerExists &&
     environment.CI === "1" &&
     environment.ELECTRON_TEST_MODE === "1" &&
-    environment.ORBITCHAT_TEST_DISPLAY === "isolated-x11" &&
-    /^:[0-9]+(?:\.[0-9]+)?$/.test(environment.DISPLAY ?? "")
+    ((environment.ORBITCHAT_TEST_DISPLAY === "isolated-x11" &&
+      /^:[0-9]+(?:\.[0-9]+)?$/.test(environment.DISPLAY ?? "")) ||
+      (environment.ORBITCHAT_TEST_DISPLAY === "isolated-wayland" &&
+        environment.XDG_SESSION_TYPE === "wayland" &&
+        /^wayland-[0-9]+$/.test(environment.WAYLAND_DISPLAY ?? "")))
   );
 }

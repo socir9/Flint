@@ -11,6 +11,47 @@ env:
   DISABLE_TELEMETRY: '1'
   ORBITCHAT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
+  arch-package:
+    name: Arch pacman package and native Wayland
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 22.23.1
+    - name: Build disposable Arch environment
+      run: docker build -f client/Dockerfile.arch -t orbitchat-arch:${{ github.sha }} .
+    - name: Build inspect install native Wayland X11 and remove package
+      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/arch.json -- docker run --name orbitchat-arch --init --shm-size=1g --security-opt seccomp=client/scripts/chromium-seccomp.json orbitchat-arch:${{ github.sha }}
+    - name: Extract compiled package and sanitized test summaries
+      if: always()
+      run: |
+        mkdir -p dist/arch client/artifacts/arch
+        docker cp orbitchat-arch:/workspace/dist/arch/. dist/arch/
+        docker cp orbitchat-arch:/workspace/client/artifacts/arch/. client/artifacts/arch/
+    - name: Upload standalone Arch package
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: arch-x86_64-${{ github.sha }}
+        path: |
+          dist/arch/*.pkg.tar.zst
+          dist/arch/SHA256SUMS.txt
+        if-no-files-found: error
+        retention-days: 14
+    - name: Upload Arch process and compositor evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: arch-evidence-${{ github.sha }}
+        path: |
+          client/artifacts/evidence/arch.json
+          client/artifacts/arch
+        if-no-files-found: error
+        retention-days: 14
+    - name: Remove owned test container
+      if: always()
+      run: docker rm -f orbitchat-arch
   renderer-e2e:
     name: Linux renderer E2E
     runs-on: ubuntu-24.04
@@ -493,6 +534,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: ${{ always() }}
     needs:
+    - arch-package
     - linux-quality
     - linux-package
     - renderer-e2e

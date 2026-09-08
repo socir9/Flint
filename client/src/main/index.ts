@@ -21,6 +21,8 @@ import {
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
 import { NativeServices } from "./native-services.js";
+import { supplementalOzonePlatform } from "./linux-display.js";
+import { observePackageInput } from "./package-input-probe.js";
 import {
   isAllowedExternalUrl,
   isAllowedRendererPermission,
@@ -31,6 +33,12 @@ import { ProtectedTokenVault } from "./token-vault.js";
 import { FileVaultPersistence } from "./vault-persistence.js";
 
 const testMode = isElectronTestMode();
+const supplementalPlatform = supplementalOzonePlatform(
+  process.platform,
+  process.env,
+  app.commandLine.hasSwitch("ozone-platform"),
+);
+if (supplementalPlatform) app.commandLine.appendSwitch("ozone-platform", supplementalPlatform);
 if (testMode && process.env.CI === "1" && process.env.ORBITCHAT_TEST_USER_DATA) {
   app.setPath("userData", path.resolve(process.env.ORBITCHAT_TEST_USER_DATA));
 }
@@ -116,16 +124,18 @@ export async function createWindow(): Promise<BrowserWindow> {
       event.preventDefault();
     }
   });
-  window.once("ready-to-show", () => {
-    if (
-      !testMode ||
-      (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
-    )
-      window.show();
-  });
   if (developmentUrl) await window.loadURL(developmentUrl);
   else await window.loadFile(packagedRenderer);
+  // A hidden native Wayland surface may not receive the initial frame callback
+  // needed for ready-to-show. Map after loading instead of waiting indefinitely.
+  if (
+    !testMode ||
+    (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
+  )
+    window.show();
   await window.webContents.setVisualZoomLevelLimits(1, 3);
+  if (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
+    observePackageInput(window);
   if (testMode && process.env.CI === "1") {
     const preferences = (
       window.webContents as typeof window.webContents & {

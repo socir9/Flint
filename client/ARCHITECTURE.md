@@ -1,5 +1,11 @@
 # Desktop execution boundaries
 
+Linux uses Electron 43's native Wayland session default, with a narrowly scoped
+fallback for launchers supplying only WAYLAND_DISPLAY and an explicit user X11
+override. The window maps after the renderer document loads; native Wayland can
+otherwise stall waiting for ready-to-show on a hidden surface. The additional
+Arch pacman target bundles the existing Electron runtime; see [the Arch guide](docs/ARCH_LINUX.md).
+
 The application retains the modular-monolith API and existing LiveKit SDK. No privileged Electron objects enter the renderer. Architecture reference: ../docs/ARCHITECTURE.md.
 
 | Context                         | Responsibility                                                                                     | Limits and cleanup                                                                                                                                                       |
