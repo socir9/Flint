@@ -900,3 +900,35 @@ describe("workspace provider orchestration", () => {
     usePreferences.setState({ desktopNotifications: false, mentionNotifications: true });
   });
 });
+
+it("keeps newer reaction snapshots during refresh and invalidates an unloaded reply target", () => {
+  let state = readyState();
+  const original = state.snapshot.messagesByScope["dm-niko"]![0]!;
+  const current = {
+    ...original,
+    reactionsRevision: 4,
+    reactions: [{ emoji: "👍", count: 2, reactedByMe: true }],
+  };
+  state.snapshot.messagesByScope["dm-niko"] = [
+    current,
+    {
+      ...original,
+      id: "reply-only",
+      replyTo: { id: "unloaded-original", authorName: "Original author", excerpt: "Previous text" },
+    },
+  ];
+  const refreshed = structuredClone(state.snapshot);
+  refreshed.messagesByScope["dm-niko"]![0] = { ...current, reactionsRevision: 3, reactions: [] };
+  state = workspaceReducer(state, { type: "refresh", snapshot: refreshed });
+  expect(state.snapshot.messagesByScope["dm-niko"]![0]?.reactions[0]?.count).toBe(2);
+  state = workspaceReducer(state, { type: "invalidate-reply", messageId: "unloaded-original" });
+  expect(state.snapshot.messagesByScope["dm-niko"]![1]?.replyTo).toMatchObject({
+    unavailable: true,
+    excerpt: "Original message unavailable",
+  });
+  state = workspaceReducer(state, { type: "reply", message: current });
+  expect(workspaceReducer(state, { type: "reply-sent", messageId: "different" }).replyTo).toBe(
+    current,
+  );
+  expect(workspaceReducer(state, { type: "reply-sent", messageId: current.id }).replyTo).toBeNull();
+});

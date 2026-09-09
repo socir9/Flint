@@ -34,6 +34,8 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
   const services = useServices();
   const { cancelUpload, queueUpload, retryUpload, sendMessage, setReply, state } = useWorkspace();
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -84,12 +86,20 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
 
   async function submit() {
     const content = text.trim();
-    if ((!content && attachments.length === 0) || !canSend) return;
-    setText("");
-    const attachmentIds = attachments.map((attachment) => attachment.id);
-    setAttachments([]);
+    if ((!content && attachments.length === 0) || !canSend || sending) return;
+    setSending(true);
+    setSendError(false);
     typing.stop();
-    await sendMessage(scopeId, content, attachmentIds);
+    const sent = await sendMessage(
+      scopeId,
+      content,
+      attachments.map((attachment) => attachment.id),
+    );
+    setSending(false);
+    if (sent) {
+      setText("");
+      setAttachments([]);
+    } else setSendError(true);
     textarea.current?.focus();
   }
 
@@ -160,11 +170,11 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
           <span>Files stay in the queue until you send.</span>
         </div>
       )}
-      {state.replyTo && (
+      {state.replyTo?.scopeId === scopeId && (
         <div className="reply-preview">
           <span>
             Replying to <strong>{state.replyTo.author.displayName}</strong>
-            <small>{state.replyTo.content}</small>
+            <small>{(state.replyTo.content || "Attachment").slice(0, 160)}</small>
           </span>
           <button aria-label="Cancel reply" onClick={() => setReply(null)} type="button">
             <X size={17} />
@@ -264,6 +274,7 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
             placeholder={`Message ${label}`}
             ref={textarea}
             rows={1}
+            disabled={sending}
             value={text}
           />
           <button
@@ -310,7 +321,7 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
           <button
             className="composer-send"
             aria-label="Send message"
-            disabled={!text.trim() && attachments.length === 0}
+            disabled={sending || (!text.trim() && attachments.length === 0)}
             onClick={() => void submit()}
             type="button"
           >
@@ -327,6 +338,9 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
           </span>
           Someone is typing…
         </div>
+      )}
+      {sendError && (
+        <p role="alert">Message could not be sent. Your draft and reply are preserved.</p>
       )}
       <small className="composer-hint">Enter to send · Shift+Enter for a new line</small>
     </div>

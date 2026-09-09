@@ -31,7 +31,7 @@ def test_message_content_and_attachment_validation() -> None:
     assert MessageUpdate.content_must_not_be_blank("  edited  ") == "edited"
     with pytest.raises(ValueError, match="cannot be blank"):
         MessageUpdate.content_must_not_be_blank("   ")
-    assert ReactionCreate.emoji_must_not_be_blank("  rocket  ") == "rocket"
+    assert ReactionCreate.emoji_must_not_be_blank("  🚀  ") == "🚀"
     with pytest.raises(ValueError, match="cannot be blank"):
         ReactionCreate.emoji_must_not_be_blank("   ")
 

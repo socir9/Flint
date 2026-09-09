@@ -313,4 +313,33 @@ describe("authenticated workspace components", () => {
     await user.click(screen.getByRole("button", { name: "Leave" }));
     expect(await screen.findByRole("button", { name: "Join room" })).toBeVisible();
   });
+
+  it("preserves reply and draft on failure, then clears both after success", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(700);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+    const { user, services } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: /Niko Vale/u }));
+    const composer = await screen.findByRole("textbox", { name: "Message Niko Vale" });
+    const actions = await screen.findAllByRole("button", { name: /Actions for message from/u });
+    await user.click(actions[0]!);
+    await user.click(screen.getByRole("menuitem", { name: "Reply" }));
+    expect(screen.getByRole("button", { name: "Cancel reply" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel reply" }));
+    expect(screen.queryByRole("button", { name: "Cancel reply" })).not.toBeInTheDocument();
+    await user.click(actions[0]!);
+    await user.click(screen.getByRole("menuitem", { name: "Reply" }));
+    const send = vi
+      .spyOn(services.messages, "sendMessage")
+      .mockRejectedValueOnce(new Error("offline"));
+    await user.type(composer, "Reply retained after failure");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByText(/Your draft and reply are preserved/u)).toBeVisible();
+    expect(composer).toHaveValue("Reply retained after failure");
+    expect(screen.getByRole("button", { name: "Cancel reply" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(composer).toHaveValue(""));
+    expect(screen.queryByRole("button", { name: "Cancel reply" })).not.toBeInTheDocument();
+    expect(send.mock.calls[0]?.[0].replyToId).toBeTruthy();
+    expect(send.mock.calls[1]?.[0].replyToId).toBe(send.mock.calls[0]?.[0].replyToId);
+  });
 });

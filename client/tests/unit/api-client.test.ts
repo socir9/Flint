@@ -704,3 +704,63 @@ describe("real avatar profile contract", () => {
     expect((await client.getProfile(user.id)).avatarStorageId).toBe("existing");
   });
 });
+
+describe("authoritative message interactions", () => {
+  it("normalizes reaction snapshots, deduplicates rows, and rejects stale reaction revisions", () => {
+    const client = api(() => json({}));
+    const response = {
+      id: "message-live",
+      author_id: bob.id,
+      channel_id: channel.id,
+      direct_conversation_id: null,
+      content: "Hello",
+      created_at: user.created_at,
+      edited_at: null,
+      deleted_at: null,
+      attachments: [],
+      client_nonce: null,
+      idempotency_key: "message-live",
+      reactions_revision: 2,
+      reactions: [{ emoji: "👍", user_id: bob.id, created_at: user.created_at }],
+      reply_to_id: "original",
+      reply: {
+        id: "original",
+        author_id: bob.id,
+        author_name: "Bob",
+        excerpt: "<img>safe excerpt",
+        unavailable: false,
+      },
+    };
+    const event = {
+      version: 1,
+      event_id: crypto.randomUUID(),
+      type: "reaction.added",
+      sequence: 1,
+      occurred_at: user.created_at,
+      data: { message: response },
+    } as RealtimeEnvelope;
+    const first = client.normalizeRealtimeEvent(event).data.message as {
+      reactions: unknown[];
+      replyTo: { excerpt: string };
+    };
+    expect(first.reactions).toEqual([{ emoji: "👍", count: 1, reactedByMe: false }]);
+    expect(first.replyTo.excerpt).toBe("<img>safe excerpt");
+    const duplicate = client.normalizeRealtimeEvent({
+      ...event,
+      data: { message: { ...response, reactions: [...response.reactions, ...response.reactions] } },
+    });
+    expect((duplicate.data.message as { reactions: unknown[] }).reactions).toHaveLength(1);
+    const late = client.normalizeRealtimeEvent({
+      ...event,
+      type: "reaction.removed",
+      data: { message: { ...response, reactions_revision: 1, reactions: [] } },
+    });
+    expect((late.data.message as { reactions: unknown[] }).reactions).toHaveLength(1);
+    const removed = client.normalizeRealtimeEvent({
+      ...event,
+      type: "reaction.removed",
+      data: { message: { ...response, reactions_revision: 3, reactions: [] } },
+    });
+    expect((removed.data.message as { reactions: unknown[] }).reactions).toEqual([]);
+  });
+});

@@ -2999,3 +2999,28 @@
   max-height: calc(100vh - 16px);
   overflow: auto;
 }
+
+.reaction-controls {
+  display: inline-flex;
+  gap: 2px;
+}
+.reaction-users {
+  padding: 16px;
+  width: min(320px, 90vw);
+  max-height: 420px;
+  overflow: auto;
+}
+.reaction-users ul {
+  list-style: none;
+  padding: 0;
+}
+.reaction-users li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+.reaction-users li span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

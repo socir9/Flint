@@ -3,6 +3,13 @@
  * Generator version: orbitchat-realtime-types/1.0.0. Do not edit directly.
  */
 
+import type { components } from "./openapi";
+
+export interface RealtimeMessagePayloads {
+  "reaction.added": components["schemas"]["MessageResponse"];
+  "reaction.removed": components["schemas"]["MessageResponse"];
+}
+
 export const REALTIME_VERSION = 1 as const;
 export const REALTIME_SUBPROTOCOL = "orbitchat.v1" as const;
 export const REALTIME_TOKEN_PROTOCOL_PREFIX = "orbitchat.token." as const;

@@ -1085,3 +1085,9 @@ healthcheck, and requires `LIVEKIT_API_SECRET` from the environment instead of a
 secret. Client contract-request coordination remains empty of pending requests; CR-001–CR-009 are
 answered by OpenAPI 0.7.0 and realtime v1. Remaining production deployment requirements (TLS/public
 networking/TURN, ClamAV scheduling, external cleanup/metrics aggregation) are unchanged.
+
+## 2026-09-09 — Issues #37–#41
+
+The dedicated `feat/issues-37-41` task branch extends the existing message and
+media paths. Owner worktrees are unchanged. See [the task evidence report](issues-37-41.md)
+for commands, acceptance status, platform coverage and remaining limitations.

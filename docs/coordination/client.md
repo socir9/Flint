@@ -324,3 +324,9 @@ scenario. Existing integration history and local unrelated edits were preserved.
 See [the integration report](integration-issues-15-18.md) for the explicit transferred
 file list, source-identity check, rerun tests and structured evidence. #15, #16, #17
 and #18 remain PARTIAL; live CI/enforcement and actual GPU execution are not claimed.
+
+## 2026-09-09 — Issues #37–#41
+
+The dedicated `feat/issues-37-41` task branch extends the existing message and
+media paths. Owner worktrees are unchanged. See [the task evidence report](issues-37-41.md)
+for commands, acceptance status, platform coverage and remaining limitations.

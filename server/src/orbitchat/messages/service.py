@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,7 @@ from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.core.pagination import decode_cursor, encode_cursor
 from orbitchat.db.models import (
+    AccountState,
     Channel,
     DirectConversation,
     DirectConversationParticipant,
@@ -28,6 +29,7 @@ from orbitchat.db.models import (
     UploadState,
     User,
     UserBlock,
+    UserProfile,
     VoiceMessageMetadata,
 )
 from orbitchat.messages.schemas import (
@@ -35,12 +37,16 @@ from orbitchat.messages.schemas import (
     MessageResponse,
     MessagesResponse,
     ReactionResponse,
+    ReactionUserResponse,
+    ReactionUsersResponse,
     ReadStateResponse,
+    ReplyPreview,
     UnreadStateResponse,
 )
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
 from orbitchat.uploads.schemas import MessageAttachmentResponse, VoiceMetadataResponse
+from orbitchat.users.schemas import UserResponse
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,10 +91,9 @@ class MessageService:
         permissions = await evaluate_permissions(
             self.session, server_id=channel.server_id, user_id=user_id, channel=channel
         )
-        required = Permission.SEND_MESSAGES if interactive else Permission.VIEW_CHANNEL
-        if not permissions.has(required):
-            if required is Permission.VIEW_CHANNEL:
-                raise ApiError(404, "channel_not_found", "Channel not found")
+        if not permissions.has(Permission.VIEW_CHANNEL):
+            raise ApiError(404, "channel_not_found", "Channel not found")
+        if interactive and not permissions.has(Permission.SEND_MESSAGES):
             raise ApiError(403, "permission_denied", "Message permission denied")
         recipients = await users_with_permission(
             self.session,
@@ -150,70 +155,124 @@ class MessageService:
             )
         raise ApiError(500, "message_scope_invalid", "Message scope is unavailable")
 
+    async def _reaction_scope(
+        self, user_id: UUID, message: Message, *, interactive: bool
+    ) -> MessageScope:
+        try:
+            return await self.scope_for_message(user_id, message, interactive=interactive)
+        except ApiError as error:
+            if error.status_code == 404:
+                # Do not reveal which private message scope existed.
+                raise ApiError(404, "message_not_found", "Message not found") from None
+            raise
+
+    async def _reply_previews(self, messages: list[Message]) -> dict[UUID, ReplyPreview]:
+        ids = {message.reply_to_id for message in messages if message.reply_to_id is not None}
+        if not ids:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(Message, User)
+                .outerjoin(User, User.id == Message.author_id)
+                .where(Message.id.in_(ids))
+            )
+        ).all()
+        scopes = {message.id: message.scope_key for message in messages}
+        targets = {target.id: (target, author) for target, author in rows}
+        result: dict[UUID, ReplyPreview] = {}
+        for message in messages:
+            if message.reply_to_id is None:
+                continue
+            pair = targets.get(message.reply_to_id)
+            if pair is None or pair[0].scope_key != scopes[message.id] or pair[0].deleted_at:
+                result[message.id] = ReplyPreview(id=message.reply_to_id, unavailable=True)
+            else:
+                target, author = pair
+                active = author is not None and author.state == AccountState.ACTIVE
+                result[message.id] = ReplyPreview(
+                    id=target.id,
+                    author_id=author.id if active and author is not None else None,
+                    author_name=author.display_name
+                    if active and author is not None
+                    else "Unavailable user",
+                    excerpt=(target.content or "Attachment")[:160],
+                )
+        return result
+
     async def _response(self, message: Message) -> MessageResponse:
-        reactions = list(
-            (
+        return (await self._responses([message]))[0]
+
+    async def _responses(self, messages: list[Message]) -> list[MessageResponse]:
+        if not messages:
+            return []
+        ids = [message.id for message in messages if message.deleted_at is None]
+        reactions: dict[UUID, list[MessageReaction]] = {}
+        attachments: dict[UUID, list[MessageAttachment]] = {}
+        voices: dict[UUID, VoiceMessageMetadata] = {}
+        if ids:
+            for reaction in (
                 await self.session.scalars(
                     select(MessageReaction)
-                    .where(MessageReaction.message_id == message.id)
+                    .where(MessageReaction.message_id.in_(ids))
                     .order_by(
-                        MessageReaction.created_at,
-                        MessageReaction.user_id,
-                        MessageReaction.emoji,
+                        MessageReaction.created_at, MessageReaction.user_id, MessageReaction.emoji
                     )
                 )
-            ).all()
-        )
-        attachments: list[MessageAttachment] = []
-        voices: dict[UUID, VoiceMessageMetadata] = {}
-        if message.deleted_at is None:
-            attachments = list(
-                (
-                    await self.session.scalars(
-                        select(MessageAttachment)
-                        .where(MessageAttachment.message_id == message.id)
-                        .order_by(MessageAttachment.position)
-                    )
-                ).all()
-            )
-            if attachments:
+            ).all():
+                reactions.setdefault(reaction.message_id, []).append(reaction)
+            for attachment in (
+                await self.session.scalars(
+                    select(MessageAttachment)
+                    .where(MessageAttachment.message_id.in_(ids))
+                    .order_by(MessageAttachment.position)
+                )
+            ).all():
+                attachments.setdefault(attachment.message_id, []).append(attachment)
+            attachment_ids = [
+                attachment.id for group in attachments.values() for attachment in group
+            ]
+            if attachment_ids:
                 voices = {
                     voice.attachment_id: voice
                     for voice in (
                         await self.session.scalars(
                             select(VoiceMessageMetadata).where(
-                                VoiceMessageMetadata.attachment_id.in_(
-                                    [attachment.id for attachment in attachments]
-                                )
+                                VoiceMessageMetadata.attachment_id.in_(attachment_ids)
                             )
                         )
                     ).all()
                 }
-        return MessageResponse(
-            id=message.id,
-            author_id=message.author_id,
-            direct_conversation_id=message.direct_conversation_id,
-            channel_id=message.channel_id,
-            content=message.content,
-            reply_to_id=message.reply_to_id,
-            created_at=message.created_at,
-            edited_at=message.edited_at,
-            deleted_at=message.deleted_at,
-            idempotency_key=message.idempotency_key,
-            client_nonce=message.client_nonce,
-            reactions=[
-                ReactionResponse(
-                    user_id=reaction.user_id,
-                    emoji=reaction.emoji,
-                    created_at=reaction.created_at,
+        replies = await self._reply_previews(messages)
+        result: list[MessageResponse] = []
+        for message in messages:
+            result.append(
+                MessageResponse(
+                    id=message.id,
+                    author_id=message.author_id,
+                    direct_conversation_id=message.direct_conversation_id,
+                    channel_id=message.channel_id,
+                    content=message.content,
+                    reply_to_id=message.reply_to_id,
+                    reply=replies.get(message.id),
+                    reactions_revision=message.reactions_revision,
+                    created_at=message.created_at,
+                    edited_at=message.edited_at,
+                    deleted_at=message.deleted_at,
+                    idempotency_key=message.idempotency_key,
+                    client_nonce=message.client_nonce,
+                    reactions=[
+                        ReactionResponse(
+                            user_id=item.user_id, emoji=item.emoji, created_at=item.created_at
+                        )
+                        for item in reactions.get(message.id, [])
+                    ],
+                    attachments=[
+                        self._attachment_response(item, voices.get(item.id))
+                        for item in attachments.get(message.id, [])
+                    ],
                 )
-                for reaction in reactions
-            ],
-            attachments=[
-                self._attachment_response(attachment, voices.get(attachment.id))
-                for attachment in attachments
-            ],
-        )
+            )
+        return result
 
     async def _attach_uploads(
         self,
@@ -467,7 +526,7 @@ class MessageService:
                 {"created_at": last.created_at.isoformat(), "id": str(last.id)}, self.settings
             )
         return MessagesResponse(
-            items=[await self._response(message) for message in selected],
+            items=await self._responses(selected),
             next_cursor=next_cursor,
         )
 
@@ -576,10 +635,14 @@ class MessageService:
         emoji: str,
         request_id: str,
     ) -> ReactionResponse:
-        message = await self.session.get(Message, message_id)
-        if message is None or message.deleted_at is not None:
+        message = await self.session.scalar(
+            select(Message).where(Message.id == message_id).with_for_update()
+        )
+        if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self.scope_for_message(context.user.id, message, interactive=True)
+        scope = await self._reaction_scope(context.user.id, message, interactive=True)
+        if message.deleted_at is not None:
+            raise ApiError(404, "message_not_found", "Message not found")
         now = datetime.now(UTC)
         inserted = await self.session.scalar(
             insert(MessageReaction)
@@ -594,6 +657,9 @@ class MessageService:
             .returning(MessageReaction.created_at)
         )
         if inserted is not None:
+            message.reactions_revision += 1
+            await self.session.flush()
+            snapshot = await self._response(message)
             await enqueue_events(
                 self.session,
                 recipient_user_ids=set(scope.recipients),
@@ -603,6 +669,7 @@ class MessageService:
                     "message_id": str(message.id),
                     "user_id": str(context.user.id),
                     "emoji": emoji,
+                    "message": snapshot.model_dump(mode="json"),
                 },
             )
             add_audit_event(
@@ -635,29 +702,39 @@ class MessageService:
         emoji: str,
         request_id: str,
     ) -> None:
+        message = await self.session.scalar(
+            select(Message).where(Message.id == message_id).with_for_update()
+        )
+        if message is None:
+            raise ApiError(404, "message_not_found", "Message not found")
+        scope = await self._reaction_scope(context.user.id, message, interactive=True)
+        if message.deleted_at is not None:
+            raise ApiError(404, "message_not_found", "Message not found")
         reaction = await self.session.scalar(
-            select(MessageReaction)
-            .where(
+            select(MessageReaction).where(
                 MessageReaction.message_id == message_id,
                 MessageReaction.user_id == context.user.id,
                 MessageReaction.emoji == emoji,
             )
-            .with_for_update()
         )
         if reaction is None:
             raise ApiError(404, "reaction_not_found", "Reaction not found")
-        message = await self.session.get(Message, message_id)
-        if message is None:
-            raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self.scope_for_message(context.user.id, message, interactive=True)
         await self.session.delete(reaction)
+        message.reactions_revision += 1
+        await self.session.flush()
+        snapshot = await self._response(message)
         now = datetime.now(UTC)
         await enqueue_events(
             self.session,
             recipient_user_ids=set(scope.recipients),
             event_type="reaction.removed",
             occurred_at=now,
-            data={"message_id": str(message.id), "user_id": str(context.user.id), "emoji": emoji},
+            data={
+                "message_id": str(message.id),
+                "user_id": str(context.user.id),
+                "emoji": emoji,
+                "message": snapshot.model_dump(mode="json"),
+            },
         )
         add_audit_event(
             self.session,
@@ -671,6 +748,74 @@ class MessageService:
             metadata_safe={"emoji": emoji},
         )
         await self.session.commit()
+
+    async def reaction_users(
+        self, user_id: UUID, message_id: UUID, emoji: str, limit: int, cursor: str | None
+    ) -> ReactionUsersResponse:
+        message = await self.session.get(Message, message_id)
+        if message is None:
+            raise ApiError(404, "message_not_found", "Message not found")
+        await self._reaction_scope(user_id, message, interactive=False)
+        if message.deleted_at is not None:
+            raise ApiError(404, "message_not_found", "Message not found")
+        after = None
+        if cursor:
+            payload = decode_cursor(cursor, self.settings)
+            try:
+                if payload["message"] != str(message_id) or payload["emoji"] != emoji:
+                    raise ValueError("wrong reaction cursor")
+                after = UUID(payload["user"])
+            except (KeyError, ValueError) as exc:
+                raise ApiError(400, "invalid_cursor", "Pagination cursor is invalid") from exc
+        blocked = exists().where(
+            or_(
+                and_(UserBlock.blocker_id == user_id, UserBlock.blocked_id == User.id),
+                and_(UserBlock.blocked_id == user_id, UserBlock.blocker_id == User.id),
+            )
+        )
+        statement = (
+            select(MessageReaction, User, UserProfile)
+            .select_from(MessageReaction)
+            .outerjoin(
+                User,
+                and_(
+                    User.id == MessageReaction.user_id, User.state == AccountState.ACTIVE, ~blocked
+                ),
+            )
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(MessageReaction.message_id == message_id, MessageReaction.emoji == emoji)
+        )
+        if after is not None:
+            statement = statement.where(MessageReaction.user_id > after)
+        rows = (
+            await self.session.execute(statement.order_by(MessageReaction.user_id).limit(limit + 1))
+        ).all()
+        selected = rows[:limit]
+        return ReactionUsersResponse(
+            items=[
+                ReactionUserResponse(
+                    user_id=reaction.user_id,
+                    user=(
+                        UserResponse(
+                            id=user.id,
+                            username=user.username,
+                            display_name=user.display_name,
+                            avatar_storage_id=profile.avatar_storage_id if profile else None,
+                            created_at=user.created_at,
+                        )
+                        if user
+                        else None
+                    ),
+                )
+                for reaction, user, profile in selected
+            ],
+            next_cursor=encode_cursor(
+                {"message": str(message_id), "emoji": emoji, "user": str(selected[-1][0].user_id)},
+                self.settings,
+            )
+            if len(rows) > limit and selected
+            else None,
+        )
 
     async def unread_state(self, user_id: UUID, scope: MessageScope) -> UnreadStateResponse:
         marker = await self.session.scalar(
