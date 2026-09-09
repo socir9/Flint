@@ -21,7 +21,7 @@ import {
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
 import { NativeServices } from "./native-services.js";
-import { supplementalOzonePlatform } from "./linux-display.js";
+import { supplementalOzonePlatform, usesWaylandPortal } from "./linux-display.js";
 import { observePackageInput } from "./package-input-probe.js";
 import {
   isAllowedExternalUrl,
@@ -70,7 +70,15 @@ const tokenVault = new ProtectedTokenVault(
   protectedStorage,
   new FileVaultPersistence(path.join(app.getPath("userData"), "session", "refresh-token.bin")),
 );
-const nativeServices = new NativeServices(testMode, isolatedDisplay);
+const nativeServices = new NativeServices(
+  testMode,
+  isolatedDisplay,
+  usesWaylandPortal(
+    process.platform,
+    process.env,
+    app.commandLine.getSwitchValue("ozone-platform"),
+  ),
+);
 
 function currentDesktopPlatform(): "win32" | "linux" | "darwin" | "unknown" {
   return process.platform === "win32" ||

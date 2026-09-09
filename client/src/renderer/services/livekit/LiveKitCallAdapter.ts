@@ -356,13 +356,24 @@ export class LiveKitCallAdapter implements CallService {
           : { networkWarning: undefined }),
       });
       this.refreshParticipants();
-    } catch {
+    } catch (error) {
+      // A driver may have created a local track before publication failed.
+      try {
+        await this.driver?.setScreenShareEnabled(false, options);
+      } catch {
+        /* Best-effort teardown. */
+      }
+      const denied = error instanceof Error && error.name === "NotAllowedError";
       this.publish({
         screenShare: {
           ...this.snapshot.screenShare,
           status: "failed",
           systemAudioActive: false,
-          error: "Screen sharing could not start.",
+          error: denied
+            ? "Screen sharing was cancelled or denied. Choose Share Screen to try again."
+            : input.sourceId === "screen:portal"
+              ? "Screen sharing could not start. Check that PipeWire and your desktop portal are running, then try again."
+              : "Screen sharing could not start.",
         },
       });
     }

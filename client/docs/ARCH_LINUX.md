@@ -87,3 +87,60 @@ the exact synthetic text, validation state and registration form. It adds no IPC
 remote debugging, page mutations or permissions. Tests assert those outcomes,
 compositor window dimensions and clean window closure. Test images use software
 rendering; this is not hardware-GPU evidence.
+
+## Screen sharing through the Wayland portal
+
+Install and run PipeWire, a session manager such as WirePlumber, a session D-Bus,
+xdg-desktop-portal, and the portal backend for your desktop. KDE uses
+xdg-desktop-portal-kde; GNOME uses xdg-desktop-portal-gnome; Sway/wlroots uses
+xdg-desktop-portal-wlr; Hyprland uses xdg-desktop-portal-hyprland. Backend selection
+belongs to the desktop's portals.conf and XDG_CURRENT_DESKTOP configuration,
+not to OrbitChat. Some backends require a source chooser such as slurp.
+
+In a call, select Share Screen, then Choose in system screen picker. OrbitChat
+opens the actual portal only after the final share action. The portal chooses
+the allowed source; OrbitChat never enumerates arbitrary Wayland windows.
+System audio is unavailable on this path. Cancellation or missing PipeWire/portal
+services leaves sharing inactive and displays an error. Stop sharing ends the
+LiveKit screen publication and its capture track.
+
+Native Wayland evidence must include an installed package's xdg_shell surface
+and actual Wayland protocol traffic with XWayland disabled, the portal/PipeWire
+session, and changing decoded frames at another participant. Existing startup
+smoke results alone do not verify screen sharing. Physical GPU, camera and
+microphone checks remain separate. See the issues-37-41 evidence report for
+executed checks and remaining limits.
+
+Electron's documented PipeWire behavior returns the one portal-selected source:
+https://github.com/electron/electron/blob/main/docs/api/desktop-capturer.md
+
+### Reproducing the bounded source-runtime probe
+
+`scripts/arch-wayland-smoke.sh --screen-share` reuses the headless Sway session,
+XWayland-disabled configuration and real Wayland pointer helper. Its
+`wayland-screen-share.mjs` probe requires the container marker, an unset DISPLAY,
+and explicit `ORBITCHAT_WAYLAND_UNPACKAGED_TEST=1`. It uses the compiled source
+runtime with production permission behavior, without Chromium fake-media flags.
+Microphone/camera absence is expected in this socket-isolated container.
+
+Build the client with `VITE_SERVICE_MODE=real` and
+`VITE_API_BASE_URL=http://127.0.0.1:18000/api/v1/`. Use the existing
+`compose.test.yaml` isolated network; the helper expects `api-test`,
+`minio-test`, and `livekit-test` DNS names. Configure the API's public LiveKit
+URL to `wss://media.orbitchat.example` and public MinIO endpoint to
+`127.0.0.1:19000`. The helper creates loopback test proxies and a short-lived
+certificate pinned by its public-key fingerprint; it does not disable TLS
+verification globally. Run inside the Arch test container:
+
+```sh
+ORBITCHAT_WAYLAND_UNPACKAGED_TEST=1 timeout 180s dbus-run-session -- bash scripts/arch-wayland-smoke.sh --screen-share
+```
+
+Artifacts contain per-step evidence and decoded frame counters/hashes under
+`artifacts/arch/screen-share/`. A whole run passes only on process exit 0.
+The installed package deliberately prohibits remote debugging, so this probe
+does not claim installed-package screen-share coverage. Run the normal
+`arch-lifecycle.sh` for installed Wayland/X11 startup/input/lifecycle coverage.
+Full installed-package screen sharing still needs native-input automation or a
+recorded manual run. Real missing-daemon tests and other compositor backends
+remain separate from the tested wlroots flow.

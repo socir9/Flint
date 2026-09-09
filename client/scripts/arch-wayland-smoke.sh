@@ -11,13 +11,19 @@ sway --unsupported-gpu -c "$XDG_RUNTIME_DIR/sway.conf" > "$XDG_RUNTIME_DIR/sway.
 compositor=$!
 app_pid=
 pointer_pid=
+portal_pids=()
 cleanup() {
   if [[ $? != 0 ]]; then
     tail -30 "$XDG_RUNTIME_DIR/sway.log" >&2
+    mkdir -p artifacts/arch/screen-share/diagnostics
+    for log in portal-wlr portal pipewire wireplumber; do
+      if [[ -f "$XDG_RUNTIME_DIR/$log.log" ]]; then cp "$XDG_RUNTIME_DIR/$log.log" artifacts/arch/screen-share/diagnostics/; fi
+    done
     if [[ -f "$XDG_RUNTIME_DIR/application.log" ]]; then cp "$XDG_RUNTIME_DIR/application.log" /tmp/orbitchat-wayland-failure.log; fi
   fi
   if test -n "$app_pid"; then kill "$app_pid" 2>/dev/null || true; fi
   if test -n "$pointer_pid"; then kill "$pointer_pid" 2>/dev/null || true; fi
+  for pid in "${portal_pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   kill "$compositor" 2>/dev/null || true
   wait "$compositor" 2>/dev/null || true
   rm -rf "$XDG_RUNTIME_DIR"
@@ -39,6 +45,21 @@ mkfifo "$XDG_RUNTIME_DIR/pointer"
 python scripts/wayland-pointer.py < "$XDG_RUNTIME_DIR/pointer" &
 pointer_pid=$!
 exec 3> "$XDG_RUNTIME_DIR/pointer"
+
+if [[ "${1:-}" == --screen-share ]]; then
+  export XDG_CURRENT_DESKTOP=sway
+  mkdir -p "$XDG_RUNTIME_DIR/config/xdg-desktop-portal-wlr"
+  export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config"
+  printf '[screencast]\nchooser_type=simple\nchooser_cmd=slurp -f %%o -or\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/config"
+  dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_CONFIG_HOME XDG_RUNTIME_DIR
+  pipewire > "$XDG_RUNTIME_DIR/pipewire.log" 2>&1 & portal_pids+=($!)
+  wireplumber > "$XDG_RUNTIME_DIR/wireplumber.log" 2>&1 & portal_pids+=($!)
+  /usr/lib/xdg-desktop-portal-wlr > "$XDG_RUNTIME_DIR/portal-wlr.log" 2>&1 & portal_pids+=($!)
+  /usr/lib/xdg-desktop-portal > "$XDG_RUNTIME_DIR/portal.log" 2>&1 & portal_pids+=($!)
+  sleep 2
+  node scripts/wayland-screen-share.mjs
+  exit
+fi
 WAYLAND_DEBUG=client orbitchat > "$XDG_RUNTIME_DIR/application.log" 2>&1 &
 app_pid=$!
 for ((i=0;i<300;i++)); do

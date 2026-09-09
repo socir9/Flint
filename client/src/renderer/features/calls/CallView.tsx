@@ -456,6 +456,11 @@ export function CallView({
           <Settings2 size={18} />
         </button>
       </header>
+      {snapshot.screenShare.error && (
+        <p className="network-warning" role="alert">
+          {snapshot.screenShare.error}
+        </p>
+      )}
       {snapshot.networkWarning && (
         <div className="network-warning" role="status">
           {snapshot.networkWarning}
