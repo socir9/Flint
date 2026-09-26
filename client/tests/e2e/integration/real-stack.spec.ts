@@ -1,3 +1,93 @@
+test("two real accounts restore unread mentions and persistent notification settings", async ({
+  browser,
+  page,
+  request,
+}, testInfo) => {
+  const suffix = Date.now().toString().slice(-9);
+  const bobUsername = `notify_b_${suffix}`;
+  const aliceUsername = `notify_a_${suffix}`;
+  const bob = await registerApi(request, bobUsername, "Bob Notifications");
+  await registerAlice(page, aliceUsername);
+  const search = await request.get(`${apiBase}users/search?q=${aliceUsername}`, {
+    headers: { Authorization: `Bearer ${bob.access_token}` },
+  });
+  expect(search.ok()).toBe(true);
+  const aliceId = ((await search.json()) as { items: { id: string }[] }).items[0]!.id;
+  const friendRequest = await request.post(`${apiBase}friends/requests`, {
+    headers: { Authorization: `Bearer ${bob.access_token}` },
+    data: { recipient_id: aliceId },
+  });
+  expect(friendRequest.status()).toBe(201);
+  await page.getByRole("link", { name: "Requests", exact: true }).click();
+  await page.getByRole("button", { name: "Accept Bob Notifications's request" }).click();
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await page.getByRole("button", { name: "Message Bob Notifications" }).click();
+  await expect(page.getByRole("textbox", { name: "Message Bob Notifications" })).toBeVisible();
+  const conversationId = new URL(page.url()).hash.split("/").at(-1)!;
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Desktop notifications", exact: true }).check();
+  await expect(page.getByRole("checkbox", { name: "Message previews" })).not.toBeChecked();
+  await page.getByLabel("Notification source").selectOption(`dm:${conversationId}`);
+  await page.getByLabel("Notify for").selectOption("mentions");
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect(page.getByLabel("Notify for")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("notifications-800x600.png") });
+  const bobContext = await browser.newContext();
+  try {
+    const bobPage = await bobContext.newPage();
+    await bobPage.goto("/#/auth");
+    await bobPage.getByLabel("Email or username").fill(bobUsername);
+    await bobPage.getByLabel("Password", { exact: true }).fill(password);
+    await bobPage.locator(".auth-submit").click();
+    await bobPage.getByRole("link", { name: /Alice Integration/u }).click();
+    const composer = bobPage.getByRole("textbox", { name: "Message Alice Integration" });
+    await composer.fill(`Hello @${aliceUsername}`);
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await page.getByRole("link", { name: "Home and direct messages", exact: true }).click();
+    await expect(page.getByLabel("1 unread messages", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("1 unread mentions", { exact: true })).toBeVisible();
+    await composer.fill(`Not a mention @${aliceUsername}2`);
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(page.getByLabel("2 unread messages", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("1 unread mentions", { exact: true })).toBeVisible();
+    await page.context().setOffline(true);
+    await composer.fill("A message while Alice reconnects");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await page.context().setOffline(false);
+    await expect(page.getByLabel("3 unread messages", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("1 unread mentions", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("3 unread messages", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("1 unread mentions", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: "Notifications", exact: true }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Desktop notifications", exact: true }),
+    ).toBeChecked();
+    await page.getByLabel("Notification source").selectOption(`dm:${conversationId}`);
+    await expect(page.getByLabel("Notify for")).toHaveValue("mentions");
+    await page.getByLabel("Notify for").selectOption("none");
+    await page.reload();
+    await page.getByLabel("Notification source").selectOption(`dm:${conversationId}`);
+    await expect(page.getByLabel("Notify for")).toHaveValue("none");
+    await page.getByRole("link", { name: "Home and direct messages", exact: true }).click();
+    await page.getByRole("link", { name: /Bob Notifications/u }).click();
+    await page.bringToFront();
+    await expect(page.getByRole("textbox", { name: "Message Bob Notifications" })).toBeVisible();
+    await expect(page.getByLabel("3 unread messages", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("1 unread mentions", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByLabel("Message history").getByText(`Hello @${aliceUsername}`, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await page.context().setOffline(false);
+    await bobContext.close();
+  }
+});
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const apiBase = process.env.ORBITCHAT_INTEGRATION_API ?? "http://127.0.0.1:18000/api/v1/";

@@ -6,6 +6,7 @@ import {
   filePickerRequestSchema,
   ipcChannels,
   notificationRequestSchema,
+  unreadBadgeSchema,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
   screenSelectionRequestSchema,
@@ -58,6 +59,7 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   handle(ipcChannels.sessionClear, async (_event, payload) => {
     parsePayload(emptyPayloadSchema, payload);
     await options.tokenVault.clear();
+    options.nativeServices.clearNotifications();
   });
   handle(ipcChannels.filesPick, (_event, payload) =>
     options.nativeServices.pickFiles(parsePayload(filePickerRequestSchema, payload)),
@@ -68,8 +70,17 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   handle(ipcChannels.filesSave, (_event, payload) =>
     options.nativeServices.saveFile(parsePayload(saveFileRequestSchema, payload)),
   );
-  handle(ipcChannels.notificationShow, (_event, payload) =>
-    options.nativeServices.showNotification(parsePayload(notificationRequestSchema, payload)),
+  handle(ipcChannels.notificationShow, (event, payload) =>
+    options.nativeServices.showNotification(
+      parsePayload(notificationRequestSchema, payload),
+      event.sender.id,
+    ),
+  );
+  handle(ipcChannels.unreadBadge, (event, payload) =>
+    options.nativeServices.setUnreadBadge(
+      parsePayload(unreadBadgeSchema, payload).count,
+      event.sender.id,
+    ),
   );
   handle(ipcChannels.screenListSources, (_event, payload) =>
     options.nativeServices.listScreenSources(parsePayload(screenSourceRequestSchema, payload)),

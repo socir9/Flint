@@ -1,3 +1,26 @@
+.rail-item--badge {
+  position: relative;
+}
+
+.app-unread-count {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #cd3732;
+  color: #fff;
+  font-size: 10px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.mention-count {
+  flex-shrink: 0;
+}
+
 .brand-mark {
   position: relative;
   display: inline-block;

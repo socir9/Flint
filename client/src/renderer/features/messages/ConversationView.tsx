@@ -1,9 +1,10 @@
-import { Hash, Phone, Search, Users } from "lucide-react";
+import { AtSign, Hash, Phone, Search, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { Avatar } from "../../components/Avatar";
 import type { Channel } from "../../domain/models";
+import { unreadMentions } from "../../domain/notifications";
 import { useWorkspace } from "../../state/workspace";
 import { MessageSearchPanel } from "../search/MessageSearchPanel";
 import { MemberPanel } from "../servers/MemberPanel";
@@ -16,11 +17,23 @@ const CallView = lazy(() =>
 
 export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const { scopeId = "", serverId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { endDirectCall, loadEarlier, markRead, startDirectCall, state } = useWorkspace();
   const [membersOpen, setMembersOpen] = useState(kind === "server");
   const [searchOpen, setSearchOpen] = useState(false);
   const [missingTarget, setMissingTarget] = useState<string | null>(null);
+  const [focused, setFocused] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const update = () => setFocused(document.hasFocus() && document.visibilityState === "visible");
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
   const conversation = state.snapshot.conversations.find((item) => item.id === scopeId);
   const server = state.snapshot.servers.find((item) => item.id === serverId);
   const channel = server?.channels.find((item) => item.id === scopeId);
@@ -30,11 +43,14 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const messages = state.snapshot.messagesByScope[scopeId] ?? [];
   const unreadCount = conversation?.unreadCount ?? channel?.unreadCount ?? 0;
   const unreadMarker = state.unreadMarkers[scopeId] ?? unreadCount;
+  const firstMention = state.session
+    ? unreadMentions(messages, unreadMarker, state.session.user)[0]
+    : undefined;
   const lastMessageId = messages.at(-1)?.id;
   useEffect(() => {
-    if (channel?.kind !== "voice" && unreadCount > 0 && lastMessageId)
+    if (focused && channel?.kind !== "voice" && unreadCount > 0 && lastMessageId)
       void markRead(scopeId, lastMessageId);
-  }, [channel?.kind, lastMessageId, markRead, scopeId, unreadCount]);
+  }, [channel?.kind, focused, lastMessageId, markRead, scopeId, unreadCount]);
   const targetId = searchParams.get("message");
   const targetKey = targetId ? `${scopeId}:${targetId}:${searchParams.get("at") ?? ""}` : "";
   const targetLoaded = Boolean(targetId && messages.some((message) => message.id === targetId));
@@ -140,6 +156,19 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           </span>
         </div>
         <div className="context-header__actions">
+          {firstMention && (
+            <button
+              className="icon-button"
+              aria-label="Jump to first unread mention"
+              title="Jump to first unread mention"
+              type="button"
+              onClick={() =>
+                setSearchParams({ message: firstMention.id, at: globalThis.crypto.randomUUID() })
+              }
+            >
+              <AtSign size={18} />
+            </button>
+          )}
           {conversation && (
             <button
               className="icon-button"

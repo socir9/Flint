@@ -9,6 +9,8 @@ export const ipcChannels = {
   filesReadChunk: "files:read-chunk",
   filesSave: "files:save",
   notificationShow: "notification:show",
+  notificationClicked: "notification:clicked",
+  unreadBadge: "notification:badge",
   screenListSources: "screen:list-sources",
   screenSelectSource: "screen:select-source",
   externalOpen: "external:open",
@@ -50,10 +52,25 @@ export const saveFileRequestSchema = z
     bytes: z.instanceof(Uint8Array).refine((value) => value.byteLength <= 50 * 1024 * 1024),
   })
   .strict();
+const notificationIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const notificationTargetSchema = z
+  .object({
+    userId: notificationIdSchema,
+    scopeId: notificationIdSchema,
+    serverId: notificationIdSchema.optional(),
+    messageId: notificationIdSchema,
+  })
+  .strict();
+export const unreadBadgeSchema = z
+  .object({ count: z.number().int().min(0).max(2_147_483_647) })
+  .strict();
+export type NotificationTarget = z.infer<typeof notificationTargetSchema>;
+
 export const notificationRequestSchema = z
   .object({
     title: z.string().trim().min(1).max(80),
     body: z.string().trim().min(1).max(240),
+    target: notificationTargetSchema.optional(),
   })
   .strict();
 export const screenSourceRequestSchema = z
@@ -129,6 +146,8 @@ export interface OrbitChatPlatformApi {
   readFileChunk(request: ReadFileChunkRequest): Promise<Uint8Array>;
   saveFile(request: SaveFileRequest): Promise<SavedFileResult>;
   showNotification(request: NotificationRequest): Promise<boolean>;
+  setUnreadBadge?(count: number): Promise<boolean>;
+  onNotificationClick?(listener: (target: NotificationTarget) => void): () => void;
   listScreenSources(request: ScreenSourceRequest): Promise<ScreenSourceSummary[]>;
   selectScreenSource(request: ScreenSelectionRequest): Promise<boolean>;
   openExternal(request: ExternalOpenRequest): Promise<boolean>;

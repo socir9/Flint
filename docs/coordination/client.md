@@ -1,5 +1,13 @@
 # Client coordination
 
+## 2026-09-26 - notification issues #48-#51
+
+Added device-local per-account notification policies, private native notifications
+with validated exact-message activation, aggregate OS/in-app unread badges, and
+distinct direct-mention state. Existing backend unread/mute APIs remain unchanged.
+See [acceptance and structured Test Evidence](notifications-48-51.md) for precedence,
+IPC details, local Windows/Linux verification and explicit platform/CI limitations.
+
 ## 2026-09-08 — native Arch package and Wayland
 
 Added a real zstd pacman target, standalone dist:arch command, independent Arch CI

@@ -13,6 +13,8 @@ const browserFallback: OrbitChatPlatformApi = {
   readFileChunk: async () => new Uint8Array(),
   saveFile: async () => ({ status: "saved" }),
   showNotification: async () => false,
+  setUnreadBadge: async () => false,
+  onNotificationClick: () => () => undefined,
   listScreenSources: async () => [],
   selectScreenSource: async () => false,
   openExternal: async () => false,

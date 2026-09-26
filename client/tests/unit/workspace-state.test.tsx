@@ -18,7 +18,8 @@ import {
   workspaceReducer,
   type WorkspaceState,
 } from "../../src/renderer/state/workspace";
-import { usePreferences } from "../../src/renderer/state/preferences";
+import { useNotifications } from "../../src/renderer/state/notifications";
+import type { NotificationTarget } from "../../src/shared/ipc";
 
 const session: Session = {
   user: currentUser,
@@ -855,12 +856,178 @@ describe("workspace provider orchestration", () => {
     expect(result.current.state.activeDirectCallId).toBeNull();
   });
 
+  it("restores unread pages, updates badges and validates notification navigation against the active account", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const snapshot = createFixtureSnapshot();
+    const original = snapshot.messagesByScope["dm-niko"]![0]!;
+    const listMessages = mock.listMessages.bind(mock);
+    const pages = vi.spyOn(mock, "listMessages").mockImplementation(async (scopeId, cursor) => {
+      if (scopeId !== "dm-niko") return listMessages(scopeId, cursor);
+      if (!cursor)
+        return { items: [{ ...original, id: "own", author: currentUser }], nextCursor: "page-two" };
+      if (cursor === "page-two")
+        return {
+          items: [{ ...original, id: "mention", content: `@${currentUser.username}` }],
+          nextCursor: "page-three",
+        };
+      return { items: [{ ...original, id: "other" }] };
+    });
+    let activate: ((target: NotificationTarget) => void) | undefined;
+    const unsubscribe = vi.fn();
+    const badge = vi.fn(async () => false);
+    services.platform = {
+      ...services.platform,
+      setUnreadBadge: badge,
+      onNotificationClick: (listener) => {
+        activate = listener;
+        return unsubscribe;
+      },
+    };
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result, unmount } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    expect(pages).toHaveBeenCalledWith("dm-niko", "page-three");
+    expect(result.current.state.snapshot.messagesByScope["dm-niko"]).toHaveLength(3);
+    expect(
+      result.current.state.snapshot.messagesByScope["dm-niko"]?.map((message) => message.id),
+    ).toEqual(["mention", "other", "own"]);
+    expect(badge).toHaveBeenCalledWith(expect.any(Number));
+    window.location.hash = "#/app/friends";
+    act(() => activate?.({ userId: "another-user", scopeId: "dm-niko", messageId: "mention" }));
+    expect(window.location.hash).toBe("#/app/friends");
+    act(() => activate?.({ userId: currentUser.id, scopeId: "missing", messageId: "mention" }));
+    expect(window.location.hash).toBe("#/app/friends");
+    act(() => activate?.({ userId: currentUser.id, scopeId: "dm-niko", messageId: "mention" }));
+    expect(window.location.hash).toContain("/app/dm/dm-niko?message=mention");
+    act(() =>
+      activate?.({
+        userId: currentUser.id,
+        scopeId: "channel-lobby",
+        serverId: "wrong",
+        messageId: "mention",
+      }),
+    );
+    expect(window.location.hash).toContain("/app/dm/dm-niko?message=mention");
+    act(() =>
+      activate?.({
+        userId: currentUser.id,
+        scopeId: "channel-lobby",
+        serverId: "server-drift",
+        messageId: "mention",
+      }),
+    );
+    expect(window.location.hash).toContain(
+      "/app/server/server-drift/channel-lobby?message=mention",
+    );
+    await act(async () => {
+      await result.current.markRead("dm-niko", "mention");
+    });
+    expect(
+      result.current.state.snapshot.conversations.find((scope) => scope.id === "dm-niko")
+        ?.unreadCount,
+    ).toBe(0);
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("respects focus, exact mentions, muted sources and preview privacy on real event handling", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const showNotification = vi.fn(async () => true);
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    services.platform = { ...services.platform, showNotification };
+    useNotifications
+      .getState()
+      .updatePolicy(currentUser.id, { enabled: true, mode: "mentions", preview: false });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    const original = createFixtureSnapshot().messagesByScope["dm-niko"]![0]!;
+    let sequence = 1000;
+    const emit = async (
+      message: Partial<ChatMessage>,
+      type: "message.created" | "message.updated" = "message.created",
+    ) => {
+      sequence += 1;
+      await act(async () => {
+        mock.emitDuplicate({
+          id: `event-${sequence}`,
+          sequence,
+          type,
+          data: { message: { ...original, id: `message-${sequence}`, ...message } },
+        });
+      });
+    };
+    await emit({ content: `@${currentUser.username}2` });
+    await emit({ content: currentUser.displayName });
+    await emit({
+      content: "reply only",
+      replyTo: { id: "reply", authorName: currentUser.username, excerpt: "hello" },
+    });
+    expect(showNotification).not.toHaveBeenCalled();
+    focused.mockReturnValue(true);
+    await emit({ content: `@${currentUser.username}` });
+    expect(showNotification).not.toHaveBeenCalled();
+    focused.mockReturnValue(false);
+    await emit({ content: `@${currentUser.username}`, scopeId: "unknown" });
+    await emit({ content: `@${currentUser.username}`, deletedAt: original.createdAt });
+    await emit({ content: `@${currentUser.username}`, author: currentUser });
+    await emit({ content: `@${currentUser.username}` }, "message.updated");
+    expect(showNotification).not.toHaveBeenCalled();
+    await emit({ content: `@${currentUser.username}` });
+    expect(showNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "OrbitChat", body: "You were mentioned" }),
+    );
+    useNotifications.getState().setOverride(currentUser.id, "dm:dm-niko", "none");
+    await emit({ content: `@${currentUser.username}` });
+    expect(showNotification).toHaveBeenCalledOnce();
+    useNotifications.getState().setOverride(currentUser.id, "server:server-drift", "none");
+    await emit({ content: `@${currentUser.username}`, scopeId: "channel-lobby" });
+    expect(showNotification).toHaveBeenCalledOnce();
+    useNotifications.getState().setOverride(currentUser.id, "channel:channel-lobby", "all");
+    useNotifications.getState().updatePolicy(currentUser.id, { preview: true });
+    await emit({ content: "", scopeId: "channel-lobby" });
+    expect(showNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        title: original.author.displayName,
+        body: "Sent an attachment",
+        target: {
+          userId: currentUser.id,
+          scopeId: "channel-lobby",
+          messageId: `message-${sequence}`,
+          serverId: "server-drift",
+        },
+      }),
+    );
+    await emit({ content: "Visible preview", scopeId: "channel-lobby" });
+    expect(showNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: "Visible preview" }),
+    );
+    useNotifications.setState({ policies: {} });
+    focused.mockRestore();
+  });
+
   it("suppresses duplicate incoming-message notifications", async () => {
     const mock = new DeterministicMockClient({ latencyMs: 0 });
     const services = createMockServices(mock);
     const showNotification = vi.fn(async () => true);
     services.platform = { ...services.platform, showNotification };
-    usePreferences.setState({ desktopNotifications: true, mentionNotifications: true });
+    useNotifications.getState().updatePolicy(currentUser.id, { enabled: true });
     window.location.hash = "#/app/friends";
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <ServiceProvider value={services}>
@@ -894,10 +1061,15 @@ describe("workspace provider orchestration", () => {
     });
     await waitFor(() => expect(showNotification).toHaveBeenCalledOnce());
     expect(showNotification).toHaveBeenCalledWith({
-      title: incoming.author.displayName,
-      body: "Sent an attachment",
+      title: "OrbitChat",
+      body: "New message",
+      target: {
+        userId: currentUser.id,
+        scopeId: "dm-niko",
+        messageId: "message-incoming-notification",
+      },
     });
-    usePreferences.setState({ desktopNotifications: false, mentionNotifications: true });
+    useNotifications.setState({ policies: {} });
   });
 });
 

@@ -6,6 +6,9 @@ import {
   ipcChannels,
   gpuDiagnosticsSchema,
   notificationRequestSchema,
+  notificationTargetSchema,
+  unreadBadgeSchema,
+  type NotificationTarget,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
   screenSelectionRequestSchema,
@@ -27,6 +30,21 @@ import {
 import { parsePayload } from "../shared/validation.js";
 
 const api: OrbitChatPlatformApi = Object.freeze({
+  setUnreadBadge: (count: number) =>
+    ipcRenderer.invoke(
+      ipcChannels.unreadBadge,
+      parsePayload(unreadBadgeSchema, { count }),
+    ) as Promise<boolean>,
+  onNotificationClick: (listener: (target: NotificationTarget) => void) => {
+    const handler = (_event: unknown, payload: unknown) => {
+      const parsed = notificationTargetSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(ipcChannels.notificationClicked, handler);
+    return () => {
+      ipcRenderer.removeListener(ipcChannels.notificationClicked, handler);
+    };
+  },
   getGpuDiagnostics: async () =>
     gpuDiagnosticsSchema.parse(await ipcRenderer.invoke(ipcChannels.gpuDiagnostics, {})),
   getAppInfo: () => ipcRenderer.invoke(ipcChannels.appInfo, {}) as Promise<AppInfo>,

@@ -273,6 +273,9 @@ test("two isolated production Electron clients exchange profiles, messages, invi
     await register(b, usernames[1]!, "Visual Bob");
     await chooseTheme(a.page, String(info.project.metadata.theme));
     await chooseTheme(b.page, String(info.project.metadata.theme));
+    await b.page.getByRole("link", { name: "Notifications", exact: true }).click();
+    await expect(b.page.getByRole("checkbox", { name: "Message previews" })).not.toBeChecked();
+    await checkpoint(b, "notification-settings", usernames);
     await a.page.evaluate(() => {
       location.hash = "#/app/friends/add";
     });

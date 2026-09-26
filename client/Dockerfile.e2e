@@ -96,5 +96,13 @@ RUN chown root:root /packages/linux-unpacked/chrome-sandbox && chmod 4755 /packa
 USER node
 ENV ORBITCHAT_GRAPHICAL_SESSION=1 ORBITCHAT_RENDER_PROFILE=software
 
+FROM e2e-runtime AS notification-e2e
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends dunst openbox \
+    && rm -rf /var/lib/apt/lists/* \
+    && touch /run/orbitchat-isolated-notifications
+USER node
+ENV ORBITCHAT_NATIVE_NOTIFICATIONS=1
+
 # Keep the existing default Docker build target unchanged.
 FROM e2e-runtime AS default-e2e

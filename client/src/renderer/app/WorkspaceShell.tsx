@@ -1,3 +1,4 @@
+import { totalUnread, unreadMentions } from "../domain/notifications";
 import { Overlay } from "../components/Overlay";
 import {
   Bell,
@@ -153,6 +154,7 @@ function ServerDialog({
 
 function PrimaryRail({ onAdd }: { onAdd: () => void }) {
   const { state } = useWorkspace();
+  const unread = totalUnread(state.snapshot);
   return (
     <nav className="primary-rail" aria-label="Primary navigation">
       <NavLink className="rail-logo" to="/app/friends" aria-label="OrbitChat home">
@@ -160,11 +162,16 @@ function PrimaryRail({ onAdd }: { onAdd: () => void }) {
       </NavLink>
       <div className="rail-divider" />
       <NavLink
-        className={({ isActive }) => `rail-item ${isActive ? "is-active" : ""}`}
+        className={({ isActive }) => `rail-item rail-item--badge ${isActive ? "is-active" : ""}`}
         to="/app/friends"
         aria-label="Home and direct messages"
       >
         <Home size={21} />
+        {unread > 0 && (
+          <span className="app-unread-count" aria-label={`${unread} unread messages`}>
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
       </NavLink>
       <div className="rail-scroll" aria-label="Communities">
         {state.snapshot.servers.map((server) => (
@@ -200,6 +207,19 @@ function PrimaryRail({ onAdd }: { onAdd: () => void }) {
       </NavLink>
     </nav>
   );
+}
+
+function MentionCount({ scopeId, unreadCount }: { scopeId: string; unreadCount: number }) {
+  const { state } = useWorkspace();
+  const count = state.session
+    ? unreadMentions(state.snapshot.messagesByScope[scopeId] ?? [], unreadCount, state.session.user)
+        .length
+    : 0;
+  return count > 0 ? (
+    <span className="nav-count mention-count" aria-label={`${count} unread mentions`}>
+      @{count}
+    </span>
+  ) : null;
 }
 
 function HomeSidebar() {
@@ -244,6 +264,7 @@ function HomeSidebar() {
             {conversation.unreadCount > 0 && (
               <span className="nav-count">{conversation.unreadCount}</span>
             )}
+            <MentionCount scopeId={conversation.id} unreadCount={conversation.unreadCount} />
           </NavLink>
         ))}
       </nav>
@@ -269,6 +290,7 @@ function ServerSidebar({ server }: { server: CommunityServer }) {
               <Hash size={18} />
               <span>{channel.name}</span>
               {channel.unreadCount > 0 && <span className="nav-count">{channel.unreadCount}</span>}
+              <MentionCount scopeId={channel.id} unreadCount={channel.unreadCount} />
             </NavLink>
           ))}
       </nav>
