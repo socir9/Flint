@@ -2,6 +2,17 @@
 
 Follow-up: [issue-37-completion.md](issue-37-completion.md) records completed installed-package acceptance and the subsequently authorized CI runs. The results below are the original historical batch report.
 
+## 2026-09-26 re-verification of #38–#41
+
+| Command | Environment | Result |
+| --- | --- | --- |
+| `docker compose -p orbitchat-verify-3841 -f compose.test.yaml --profile test run --rm --build backend-test pytest -q` | Docker 29.8.0 Linux engine, PostgreSQL/Redis/MinIO/LiveKit | PASS, 198 passed |
+| `npm test` (client) | Windows, Node 24 | PASS, 28 files / 167 tests (adds `message-reply-preview.test.tsx`: author, plain-text excerpt, disabled unavailable original) |
+| `npm run typecheck`, `npm run lint`, `npm run format:check` | Windows | PASS |
+| `run-wayland-stack.mjs` variant with `ORBITCHAT_WAYLAND_UNPACKAGED_TEST=1` | Arch container, headless Sway, two Electron source-runtime clients | PASS: `reactions`, `replies`, `reconnect` true (add/remove/count, reacting users dialog, reply rendered at the other client, convergence after offline/online) |
+
+Artifacts: `artifacts/issues-38-41-verify/`.
+
 2026-09-09. Branch: `feat/issues-37-41`, based on fetched `origin/integration` at `4a893f087cf050faf7651db59950a975169f1a61`. Current GitHub issue bodies were read before edits; all five were OPEN. No push, merge or issue closure.
 
 ## Issue #37 — Wayland screen sharing
