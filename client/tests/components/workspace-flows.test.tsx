@@ -348,6 +348,8 @@ describe("authenticated workspace components", () => {
     await user.click(actions[0]!);
     await user.click(screen.getByRole("menuitem", { name: "Reply" }));
     expect(screen.getByRole("button", { name: "Cancel reply" })).toBeVisible();
+    const target = actions[0]!.getAttribute("aria-label")!.replace("Actions for message from ", "");
+    expect(screen.getByText(/Replying to/u)).toHaveTextContent(`Replying to ${target}`);
     await user.click(screen.getByRole("button", { name: "Cancel reply" }));
     expect(screen.queryByRole("button", { name: "Cancel reply" })).not.toBeInTheDocument();
     await user.click(actions[0]!);
