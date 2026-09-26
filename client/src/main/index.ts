@@ -23,6 +23,7 @@ import { registerIpcHandlers } from "./ipc.js";
 import { NativeServices } from "./native-services.js";
 import { supplementalOzonePlatform, usesWaylandPortal } from "./linux-display.js";
 import { observePackageInput } from "./package-input-probe.js";
+import { observePackagedShare, shouldObservePackagedShare } from "./package-share-probe.js";
 import {
   isAllowedExternalUrl,
   isAllowedRendererPermission,
@@ -142,6 +143,15 @@ export async function createWindow(): Promise<BrowserWindow> {
   )
     window.show();
   await window.webContents.setVisualZoomLevelLimits(1, 3);
+  if (
+    app.isPackaged &&
+    shouldObservePackagedShare(
+      process.env,
+      process.platform,
+      existsSync("/run/orbitchat-isolated-display"),
+    )
+  )
+    observePackagedShare(window);
   if (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
     observePackageInput(window);
   if (testMode && process.env.CI === "1") {

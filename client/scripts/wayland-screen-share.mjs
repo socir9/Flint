@@ -1,11 +1,12 @@
 /* global document, location, navigator, Event, dispatchEvent, setInterval, setTimeout */
 import console from "node:console";
+import { runInstalled } from "./wayland-installed-share.mjs";
 import { existsSync } from "node:fs";
 // Runs only inside the existing disposable Arch/native-Wayland test session.
 import { _electron as electron, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 if (process.platform !== "linux" || process.env.ORBITCHAT_TEST_DISPLAY !== "isolated-wayland")
@@ -14,12 +15,15 @@ const runtime = process.env.XDG_RUNTIME_DIR;
 const unpackaged = process.env.ORBITCHAT_WAYLAND_UNPACKAGED_TEST === "1";
 if (!existsSync("/run/orbitchat-isolated-display") || process.env.DISPLAY)
   throw new Error("Container marker and native Wayland without DISPLAY are required");
-if (!unpackaged)
-  throw new Error(
-    "Packaged OrbitChat forbids remote debugging. Set ORBITCHAT_WAYLAND_UNPACKAGED_TEST=1 for this source-runtime probe; verify the installed package separately with arch-wayland-smoke.sh.",
-  );
 const output = path.resolve("artifacts/arch/screen-share");
 await mkdir(output, { recursive: true });
+for (const name of [
+  "evidence.json",
+  "installed-decoded-frames.json",
+  "installed-failure.png",
+  "decoded-frames.json",
+])
+  await rm(path.join(output, name), { force: true });
 const children = [],
   clients = [],
   proxies = [];
@@ -229,185 +233,199 @@ try {
   });
   const invitation = await api(`servers/${server.id}/invites`, aAuth.access_token, {});
   await api(`invites/${invitation.code}/join`, bAuth.access_token, {});
-  const a = await launch("participant-a", aName, password, spki);
-  const b = await launch("participant-b", bName, password, spki);
-  await enter(a, server.id, textChannel.id);
-  await enter(b, server.id, textChannel.id);
-  await a.page
-    .getByRole("textbox", { name: "Message #interactions" })
-    .fill("A real two-client message");
-  await a.page.getByRole("button", { name: "Send message", exact: true }).click();
-  const originalA = a.page
-    .locator("article.message")
-    .filter({ hasText: "A real two-client message" });
-  const originalB = b.page
-    .locator("article.message")
-    .filter({ hasText: "A real two-client message" });
-  await expect(originalB).toBeVisible();
-  await originalA.getByRole("button", { name: /Actions for message/ }).click();
-  await a.page.getByRole("menuitem", { name: "React 👍", exact: true }).click();
-  await expect(originalB.getByRole("button", { name: "👍, 1 reaction" })).toBeVisible();
-  await originalB.getByRole("button", { name: "👍, 1 reaction" }).click();
-  await expect(originalA.getByRole("button", { name: "👍, 2 reactions" })).toBeVisible();
-  await originalA.getByRole("button", { name: "Who reacted with 👍" }).click();
-  await expect(
-    a.page.getByRole("dialog", { name: "People who reacted with 👍" }).getByText(bName),
-  ).toBeVisible();
-  await a.page.keyboard.press("Escape");
-  await originalA.getByRole("button", { name: "👍, 2 reactions" }).click();
-  await expect(originalB.getByRole("button", { name: "👍, 1 reaction" })).toBeVisible();
-  report.reactions = true;
-  await originalA.getByRole("button", { name: /Actions for message/ }).click();
-  await a.page.getByRole("menuitem", { name: "Reply", exact: true }).click();
-  await a.page.getByRole("textbox", { name: "Message #interactions" }).fill("A real reply");
-  await a.page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(
-    b.page
+  if (!unpackaged) {
+    const installed = await runInstalled({
+      aName,
+      bName,
+      password,
+      spki,
+      runtime,
+      output,
+      pipewireNodes,
+    });
+    for (const key of Object.keys(report)) delete report[key];
+    Object.assign(report, installed);
+  } else {
+    const a = await launch("participant-a", aName, password, spki);
+    const b = await launch("participant-b", bName, password, spki);
+    await enter(a, server.id, textChannel.id);
+    await enter(b, server.id, textChannel.id);
+    await a.page
+      .getByRole("textbox", { name: "Message #interactions" })
+      .fill("A real two-client message");
+    await a.page.getByRole("button", { name: "Send message", exact: true }).click();
+    const originalA = a.page
       .locator("article.message")
-      .filter({ hasText: "A real reply" })
-      .locator(".reply-reference"),
-  ).toContainText("A real two-client message");
-  report.replies = true;
-  await b.app.context().setOffline(true);
-  await b.page.evaluate(() => dispatchEvent(new Event("offline")));
-  await originalA.getByRole("button", { name: "👍, 1 reaction" }).click();
-  await b.app.context().setOffline(false);
-  await b.page.evaluate(() => dispatchEvent(new Event("online")));
-  await expect(originalB.getByRole("button", { name: "👍, 2 reactions" })).toBeVisible({
-    timeout: 30000,
-  });
-  report.reconnect = true;
-  await enter(a, server.id, voice.id);
-  await enter(b, server.id, voice.id);
-  await a.page.getByRole("button", { name: "Join room", exact: true }).click();
-  await b.page.getByRole("button", { name: "Join room", exact: true }).click();
-  await expect(a.page.getByText("2 in room", { exact: true })).toBeAttached({ timeout: 30000 });
-  await a.page.evaluate(() => {
-    const marker = document.createElement("div");
-    marker.id = "capture-content";
-    Object.assign(marker.style, {
-      position: "fixed",
-      top: "10px",
-      left: "10px",
-      width: "240px",
-      height: "240px",
-      zIndex: "99999",
-      pointerEvents: "none",
+      .filter({ hasText: "A real two-client message" });
+    const originalB = b.page
+      .locator("article.message")
+      .filter({ hasText: "A real two-client message" });
+    await expect(originalB).toBeVisible();
+    await originalA.getByRole("button", { name: /Actions for message/ }).click();
+    await a.page.getByRole("menuitem", { name: "React 👍", exact: true }).click();
+    await expect(originalB.getByRole("button", { name: "👍, 1 reaction" })).toBeVisible();
+    await originalB.getByRole("button", { name: "👍, 1 reaction" }).click();
+    await expect(originalA.getByRole("button", { name: "👍, 2 reactions" })).toBeVisible();
+    await originalA.getByRole("button", { name: "Who reacted with 👍" }).click();
+    await expect(
+      a.page.getByRole("dialog", { name: "People who reacted with 👍" }).getByText(bName),
+    ).toBeVisible();
+    await a.page.keyboard.press("Escape");
+    await originalA.getByRole("button", { name: "👍, 2 reactions" }).click();
+    await expect(originalB.getByRole("button", { name: "👍, 1 reaction" })).toBeVisible();
+    report.reactions = true;
+    await originalA.getByRole("button", { name: /Actions for message/ }).click();
+    await a.page.getByRole("menuitem", { name: "Reply", exact: true }).click();
+    await a.page.getByRole("textbox", { name: "Message #interactions" }).fill("A real reply");
+    await a.page.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(
+      b.page
+        .locator("article.message")
+        .filter({ hasText: "A real reply" })
+        .locator(".reply-reference"),
+    ).toContainText("A real two-client message");
+    report.replies = true;
+    await b.app.context().setOffline(true);
+    await b.page.evaluate(() => dispatchEvent(new Event("offline")));
+    await originalA.getByRole("button", { name: "👍, 1 reaction" }).click();
+    await b.app.context().setOffline(false);
+    await b.page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(originalB.getByRole("button", { name: "👍, 2 reactions" })).toBeVisible({
+      timeout: 30000,
     });
-    document.body.append(marker);
-    let i = 0;
-    setInterval(() => {
-      marker.style.background = i++ % 2 ? "red" : "blue";
-    }, 250);
-  });
-  await a.page.evaluate(() => {
-    const original = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getDisplayMedia = (...args) => {
-      globalThis.__orbitCaptureProbe = {
-        started: true,
-        focused: document.hasFocus(),
-        active: navigator.userActivation.isActive,
+    report.reconnect = true;
+    await enter(a, server.id, voice.id);
+    await enter(b, server.id, voice.id);
+    await a.page.getByRole("button", { name: "Join room", exact: true }).click();
+    await b.page.getByRole("button", { name: "Join room", exact: true }).click();
+    await expect(a.page.getByText("2 in room", { exact: true })).toBeAttached({ timeout: 30000 });
+    await a.page.evaluate(() => {
+      const marker = document.createElement("div");
+      marker.id = "capture-content";
+      Object.assign(marker.style, {
+        position: "fixed",
+        top: "10px",
+        left: "10px",
+        width: "240px",
+        height: "240px",
+        zIndex: "99999",
+        pointerEvents: "none",
+      });
+      document.body.append(marker);
+      let i = 0;
+      setInterval(() => {
+        marker.style.background = i++ % 2 ? "red" : "blue";
+      }, 250);
+    });
+    await a.page.evaluate(() => {
+      const original = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = (...args) => {
+        globalThis.__orbitCaptureProbe = {
+          started: true,
+          focused: document.hasFocus(),
+          active: navigator.userActivation.isActive,
+        };
+        return original(...args).then(
+          (stream) => {
+            globalThis.__orbitCaptureProbe.resolved = true;
+            return stream;
+          },
+          (error) => {
+            globalThis.__orbitCaptureProbe.error = error.name + ": " + error.message;
+            throw error;
+          },
+        );
       };
-      return original(...args).then(
-        (stream) => {
-          globalThis.__orbitCaptureProbe.resolved = true;
-          return stream;
+    });
+    const nodesBefore = await pipewireNodes();
+    execFileSync("swaymsg", [`[pid=${a.app.process().pid}] focus`]);
+    await a.page.getByRole("button", { name: "Share screen", exact: true }).click();
+    await a.page.getByRole("radio").first().click();
+    await a.page.getByRole("button", { name: "Start sharing", exact: true }).click();
+    await expect
+      .poll(
+        () => {
+          try {
+            return execFileSync("pgrep", ["-x", "slurp"]).length > 0;
+          } catch {
+            return false;
+          }
         },
-        (error) => {
-          globalThis.__orbitCaptureProbe.error = error.name + ": " + error.message;
-          throw error;
-        },
-      );
-    };
-  });
-  const nodesBefore = await pipewireNodes();
-  execFileSync("swaymsg", [`[pid=${a.app.process().pid}] focus`]);
-  await a.page.getByRole("button", { name: "Share screen", exact: true }).click();
-  await a.page.getByRole("radio").first().click();
-  await a.page.getByRole("button", { name: "Start sharing", exact: true }).click();
-  await expect
-    .poll(
-      () => {
-        try {
-          return execFileSync("pgrep", ["-x", "slurp"]).length > 0;
-        } catch {
-          return false;
-        }
-      },
-      { timeout: 30000 },
-    )
-    .toBe(true);
-  report.portal = true;
-  await delay(1000); // Wait for the layer-shell chooser to map after its process starts.
-  await writeFile(path.join(runtime, "pointer"), "500 350\n");
-  await delay(1000);
-  try {
-    // Retry only while the native chooser is still running.
-    execFileSync("pgrep", ["-x", "slurp"], { stdio: "ignore" });
+        { timeout: 30000 },
+      )
+      .toBe(true);
+    report.portal = true;
+    await delay(1000); // Wait for the layer-shell chooser to map after its process starts.
     await writeFile(path.join(runtime, "pointer"), "500 350\n");
-  } catch {
-    /* Chooser already completed. */
+    await delay(1000);
+    try {
+      // Retry only while the native chooser is still running.
+      execFileSync("pgrep", ["-x", "slurp"], { stdio: "ignore" });
+      await writeFile(path.join(runtime, "pointer"), "500 350\n");
+    } catch {
+      /* Chooser already completed. */
+    }
+    const video = b.page.locator(".screen-share-stage video").first();
+    await expect(video).toBeVisible({ timeout: 30000 });
+    const hashes = new Set();
+    const decoded = [];
+    for (let i = 0; i < 12; i++) {
+      await delay(300);
+      const sample = await video.evaluate((element) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 64;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(element, 0, 0, 64, 64);
+        const pixels = ctx.getImageData(0, 0, 64, 64).data;
+        let hash = 0;
+        for (const value of pixels) hash = (Math.imul(hash, 31) + value) | 0;
+        return {
+          hash,
+          frames: element.getVideoPlaybackQuality().totalVideoFrames,
+          width: element.videoWidth,
+        };
+      });
+      if (sample.width > 0) hashes.add(sample.hash);
+      decoded.push(sample.frames);
+    }
+    const nodesActive = await pipewireNodes();
+    report.pipewire = nodesActive.some((id) => !nodesBefore.includes(id));
+    report.remoteChangingFrames = hashes.size > 1 && decoded.at(-1) > decoded[0];
+    if (!report.remoteChangingFrames || !report.pipewire)
+      throw new Error("Real changing PipeWire remote frames not proven");
+    await a.page.getByRole("button", { name: "Stop sharing", exact: true }).click();
+    await expect(b.page.locator(".screen-share-stage video")).toHaveCount(0);
+    await expect
+      .poll(async () => (await pipewireNodes()).filter((id) => !nodesBefore.includes(id)).length)
+      .toBe(0);
+    report.stopCleanup = true;
+    execFileSync("swaymsg", [`[pid=${a.app.process().pid}] focus`]);
+    await a.page.getByRole("button", { name: "Share screen", exact: true }).click();
+    await a.page.getByRole("radio").first().click();
+    await a.page.getByRole("button", { name: "Start sharing", exact: true }).click();
+    await expect
+      .poll(
+        () => {
+          try {
+            return execFileSync("pgrep", ["-x", "slurp"]).length > 0;
+          } catch {
+            return false;
+          }
+        },
+        { timeout: 30000 },
+      )
+      .toBe(true);
+    await delay(1000);
+    execFileSync("wtype", ["-s", "500", "-k", "Escape", "-s", "500"]);
+    await expect(a.page.getByText(/cancelled or denied|could not start/).first()).toBeVisible();
+    await expect(b.page.locator(".screen-share-stage video")).toHaveCount(0);
+    report.cancelled = true;
+    await writeFile(
+      path.join(output, "decoded-frames.json"),
+      JSON.stringify({ distinctHashes: hashes.size, decoded }),
+    );
   }
-  const video = b.page.locator(".screen-share-stage video").first();
-  await expect(video).toBeVisible({ timeout: 30000 });
-  const hashes = new Set();
-  const decoded = [];
-  for (let i = 0; i < 12; i++) {
-    await delay(300);
-    const sample = await video.evaluate((element) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 64;
-      canvas.height = 64;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(element, 0, 0, 64, 64);
-      const pixels = ctx.getImageData(0, 0, 64, 64).data;
-      let hash = 0;
-      for (const value of pixels) hash = (Math.imul(hash, 31) + value) | 0;
-      return {
-        hash,
-        frames: element.getVideoPlaybackQuality().totalVideoFrames,
-        width: element.videoWidth,
-      };
-    });
-    if (sample.width > 0) hashes.add(sample.hash);
-    decoded.push(sample.frames);
-  }
-  const nodesActive = await pipewireNodes();
-  report.pipewire = nodesActive.some((id) => !nodesBefore.includes(id));
-  report.remoteChangingFrames = hashes.size > 1 && decoded.at(-1) > decoded[0];
-  if (!report.remoteChangingFrames || !report.pipewire)
-    throw new Error("Real changing PipeWire remote frames not proven");
-  await a.page.getByRole("button", { name: "Stop sharing", exact: true }).click();
-  await expect(b.page.locator(".screen-share-stage video")).toHaveCount(0);
-  await expect
-    .poll(async () => (await pipewireNodes()).filter((id) => !nodesBefore.includes(id)).length)
-    .toBe(0);
-  report.stopCleanup = true;
-  execFileSync("swaymsg", [`[pid=${a.app.process().pid}] focus`]);
-  await a.page.getByRole("button", { name: "Share screen", exact: true }).click();
-  await a.page.getByRole("radio").first().click();
-  await a.page.getByRole("button", { name: "Start sharing", exact: true }).click();
-  await expect
-    .poll(
-      () => {
-        try {
-          return execFileSync("pgrep", ["-x", "slurp"]).length > 0;
-        } catch {
-          return false;
-        }
-      },
-      { timeout: 30000 },
-    )
-    .toBe(true);
-  await delay(1000);
-  execFileSync("wtype", ["-s", "500", "-k", "Escape", "-s", "500"]);
-  await expect(a.page.getByText(/cancelled or denied|could not start/).first()).toBeVisible();
-  await expect(b.page.locator(".screen-share-stage video")).toHaveCount(0);
-  report.cancelled = true;
-  await writeFile(
-    path.join(output, "decoded-frames.json"),
-    JSON.stringify({ distinctHashes: hashes.size, decoded }),
-  );
 } finally {
   await writeFile(path.join(output, "evidence.json"), JSON.stringify(report, null, 2));
   for (const client of clients) {

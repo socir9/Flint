@@ -1,5 +1,7 @@
 # Issues 37–41: implementation and evidence
 
+Follow-up: [issue-37-completion.md](issue-37-completion.md) records completed installed-package acceptance and the subsequently authorized CI runs. The results below are the original historical batch report.
+
 2026-09-09. Branch: `feat/issues-37-41`, based on fetched `origin/integration` at `4a893f087cf050faf7651db59950a975169f1a61`. Current GitHub issue bodies were read before edits; all five were OPEN. No push, merge or issue closure.
 
 ## Issue #37 — Wayland screen sharing

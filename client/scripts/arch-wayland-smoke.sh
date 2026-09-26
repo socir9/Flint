@@ -52,9 +52,19 @@ if [[ "${1:-}" == --screen-share ]]; then
   export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config"
   printf '[screencast]\nchooser_type=simple\nchooser_cmd=slurp -f %%o -or\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/config"
   dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_CONFIG_HOME XDG_RUNTIME_DIR
-  pipewire > "$XDG_RUNTIME_DIR/pipewire.log" 2>&1 & portal_pids+=($!)
+  if [[ "${ORBITCHAT_PORTAL_FAILURE:-}" != pipewire ]]; then
+    pipewire > "$XDG_RUNTIME_DIR/pipewire.log" 2>&1 & portal_pids+=($!)
+  fi
   wireplumber > "$XDG_RUNTIME_DIR/wireplumber.log" 2>&1 & portal_pids+=($!)
-  /usr/lib/xdg-desktop-portal-wlr > "$XDG_RUNTIME_DIR/portal-wlr.log" 2>&1 & portal_pids+=($!)
+  if [[ "${ORBITCHAT_PORTAL_FAILURE:-}" == backend ]]; then
+    mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
+    printf '[preferred]\ndefault=none;\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+  else
+    if [[ "${ORBITCHAT_PORTAL_FAILURE:-}" == denied ]]; then
+      printf '[screencast]\nchooser_type=simple\nchooser_cmd=/bin/false\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/config"
+    fi
+    /usr/lib/xdg-desktop-portal-wlr > "$XDG_RUNTIME_DIR/portal-wlr.log" 2>&1 & portal_pids+=($!)
+  fi
   /usr/lib/xdg-desktop-portal > "$XDG_RUNTIME_DIR/portal.log" 2>&1 & portal_pids+=($!)
   sleep 2
   node scripts/wayland-screen-share.mjs
