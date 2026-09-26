@@ -30,6 +30,8 @@ interface MessageTimelineProps {
   messages: ChatMessage[];
   scopeId: string;
   unreadCount?: number;
+  /** A message to reveal; `key` distinguishes repeated requests for the same message. */
+  target?: { messageId: string; key: string };
 }
 
 function sameGroup(previous: ChatMessage | undefined, current: ChatMessage): boolean {
@@ -222,7 +224,15 @@ function AttachmentTile({ message, index }: { message: ChatMessage; index: numbe
   );
 }
 
-function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMessage }) {
+function MessageItem({
+  grouped,
+  highlighted = false,
+  message,
+}: {
+  grouped: boolean;
+  highlighted?: boolean;
+  message: ChatMessage;
+}) {
   const { deleteMessage, editMessage, retryMessage, setReply, state, toggleReaction } =
     useWorkspace();
   const [menu, setMenu] = useState(false);
@@ -244,8 +254,9 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
 
   return (
     <article
-      className={`message ${grouped ? "message--grouped" : ""} message--${message.delivery}`}
+      className={`message ${grouped ? "message--grouped" : ""} message--${message.delivery}${highlighted ? " message--highlighted" : ""}`}
       data-message-id={message.id}
+      tabIndex={-1}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenu(true);
@@ -455,10 +466,18 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
   );
 }
 
-export function MessageTimeline({ messages, scopeId, unreadCount = 0 }: MessageTimelineProps) {
+export function MessageTimeline({
+  messages,
+  scopeId,
+  target,
+  unreadCount = 0,
+}: MessageTimelineProps) {
   const { loadEarlier } = useWorkspace();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atLatest, setAtLatest] = useState(true);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const handledTarget = useRef<string | null>(null);
+  const pending = useRef<{ frames: number[]; timer?: number }>({ frames: [] });
   const unreadIndex = unreadCount > 0 ? Math.max(0, messages.length - unreadCount) : -1;
   const latestMessageId = messages.at(-1)?.id;
   // TanStack Virtual intentionally exposes mutable measurement functions.
@@ -483,6 +502,38 @@ export function MessageTimeline({ messages, scopeId, unreadCount = 0 }: MessageT
     if (atLatest && latestMessageId)
       virtualizer.scrollToIndex(messages.length - 1, { align: "end" });
   }, [atLatest, latestMessageId, messages.length, virtualizer]);
+
+  const targetIndex = target ? messages.findIndex((item) => item.id === target.messageId) : -1;
+  useEffect(() => {
+    if (!target || targetIndex < 0 || handledTarget.current === target.key) return;
+    handledTarget.current = target.key;
+    const work = pending.current;
+    // Runs after the initial scroll-to-latest frame so the target wins.
+    work.frames.push(
+      window.requestAnimationFrame(() => {
+        setAtLatest(false);
+        setHighlightId(target.messageId);
+        virtualizer.scrollToIndex(targetIndex, { align: "center" });
+        work.frames.push(
+          window.requestAnimationFrame(() =>
+            scrollRef.current
+              ?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.messageId)}"]`)
+              ?.focus({ preventScroll: true }),
+          ),
+        );
+        window.clearTimeout(work.timer);
+        work.timer = window.setTimeout(() => setHighlightId(null), 2500);
+      }),
+    );
+  }, [target, targetIndex, virtualizer]);
+
+  useEffect(() => {
+    const work = pending.current;
+    return () => {
+      work.frames.forEach((frame) => window.cancelAnimationFrame(frame));
+      window.clearTimeout(work.timer);
+    };
+  }, []);
 
   async function loadHistory() {
     const element = scrollRef.current;
@@ -533,7 +584,11 @@ export function MessageTimeline({ messages, scopeId, unreadCount = 0 }: MessageT
                     <span>New since your last visit</span>
                   </div>
                 )}
-                <MessageItem grouped={sameGroup(previous, message)} message={message} />
+                <MessageItem
+                  grouped={sameGroup(previous, message)}
+                  highlighted={highlightId === message.id}
+                  message={message}
+                />
               </div>
             );
           })}

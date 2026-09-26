@@ -103,7 +103,39 @@ export interface ReactionUsersPage {
   nextCursor?: string;
 }
 
+export type SearchScope = { kind: "channel"; id: string } | { kind: "conversation"; id: string };
+
+export interface MessageSearchInput {
+  query?: string;
+  authorId?: string;
+  scope?: SearchScope;
+  /** Inclusive lower bound, ISO 8601 with an explicit offset. */
+  after?: string;
+  /** Exclusive upper bound, ISO 8601 with an explicit offset. */
+  before?: string;
+  cursor?: string;
+}
+
+export interface MessageSearchResult {
+  messageId: string;
+  scope: SearchScope;
+  serverId?: string;
+  serverName?: string;
+  scopeName: string;
+  authorId: string | null;
+  author: UserProfile | null;
+  createdAt: string;
+  excerpt: string;
+  attachmentCount: number;
+}
+
+export interface MessageSearchPage {
+  items: MessageSearchResult[];
+  nextCursor?: string;
+}
+
 export interface MessagesService {
+  searchMessages: (input: MessageSearchInput) => Promise<MessageSearchPage>;
   listReactionUsers: (
     messageId: string,
     emoji: string,

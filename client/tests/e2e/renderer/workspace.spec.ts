@@ -32,8 +32,12 @@ test("authenticates and completes relationship and messaging flows", async ({ pa
   const composer = page.getByRole("textbox", { name: "Message Niko Vale" });
   await composer.fill("A deterministic hello from Playwright");
   await composer.press("Enter");
-  await expect(page.getByText("A deterministic hello from Playwright")).toBeVisible();
+  await expect(
+    page.getByLabel("Message history").getByText("A deterministic hello from Playwright"),
+  ).toBeVisible();
   await expect(page.getByText("Sending…")).toBeHidden();
+  // The composer keeps the draft until the server confirms the send (#41).
+  await expect(composer).toHaveValue("");
   await page.screenshot({ path: path.join(screenshots, "m2-direct-message.png") });
   expect(errors).toEqual([]);
 });

@@ -28,6 +28,8 @@ import type {
   LoginInput,
   MediaDevicesService,
   MediaTokensService,
+  MessageSearchInput,
+  MessageSearchPage,
   MessagesService,
   RealtimeEvent,
   RealtimeService,
@@ -559,6 +561,51 @@ export class DeterministicMockClient
       deletedAt: "2026-07-13T12:31:00.000Z",
       attachments: [],
     });
+  }
+
+  public async searchMessages(input: MessageSearchInput): Promise<MessageSearchPage> {
+    await this.pause("messages.search");
+    const text = input.query?.trim().toLocaleLowerCase() ?? "";
+    const after = input.after ? Date.parse(input.after) : -Infinity;
+    const before = input.before ? Date.parse(input.before) : Infinity;
+    const offset = input.cursor ? Number(input.cursor) : 0;
+    const matches = Object.entries(this.workspace.messagesByScope)
+      .filter(([scopeId]) => !input.scope || input.scope.id === scopeId)
+      .flatMap(([scopeId, messages]) => {
+        const conversation = this.workspace.conversations.find((item) => item.id === scopeId);
+        const server = this.workspace.servers.find((item) =>
+          item.channels.some((channel) => channel.id === scopeId),
+        );
+        const channel = server?.channels.find((item) => item.id === scopeId);
+        return messages
+          .filter(
+            (message) =>
+              !message.deletedAt &&
+              (!text || message.content.toLocaleLowerCase().includes(text)) &&
+              (!input.authorId || message.author.id === input.authorId) &&
+              Date.parse(message.createdAt) >= after &&
+              Date.parse(message.createdAt) < before,
+          )
+          .map((message) => ({
+            messageId: message.id,
+            scope: channel
+              ? { kind: "channel" as const, id: scopeId }
+              : { kind: "conversation" as const, id: scopeId },
+            ...(server ? { serverId: server.id, serverName: server.name } : {}),
+            scopeName: channel?.name ?? conversation?.participant.displayName ?? "Conversation",
+            authorId: message.author.id,
+            author: structuredClone(message.author),
+            createdAt: message.createdAt,
+            excerpt: message.content.slice(0, 200) || "Attachment",
+            attachmentCount: message.attachments.length,
+          }));
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const items = matches.slice(offset, offset + 25);
+    return {
+      items,
+      ...(offset + 25 < matches.length ? { nextCursor: String(offset + 25) } : {}),
+    };
   }
 
   public async listReactionUsers(messageId: string, emoji: string) {

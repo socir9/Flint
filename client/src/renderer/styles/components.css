@@ -1030,9 +1030,10 @@
   right: var(--space-4);
   top: calc(3.65rem + var(--space-2));
   display: grid;
-  width: min(28rem, calc(100% - 2rem));
-  grid-template-columns: minmax(0, 1fr) auto;
+  width: min(34rem, calc(100% - 2rem));
+  max-height: calc(100% - 5rem);
   gap: var(--space-2);
+  overflow: auto;
   padding: var(--space-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -1042,15 +1043,120 @@
 .message-search .search-box {
   margin: 0;
 }
+.message-search__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.message-search__form > .search-box,
+.message-search__dates,
+.message-search__actions {
+  grid-column: 1 / -1;
+}
+.message-search__field {
+  position: relative;
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.message-search__field select,
+.message-search__field input,
+.message-search__dates input {
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.message-search__people {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin: 0.2rem 0 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-raised);
+  list-style: none;
+}
+.message-search__people [role="option"] {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.message-search__people [aria-selected="true"],
+.message-search__people [role="option"]:hover {
+  background: var(--bg-hover);
+}
+.message-search small,
+.filter-chip small {
+  color: var(--text-muted, var(--text-secondary));
+}
+.filter-chip {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.15rem 0.2rem 0.15rem var(--space-2);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+  color: var(--text-primary);
+}
+.filter-chip button {
+  display: inline-grid;
+  padding: 0.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+}
+.message-search__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.message-search__dates legend {
+  margin-bottom: 0.2rem;
+}
+.message-search__dates label {
+  display: grid;
+  gap: 0.2rem;
+}
+.message-search__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.message-search__status {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.message-search__status:empty {
+  display: none;
+}
 .message-search__results {
   display: grid;
   max-height: 20rem;
-  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
   gap: var(--space-1);
   overflow: auto;
+  list-style: none;
 }
-.message-search__results > button {
+.message-search__results button {
   display: grid;
+  width: 100%;
   gap: 0.1rem;
   padding: var(--space-2) var(--space-3);
   border: 0;
@@ -1059,17 +1165,43 @@
   color: var(--text-primary);
   text-align: left;
 }
-.message-search__results > button:hover,
-.message-search__results > button:focus-visible {
+.message-search__results button:hover,
+.message-search__results button:focus-visible {
   background: var(--bg-hover);
 }
-.message-search__results span,
-.message-search__results p {
+.message-search__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.message-search__meta strong {
+  color: var(--text-primary);
+}
+.message-search__excerpt {
   overflow: hidden;
-  margin: 0;
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.target-status {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-secondary);
+}
+.message--highlighted {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0.18rem 0 var(--accent);
+}
+.message:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .message--highlighted {
+    transition: background 400ms ease;
+  }
 }
 .conversation-layout {
   display: flex;
