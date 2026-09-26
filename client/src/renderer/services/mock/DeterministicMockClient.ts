@@ -561,6 +561,17 @@ export class DeterministicMockClient
     });
   }
 
+  public async listReactionUsers(messageId: string, emoji: string) {
+    const message = this.findMessage(messageId).message;
+    const reaction = message.reactions.find((item) => item.emoji === emoji);
+    return {
+      items: Array.from({ length: Math.min(reaction?.count ?? 0, 25) }, (_, index) => ({
+        userId: `mock-reaction-${index}`,
+        user: index === 0 ? message.author : null,
+      })),
+    };
+  }
+
   public async toggleReaction(messageId: string, emoji: string): Promise<ChatMessage> {
     await this.pause("messages.react");
     const found = this.findMessage(messageId);

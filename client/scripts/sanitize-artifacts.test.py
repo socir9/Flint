@@ -4,7 +4,13 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-spec=importlib.util.spec_from_file_location("sanitizer",Path(__file__).with_name("sanitize-artifacts.py"));module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+spec = importlib.util.spec_from_file_location(
+    "sanitizer", Path(__file__).with_name("sanitize-artifacts.py")
+)
+if spec is None or spec.loader is None:
+    raise ImportError("Could not load the artifact sanitizer test module")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
 class ExportTests(unittest.TestCase):
  def test_profiles_and_secrets_are_not_exported(self):
   with tempfile.TemporaryDirectory() as folder:

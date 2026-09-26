@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from orbitchat.uploads.schemas import MessageAttachmentResponse
+from orbitchat.users.schemas import UserResponse
 
 
 class MessageCreate(BaseModel):
@@ -57,7 +58,15 @@ class MessageUpdate(BaseModel):
 class ReactionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    emoji: str = Field(min_length=1, max_length=64)
+    emoji: str = Field(
+        min_length=1,
+        max_length=64,
+        examples=["👍"],
+        description=(
+            "Unicode palette: ✨ 🌿 💫 👍 ❤️ 🎉 😺 🚀 👋 🔥 😂 👎. "
+            "Whitespace is stripped and ❤ is normalized to ❤️."
+        ),
+    )
 
     @field_validator("emoji")
     @classmethod
@@ -65,6 +74,11 @@ class ReactionCreate(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("emoji cannot be blank")
+        # A deliberately bounded Unicode palette; markup/custom uploads are not reactions.
+        if cleaned == "❤":
+            cleaned = "❤️"
+        if cleaned not in {"✨", "🌿", "💫", "👍", "❤️", "🎉", "😺", "🚀", "👋", "🔥", "😂", "👎"}:
+            raise ValueError("Choose a supported Unicode emoji")
         return cleaned
 
 
@@ -72,6 +86,24 @@ class ReactionResponse(BaseModel):
     user_id: UUID
     emoji: str
     created_at: datetime
+
+
+class ReplyPreview(BaseModel):
+    id: UUID
+    author_id: UUID | None = None
+    author_name: str = "Unavailable user"
+    excerpt: str = ""
+    unavailable: bool = False
+
+
+class ReactionUserResponse(BaseModel):
+    user_id: UUID
+    user: UserResponse | None
+
+
+class ReactionUsersResponse(BaseModel):
+    items: list[ReactionUserResponse]
+    next_cursor: str | None = None
 
 
 class MessageResponse(BaseModel):
@@ -86,6 +118,8 @@ class MessageResponse(BaseModel):
     deleted_at: datetime | None
     idempotency_key: str
     client_nonce: str | None
+    reply: ReplyPreview | None = None
+    reactions_revision: int = 0
     reactions: list[ReactionResponse]
     attachments: list[MessageAttachmentResponse]
 

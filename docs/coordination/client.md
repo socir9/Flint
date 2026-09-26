@@ -324,3 +324,13 @@ scenario. Existing integration history and local unrelated edits were preserved.
 See [the integration report](integration-issues-15-18.md) for the explicit transferred
 file list, source-identity check, rerun tests and structured evidence. #15, #16, #17
 and #18 remain PARTIAL; live CI/enforcement and actual GPU execution are not claimed.
+
+## 2026-09-09 — Issues #37–#41
+
+The dedicated `feat/issues-37-41` task branch extends the existing message and
+media paths. Owner worktrees are unchanged. See [the task evidence report](issues-37-41.md)
+for commands, acceptance status, platform coverage and remaining limitations.
+
+## Issue 37 installed acceptance and CI follow-up
+
+Two installed clients now use native input and passive isolated observations; production permissions and packaged CDP prohibition remain unchanged. The existing Arch CI job runs real start/frames/stop/cancel and service-failure cases. See [issue-37-completion.md](issue-37-completion.md) for evidence and CI status.

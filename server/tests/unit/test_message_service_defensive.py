@@ -19,8 +19,8 @@ class DisappearingMessageSession:
         self.deleted = False
         self.committed = False
 
-    async def scalar(self, _statement: object) -> object:
-        return object()
+    async def scalar(self, _statement: object) -> None:
+        return None
 
     async def get(self, _model: object, _identifier: object) -> None:
         return None

@@ -204,11 +204,29 @@ export class ApiClient
       return { ...event, data: { user: profile } };
     }
     if (
-      !["message.created", "message.updated", "message.deleted", "reaction.updated"].includes(
-        event.type,
-      )
+      ![
+        "message.created",
+        "message.updated",
+        "message.deleted",
+        "reaction.added",
+        "reaction.removed",
+      ].includes(event.type)
     )
       return event;
+    if (event.type === "message.deleted" && typeof event.data.message_id === "string") {
+      const previous = this.messages.get(event.data.message_id);
+      if (!previous) return event;
+      const message = {
+        ...previous,
+        content: "",
+        attachments: [],
+        reactions: [],
+        deletedAt:
+          typeof event.data.deleted_at === "string" ? event.data.deleted_at : event.occurred_at,
+      };
+      this.messages.set(message.id, message);
+      return { ...event, data: { ...event.data, message } };
+    }
     const candidate = event.data.message;
     if (!candidate || typeof candidate !== "object") return event;
     const response = candidate as Partial<MessageResponse>;
@@ -531,6 +549,20 @@ export class ApiClient
     );
   }
 
+  public async listReactionUsers(messageId: string, emoji: string, cursor?: string) {
+    const query = new URLSearchParams({ limit: "25", ...(cursor ? { cursor } : {}) });
+    const page = await this.request<Schemas["ReactionUsersResponse"]>(
+      `messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}/users?${query}`,
+    );
+    return {
+      items: page.items.map((item) => ({
+        userId: item.user_id,
+        user: item.user ? this.cacheProfile(profileFromUser(item.user)) : null,
+      })),
+      ...(page.next_cursor ? { nextCursor: page.next_cursor } : {}),
+    };
+  }
+
   public async toggleReaction(messageId: string, emoji: string): Promise<ChatMessage> {
     const current = this.messages.get(messageId);
     const reacted = current?.reactions.some((item) => item.emoji === emoji && item.reactedByMe);
@@ -739,8 +771,14 @@ export class ApiClient
   private mapMessageResponse(response: MessageResponse, author: UserProfile): ChatMessage {
     const scopeId = response.channel_id ?? response.direct_conversation_id;
     if (!scopeId) throw new Error("Message response has no scope.");
+    const cached = this.messages.get(response.id);
+    if (cached?.deletedAt && !response.deleted_at) return cached;
     const grouped = new Map<string, { count: number; reactedByMe: boolean }>();
+    const seen = new Set<string>();
     for (const reaction of response.reactions) {
+      const key = JSON.stringify([reaction.user_id, reaction.emoji]);
+      if (seen.has(key)) continue;
+      seen.add(key);
       const current = grouped.get(reaction.emoji) ?? { count: 0, reactedByMe: false };
       grouped.set(reaction.emoji, {
         count: current.count + 1,
@@ -758,10 +796,24 @@ export class ApiClient
       ...(response.deleted_at ? { deletedAt: response.deleted_at } : {}),
       ...(response.reply_to_id
         ? {
-            replyTo: { id: response.reply_to_id, authorName: "Previous message", excerpt: "Reply" },
+            replyTo: {
+              id: response.reply_to_id,
+              ...(response.reply?.author_id ? { authorId: response.reply.author_id } : {}),
+              authorName: response.reply?.author_name ?? "Unavailable user",
+              excerpt:
+                response.reply?.unavailable || !response.reply
+                  ? "Original message unavailable"
+                  : response.reply.excerpt,
+              unavailable: response.reply?.unavailable ?? true,
+            },
           }
         : {}),
-      reactions: [...grouped].map(([emoji, value]) => ({ emoji, ...value })),
+      reactionsRevision: Math.max(response.reactions_revision ?? 0, cached?.reactionsRevision ?? 0),
+      reactions: response.deleted_at
+        ? []
+        : (cached?.reactionsRevision ?? 0) > (response.reactions_revision ?? 0)
+          ? cached!.reactions
+          : [...grouped].map(([emoji, value]) => ({ emoji, ...value })),
       attachments: response.attachments.map((item) => ({
         id: item.upload_id,
         filename: item.filename,

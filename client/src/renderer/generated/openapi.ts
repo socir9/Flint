@@ -611,6 +611,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/messages/{message_id}/reactions/{emoji}/users": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Reaction Users */
+        readonly get: operations["reactionUsersList"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/roles/{role_id}": {
         readonly parameters: {
             readonly query?: never;
@@ -1448,6 +1465,12 @@ export interface components {
             readonly idempotency_key: string;
             /** Reactions */
             readonly reactions: readonly components["schemas"]["ReactionResponse"][];
+            /**
+             * Reactions Revision
+             * @default 0
+             */
+            readonly reactions_revision: number;
+            readonly reply?: components["schemas"]["ReplyPreview"] | null;
             /** Reply To Id */
             readonly reply_to_id: string | null;
         };
@@ -1511,7 +1534,11 @@ export interface components {
         readonly PresencePreference: "everyone" | "friends" | "hidden";
         /** ReactionCreate */
         readonly ReactionCreate: {
-            /** Emoji */
+            /**
+             * Emoji
+             * @description Unicode palette: ✨ 🌿 💫 👍 ❤️ 🎉 😺 🚀 👋 🔥 😂 👎. Whitespace is stripped and ❤ is normalized to ❤️.
+             * @example 👍
+             */
             readonly emoji: string;
         };
         /** ReactionResponse */
@@ -1528,6 +1555,22 @@ export interface components {
              * Format: uuid
              */
             readonly user_id: string;
+        };
+        /** ReactionUserResponse */
+        readonly ReactionUserResponse: {
+            readonly user: components["schemas"]["UserResponse"] | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            readonly user_id: string;
+        };
+        /** ReactionUsersResponse */
+        readonly ReactionUsersResponse: {
+            /** Items */
+            readonly items: readonly components["schemas"]["ReactionUserResponse"][];
+            /** Next Cursor */
+            readonly next_cursor?: string | null;
         };
         /** ReadStateResponse */
         readonly ReadStateResponse: {
@@ -1583,6 +1626,31 @@ export interface components {
              * @example ada.lovelace
              */
             readonly username: string;
+        };
+        /** ReplyPreview */
+        readonly ReplyPreview: {
+            /** Author Id */
+            readonly author_id?: string | null;
+            /**
+             * Author Name
+             * @default Unavailable user
+             */
+            readonly author_name: string;
+            /**
+             * Excerpt
+             * @default
+             */
+            readonly excerpt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            /**
+             * Unavailable
+             * @default false
+             */
+            readonly unavailable: boolean;
         };
         /** RoleCreate */
         readonly RoleCreate: {
@@ -3725,6 +3793,7 @@ export interface operations {
                      *           "deleted_at": "2026-07-13T10:00:00Z",
                      *           "idempotency_key": "019f5b20-message-send-1",
                      *           "client_nonce": "optimistic-message-1",
+                     *           "reactions_revision": 0,
                      *           "reactions": [
                      *             {
                      *               "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -3902,6 +3971,7 @@ export interface operations {
                      *       "deleted_at": "2026-07-13T10:00:00Z",
                      *       "idempotency_key": "019f5b20-message-send-1",
                      *       "client_nonce": "optimistic-message-1",
+                     *       "reactions_revision": 0,
                      *       "reactions": [
                      *         {
                      *           "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -3952,6 +4022,7 @@ export interface operations {
                      *       "deleted_at": "2026-07-13T10:00:00Z",
                      *       "idempotency_key": "019f5b20-message-send-1",
                      *       "client_nonce": "optimistic-message-1",
+                     *       "reactions_revision": 0,
                      *       "reactions": [
                      *         {
                      *           "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -5124,6 +5195,7 @@ export interface operations {
                      *           "deleted_at": "2026-07-13T10:00:00Z",
                      *           "idempotency_key": "019f5b20-message-send-1",
                      *           "client_nonce": "optimistic-message-1",
+                     *           "reactions_revision": 0,
                      *           "reactions": [
                      *             {
                      *               "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -5301,6 +5373,7 @@ export interface operations {
                      *       "deleted_at": "2026-07-13T10:00:00Z",
                      *       "idempotency_key": "019f5b20-message-send-1",
                      *       "client_nonce": "optimistic-message-1",
+                     *       "reactions_revision": 0,
                      *       "reactions": [
                      *         {
                      *           "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -5351,6 +5424,7 @@ export interface operations {
                      *       "deleted_at": "2026-07-13T10:00:00Z",
                      *       "idempotency_key": "019f5b20-message-send-1",
                      *       "client_nonce": "optimistic-message-1",
+                     *       "reactions_revision": 0,
                      *       "reactions": [
                      *         {
                      *           "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -7772,6 +7846,7 @@ export interface operations {
                      *       "deleted_at": "2026-07-13T10:00:00Z",
                      *       "idempotency_key": "019f5b20-message-send-1",
                      *       "client_nonce": "optimistic-message-1",
+                     *       "reactions_revision": 0,
                      *       "reactions": [
                      *         {
                      *           "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -8080,6 +8155,7 @@ export interface operations {
                      *       "deleted_at": "2026-07-13T10:00:00Z",
                      *       "idempotency_key": "019f5b20-message-send-1",
                      *       "client_nonce": "optimistic-message-1",
+                     *       "reactions_revision": 0,
                      *       "reactions": [
                      *         {
                      *           "user_id": "019f5b20-0000-7000-8000-000000000001",
@@ -8252,7 +8328,7 @@ export interface operations {
             readonly content: {
                 /**
                  * @example {
-                 *       "emoji": "example"
+                 *       "emoji": "👍"
                  *     }
                  */
                 readonly "application/json": components["schemas"]["ReactionCreate"];
@@ -8421,6 +8497,156 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid pagination cursor */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "Invalid pagination cursor",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_required",
+                     *         "message": "Authentication required",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Message authorization denied */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "permission_denied",
+                     *         "message": "Message authorization denied",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Message or target not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "Message or target not found",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Idempotency or message-state conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "resource_conflict",
+                     *         "message": "Idempotency or message-state conflict",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Input validation failed */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "validation_failed",
+                     *         "message": "Input validation failed",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    readonly reactionUsersList: {
+        readonly parameters: {
+            readonly query?: {
+                readonly cursor?: string | null;
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly emoji: string;
+                readonly message_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "user_id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "user": {
+                     *             "id": "019f5b20-0000-7000-8000-000000000001",
+                     *             "username": "ada.lovelace",
+                     *             "display_name": "Ada Lovelace",
+                     *             "avatar_storage_id": null,
+                     *             "created_at": "2026-07-13T10:00:00Z"
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ReactionUsersResponse"];
+                };
             };
             /** @description Invalid pagination cursor */
             readonly 400: {

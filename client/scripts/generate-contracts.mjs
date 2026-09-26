@@ -29,10 +29,27 @@ function generateRealtime() {
   const operations = commandSchema.properties.op.enum;
   const statuses = commandSchema.properties.status.enum;
   const version = eventSchema.properties.version.const;
+  const messagePayloads = (eventSchema.allOf ?? [])
+    .flatMap((rule) => {
+      const schema = rule.then?.properties?.data?.properties?.message?.["x-openapi-schema"];
+      return schema
+        ? rule.if.properties.type.enum.map(
+            (type) => `  "${type}": components["schemas"]["${schema}"];`,
+          )
+        : [];
+    })
+    .join("\n");
+
   return `/**
  * Generated from contracts/realtime/*.schema.json by scripts/generate-contracts.mjs.
  * Generator version: orbitchat-realtime-types/1.0.0. Do not edit directly.
  */
+
+import type { components } from "./openapi";
+
+export interface RealtimeMessagePayloads {
+${messagePayloads}
+}
 
 export const REALTIME_VERSION = ${version} as const;
 export const REALTIME_SUBPROTOCOL = "orbitchat.v1" as const;

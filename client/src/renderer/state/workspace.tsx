@@ -29,6 +29,7 @@ import {
   createOptimisticMessage,
   failOptimisticMessage,
   reconcileOptimisticMessage,
+  mergeMessageSnapshot,
   replaceCanonicalMessage,
   retryOptimisticMessage,
 } from "../features/messages/optimistic";
@@ -100,6 +101,8 @@ export type WorkspaceAction =
   | { type: "retry-message"; scopeId: string; clientNonce: string }
   | { type: "replace-message"; message: ChatMessage }
   | { type: "reply"; message: ChatMessage | null }
+  | { type: "reply-sent"; messageId?: string }
+  | { type: "invalidate-reply"; messageId: string }
   | { type: "upload"; action: Parameters<typeof uploadQueueReducer>[1] }
   | { type: "typing"; scopeId: string; users: string[] }
   | { type: "typing-event"; scopeId: string; userId: string; typing: boolean }
@@ -115,8 +118,12 @@ function mergeRefreshedSnapshot(
   const messagesByScope = { ...refreshed.messagesByScope };
   Object.entries(current.messagesByScope).forEach(([scopeId, messages]) => {
     const unsent = messages.filter((message) => message.delivery !== "confirmed");
-    if (!unsent.length) return;
-    const refreshedMessages = messagesByScope[scopeId] ?? [];
+    if (!(scopeId in messagesByScope) && !unsent.length) return;
+    const latest = new Map(messages.map((message) => [message.id, message]));
+    const refreshedMessages = (messagesByScope[scopeId] ?? []).map((message) => {
+      const previous = latest.get(message.id);
+      return previous ? mergeMessageSnapshot(previous, message) : message;
+    });
     const refreshedNonces = new Set(
       refreshedMessages.map((message) => message.clientNonce).filter(Boolean),
     );
@@ -266,7 +273,20 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       };
     }
     case "confirm-message": {
-      const existing = state.snapshot.messagesByScope[action.message.scopeId] ?? [];
+      const existing = (state.snapshot.messagesByScope[action.message.scopeId] ?? []).map(
+        (message) =>
+          action.message.deletedAt && message.replyTo?.id === action.message.id
+            ? {
+                ...message,
+                replyTo: {
+                  ...message.replyTo,
+                  authorName: "Unavailable user",
+                  excerpt: "Original message unavailable",
+                  unavailable: true,
+                },
+              }
+            : message,
+      );
       return {
         ...state,
         snapshot: {
@@ -319,6 +339,33 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     }
     case "reply":
       return { ...state, replyTo: action.message };
+    case "reply-sent":
+      return state.replyTo?.id === action.messageId ? { ...state, replyTo: null } : state;
+    case "invalidate-reply":
+      return {
+        ...state,
+        snapshot: {
+          ...state.snapshot,
+          messagesByScope: Object.fromEntries(
+            Object.entries(state.snapshot.messagesByScope).map(([scope, messages]) => [
+              scope,
+              messages.map((message) =>
+                message.replyTo?.id === action.messageId
+                  ? {
+                      ...message,
+                      replyTo: {
+                        id: action.messageId,
+                        authorName: "Unavailable user",
+                        excerpt: "Original message unavailable",
+                        unavailable: true,
+                      },
+                    }
+                  : message,
+              ),
+            ]),
+          ),
+        },
+      };
     case "upload":
       return { ...state, uploads: uploadQueueReducer(state.uploads, action.action) };
     case "typing":
@@ -374,7 +421,7 @@ interface WorkspaceContextValue {
   openConversation: (userId: string) => Promise<ConversationSummary>;
   createServer: (name: string) => Promise<CommunityServer | null>;
   joinServer: (code: string) => Promise<CommunityServer | null>;
-  sendMessage: (scopeId: string, content: string, attachmentIds?: string[]) => Promise<void>;
+  sendMessage: (scopeId: string, content: string, attachmentIds?: string[]) => Promise<boolean>;
   retryMessage: (message: ChatMessage) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
@@ -601,6 +648,8 @@ export function WorkspaceProvider({
         const oldest = processedRealtimeEventIds.current.values().next().value;
         if (oldest) processedRealtimeEventIds.current.delete(oldest);
       }
+      if (event.type === "message.deleted" && typeof event.data.message_id === "string")
+        dispatch({ type: "invalidate-reply", messageId: event.data.message_id });
       if (event.type === "user.profile_updated") {
         if (isUserProfile(event.data.user))
           dispatch({ type: "update-profile", user: event.data.user });
@@ -834,7 +883,7 @@ export function WorkspaceProvider({
         }
       },
       sendMessage: async (scopeId, content, attachmentIds = []) => {
-        if (!state.session) return;
+        if (!state.session) return false;
         const clientNonce = globalThis.crypto.randomUUID();
         const optimistic = createOptimisticMessage({
           scopeId,
@@ -843,19 +892,32 @@ export function WorkspaceProvider({
           author: state.session.user,
           createdAt: new Date().toISOString(),
         });
+        if (state.replyTo?.scopeId === scopeId) {
+          optimistic.replyTo = {
+            id: state.replyTo.id,
+            authorId: state.replyTo.author.id,
+            authorName: state.replyTo.author.displayName,
+            excerpt: (state.replyTo.content || "Attachment").slice(0, 160),
+          };
+        }
         dispatch({ type: "optimistic-message", message: optimistic });
-        dispatch({ type: "reply", message: null });
         try {
           const confirmed = await services.messages.sendMessage({
             scopeId,
             content,
             clientNonce,
-            ...(state.replyTo ? { replyToId: state.replyTo.id } : {}),
+            ...(optimistic.replyTo ? { replyToId: optimistic.replyTo.id } : {}),
             ...(attachmentIds.length ? { attachmentIds } : {}),
           });
           dispatch({ type: "confirm-message", message: confirmed });
+          dispatch({
+            type: "reply-sent",
+            ...(optimistic.replyTo ? { messageId: optimistic.replyTo.id } : {}),
+          });
+          return true;
         } catch {
           dispatch({ type: "fail-message", scopeId, clientNonce });
+          return false;
         }
       },
       retryMessage: async (message) => {
@@ -897,10 +959,14 @@ export function WorkspaceProvider({
         });
       },
       toggleReaction: async (messageId, emoji) => {
-        dispatch({
-          type: "replace-message",
-          message: await services.messages.toggleReaction(messageId, emoji),
-        });
+        try {
+          dispatch({
+            type: "replace-message",
+            message: await services.messages.toggleReaction(messageId, emoji),
+          });
+        } catch (error) {
+          dispatch({ type: "error", message: userFacingError(error) });
+        }
       },
       loadEarlier: async (scopeId) => {
         const page = await services.messages.listMessages(scopeId, "older");

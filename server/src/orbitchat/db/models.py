@@ -520,8 +520,9 @@ class Message(UUIDPrimaryKeyMixin, Base):
     )
     scope_key: Mapped[str] = mapped_column(String(38), nullable=False)
     content: Mapped[str | None] = mapped_column(String(4000))
+    reactions_revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     reply_to_id: Mapped[UUID | None] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -559,6 +560,7 @@ class MessageReaction(Base):
     __table_args__ = (
         CheckConstraint("char_length(emoji) BETWEEN 1 AND 64", name="emoji_length"),
         Index("ix_message_reactions_message", "message_id"),
+        Index("ix_message_reactions_users", "message_id", "emoji", "user_id"),
     )
 
 

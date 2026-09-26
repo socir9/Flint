@@ -93,6 +93,8 @@ export interface Attachment {
 export interface MessageReply {
   id: EntityId;
   authorName: string;
+  authorId?: string;
+  unavailable?: boolean;
   excerpt: string;
 }
 
@@ -106,6 +108,7 @@ export interface ChatMessage {
   editedAt?: string;
   deletedAt?: string;
   replyTo?: MessageReply;
+  reactionsRevision?: number;
   reactions: Reaction[];
   attachments: Attachment[];
   delivery: DeliveryState;

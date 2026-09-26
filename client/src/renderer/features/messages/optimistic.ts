@@ -23,13 +23,26 @@ export function createOptimisticMessage(input: OptimisticMessageInput): ChatMess
   };
 }
 
+export function mergeMessageSnapshot(current: ChatMessage, incoming: ChatMessage): ChatMessage {
+  if (current.deletedAt && !incoming.deletedAt) return current;
+  if ((current.reactionsRevision ?? 0) > (incoming.reactionsRevision ?? 0))
+    return {
+      ...incoming,
+      reactions: current.reactions,
+      reactionsRevision: current.reactionsRevision ?? 0,
+    };
+  return incoming;
+}
+
 export function reconcileOptimisticMessage(
   messages: readonly ChatMessage[],
   confirmed: ChatMessage,
 ): ChatMessage[] {
   const canonicalIndex = messages.findIndex((message) => message.id === confirmed.id);
   if (canonicalIndex >= 0)
-    return messages.map((message, index) => (index === canonicalIndex ? confirmed : message));
+    return messages.map((message, index) =>
+      index === canonicalIndex ? mergeMessageSnapshot(message, confirmed) : message,
+    );
   const optimisticIndex = confirmed.clientNonce
     ? messages.findIndex((message) => message.clientNonce === confirmed.clientNonce)
     : -1;
@@ -60,5 +73,7 @@ export function replaceCanonicalMessage(
   messages: readonly ChatMessage[],
   updated: ChatMessage,
 ): ChatMessage[] {
-  return messages.map((message) => (message.id === updated.id ? updated : message));
+  return messages.map((message) =>
+    message.id === updated.id ? mergeMessageSnapshot(message, updated) : message,
+  );
 }

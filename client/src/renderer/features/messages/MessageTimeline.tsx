@@ -1,3 +1,4 @@
+import { ReactionPill } from "./ReactionPill";
 import { Overlay } from "../../components/Overlay";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -267,12 +268,13 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
         {message.replyTo && (
           <button
             className="reply-reference"
+            type="button"
+            disabled={message.replyTo.unavailable}
             onClick={() =>
               document
                 .querySelector(`[data-message-id="${CSS.escape(message.replyTo!.id)}"]`)
                 ?.scrollIntoView({ block: "center" })
             }
-            type="button"
           >
             <CornerUpLeft size={13} />
             <strong>{message.replyTo.authorName}</strong>
@@ -314,19 +316,15 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
             ))}
           </div>
         )}
-        {message.reactions.length > 0 && (
+        {!message.deletedAt && message.reactions.length > 0 && (
           <div className="reaction-row">
             {message.reactions.map((reaction) => (
-              <button
-                aria-label={`${reaction.emoji}, ${reaction.count} reaction${reaction.count === 1 ? "" : "s"}`}
-                className={reaction.reactedByMe ? "is-mine" : ""}
+              <ReactionPill
                 key={reaction.emoji}
-                onClick={() => void toggleReaction(message.id, reaction.emoji)}
-                type="button"
-              >
-                <span aria-hidden="true">{reaction.emoji}</span>
-                {reaction.count}
-              </button>
+                messageId={message.id}
+                reaction={reaction}
+                revision={message.reactionsRevision ?? 0}
+              />
             ))}
           </div>
         )}
@@ -400,6 +398,19 @@ function MessageItem({ grouped, message }: { grouped: boolean; message: ChatMess
             <SmilePlus size={15} />
             Add sparkle
           </button>
+          {["👍", "❤️", "😺", "🎉", "🚀", "👋", "🔥", "😂", "👎", "🌿", "💫"].map((emoji) => (
+            <button
+              key={emoji}
+              role="menuitem"
+              type="button"
+              onClick={() => {
+                void toggleReaction(message.id, emoji);
+                setMenu(false);
+              }}
+            >
+              React {emoji}
+            </button>
+          ))}
           <button
             onClick={() => {
               void navigator.clipboard?.writeText(message.content);

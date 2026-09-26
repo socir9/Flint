@@ -57,11 +57,10 @@ a mandatory application dependency. A Secret Service implementation is needed
 for OS-protected credential storage. These services are desktop setup, not
 bundled replacements.
 
-The existing source-list, selection-validation and capture calls each enumerate
-sources. On portal desktops this may reopen the compositor picker; an actual
-portal/remote-participant run is required before claiming screen-sharing success.
-The headless Sway package test does not provide a portal backend, camera, microphone
-or hardware GPU, so it cannot establish those results.
+On native Wayland, source enumeration is deferred to the gesture-checked
+display-media handler, so the compositor picker opens once per share action.
+The startup smoke test does not start a portal; the installed screen-sharing
+acceptance below does. Neither provides a camera, microphone or hardware GPU.
 
 ## Reproduction
 
@@ -87,3 +86,78 @@ the exact synthetic text, validation state and registration form. It adds no IPC
 remote debugging, page mutations or permissions. Tests assert those outcomes,
 compositor window dimensions and clean window closure. Test images use software
 rendering; this is not hardware-GPU evidence.
+
+## Screen sharing through the Wayland portal
+
+Install and run PipeWire, a session manager such as WirePlumber, a session D-Bus,
+xdg-desktop-portal, and the portal backend for your desktop. KDE uses
+xdg-desktop-portal-kde; GNOME uses xdg-desktop-portal-gnome; Sway/wlroots uses
+xdg-desktop-portal-wlr; Hyprland uses xdg-desktop-portal-hyprland. Backend selection
+belongs to the desktop's portals.conf and XDG_CURRENT_DESKTOP configuration,
+not to OrbitChat. Some backends require a source chooser such as slurp.
+
+In a call, select Share Screen, then Choose in system screen picker. OrbitChat
+opens the actual portal only after the final share action. The portal chooses
+the allowed source; OrbitChat never enumerates arbitrary Wayland windows.
+System audio is unavailable on this path. Cancellation or missing PipeWire/portal
+services leaves sharing inactive and displays an error. Stop sharing ends the
+LiveKit screen publication and its capture track.
+
+Native Wayland evidence must include an installed package's xdg_shell surface
+and actual Wayland protocol traffic with XWayland disabled, the portal/PipeWire
+session, and changing decoded frames at another participant. Existing startup
+smoke results alone do not verify screen sharing. Physical GPU, camera and
+microphone checks remain separate. See the issues-37-41 evidence report for
+executed checks and remaining limits.
+
+Electron's documented PipeWire behavior returns the one portal-selected source:
+https://github.com/electron/electron/blob/main/docs/api/desktop-capturer.md
+
+### Reproducing installed-package screen sharing
+
+Run from the repository root:
+
+```sh
+node client/scripts/run-wayland-stack.mjs
+```
+
+This extends the existing Arch image and test Compose services. It builds and
+installs the Arch package, disconnects the build network, and runs two installed
+instances on the isolated test network. The Sway session disables XWayland.
+Native Wayland pointer/keyboard input logs in, joins the room and selects the
+actual portal source. A changing compositor background is captured through
+PipeWire and LiveKit; the receiving installed client records decoded-frame
+counters and bounded frame hashes. Stop checks both clients and PipeWire cleanup.
+
+The installed test uses production permission handling, no fake-media flags and
+no remote debugging. Its passive observation helper is gated by packaged mode,
+Linux, the container marker, CI, explicit test configuration and the isolated
+Wayland session. It exposes only fixed control coordinates, security booleans,
+error presence and video counters/hashes; it accepts no commands and reads no
+credentials, message text or user profile data.
+
+Fresh sessions also check chooser rejection (the backend chooser exits without
+a source), no configured ScreenCast backend, and an absent PipeWire server.
+These are real service failures; wlroots chooser rejection uses the portal's
+cancel/deny failure path. They are not proof of a separate desktop policy dialog.
+
+Artifacts and child-process manifests are under
+`client/artifacts/arch/installed-share/{normal,denied,backend,pipewire}`.
+The existing Client CI Arch job executes this command and uploads the results.
+The optional `ORBITCHAT_WAYLAND_UNPACKAGED_TEST=1` retains the earlier source
+runtime integration probe; it does not replace installed-package acceptance.
+
+To run one scenario in an already prepared Arch container, build with
+`VITE_SERVICE_MODE=real` and
+`VITE_API_BASE_URL=http://127.0.0.1:18000/api/v1/`, install the package and run:
+
+```sh
+ORBITCHAT_PORTAL_FAILURE=pipewire timeout 210s dbus-run-session -- bash scripts/arch-wayland-smoke.sh --screen-share
+```
+
+Omit ORBITCHAT_PORTAL_FAILURE for the start/frames/stop/cancel flow. The shared
+helper expects api-test, minio-test and livekit-test DNS names; the tracked
+wayland-test.compose.yaml provides public URL overrides and loopback proxies use
+a short-lived certificate pinned by its public-key fingerprint.
+Physical GPU/camera/microphone and other compositor backends remain separate
+coverage; see docs/coordination/issue-37-completion.md for exact executed results.

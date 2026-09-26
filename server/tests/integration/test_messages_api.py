@@ -351,7 +351,7 @@ async def test_message_target_failures_permissions_cursor_and_read_state_transit
         api_client.post(
             f"/api/v1/messages/{missing_id}/reactions",
             headers=owner_headers,
-            json={"emoji": "x"},
+            json={"emoji": "👍"},
         ),
     ]
     assert [

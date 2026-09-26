@@ -65,6 +65,7 @@ export class NativeServices {
   public constructor(
     private readonly testMode: boolean,
     private readonly isolatedDisplay = false,
+    private readonly waylandPortal = false,
   ) {}
 
   public async pickFiles(request: FilePickerRequest): Promise<PickedFile[]> {
@@ -171,6 +172,19 @@ export class NativeServices {
         },
       ];
     }
+    if (this.waylandPortal) {
+      // PipeWire enumeration itself opens the portal. Defer it until the trusted
+      // getDisplayMedia request, so listing/selecting never creates spare sessions.
+      return [
+        {
+          id: "screen:portal",
+          name: "Choose in system screen picker",
+          kind: "screen",
+          thumbnailDataUrl: "",
+          systemAudio: "unavailable",
+        },
+      ];
+    }
     const sources = await desktopCapturer.getSources({
       types: ["screen", "window"],
       fetchWindowIcons: false,
@@ -193,12 +207,14 @@ export class NativeServices {
     const knownSource =
       this.testMode && !this.isolatedDisplay
         ? request.sourceId === "screen:test:0" || request.sourceId === "window:test:0"
-        : (
-            await desktopCapturer.getSources({
-              types: ["screen", "window"],
-              thumbnailSize: { width: 0, height: 0 },
-            })
-          ).some((source) => source.id === request.sourceId);
+        : this.waylandPortal
+          ? request.sourceId === "screen:portal"
+          : (
+              await desktopCapturer.getSources({
+                types: ["screen", "window"],
+                thumbnailSize: { width: 0, height: 0 },
+              })
+            ).some((source) => source.id === request.sourceId);
     if (!knownSource) return false;
     this.screenSelections.set(webContentsId, {
       ...request,
@@ -227,7 +243,11 @@ export class NativeServices {
       types: ["screen", "window"],
       thumbnailSize: { width: 0, height: 0 },
     });
-    const source = sources.find((candidate) => candidate.id === selection.sourceId);
+    // On PipeWire the sole result is the source the user chose in the portal.
+    const source =
+      this.waylandPortal && selection.sourceId === "screen:portal"
+        ? sources[0]
+        : sources.find((candidate) => candidate.id === selection.sourceId);
     if (!source) return {};
     return {
       video: { id: source.id, name: source.name },

@@ -98,7 +98,17 @@ export interface SendMessageInput {
   attachmentIds?: string[];
 }
 
+export interface ReactionUsersPage {
+  items: Array<{ userId: string; user: UserProfile | null }>;
+  nextCursor?: string;
+}
+
 export interface MessagesService {
+  listReactionUsers: (
+    messageId: string,
+    emoji: string,
+    cursor?: string,
+  ) => Promise<ReactionUsersPage>;
   listMessages: (scopeId: string, cursor?: string) => Promise<MessagePage>;
   sendMessage: (input: SendMessageInput) => Promise<ChatMessage>;
   editMessage: (messageId: string, content: string) => Promise<ChatMessage>;

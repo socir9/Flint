@@ -195,6 +195,30 @@ describe("authenticated workspace components", () => {
     );
   });
 
+  it("explains rejected avatar files without uploading them", async () => {
+    const services = createMockServices();
+    const picks = [
+      { name: "avatar.gif", size: 4096, type: "image/gif" },
+      { name: "huge.png", size: 6 * 1024 * 1024, type: "image/png" },
+    ];
+    services.platform = {
+      ...services.platform,
+      pickFiles: async () => [
+        {
+          id: "10000000-0000-4000-8000-000000000002",
+          lastModified: 1_700_000_000_000,
+          ...picks.shift()!,
+        },
+      ],
+    };
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Change avatar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a PNG or JPEG image.");
+    await user.click(screen.getByRole("button", { name: "Change avatar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/up to 5 MiB/u);
+  });
+
   it("starts a private call from a DM and operates deterministic media controls", async () => {
     const services = createMockServices();
     services.platform = {
@@ -312,5 +336,36 @@ describe("authenticated workspace components", () => {
     expect(await screen.findByRole("button", { name: /^Camera off$/u })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Leave" }));
     expect(await screen.findByRole("button", { name: "Join room" })).toBeVisible();
+  });
+
+  it("preserves reply and draft on failure, then clears both after success", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(700);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+    const { user, services } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: /Niko Vale/u }));
+    const composer = await screen.findByRole("textbox", { name: "Message Niko Vale" });
+    const actions = await screen.findAllByRole("button", { name: /Actions for message from/u });
+    await user.click(actions[0]!);
+    await user.click(screen.getByRole("menuitem", { name: "Reply" }));
+    expect(screen.getByRole("button", { name: "Cancel reply" })).toBeVisible();
+    const target = actions[0]!.getAttribute("aria-label")!.replace("Actions for message from ", "");
+    expect(screen.getByText(/Replying to/u)).toHaveTextContent(`Replying to ${target}`);
+    await user.click(screen.getByRole("button", { name: "Cancel reply" }));
+    expect(screen.queryByRole("button", { name: "Cancel reply" })).not.toBeInTheDocument();
+    await user.click(actions[0]!);
+    await user.click(screen.getByRole("menuitem", { name: "Reply" }));
+    const send = vi
+      .spyOn(services.messages, "sendMessage")
+      .mockRejectedValueOnce(new Error("offline"));
+    await user.type(composer, "Reply retained after failure");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByText(/Your draft and reply are preserved/u)).toBeVisible();
+    expect(composer).toHaveValue("Reply retained after failure");
+    expect(screen.getByRole("button", { name: "Cancel reply" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(composer).toHaveValue(""));
+    expect(screen.queryByRole("button", { name: "Cancel reply" })).not.toBeInTheDocument();
+    expect(send.mock.calls[0]?.[0].replyToId).toBeTruthy();
+    expect(send.mock.calls[1]?.[0].replyToId).toBe(send.mock.calls[0]?.[0].replyToId);
   });
 });

@@ -21,8 +21,9 @@ import {
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
 import { NativeServices } from "./native-services.js";
-import { supplementalOzonePlatform } from "./linux-display.js";
+import { supplementalOzonePlatform, usesWaylandPortal } from "./linux-display.js";
 import { observePackageInput } from "./package-input-probe.js";
+import { observePackagedShare, shouldObservePackagedShare } from "./package-share-probe.js";
 import {
   isAllowedExternalUrl,
   isAllowedRendererPermission,
@@ -70,7 +71,15 @@ const tokenVault = new ProtectedTokenVault(
   protectedStorage,
   new FileVaultPersistence(path.join(app.getPath("userData"), "session", "refresh-token.bin")),
 );
-const nativeServices = new NativeServices(testMode, isolatedDisplay);
+const nativeServices = new NativeServices(
+  testMode,
+  isolatedDisplay,
+  usesWaylandPortal(
+    process.platform,
+    process.env,
+    app.commandLine.getSwitchValue("ozone-platform"),
+  ),
+);
 
 function currentDesktopPlatform(): "win32" | "linux" | "darwin" | "unknown" {
   return process.platform === "win32" ||
@@ -134,6 +143,15 @@ export async function createWindow(): Promise<BrowserWindow> {
   )
     window.show();
   await window.webContents.setVisualZoomLevelLimits(1, 3);
+  if (
+    app.isPackaged &&
+    shouldObservePackagedShare(
+      process.env,
+      process.platform,
+      existsSync("/run/orbitchat-isolated-display"),
+    )
+  )
+    observePackagedShare(window);
   if (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
     observePackageInput(window);
   if (testMode && process.env.CI === "1") {

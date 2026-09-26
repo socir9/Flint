@@ -4528,6 +4528,7 @@ paths:
                   deleted_at: '2026-07-13T10:00:00Z'
                   idempotency_key: 019f5b20-message-send-1
                   client_nonce: optimistic-message-1
+                  reactions_revision: 0
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
@@ -4661,6 +4662,7 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -4764,6 +4766,7 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -4847,6 +4850,7 @@ paths:
                   deleted_at: '2026-07-13T10:00:00Z'
                   idempotency_key: 019f5b20-message-send-1
                   client_nonce: optimistic-message-1
+                  reactions_revision: 0
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
@@ -4980,6 +4984,7 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5083,6 +5088,7 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5148,6 +5154,7 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5275,6 +5282,7 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5478,7 +5486,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ReactionCreate'
             example:
-              emoji: example
+              emoji: 👍
       responses:
         '201':
           description: Successful Response
@@ -5566,6 +5574,127 @@ paths:
                 error:
                   code: request_too_large
                   message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/reactions/{emoji}/users:
+    get:
+      tags:
+      - reactions
+      summary: List Reaction Users
+      operationId: reactionUsersList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      - name: emoji
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Emoji
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 25
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReactionUsersResponse'
+              example:
+                items:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/reactions/{emoji}:
     delete:
@@ -7993,6 +8122,14 @@ components:
           - type: string
           - type: 'null'
           title: Client Nonce
+        reply:
+          anyOf:
+          - $ref: '#/components/schemas/ReplyPreview'
+          - type: 'null'
+        reactions_revision:
+          type: integer
+          title: Reactions Revision
+          default: 0
         reactions:
           items:
             $ref: '#/components/schemas/ReactionResponse'
@@ -8116,6 +8253,10 @@ components:
           maxLength: 64
           minLength: 1
           title: Emoji
+          description: 'Unicode palette: ✨ 🌿 💫 👍 ❤️ 🎉 😺 🚀 👋 🔥 😂 👎. Whitespace is stripped and ❤ is normalized
+            to ❤️.'
+          examples:
+          - 👍
       additionalProperties: false
       type: object
       required:
@@ -8140,6 +8281,37 @@ components:
       - emoji
       - created_at
       title: ReactionResponse
+    ReactionUserResponse:
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        user:
+          anyOf:
+          - $ref: '#/components/schemas/UserResponse'
+          - type: 'null'
+      type: object
+      required:
+      - user_id
+      - user
+      title: ReactionUserResponse
+    ReactionUsersResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ReactionUserResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      title: ReactionUsersResponse
     ReadStateResponse:
       properties:
         id:
@@ -8230,6 +8402,34 @@ components:
       - password
       - device_name
       title: RegisterRequest
+    ReplyPreview:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        author_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+        author_name:
+          type: string
+          title: Author Name
+          default: Unavailable user
+        excerpt:
+          type: string
+          title: Excerpt
+          default: ''
+        unavailable:
+          type: boolean
+          title: Unavailable
+          default: false
+      type: object
+      required:
+      - id
+      title: ReplyPreview
     RoleCreate:
       properties:
         name:

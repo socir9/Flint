@@ -1,5 +1,15 @@
 # Integrate verified desktop testing for #15, #16, #17 and #18
 
+## 2026-09-26 follow-up
+
+- The negative visual run (`ORBITCHAT_VISUAL_NEGATIVE=1`) now also checks the `settings-avatar` checkpoint against three injected defects: missing CSS (all stylesheets disabled), a broken layout (account card displaced) and an incorrect avatar (inverted image). Each defect must fail the checkpoint. The baseline is not modified, and the restored comparison must pass. Evidence file: `negative-settings-visual-evidence.json`.
+- Fix: the native Windows service harness now runs `uv sync --no-editable` with `--reinstall-package orbitchat-server`. Without it, uv reused a stale local wheel whose readiness check still expected migration 0004. The API returned `migration_required` and the run timed out.
+- Local results:
+  - `ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_VISUAL_NEGATIVE=1 node client/scripts/run-visual-stack.mjs --project=dark-desktop` (Docker Linux): PASS, 1 passed, exit 0.
+  - Native Windows (hidden Electron): PASS, 1 passed, exit 0.
+  - `node --test client/scripts/windows-services.test.mjs client/scripts/workflow-contract.test.mjs client/scripts/render-profile.test.mjs`: 22 passed.
+- CI: BLOCKED. GitHub Actions jobs do not start because of the account's Actions budget limit. Required status checks cannot be configured: branch protection returns 403 on this private repository's plan (#17).
+
 The integration branch previously lacked the verified two-account graphical tests,
 machine-evidence validation and independent platform/environment jobs. This change
 adds that implementation and the production dependencies exercised by the scenario:

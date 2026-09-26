@@ -151,3 +151,14 @@ currently pending.
 Backend commits `a03e6d2` and `39609cc`; integrated into agent/client via `a0bfb1d` and `02293b9`. Existing upload prepare accepts a targetless avatar (PNG/JPEG, 5 MiB, decoded maximum 4096 pixels per side). PATCH users/me accepts an owned READY avatar_upload_id or null. Authenticated upload content permits current-avatar reads subject to access/block policy.
 
 Transactional user.profile_updated events carry data.user as public UserResponse. Client normalization follows realtime sequence checks, replaces immutable storage IDs in the existing profile cache and updates all profile views through the existing reducer. Generated REST/realtime schemas are synchronized. Verification: 195 backend tests, 150 client tests, and real cross-account MinIO/avatar propagation in production Electron on Linux and Windows. See client-issues-11-15.md for commands and evidence.
+
+## CR-011 — message interaction snapshots and inspection
+
+Implemented on the requested issues-37-41 feature branch for owner review:
+`MessageResponse` adds optional `reply` and defaulted `reactions_revision`;
+reaction events add `data.message`; the existing reaction POST/DELETE paths
+remain. The new reaction-user GET returns a bounded page of profile summaries,
+with null profiles for unavailable/blocked users. Canonical OpenAPI and realtime
+schema are updated; client types are generated with the existing generator.
+See [the task report](issues-37-41.md). No owner branch/worktree was changed,
+and no integration/main merge or push was performed.

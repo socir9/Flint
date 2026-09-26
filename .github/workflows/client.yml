@@ -24,6 +24,10 @@ jobs:
       run: docker build -f client/Dockerfile.arch -t orbitchat-arch:${{ github.sha }} .
     - name: Build inspect install native Wayland X11 and remove package
       run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/arch.json -- docker run --name orbitchat-arch --init --shm-size=1g --security-opt seccomp=client/scripts/chromium-seccomp.json orbitchat-arch:${{ github.sha }}
+    - name: Installed native Wayland portal acceptance
+      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/arch-screen-share.json -- node client/scripts/run-wayland-stack.mjs
+      env:
+        ORBITCHAT_ARCH_IMAGE: orbitchat-arch:${{ github.sha }}
     - name: Extract compiled package and sanitized test summaries
       if: always()
       run: |
@@ -46,6 +50,7 @@ jobs:
         name: arch-evidence-${{ github.sha }}
         path: |
           client/artifacts/evidence/arch.json
+          client/artifacts/evidence/arch-screen-share.json
           client/artifacts/arch
         if-no-files-found: error
         retention-days: 14

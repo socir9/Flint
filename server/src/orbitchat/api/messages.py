@@ -19,6 +19,7 @@ from orbitchat.messages.schemas import (
     MessageUpdate,
     ReactionCreate,
     ReactionResponse,
+    ReactionUsersResponse,
     ReadStateResponse,
     ReadStateUpdate,
     UnreadStateResponse,
@@ -212,6 +213,27 @@ async def add_reaction(
 ) -> ReactionResponse:
     return await MessageService(session, settings).add_reaction(
         context, message_id, payload.emoji, request_id
+    )
+
+
+@router.get(
+    "/messages/{message_id}/reactions/{emoji}/users",
+    response_model=ReactionUsersResponse,
+    tags=["reactions"],
+    responses=ERRORS,
+    operation_id="reactionUsersList",
+)
+async def list_reaction_users(
+    message_id: UUID,
+    emoji: str,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=50)] = 25,
+    cursor: str | None = None,
+) -> ReactionUsersResponse:
+    return await MessageService(session, settings).reaction_users(
+        context.user.id, message_id, emoji, limit, cursor
     )
 
 
