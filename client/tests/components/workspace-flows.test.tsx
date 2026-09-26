@@ -195,6 +195,30 @@ describe("authenticated workspace components", () => {
     );
   });
 
+  it("explains rejected avatar files without uploading them", async () => {
+    const services = createMockServices();
+    const picks = [
+      { name: "avatar.gif", size: 4096, type: "image/gif" },
+      { name: "huge.png", size: 6 * 1024 * 1024, type: "image/png" },
+    ];
+    services.platform = {
+      ...services.platform,
+      pickFiles: async () => [
+        {
+          id: "10000000-0000-4000-8000-000000000002",
+          lastModified: 1_700_000_000_000,
+          ...picks.shift()!,
+        },
+      ],
+    };
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Change avatar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a PNG or JPEG image.");
+    await user.click(screen.getByRole("button", { name: "Change avatar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/up to 5 MiB/u);
+  });
+
   it("starts a private call from a DM and operates deterministic media controls", async () => {
     const services = createMockServices();
     services.platform = {
