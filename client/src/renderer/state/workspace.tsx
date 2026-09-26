@@ -426,7 +426,7 @@ interface WorkspaceContextValue {
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
   toggleReaction: (messageId: string, emoji: string) => Promise<void>;
-  loadEarlier: (scopeId: string) => Promise<void>;
+  loadEarlier: (scopeId: string) => Promise<boolean>;
   markRead: (scopeId: string, messageId: string) => Promise<void>;
   setReply: (message: ChatMessage | null) => void;
   queueUpload: (input: UploadRequest) => Promise<Attachment | null>;
@@ -971,6 +971,7 @@ export function WorkspaceProvider({
       loadEarlier: async (scopeId) => {
         const page = await services.messages.listMessages(scopeId, "older");
         dispatch({ type: "prepend-messages", scopeId, messages: page.items });
+        return Boolean(page.nextCursor);
       },
       markRead: async (scopeId, messageId) => {
         if (state.snapshot.conversations.some((conversation) => conversation.id === scopeId))

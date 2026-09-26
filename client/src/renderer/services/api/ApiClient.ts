@@ -27,6 +27,8 @@ import type {
   FriendsService,
   LoginInput,
   MediaTokensService,
+  MessageSearchInput,
+  MessageSearchPage,
   MessagesService,
   RegistrationInput,
   SendMessageInput,
@@ -547,6 +549,38 @@ export class ApiClient
         method: "DELETE",
       }),
     );
+  }
+
+  public async searchMessages(input: MessageSearchInput): Promise<MessageSearchPage> {
+    const query = new URLSearchParams({ limit: "25" });
+    if (input.query?.trim()) query.set("q", input.query.trim());
+    if (input.authorId) query.set("author_id", input.authorId);
+    if (input.scope?.kind === "channel") query.set("channel_id", input.scope.id);
+    if (input.scope?.kind === "conversation") query.set("conversation_id", input.scope.id);
+    if (input.after) query.set("after", input.after);
+    if (input.before) query.set("before", input.before);
+    if (input.cursor) query.set("cursor", input.cursor);
+    const page = await this.request<Schemas["MessageSearchResponse"]>(`messages/search?${query}`);
+    return {
+      items: page.items.map((item) => {
+        if (item.channel_id) this.channelIds.add(item.channel_id);
+        return {
+          messageId: item.message_id,
+          scope: item.channel_id
+            ? { kind: "channel" as const, id: item.channel_id }
+            : { kind: "conversation" as const, id: item.direct_conversation_id ?? "" },
+          ...(item.server_id ? { serverId: item.server_id } : {}),
+          ...(item.server_name ? { serverName: item.server_name } : {}),
+          scopeName: item.scope_name,
+          authorId: item.author_id,
+          author: item.author ? this.cacheProfile(profileFromUser(item.author)) : null,
+          createdAt: item.created_at,
+          excerpt: item.excerpt,
+          attachmentCount: item.attachment_count ?? 0,
+        };
+      }),
+      ...(page.next_cursor ? { nextCursor: page.next_cursor } : {}),
+    };
   }
 
   public async listReactionUsers(messageId: string, emoji: string, cursor?: string) {

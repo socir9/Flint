@@ -1,10 +1,11 @@
-import { Hash, Phone, Search, Users, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Hash, Phone, Search, Users } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 
 import { Avatar } from "../../components/Avatar";
 import type { Channel } from "../../domain/models";
 import { useWorkspace } from "../../state/workspace";
+import { MessageSearchPanel } from "../search/MessageSearchPanel";
 import { MemberPanel } from "../servers/MemberPanel";
 import { MessageComposer } from "./MessageComposer";
 import { MessageTimeline } from "./MessageTimeline";
@@ -15,11 +16,11 @@ const CallView = lazy(() =>
 
 export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const { scopeId = "", serverId } = useParams();
-  const { endDirectCall, markRead, startDirectCall, state } = useWorkspace();
+  const [searchParams] = useSearchParams();
+  const { endDirectCall, loadEarlier, markRead, startDirectCall, state } = useWorkspace();
   const [membersOpen, setMembersOpen] = useState(kind === "server");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const searchInput = useRef<HTMLInputElement>(null);
+  const [missingTarget, setMissingTarget] = useState<string | null>(null);
   const conversation = state.snapshot.conversations.find((item) => item.id === scopeId);
   const server = state.snapshot.servers.find((item) => item.id === serverId);
   const channel = server?.channels.find((item) => item.id === scopeId);
@@ -34,9 +35,24 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
     if (channel?.kind !== "voice" && unreadCount > 0 && lastMessageId)
       void markRead(scopeId, lastMessageId);
   }, [channel?.kind, lastMessageId, markRead, scopeId, unreadCount]);
+  const targetId = searchParams.get("message");
+  const targetKey = targetId ? `${scopeId}:${targetId}:${searchParams.get("at") ?? ""}` : "";
+  const targetLoaded = Boolean(targetId && messages.some((message) => message.id === targetId));
   useEffect(() => {
-    if (searchOpen) searchInput.current?.focus();
-  }, [searchOpen]);
+    if (!targetKey || targetLoaded) return;
+    let cancelled = false;
+    void (async () => {
+      // Bounded walk back through history for a search result outside the loaded window.
+      for (let page = 0; page < 20 && !cancelled; page += 1) {
+        const more = await loadEarlier(scopeId).catch(() => false);
+        if (!more) break;
+      }
+      if (!cancelled) setMissingTarget(targetKey);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadEarlier, scopeId, targetKey, targetLoaded]);
   const permissions = channel?.permissions ?? {
     viewChannel: true,
     sendMessages: true,
@@ -60,11 +76,8 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
     : null;
   const members =
     server?.members ?? (conversation ? [state.session!.user, conversation.participant] : []);
-  const searchResults = searchQuery.trim()
-    ? messages.filter((message) =>
-        message.content.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()),
-      )
-    : [];
+  const targetMessage =
+    targetKey && !targetLoaded ? (missingTarget === targetKey ? "missing" : "loading") : null;
 
   if (kind === "server" && !channel)
     return (
@@ -158,53 +171,26 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
         </div>
       </header>
       {searchOpen && (
-        <section className="message-search" aria-label="Message search">
-          <label className="search-box">
-            <Search size={17} aria-hidden="true" />
-            <span className="sr-only">Search this conversation</span>
-            <input
-              onChange={(event) => setSearchQuery(event.currentTarget.value)}
-              placeholder="Search this conversation"
-              type="search"
-              value={searchQuery}
-              ref={searchInput}
-            />
-          </label>
-          <button
-            aria-label="Close message search"
-            className="icon-button"
-            onClick={() => {
-              setSearchOpen(false);
-              setSearchQuery("");
-            }}
-            type="button"
-          >
-            <X size={17} />
-          </button>
-          {searchQuery.trim() && (
-            <div className="message-search__results">
-              {searchResults.length === 0 ? (
-                <p>No matching messages.</p>
-              ) : (
-                searchResults.slice(0, 20).map((message) => (
-                  <button
-                    key={message.id}
-                    onClick={() => {
-                      document
-                        .querySelector(`[data-message-id="${CSS.escape(message.id)}"]`)
-                        ?.scrollIntoView({ block: "center" });
-                      setSearchOpen(false);
-                    }}
-                    type="button"
-                  >
-                    <strong>{message.author.displayName}</strong>
-                    <span>{message.content}</span>
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-        </section>
+        <MessageSearchPanel
+          currentScope={
+            conversation
+              ? { kind: "conversation", id: conversation.id }
+              : channel
+                ? { kind: "channel", id: channel.id }
+                : undefined
+          }
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
+      {targetMessage === "loading" && (
+        <p className="target-status" role="status">
+          Loading the selected message…
+        </p>
+      )}
+      {targetMessage === "missing" && (
+        <p className="target-status" role="alert">
+          The selected message is no longer available.
+        </p>
       )}
       <div className="conversation-layout">
         <div className="conversation-center">
@@ -212,6 +198,9 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
             <MessageTimeline
               messages={messages}
               scopeId={scopeId}
+              {...(targetId && targetLoaded
+                ? { target: { messageId: targetId, key: targetKey } }
+                : {})}
               {...(conversation?.unreadCount !== undefined || channel?.unreadCount !== undefined
                 ? { unreadCount: unreadMarker }
                 : {})}

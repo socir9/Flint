@@ -179,6 +179,80 @@ async function chooseTheme(page: Page, theme: string) {
   await page.getByRole("button", { name: theme, exact: true }).click();
 }
 
+async function searchAcrossAccounts(a: Page, b: Page, info: TestInfo) {
+  await a.getByRole("link", { name: "visual-general", exact: true }).click();
+  const channelComposer = a.getByRole("textbox", { name: "Message #visual-general", exact: true });
+  await channelComposer.fill("Searchable orbit note for Bob");
+  await channelComposer.press("Enter");
+  await expect(b.getByText("Searchable orbit note for Bob", { exact: true })).toBeVisible();
+  await b.getByRole("link", { name: "Home and direct messages", exact: true }).click();
+  await b.getByRole("link", { name: /Visual Alice/ }).click();
+  await b.getByRole("button", { name: "Search messages", exact: true }).click();
+  const panel = b.getByRole("region", { name: "Message search" });
+  const text = panel.getByRole("searchbox", { name: "Search text" });
+  await text.fill("real backend");
+  await text.press("Enter");
+  const results = panel.getByRole("list", { name: "Search results" });
+  await expect(results.getByRole("button")).toHaveCount(1);
+  await expect(results.getByRole("button")).toContainText("Visual Alice");
+  await expect(results.getByRole("button")).toContainText("A message through the real backend");
+  await text.fill("orbit note");
+  await text.press("Enter");
+  await expect(panel.getByText("No matching messages.")).toBeVisible();
+  await panel.getByLabel("In").selectOption("all");
+  await panel.getByRole("combobox", { name: "From" }).fill("Visual Al");
+  await panel
+    .getByRole("listbox")
+    .getByRole("option", { name: /Visual Alice @/ })
+    .click();
+  await panel.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(results.getByRole("button")).toHaveCount(1);
+  const channelResult = results.getByRole("button");
+  await expect(channelResult).toContainText("Visual Orbit · #visual-general");
+  await expect(channelResult).toContainText("Searchable orbit note for Bob");
+  await expect(channelResult.locator("time")).toHaveAttribute("datetime", /Z$|[+-]\d{2}:\d{2}$/);
+  const box = await panel.boundingBox();
+  const viewport = await b.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+  await b.screenshot({ path: info.outputPath("message-search-results.png") });
+  const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("sv-SE");
+  await panel.getByLabel("On or after").fill(tomorrow);
+  await panel.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(panel.getByText("No matching messages.")).toBeVisible();
+  await b.screenshot({ path: info.outputPath("message-search-empty.png") });
+  await panel.getByLabel("On or after").fill("");
+  await panel.getByRole("button", { name: "Search", exact: true }).click();
+  await results.getByRole("button").click();
+  await expect(b).toHaveURL(/#\/app\/server\/[^/]+\/[^/?]+\?message=/);
+  const target = b.locator("article.message--highlighted");
+  await expect(target).toContainText("Searchable orbit note for Bob");
+  await expect(target).toBeFocused();
+  await writeFile(
+    info.outputPath("message-search-evidence.json"),
+    JSON.stringify(
+      {
+        result: "PASS",
+        backend: "real API and PostgreSQL",
+        clients: 2,
+        viewport: { width: 800, height: 600 },
+        screenshots: ["message-search-results.png", "message-search-empty.png"],
+        checks: [
+          "current conversation text search",
+          "scope excludes other channel",
+          "all-scope search with author filter",
+          "future date range empty",
+          "result navigation highlights and focuses message",
+        ],
+      },
+      null,
+      2,
+    ),
+  );
+}
+
 test("two isolated production Electron clients exchange profiles, messages, invitations and synthetic media", async ({
   browserName,
 }, info) => {
@@ -378,6 +452,7 @@ test("two isolated production Electron clients exchange profiles, messages, invi
     expect(rect!.y).toBeGreaterThanOrEqual(8);
     await checkpoint(b, "resized-overlay", usernames);
     await b.page.keyboard.press("Escape");
+    await searchAcrossAccounts(a.page, b.page, info);
     await a.page.getByRole("link", { name: "Home and direct messages", exact: true }).click();
     await a.page.getByRole("link", { name: /Visual Bob/ }).click();
     await a.page.getByRole("button", { name: "Start a call with Visual Bob", exact: true }).click();
