@@ -290,6 +290,55 @@ test("two isolated production Electron clients exchange profiles, messages, invi
       "72px",
     );
     await checkpoint(a, "settings-avatar", usernames);
+    if (process.env.ORBITCHAT_VISUAL_NEGATIVE === "1") {
+      const defects: Record<string, (active: boolean) => Promise<void>> = {
+        "missing CSS": (active) =>
+          a.page.evaluate((on) => {
+            for (const sheet of Array.from(document.styleSheets)) sheet.disabled = on;
+          }, active),
+        "broken layout": (active) =>
+          a.page.locator(".account-card").evaluate((element, on) => {
+            element.style.transform = on ? "translate(160px, 48px)" : "";
+          }, active),
+        "incorrect avatar": (active) =>
+          a.page.locator(".account-card__identity .profile-avatar img").evaluate((element, on) => {
+            element.style.filter = on ? "invert(1)" : "";
+          }, active),
+      };
+      const rejected: Record<string, string> = {};
+      for (const [defect, apply] of Object.entries(defects)) {
+        await apply(true);
+        try {
+          await checkpoint(a, "settings-avatar", usernames, 1500);
+          rejected[defect] = "";
+        } catch (error) {
+          rejected[defect] = error instanceof Error ? error.message : String(error);
+        } finally {
+          await apply(false);
+        }
+        expect(rejected[defect], `${defect} must fail the visual checkpoint`).not.toBe("");
+      }
+      await checkpoint(a, "settings-avatar", usernames);
+      await writeFile(
+        info.outputPath("negative-settings-visual-evidence.json"),
+        JSON.stringify(
+          {
+            result: "PASS",
+            baseline: "client-A-settings-avatar.png",
+            baselineModified: false,
+            rejected: Object.fromEntries(
+              Object.entries(rejected).map(([defect, message]) => [
+                defect,
+                /pixels.*are different/s.test(message) ? "pixel mismatch" : "checkpoint guard",
+              ]),
+            ),
+            restoredComparisonPassed: true,
+          },
+          null,
+          2,
+        ),
+      );
+    }
     await expect(
       b.page
         .locator(".message__body")

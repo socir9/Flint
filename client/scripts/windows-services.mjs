@@ -384,6 +384,9 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       "3.12.13",
       "--no-dev",
       "--no-editable",
+      // uv keys local wheels on pyproject.toml only; rebuild so the API matches current sources.
+      "--reinstall-package",
+      "orbitchat-server",
     ]);
     const python = path.join(cache, "python/Scripts/python.exe");
     await run(python, [
