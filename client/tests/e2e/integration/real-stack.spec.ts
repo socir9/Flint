@@ -70,7 +70,11 @@ test("real renderer completes HTTP, WebSocket, messaging, reconnect, upload, and
   await composer.fill("A real integrated hello");
   await expect.poll(() => sentFrames.some((frame) => frame.includes("typing.start"))).toBe(true);
   await composer.press("Enter");
-  await expect(page.getByText("A real integrated hello")).toBeVisible();
+  await expect(
+    page.getByLabel("Message history").getByText("A real integrated hello"),
+  ).toBeVisible();
+  // The composer keeps the draft until the server confirms the send (#41).
+  await expect(composer).toHaveValue("");
   await expect
     .poll(() => receivedFrames.some((frame) => frame.includes("message.created")))
     .toBe(true);
@@ -101,7 +105,8 @@ test("real renderer completes HTTP, WebSocket, messaging, reconnect, upload, and
   await expect(page.getByText(/Ready/u)).toBeVisible();
   await composer.fill("Real storage upload");
   await composer.press("Enter");
-  await expect(page.getByText("Real storage upload")).toBeVisible();
+  await expect(page.getByLabel("Message history").getByText("Real storage upload")).toBeVisible();
+  await expect(composer).toHaveValue("");
 
   await expect
     .poll(async () => {
