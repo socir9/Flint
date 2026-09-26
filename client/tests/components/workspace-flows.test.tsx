@@ -5,7 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../src/renderer/App";
 import { createMockServices } from "../../src/renderer/services/context";
 import { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
-import { createFixtureSnapshot, people } from "../../src/renderer/services/mock/fixtures";
+import {
+  createFixtureSnapshot,
+  currentUser,
+  people,
+} from "../../src/renderer/services/mock/fixtures";
+import { readNotificationPolicies, useNotifications } from "../../src/renderer/state/notifications";
 
 async function renderAndLogin(services = createMockServices()) {
   window.location.hash = "#/auth";
@@ -25,6 +30,27 @@ async function renderAndLogin(services = createMockServices()) {
 describe("authenticated workspace components", () => {
   beforeEach(() => {
     window.location.hash = "#/auth";
+  });
+
+  it("configures private, persistent notification overrides per account and source", async () => {
+    useNotifications.setState({ policies: {}, storageError: false });
+    const { user } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Notifications" }));
+    const enabled = await screen.findByRole("checkbox", {
+      name: "Desktop notifications",
+    });
+    expect(enabled).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Message previews" })).not.toBeChecked();
+    await user.click(enabled);
+    await user.selectOptions(screen.getByLabelText("Notification source"), "dm:dm-niko");
+    await user.selectOptions(screen.getByLabelText("Notify for"), "none");
+    expect(readNotificationPolicies()[currentUser.id]?.overrides["dm:dm-niko"]).toBe("none");
+    await user.selectOptions(screen.getByLabelText("Notify for"), "inherit");
+    expect(readNotificationPolicies()[currentUser.id]?.overrides["dm:dm-niko"]).toBeUndefined();
+    act(() => useNotifications.setState({ storageError: true }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Settings could not be saved");
+    useNotifications.setState({ policies: {}, storageError: false });
   });
 
   it("shows generic login failure and supports valid registration", async () => {

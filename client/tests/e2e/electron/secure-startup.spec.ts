@@ -134,11 +134,13 @@ test("starts a hidden secure window with deterministic native adapters", async (
       "getGpuDiagnostics",
       "getSessionStatus",
       "listScreenSources",
+      "onNotificationClick",
       "openExternal",
       "pickFiles",
       "readFileChunk",
       "saveFile",
       "selectScreenSource",
+      "setUnreadBadge",
       "showNotification",
     ]);
     expect(platform.files[0]?.name).toBe("orbit-note.txt");

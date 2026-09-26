@@ -5,6 +5,8 @@ import path from "node:path";
 import {
   BrowserWindow,
   Notification,
+  app,
+  nativeImage,
   desktopCapturer,
   dialog,
   shell,
@@ -26,6 +28,8 @@ import type {
   ScreenSourceSummary,
 } from "../shared/ipc.js";
 import { isAllowedExternalUrl } from "./security.js";
+import { ipcChannels } from "../shared/ipc.js";
+import { badgeBitmap } from "./badge.js";
 
 const syntheticAvatar = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -56,6 +60,8 @@ function thumbnailDataUrl(thumbnail: NativeImage): string {
 }
 
 export class NativeServices {
+  private readonly notifications = new Set<Notification>();
+  private readonly notifiedMessages = new Set<string>();
   private readonly files = new Map<string, string>();
   private readonly screenSelections = new Map<
     number,
@@ -146,10 +152,69 @@ export class NativeServices {
     return { status: "saved" };
   }
 
-  public async showNotification(request: NotificationRequest): Promise<boolean> {
+  public async showNotification(request: NotificationRequest, senderId?: number): Promise<boolean> {
     if (this.testMode || !Notification.isSupported()) return false;
-    new Notification({ title: request.title, body: request.body, silent: true }).show();
+    const sender = senderId === undefined ? undefined : webContents.fromId(senderId);
+    const owner = sender ? BrowserWindow.fromWebContents(sender) : null;
+    if (!owner || owner.isDestroyed() || owner.isFocused()) return false;
+    const key = request.target ? `${request.target.userId}:${request.target.messageId}` : undefined;
+    if (key && this.notifiedMessages.has(key)) return false;
+    const notification = new Notification({
+      title: request.title,
+      body: request.body,
+      silent: true,
+    });
+    this.notifications.add(notification);
+    notification.on("close", () => this.notifications.delete(notification));
+    notification.on("failed", () => this.notifications.delete(notification));
+    notification.on("click", () => {
+      notification.close();
+      if (owner.isDestroyed() || !request.target) return;
+      if (owner.isMinimized()) owner.restore();
+      owner.show();
+      owner.focus();
+      owner.webContents.send(ipcChannels.notificationClicked, request.target);
+    });
+    if (key) {
+      this.notifiedMessages.add(key);
+      if (this.notifiedMessages.size > 4096)
+        this.notifiedMessages.delete(this.notifiedMessages.values().next().value!);
+    }
+    if (this.notifications.size > 100) {
+      const oldest = this.notifications.values().next().value!;
+      oldest.close();
+      this.notifications.delete(oldest);
+    }
+    notification.show();
     return true;
+  }
+
+  public clearNotifications(): void {
+    this.notifications.forEach((notification) => notification.close());
+    this.notifications.clear();
+    this.notifiedMessages.clear();
+  }
+
+  public async setUnreadBadge(count: number, senderId: number): Promise<boolean> {
+    const sender = webContents.fromId(senderId);
+    const owner = sender ? BrowserWindow.fromWebContents(sender) : null;
+    if (!owner || owner.isDestroyed()) return false;
+    owner.setTitle(count > 0 ? `(${count}) OrbitChat` : "OrbitChat");
+    if (this.testMode) return false;
+    try {
+      if (process.platform === "win32") {
+        owner.setOverlayIcon(
+          count > 0
+            ? nativeImage.createFromBitmap(badgeBitmap(count), { width: 32, height: 32 })
+            : null,
+          `${count} unread messages`,
+        );
+        return true;
+      }
+      return app.setBadgeCount(count);
+    } catch {
+      return false;
+    }
   }
 
   public async listScreenSources(request: ScreenSourceRequest): Promise<ScreenSourceSummary[]> {

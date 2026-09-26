@@ -23,6 +23,8 @@ import { useServices } from "../../services/context";
 import type { MediaTestSession } from "../../services/ports";
 import { usePreferences, type Accent } from "../../state/preferences";
 import { useWorkspace } from "../../state/workspace";
+import { useNotifications } from "../../state/notifications";
+import { defaultNotificationPolicy, type NotificationMode } from "../../domain/notifications";
 
 function SettingsSection({
   title,
@@ -635,14 +637,12 @@ function VolumeIcon() {
 
 function NotificationSettings() {
   const services = useServices();
-  const {
-    applicationSounds,
-    desktopNotifications,
-    mentionNotifications,
-    setApplicationSounds,
-    setDesktopNotifications,
-    setMentionNotifications,
-  } = usePreferences();
+  const { applicationSounds, setApplicationSounds } = usePreferences();
+  const { state } = useWorkspace();
+  const { policies, updatePolicy, setOverride, storageError } = useNotifications();
+  const userId = state.session!.user.id;
+  const policy = policies[userId] ?? defaultNotificationPolicy;
+  const [scope, setScope] = useState("global");
   const [testMode, setTestMode] = useState(true);
   useEffect(() => {
     void services.platform.getAppInfo().then((info) => setTestMode(info.testMode));
@@ -651,20 +651,60 @@ function NotificationSettings() {
     <>
       <SettingsSection
         title="Desktop notifications"
-        description="System notifications remain disabled in test mode and require an explicit choice in production."
+        description="Preferences for this account on this device."
       >
         <Toggle
-          checked={desktopNotifications}
-          description="Show silent native notifications for new direct messages."
+          checked={policy.enabled}
+          description="Notify while OrbitChat is in the background."
           label="Desktop notifications"
-          onChange={setDesktopNotifications}
+          onChange={(enabled) => updatePolicy(userId, { enabled })}
         />
         <Toggle
-          checked={mentionNotifications}
-          description="Notify when someone directly mentions you."
-          label="Mentions and replies"
-          onChange={setMentionNotifications}
+          checked={policy.preview}
+          description="Include sender names and message text in system notifications."
+          label="Message previews"
+          onChange={(preview) => updatePolicy(userId, { preview })}
         />
+        <label className="form-field">
+          Notification source
+          <select value={scope} onChange={(event) => setScope(event.currentTarget.value)}>
+            <option value="global">All conversations</option>
+            {state.snapshot.conversations.map((conversation) => (
+              <option key={conversation.id} value={`dm:${conversation.id}`}>
+                DM: {conversation.participant.displayName}
+              </option>
+            ))}
+            {state.snapshot.servers.map((server) => (
+              <optgroup key={server.id} label={server.name}>
+                <option value={`server:${server.id}`}>{server.name}</option>
+                {server.channels
+                  .filter((channel) => channel.kind === "text")
+                  .map((channel) => (
+                    <option key={channel.id} value={`channel:${channel.id}`}>
+                      #{channel.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="form-field">
+          Notify for
+          <select
+            value={scope === "global" ? policy.mode : (policy.overrides[scope] ?? "inherit")}
+            onChange={(event) => {
+              const mode = event.currentTarget.value as NotificationMode | "inherit";
+              if (scope === "global" && mode !== "inherit") updatePolicy(userId, { mode });
+              else setOverride(userId, scope, mode);
+            }}
+          >
+            {scope !== "global" && <option value="inherit">Use parent setting</option>}
+            <option value="all">All messages</option>
+            <option value="mentions">Direct mentions only</option>
+            <option value="none">Nothing (muted)</option>
+          </select>
+        </label>
+        {storageError && <p role="alert">Settings could not be saved on this device.</p>}
       </SettingsSection>
       <SettingsSection
         title="Sounds"

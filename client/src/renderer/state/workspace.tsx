@@ -26,6 +26,12 @@ import type {
 } from "../domain/models";
 import { isChatMessage, isUserProfile, readTypingEvent } from "../domain/guards";
 import {
+  defaultNotificationPolicy,
+  isDirectMention,
+  resolveNotificationMode,
+  totalUnread,
+} from "../domain/notifications";
+import {
   createOptimisticMessage,
   failOptimisticMessage,
   reconcileOptimisticMessage,
@@ -37,7 +43,7 @@ import { uploadQueueReducer, validateUpload } from "../features/uploads/upload-q
 import { useServices } from "../services/context";
 import { ApiClientError } from "../services/api/ApiClient";
 import type { LoginInput, RegistrationInput, UploadRequest } from "../services/ports";
-import { usePreferences } from "./preferences";
+import { useNotifications } from "./notifications";
 import { useUiStore } from "./ui";
 
 export interface WorkspaceState {
@@ -477,8 +483,35 @@ export function WorkspaceProvider({
     user: UserProfile | null;
     conversationScopes: Set<string>;
     conversations: Map<string, ConversationSummary>;
-  }>({ user: null, conversationScopes: new Set(), conversations: new Map() });
+    servers: CommunityServer[];
+  }>({ user: null, conversationScopes: new Set(), conversations: new Map(), servers: [] });
   const announce = useUiStore((store) => store.announce);
+
+  const unreadCount = state.authStatus === "ready" ? totalUnread(state.snapshot) : 0;
+  useEffect(() => {
+    void services.platform.setUnreadBadge?.(unreadCount).catch(() => undefined);
+  }, [services.platform, unreadCount]);
+
+  useEffect(
+    () =>
+      services.platform.onNotificationClick?.((target) => {
+        const context = notificationContext.current;
+        if (target.userId !== context.user?.id) return;
+        const allowed = target.serverId
+          ? context.servers.some(
+              (server) =>
+                server.id === target.serverId &&
+                server.channels.some((channel) => channel.id === target.scopeId),
+            )
+          : context.conversations.has(target.scopeId);
+        if (!allowed) return;
+        const route = target.serverId
+          ? `/app/server/${encodeURIComponent(target.serverId)}/${encodeURIComponent(target.scopeId)}`
+          : `/app/dm/${encodeURIComponent(target.scopeId)}`;
+        window.location.hash = `${route}?message=${encodeURIComponent(target.messageId)}&at=${globalThis.crypto.randomUUID()}`;
+      }),
+    [services.platform],
+  );
 
   useEffect(() => {
     notificationContext.current = {
@@ -489,31 +522,54 @@ export function WorkspaceProvider({
       conversations: new Map(
         state.snapshot.conversations.map((conversation) => [conversation.id, conversation]),
       ),
+      servers: state.snapshot.servers,
     };
-  }, [state.session?.user, state.snapshot.conversations]);
+  }, [state.session?.user, state.snapshot.conversations, state.snapshot.servers]);
 
-  const fetchWorkspaceSnapshot = useCallback(async (): Promise<WorkspaceSnapshot> => {
-    const [friends, requests, conversations, servers] = await Promise.all([
-      services.friends.listFriends(),
-      services.friends.listRequests(),
-      services.conversations.listConversations(),
-      services.servers.listServers(),
-    ]);
-    const scopes = [
-      ...conversations.map((conversation) => conversation.id),
-      ...servers.flatMap((server) =>
-        server.channels.filter((channel) => channel.kind === "text").map((channel) => channel.id),
-      ),
-    ];
-    const pages = await mapConcurrent(
-      scopes,
-      async (scopeId) => [scopeId, await services.messages.listMessages(scopeId)] as const,
-    );
-    const messagesByScope = Object.fromEntries(
-      pages.map(([scopeId, page]) => [scopeId, page.items]),
-    );
-    return { friends, requests, conversations, servers, messagesByScope };
-  }, [services]);
+  const fetchWorkspaceSnapshot = useCallback(
+    async (userId: string): Promise<WorkspaceSnapshot> => {
+      const [friends, requests, conversations, servers] = await Promise.all([
+        services.friends.listFriends(),
+        services.friends.listRequests(),
+        services.conversations.listConversations(),
+        services.servers.listServers(),
+      ]);
+      const scopes = [
+        ...conversations,
+        ...servers.flatMap((server) =>
+          server.channels.filter((channel) => channel.kind === "text"),
+        ),
+      ];
+      const pages = await mapConcurrent(scopes, async (scope) => {
+        const page = await services.messages.listMessages(scope.id);
+        const messages = new Map(page.items.map((message) => [message.id, message]));
+        const cursors = new Set<string>();
+        let cursor = page.nextCursor;
+        while (
+          cursor &&
+          !cursors.has(cursor) &&
+          [...messages.values()].filter(
+            (message) => message.author.id !== userId && !message.deletedAt,
+          ).length < scope.unreadCount
+        ) {
+          cursors.add(cursor);
+          const older = await services.messages.listMessages(scope.id, cursor);
+          older.items.forEach((message) => messages.set(message.id, message));
+          cursor = older.nextCursor;
+        }
+        const items: ChatMessage[] = [...messages.values()].sort(
+          (first, second) =>
+            first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id),
+        );
+        return [scope.id, { items }] as const;
+      });
+      const messagesByScope = Object.fromEntries(
+        pages.map(([scopeId, page]) => [scopeId, page.items]),
+      );
+      return { friends, requests, conversations, servers, messagesByScope };
+    },
+    [services],
+  );
 
   const refreshWorkspace = useCallback((): Promise<void> => {
     dirtyRefresh.current.workspace = true;
@@ -523,7 +579,9 @@ export function WorkspaceProvider({
       await Promise.resolve(); // Coalesce synchronous events before issuing a request.
       do {
         dirtyRefresh.current.workspace = false;
-        const snapshot = await fetchWorkspaceSnapshot();
+        const userId = notificationContext.current.user?.id;
+        if (!userId) return;
+        const snapshot = await fetchWorkspaceSnapshot(userId);
         if (generation !== sessionGeneration.current) return;
         if (!dirtyRefresh.current.workspace) dispatch({ type: "refresh", snapshot });
       } while (dirtyRefresh.current.workspace);
@@ -608,7 +666,7 @@ export function WorkspaceProvider({
   const loadWorkspace = useCallback(
     async (session: Session) => {
       dispatch({ type: "loading", session });
-      const snapshot = await fetchWorkspaceSnapshot();
+      const snapshot = await fetchWorkspaceSnapshot(session.user.id);
       dispatch({ type: "ready", session, snapshot });
       await services.realtime.connect();
     },
@@ -664,30 +722,49 @@ export function WorkspaceProvider({
         if (isChatMessage(message)) {
           dispatch({ type: "confirm-message", message });
           const context = notificationContext.current;
-          const preferences = usePreferences.getState();
-          const content = message.content.toLocaleLowerCase();
-          const replyAuthor = message.replyTo?.authorName.toLocaleLowerCase();
+          const policy = context.user
+            ? (useNotifications.getState().policies[context.user.id] ?? defaultNotificationPolicy)
+            : defaultNotificationPolicy;
+          const conversation = context.conversations.get(message.scopeId);
+          const server = context.servers.find((item) =>
+            item.channels.some((channel) => channel.id === message.scopeId),
+          );
+          const channel = server?.channels.find((item) => item.id === message.scopeId);
+          const mode = resolveNotificationMode(policy, {
+            id: message.scopeId,
+            serverId: server?.id,
+            muted: conversation?.muted ?? channel?.muted ?? true,
+          });
           const isMention = context.user
-            ? content.includes(`@${context.user.username.toLocaleLowerCase()}`) ||
-              content.includes(`@${context.user.displayName.toLocaleLowerCase()}`) ||
-              replyAuthor === context.user.username.toLocaleLowerCase() ||
-              replyAuthor === context.user.displayName.toLocaleLowerCase()
+            ? isDirectMention(message.content, context.user.username)
             : false;
           const shouldNotify =
             event.type === "message.created" &&
-            preferences.desktopNotifications &&
+            Boolean(context.user) &&
             message.author.id !== context.user?.id &&
-            !window.location.hash.endsWith(`/${message.scopeId}`) &&
-            (context.conversationScopes.has(message.scopeId) ||
-              (preferences.mentionNotifications && isMention));
+            !message.deletedAt &&
+            !document.hasFocus() &&
+            (mode === "all" || (mode === "mentions" && isMention));
           if (shouldNotify) {
             void services.platform
               .showNotification({
-                title: message.author.displayName.slice(0, 80),
-                body: (message.content.trim() || "Sent an attachment").slice(0, 240),
+                title: policy.preview ? message.author.displayName.slice(0, 80) : "OrbitChat",
+                body: policy.preview
+                  ? (message.content.trim() || "Sent an attachment").slice(0, 240)
+                  : isMention
+                    ? "You were mentioned"
+                    : "New message",
+                target: {
+                  userId: context.user!.id,
+                  scopeId: message.scopeId,
+                  messageId: message.id,
+                  ...(server ? { serverId: server.id } : {}),
+                },
               })
               .catch(() => undefined);
           }
+          if (event.type === "message.created" || event.type === "message.deleted")
+            void Promise.all([refreshConversations(), refreshServers()]).catch(() => undefined);
         }
       } else if (event.type === "typing.started" || event.type === "typing.stopped") {
         const typing = readTypingEvent(event.data);
