@@ -129,6 +129,26 @@ class MessagesResponse(BaseModel):
     next_cursor: str | None
 
 
+class MessageSearchResult(BaseModel):
+    message_id: UUID
+    channel_id: UUID | None
+    direct_conversation_id: UUID | None
+    server_id: UUID | None = Field(description="Community server of a channel result")
+    server_name: str | None = None
+    scope_name: str = Field(description="Channel name or the other conversation participants")
+    author_id: UUID | None
+    author: UserResponse | None = Field(description="Null for deleted, inactive or blocked authors")
+    created_at: datetime
+    edited_at: datetime | None
+    excerpt: str = Field(description="Plain-text window around the first match, max 200 chars")
+    attachment_count: int = 0
+
+
+class MessageSearchResponse(BaseModel):
+    items: list[MessageSearchResult]
+    next_cursor: str | None
+
+
 class UnreadStateResponse(BaseModel):
     unread_count: int
     last_read_message_id: UUID | None

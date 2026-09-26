@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -11,10 +12,11 @@ from orbitchat.api.dependencies import (
     SessionDependency,
     SettingsDependency,
 )
-from orbitchat.core.errors import ErrorEnvelope
+from orbitchat.core.errors import ApiError, ErrorEnvelope
 from orbitchat.messages.schemas import (
     MessageCreate,
     MessageResponse,
+    MessageSearchResponse,
     MessagesResponse,
     MessageUpdate,
     ReactionCreate,
@@ -24,6 +26,7 @@ from orbitchat.messages.schemas import (
     ReadStateUpdate,
     UnreadStateResponse,
 )
+from orbitchat.messages.search import MessageSearchService, SearchFilters
 from orbitchat.messages.service import MessageService
 
 router = APIRouter()
@@ -139,6 +142,54 @@ async def create_channel_message(
     result = await service.create(context, scope, payload, idempotency_key, request_id)
     response.status_code = status.HTTP_201_CREATED if result.created else status.HTTP_200_OK
     return result.message
+
+
+@router.get(
+    "/messages/search",
+    response_model=MessageSearchResponse,
+    tags=["messages"],
+    responses=ERRORS,
+    operation_id="messagesSearch",
+    description=(
+        "Search non-deleted messages in every channel and direct conversation the caller can "
+        "currently view. Filters combine with AND. `after` is inclusive and `before` exclusive; "
+        "both must carry an explicit UTC offset. Results are newest first."
+    ),
+)
+async def search_messages(
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    q: Annotated[str | None, Query(max_length=200, description="Case-insensitive text")] = None,
+    author_id: UUID | None = None,
+    channel_id: UUID | None = None,
+    conversation_id: UUID | None = None,
+    after: datetime | None = None,
+    before: datetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 25,
+    cursor: str | None = None,
+) -> MessageSearchResponse:
+    query = q.strip() if q else None
+    if query is not None and len(query) < 2:
+        if query:
+            raise ApiError(422, "search_query_too_short", "Search text must have two characters")
+        query = None
+    for value in (after, before):
+        if value is not None and value.utcoffset() is None:
+            raise ApiError(
+                422, "search_time_zone_required", "Date filters must include a time zone offset"
+            )
+    filters = SearchFilters(
+        query=query,
+        author_id=author_id,
+        channel_id=channel_id,
+        conversation_id=conversation_id,
+        after=after.astimezone(UTC) if after else None,
+        before=before.astimezone(UTC) if before else None,
+    )
+    return await MessageSearchService(session, settings).search(
+        context.user.id, filters, limit=limit, cursor=cursor
+    )
 
 
 @router.get(

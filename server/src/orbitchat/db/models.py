@@ -542,6 +542,15 @@ class Message(UUIDPrimaryKeyMixin, Base):
         ),
         Index("ix_messages_channel_cursor", "channel_id", "created_at", "id"),
         Index("ix_messages_direct_cursor", "direct_conversation_id", "created_at", "id"),
+        Index("ix_messages_scope_created", "scope_key", "created_at", "id"),
+        Index("ix_messages_author_created", "author_id", "created_at", "id"),
+        Index(
+            "ix_messages_content_trgm",
+            "content",
+            postgresql_using="gin",
+            postgresql_ops={"content": "gin_trgm_ops"},
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
 

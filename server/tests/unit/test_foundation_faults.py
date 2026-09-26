@@ -134,7 +134,7 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
     assert result.components is not None
     assert result.components["database"].model_dump() == {
         "status": "migration_required",
-        "detail": "expected 20260909_0005, found outdated-revision",
+        "detail": "expected 20260926_0006, found outdated-revision",
     }
     assert result.components["redis"].model_dump() == {
         "status": "unavailable",

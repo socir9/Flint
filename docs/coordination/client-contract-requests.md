@@ -162,3 +162,15 @@ with null profiles for unavailable/blocked users. Canonical OpenAPI and realtime
 schema are updated; client types are generated with the existing generator.
 See [the task report](issues-37-41.md). No owner branch/worktree was changed,
 and no integration/main merge or push was performed.
+
+## CR-012 — accessible message search
+
+Implemented on `feat/issues-43-46` for #43–#46: `GET /messages/search`
+(`messagesSearch`) with optional `q` (2–200 chars, case-insensitive, literal
+wildcards), `author_id`, `channel_id` or `conversation_id` (mutually exclusive;
+inaccessible scopes return the usual 404), and `after` (inclusive) / `before`
+(exclusive) timestamps that must carry a UTC offset. Results are newest first,
+bounded to 50 per page with a signed cursor bound to the filters, and contain
+scope, server, masked author, timestamp, plain-text excerpt and attachment
+count. Migration `20260926_0006` adds `pg_trgm` and the content trigram, scope
+and author time indexes. OpenAPI and generated client types are updated.

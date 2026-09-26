@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -106,61 +107,76 @@ async def evaluate_permissions(
 
     if server.owner_id == user_id or permissions & int(Permission.ADMINISTRATOR):
         permissions = ALL_PERMISSIONS
-    elif channel is not None:
-        if channel.server_id != server_id:
-            raise ApiError(404, "channel_not_found", "Channel not found")
-        if channel.is_private:
-            permissions &= ~int(
-                Permission.VIEW_CHANNEL
-                | Permission.SEND_MESSAGES
-                | Permission.CONNECT
-                | Permission.SPEAK
-                | Permission.STREAM
-            )
-        overrides = list(
-            (
-                await session.scalars(
-                    select(ChannelPermissionOverride).where(
-                        ChannelPermissionOverride.channel_id == channel.id
-                    )
-                )
-            ).all()
-        )
-        everyone_allow = everyone_deny = role_allow = role_deny = 0
-        member_allow = member_deny = 0
-        for override in overrides:
-            if (
-                override.target_type is OverrideTargetType.ROLE
-                and override.target_id == everyone_role.id
-            ):
-                everyone_allow |= override.allow_permissions
-                everyone_deny |= override.deny_permissions
-            elif override.target_type is OverrideTargetType.ROLE and override.target_id in role_ids:
-                role_allow |= override.allow_permissions
-                role_deny |= override.deny_permissions
-            elif (
-                override.target_type is OverrideTargetType.MEMBER
-                and override.target_id == member.id
-            ):
-                member_allow |= override.allow_permissions
-                member_deny |= override.deny_permissions
-        permissions = apply_overrides(
-            permissions,
-            everyone_allow=everyone_allow,
-            everyone_deny=everyone_deny,
-            role_allow=role_allow,
-            role_deny=role_deny,
-            member_allow=member_allow,
-            member_deny=member_deny,
-        )
-
-    return PermissionContext(
+    context = PermissionContext(
         server=server,
         member=member,
         permissions=permissions,
         highest_role_position=highest_position,
         role_ids=frozenset(role_ids),
         everyone_role_id=everyone_role.id,
+    )
+    if channel is None or permissions == ALL_PERMISSIONS:
+        return context
+    overrides = list(
+        (
+            await session.scalars(
+                select(ChannelPermissionOverride).where(
+                    ChannelPermissionOverride.channel_id == channel.id
+                )
+            )
+        ).all()
+    )
+    return replace(context, permissions=channel_permissions(context, channel, overrides))
+
+
+def channel_permissions(
+    context: PermissionContext,
+    channel: Channel,
+    overrides: Iterable[ChannelPermissionOverride],
+) -> int:
+    """Apply a channel's privacy and overrides to server-level member permissions."""
+    permissions = context.permissions
+    if permissions == ALL_PERMISSIONS:
+        return permissions
+    if channel.server_id != context.server.id:
+        raise ApiError(404, "channel_not_found", "Channel not found")
+    if channel.is_private:
+        permissions &= ~int(
+            Permission.VIEW_CHANNEL
+            | Permission.SEND_MESSAGES
+            | Permission.CONNECT
+            | Permission.SPEAK
+            | Permission.STREAM
+        )
+    everyone_allow = everyone_deny = role_allow = role_deny = 0
+    member_allow = member_deny = 0
+    for override in overrides:
+        if (
+            override.target_type is OverrideTargetType.ROLE
+            and override.target_id == context.everyone_role_id
+        ):
+            everyone_allow |= override.allow_permissions
+            everyone_deny |= override.deny_permissions
+        elif (
+            override.target_type is OverrideTargetType.ROLE
+            and override.target_id in context.role_ids
+        ):
+            role_allow |= override.allow_permissions
+            role_deny |= override.deny_permissions
+        elif (
+            override.target_type is OverrideTargetType.MEMBER
+            and override.target_id == context.member.id
+        ):
+            member_allow |= override.allow_permissions
+            member_deny |= override.deny_permissions
+    return apply_overrides(
+        permissions,
+        everyone_allow=everyone_allow,
+        everyone_deny=everyone_deny,
+        role_allow=role_allow,
+        role_deny=role_deny,
+        member_allow=member_allow,
+        member_deny=member_deny,
     )
 
 
