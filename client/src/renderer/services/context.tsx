@@ -66,6 +66,7 @@ export function createDefaultServices(): AppServices {
     targetKind: (scopeId) => api.realtimeTargetKind(scopeId),
     normalizeEvent: (event) => api.normalizeRealtimeEvent(event),
   });
+  const mediaDevices = new BrowserMediaDevicesService();
   return {
     platform,
     auth: api,
@@ -78,8 +79,8 @@ export function createDefaultServices(): AppServices {
     uploads: api,
     mediaTokens: api,
     realtime,
-    mediaDevices: new BrowserMediaDevicesService(),
-    calls: new LiveKitCallAdapter(api, platform),
+    mediaDevices,
+    calls: new LiveKitCallAdapter(api, platform, undefined, undefined, mediaDevices),
   };
 }
 

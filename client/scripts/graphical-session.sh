@@ -8,6 +8,11 @@ chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p /app/artifacts/system
 openbox >/app/artifacts/system/window-manager.log 2>&1 &
 wm_pid=$!
+if [ "${ORBITCHAT_AUDIO_E2E:-0}" = "1" ]; then
+  trap 'kill "$wm_pid" 2>/dev/null || true' EXIT INT TERM
+  node scripts/run-audio-e2e.mjs "$@"
+  exit
+fi
 export PULSE_CLIENTCONFIG="$XDG_RUNTIME_DIR/client.conf"
 printf 'autospawn=no\n' > "$PULSE_CLIENTCONFIG"
 pulseaudio --daemonize=no --exit-idle-time=-1 --log-target=file:/app/artifacts/system/pulse.log &

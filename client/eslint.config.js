@@ -41,7 +41,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["scripts/**/*.mjs", "eslint.config.js"],
+    files: ["scripts/**/*.mjs", "testinfra/**/*.{mjs,cjs}", "eslint.config.js"],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
       globals: {
@@ -51,6 +51,27 @@ export default tseslint.config(
         process: "readonly",
         URL: "readonly",
       },
+    },
+  },
+  {
+    files: ["testinfra/**/*.{mjs,cjs}"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
+      },
+    },
+  },
+  {
+    files: ["testinfra/**/*.cjs"],
+    languageOptions: {
+      globals: {
+        require: "readonly",
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
     },
   },
 );

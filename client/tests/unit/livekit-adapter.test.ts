@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { OrbitChatPlatformApi } from "../../src/shared/ipc";
+import type { MediaDevice } from "../../src/renderer/domain/models";
 import { BrowserMediaDevicesService } from "../../src/renderer/services/livekit/BrowserMediaDevicesService";
+import {
+  DevicePreferences,
+  resolveDevices,
+  validDeviceId,
+} from "../../src/renderer/services/livekit/device-selection";
 import {
   LiveKitCallAdapter,
   isAllowedMediaUrl,
@@ -13,7 +19,20 @@ import type {
   MediaRoomDriver,
   ScreenCaptureOptions,
 } from "../../src/renderer/services/livekit/driver";
-import type { MediaTokensService } from "../../src/renderer/services/ports";
+import type { MediaDevicesService, MediaTokensService } from "../../src/renderer/services/ports";
+
+const availableMediaDevices: MediaDevicesService = {
+  listDevices: async () => [
+    { id: "microphone-1", label: "Microphone", kind: "audioinput" },
+    { id: "camera-1", label: "Default camera", kind: "videoinput" },
+    { id: "missing-camera", label: "Camera", kind: "videoinput" },
+    { id: "output-1", label: "Default output", kind: "audiooutput" },
+    { id: "gone-speaker", label: "Output", kind: "audiooutput" },
+  ],
+  supportsOutputSelection: () => true,
+  startMicrophoneTest: async () => ({ kind: "synthetic", stop: () => undefined }),
+  startCameraPreview: async () => ({ kind: "synthetic", stop: () => undefined }),
+};
 
 const localParticipant: MediaDriverParticipant = {
   id: "participant-local",
@@ -34,10 +53,13 @@ class FakeMediaRoom implements MediaRoomDriver {
   public connectFails = false;
   public microphoneFails = false;
   public cameraFails = false;
-  public deviceMode: "success" | "missing" | "throws" = "success";
+  public deviceMode: "success" | "default-only" | "missing" | "throws" = "success";
   public screenMode: "success" | "audio-fails" | "fails" | "inactive" = "success";
   public stopFails = false;
   public readonly screenCalls: ScreenCaptureOptions[] = [];
+  public readonly switchCalls: Array<[MediaDevice["kind"], string]> = [];
+  public readonly microphoneCalls: Array<[boolean, string | undefined]> = [];
+  public readonly cameraCalls: Array<[boolean, string | undefined]> = [];
   public readonly attach = vi.fn(
     (
       participantId: string,
@@ -70,21 +92,27 @@ class FakeMediaRoom implements MediaRoomDriver {
     return structuredClone(this.participants);
   }
 
-  public async setMicrophoneEnabled(enabled: boolean): Promise<boolean> {
+  public async setMicrophoneEnabled(enabled: boolean, deviceId?: string): Promise<boolean> {
+    this.microphoneCalls.push([enabled, deviceId]);
     if (this.microphoneFails) throw new Error("microphone failed");
     this.participants[0]!.microphoneEnabled = enabled;
     return enabled;
   }
 
-  public async setCameraEnabled(enabled: boolean): Promise<boolean> {
+  public async setCameraEnabled(enabled: boolean, deviceId?: string): Promise<boolean> {
+    this.cameraCalls.push([enabled, deviceId]);
     if (this.cameraFails) throw new Error("camera failed");
     this.participants[0]!.cameraEnabled = enabled;
     return enabled;
   }
 
-  public async switchDevice(): Promise<boolean> {
+  public async switchDevice(kind: MediaDevice["kind"], deviceId: string): Promise<boolean> {
+    this.switchCalls.push([kind, deviceId]);
     if (this.deviceMode === "throws") throw new Error("device disappeared");
-    return this.deviceMode === "success";
+    return (
+      this.deviceMode === "success" ||
+      (this.deviceMode === "default-only" && deviceId === "default")
+    );
   }
 
   public async setScreenShareEnabled(
@@ -148,6 +176,488 @@ const tokens: MediaTokensService = {
 };
 
 describe("LiveKit call adapter", () => {
+  it("keeps valid account preferences when a neighboring stored entry is malformed", () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        "account-a": { microphoneId: "mic-a" },
+        "account-b": { cameraId: "camera-b" },
+        "bad-account": { microphoneId: "mic\u0000bad" },
+      }),
+    );
+    try {
+      const saved = new DevicePreferences();
+      saved.setAccount("account-a");
+      expect(saved.get()).toEqual({ microphoneId: "mic-a" });
+      saved.select("videoinput", "camera-a");
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+      expect(stored["account-a"]).toEqual({ microphoneId: "mic-a", cameraId: "camera-a" });
+      expect(stored["account-b"]).toEqual({ cameraId: "camera-b" });
+      expect(stored["bad-account"]).toBeUndefined();
+      saved.setAccount("account-b");
+      expect(saved.get()).toEqual({ cameraId: "camera-b" });
+      expect(validDeviceId("mic\u0000bad")).toBe(false);
+      expect(validDeviceId("mic\u001fbad")).toBe(false);
+      expect(validDeviceId("mic\u007fbad")).toBe(false);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("rejects corrupt preferences and retains an in-memory selection when storage fails", () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    const saved = new DevicePreferences();
+    saved.select("audioinput", "mic-ignored");
+    expect(saved.get()).toEqual({});
+    try {
+      for (const corrupt of ["null", "[]", "{invalid"]) {
+        localStorage.setItem(key, corrupt);
+        saved.setAccount("account-a");
+        expect(saved.get()).toEqual({});
+      }
+      localStorage.setItem(
+        key,
+        JSON.stringify({ "account-a": { microphoneId: "mic-a", unexpected: "ignored" } }),
+      );
+      saved.setAccount("account-a");
+      expect(saved.get()).toEqual({});
+      saved.select("audioinput", "mic\u0000invalid");
+      expect(saved.get()).toEqual({});
+      const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("Storage unavailable");
+      });
+      try {
+        saved.select("audioinput", "mic-valid");
+        expect(saved.get()).toEqual({ microphoneId: "mic-valid" });
+      } finally {
+        setItem.mockRestore();
+      }
+      saved.setAccount(null);
+      expect(saved.get()).toEqual({});
+      expect(validDeviceId("")).toBe(false);
+      expect(validDeviceId("x".repeat(257))).toBe(false);
+      expect(validDeviceId("x".repeat(256))).toBe(true);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("resolves supported device kinds without selecting invalid or missing device IDs", () => {
+    const preferred = { microphoneId: "mic-missing", speakerId: "speaker-1", cameraId: "camera-2" };
+    const devices: MediaDevice[] = [
+      { id: "", kind: "audioinput", label: "Unknown microphone" },
+      { id: "mic-1", kind: "audioinput", label: "Default microphone" },
+      { id: "speaker-1", kind: "audiooutput", label: "Preferred speaker" },
+      { id: "camera-1", kind: "videoinput", label: "Default camera" },
+      { id: "camera-2", kind: "videoinput", label: "Preferred camera" },
+    ];
+    expect(resolveDevices(preferred, devices, false)).toEqual({
+      microphoneId: "mic-1",
+      cameraId: "camera-2",
+    });
+    expect(resolveDevices(preferred, devices, true)).toEqual({
+      microphoneId: "mic-1",
+      speakerId: "speaker-1",
+      cameraId: "camera-2",
+    });
+    expect(resolveDevices(preferred, [], true)).toEqual({});
+  });
+
+  it("persists per-account preferences, applies output on every join and keeps muted input switches muted", async () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.removeItem(key);
+    const devices: MediaDevice[] = [
+      { id: "mic-1", kind: "audioinput", label: "Mic 1" },
+      { id: "mic-2", kind: "audioinput", label: "Mic 2" },
+      { id: "speaker-1", kind: "audiooutput", label: "Speaker 1" },
+      { id: "speaker-2", kind: "audiooutput", label: "Speaker 2" },
+      { id: "camera-1", kind: "videoinput", label: "Camera 1" },
+      { id: "camera-2", kind: "videoinput", label: "Camera 2" },
+    ];
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    };
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      media,
+    );
+    try {
+      adapter.setAccount("account-a");
+      await adapter.selectDevice("audioinput", "mic-2");
+      await adapter.selectDevice("audiooutput", "speaker-2");
+      await adapter.selectDevice("videoinput", "camera-2");
+      expect(adapter.getSnapshot().preferredDevices).toEqual({
+        microphoneId: "mic-2",
+        speakerId: "speaker-2",
+        cameraId: "camera-2",
+      });
+      await adapter.join("voice-a");
+      expect(driver.switchCalls).toContainEqual(["audiooutput", "speaker-2"]);
+      expect(driver.microphoneCalls).toContainEqual([true, "mic-2"]);
+      await adapter.setCamera(true);
+      expect(driver.cameraCalls).toContainEqual([true, "camera-2"]);
+      await adapter.setMicrophone(false);
+      await adapter.selectDevice("audioinput", "mic-1");
+      expect(adapter.getSnapshot().microphoneEnabled).toBe(false);
+      expect(driver.microphoneCalls.at(-1)).toEqual([false, "mic-2"]);
+      await adapter.setMicrophone(true);
+      expect(driver.microphoneCalls.at(-1)).toEqual([true, "mic-1"]);
+      await adapter.leave();
+      await adapter.join("voice-b");
+      expect(
+        driver.switchCalls.filter(([kind, id]) => kind === "audiooutput" && id === "speaker-2"),
+      ).toHaveLength(2);
+      await adapter.leave();
+      adapter.setAccount("account-b");
+      await adapter.refreshDevices();
+      expect(adapter.getSnapshot().preferredDevices).toEqual({});
+      adapter.setAccount("account-a");
+      await adapter.refreshDevices();
+      expect(adapter.getSnapshot().preferredDevices).toMatchObject({
+        microphoneId: "mic-1",
+        speakerId: "speaker-2",
+        cameraId: "camera-2",
+      });
+    } finally {
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("falls back on hotplug and restores preferences without writing over them", async () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.removeItem(key);
+    let devices: MediaDevice[] = [
+      { id: "mic-fallback", kind: "audioinput", label: "Fallback" },
+      { id: "mic-preferred", kind: "audioinput", label: "Preferred" },
+    ];
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    };
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      media,
+    );
+    try {
+      adapter.setAccount("account-hotplug");
+      await adapter.selectDevice("audioinput", "mic-preferred");
+      await adapter.join("voice-hotplug");
+      devices = devices.slice(0, 1);
+      await adapter.refreshDevices();
+      expect(driver.switchCalls).toContainEqual(["audioinput", "mic-fallback"]);
+      expect(adapter.getSnapshot().selectedDevices.microphoneId).toBe("mic-fallback");
+      expect(adapter.getSnapshot().preferredDevices?.microphoneId).toBe("mic-preferred");
+      devices = [];
+      await adapter.refreshDevices();
+      expect(driver.switchCalls).toContainEqual(["audioinput", "default"]);
+      expect(adapter.getSnapshot().selectedDevices.microphoneId).toBeUndefined();
+      devices = [{ id: "mic-preferred", kind: "audioinput", label: "Preferred" }];
+      await adapter.refreshDevices();
+      expect(driver.switchCalls.at(-1)).toEqual(["audioinput", "mic-preferred"]);
+      expect(adapter.getSnapshot().selectedDevices.microphoneId).toBe("mic-preferred");
+    } finally {
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("reacquires an ended camera publication when its removed device falls back", async () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.removeItem(key);
+    let devices: MediaDevice[] = [
+      { id: "camera-a", kind: "videoinput", label: "Camera A" },
+      { id: "camera-b", kind: "videoinput", label: "Camera B" },
+    ];
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver, undefined, {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    });
+    try {
+      adapter.setAccount("camera-fallback");
+      await adapter.join("voice-camera-fallback");
+      await adapter.setCamera(true);
+      await adapter.selectDevice("videoinput", "camera-b");
+      const cameraCallsBeforeRemoval = driver.cameraCalls.length;
+      driver.participants[0]!.cameraEnabled = false;
+      driver.emit("tracks-changed");
+      devices = devices.slice(0, 1);
+      await adapter.refreshDevices();
+      expect(driver.switchCalls).toContainEqual(["videoinput", "camera-a"]);
+      expect(driver.cameraCalls.slice(cameraCallsBeforeRemoval)).toEqual([[true, "camera-a"]]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        cameraEnabled: true,
+        selectedDevices: { cameraId: "camera-a" },
+        preferredDevices: { cameraId: "camera-b" },
+      });
+    } finally {
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("keeps preferences when an active microphone or camera falls back to default", async () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.removeItem(key);
+    const devices: MediaDevice[] = [
+      { id: "mic-1", kind: "audioinput", label: "Default microphone" },
+      { id: "mic-2", kind: "audioinput", label: "Selected microphone" },
+      { id: "camera-1", kind: "videoinput", label: "Default camera" },
+      { id: "camera-2", kind: "videoinput", label: "Selected camera" },
+    ];
+    const driver = new FakeMediaRoom();
+    const microphone = driver.setMicrophoneEnabled.bind(driver);
+    const camera = driver.setCameraEnabled.bind(driver);
+    vi.spyOn(driver, "setMicrophoneEnabled").mockImplementation(async (enabled, id) => {
+      if (enabled && id === "mic-2") throw new Error("Selected microphone disappeared");
+      return microphone(enabled, id);
+    });
+    vi.spyOn(driver, "setCameraEnabled").mockImplementation(async (enabled, id) => {
+      if (enabled && id === "camera-2") throw new Error("Selected camera disappeared");
+      return camera(enabled, id);
+    });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver, undefined, {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    });
+    try {
+      adapter.setAccount("account-fallback");
+      await adapter.join("voice-fallback");
+      await adapter.selectDevice("audioinput", "mic-2");
+      await adapter.selectDevice("videoinput", "camera-2");
+      await adapter.setMicrophone(false);
+      await adapter.setMicrophone(true);
+      expect(driver.microphoneCalls.at(-1)).toEqual([true, undefined]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        microphoneEnabled: true,
+        selectedDevices: { cameraId: "camera-2" },
+        preferredDevices: { microphoneId: "mic-2", cameraId: "camera-2" },
+      });
+      expect(adapter.getSnapshot().selectedDevices.microphoneId).toBeUndefined();
+      await adapter.setCamera(true);
+      expect(driver.cameraCalls.at(-1)).toEqual([true, undefined]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        cameraEnabled: true,
+        preferredDevices: { microphoneId: "mic-2", cameraId: "camera-2" },
+      });
+      expect(adapter.getSnapshot().selectedDevices.cameraId).toBeUndefined();
+    } finally {
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("does not report default output when both the selected switch and fallback fail", async () => {
+    let devices: MediaDevice[] = [
+      { id: "speaker-1", kind: "audiooutput", label: "Speaker 1" },
+      { id: "speaker-2", kind: "audiooutput", label: "Speaker 2" },
+      { id: "mic-1", kind: "audioinput", label: "Microphone" },
+      { id: "camera-1", kind: "videoinput", label: "Camera" },
+    ];
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    };
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      media,
+    );
+    try {
+      await adapter.join("voice-output-failure");
+      expect(adapter.getSnapshot().selectedDevices.speakerId).toBe("speaker-1");
+      await adapter.setMicrophone(false);
+      await adapter.setCamera(true);
+      devices = devices.slice(1);
+      driver.deviceMode = "missing";
+      await adapter.refreshDevices();
+      expect(driver.switchCalls.slice(-2)).toEqual([
+        ["audiooutput", "speaker-2"],
+        ["audiooutput", "default"],
+      ]);
+      expect(adapter.getSnapshot().selectedDevices.speakerId).toBe("speaker-1");
+      expect(adapter.getSnapshot().networkWarning).toMatch(/could not be switched/u);
+      expect(adapter.getSnapshot()).toMatchObject({
+        microphoneEnabled: false,
+        cameraEnabled: true,
+      });
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("confirms default fallback without changing microphone or camera publication", async () => {
+    let devices: MediaDevice[] = [
+      { id: "mic-1", kind: "audioinput", label: "Mic 1" },
+      { id: "mic-2", kind: "audioinput", label: "Mic 2" },
+      { id: "camera-1", kind: "videoinput", label: "Camera 1" },
+    ];
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    };
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      media,
+    );
+    try {
+      await adapter.join("voice-default-success");
+      await adapter.setMicrophone(false);
+      await adapter.setCamera(true);
+      devices = devices.slice(1);
+      driver.deviceMode = "default-only";
+      await adapter.refreshDevices();
+      expect(driver.switchCalls.slice(-2)).toEqual([
+        ["audioinput", "mic-2"],
+        ["audioinput", "default"],
+      ]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        microphoneEnabled: false,
+        cameraEnabled: true,
+        networkWarning: "A media device changed. Using the system default.",
+      });
+      expect(adapter.getSnapshot().selectedDevices.microphoneId).toBeUndefined();
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("does not claim default output when both output switches fail during join", async () => {
+    const driver = new FakeMediaRoom();
+    driver.deviceMode = "missing";
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      await adapter.join("voice-output-join-failure");
+      expect(driver.switchCalls).toContainEqual(["audiooutput", "output-1"]);
+      expect(driver.switchCalls).toContainEqual(["audiooutput", "default"]);
+      expect(adapter.getSnapshot().selectedDevices.speakerId).toBeUndefined();
+      expect(adapter.getSnapshot().networkWarning).toMatch(/could not be switched/u);
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("confirms default output fallback on join while retaining the saved speaker preference", async () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.removeItem(key);
+    const driver = new FakeMediaRoom();
+    driver.deviceMode = "default-only";
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("account-output-fallback");
+      await adapter.selectDevice("audiooutput", "gone-speaker");
+      await adapter.join("voice-output-fallback");
+      expect(driver.switchCalls.slice(-2)).toEqual([
+        ["audiooutput", "gone-speaker"],
+        ["audiooutput", "default"],
+      ]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        status: "connected",
+        preferredDevices: { speakerId: "gone-speaker" },
+        networkWarning: "Selected output is unavailable. Using the system default.",
+      });
+      expect(adapter.getSnapshot().selectedDevices.speakerId).toBeUndefined();
+      expect(JSON.parse(localStorage.getItem(key) ?? "{}")).toMatchObject({
+        "account-output-fallback": { speakerId: "gone-speaker" },
+      });
+    } finally {
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("reports unsupported output without storing or switching a false selection", async () => {
+    const driver = new FakeMediaRoom();
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      supportsOutputSelection: () => false,
+    };
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      media,
+    );
+    await adapter.join("voice-output-unsupported");
+    await adapter.selectDevice("audiooutput", "output-1");
+    expect(adapter.getSnapshot().selectedDevices.speakerId).toBeUndefined();
+    expect(adapter.getSnapshot().networkWarning).toMatch(/unavailable/u);
+    expect(driver.switchCalls.some(([kind]) => kind === "audiooutput")).toBe(false);
+    await adapter.leave();
+  });
+
+  it("recovers from device enumeration failure without persisting unavailable selections", async () => {
+    const key = "orbitchat.media-device-preferences.v1";
+    localStorage.removeItem(key);
+    let enumerationFails = false;
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: async () => {
+        if (enumerationFails) throw new Error("Devices unavailable");
+        return availableMediaDevices.listDevices();
+      },
+    };
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      media,
+    );
+    try {
+      adapter.setAccount("account-enumeration");
+      await adapter.join("voice-enumeration");
+      enumerationFails = true;
+      await adapter.refreshDevices();
+      expect(adapter.getSnapshot().networkWarning).toBe("Media devices could not be listed.");
+      await adapter.selectDevice("videoinput", "camera-1");
+      expect(adapter.getSnapshot().networkWarning).toBe("Media devices could not be listed.");
+      enumerationFails = false;
+      await adapter.selectDevice("videoinput", "camera-absent");
+      expect(adapter.getSnapshot().networkWarning).toBe("The selected device is not available.");
+      const switches = driver.switchCalls.length;
+      await adapter.selectDevice("videoinput", "camera\u0000invalid");
+      expect(driver.switchCalls).toHaveLength(switches);
+      expect(adapter.getSnapshot().preferredDevices).toEqual({});
+      expect(localStorage.getItem(key)).toBeNull();
+    } finally {
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
   it("does not open media after hangup while a token request is pending", async () => {
     let release: (() => void) | undefined;
     const waiting = new Promise<void>((resolve) => {
@@ -170,6 +680,638 @@ describe("LiveKit call adapter", () => {
     await join;
     expect(loader).not.toHaveBeenCalled();
     expect(adapter.getSnapshot().status).toBe("idle");
+  });
+
+  it("waits for account teardown before joining another room and keeps the new driver", async () => {
+    let finishDisconnect: (() => void) | undefined;
+    const disconnectWaiting = new Promise<void>((resolve) => {
+      finishDisconnect = resolve;
+    });
+    const oldDriver = new FakeMediaRoom();
+    const disconnectOld = oldDriver.disconnect.bind(oldDriver);
+    const disconnect = vi.spyOn(oldDriver, "disconnect").mockImplementation(async () => {
+      await disconnectWaiting;
+      await disconnectOld();
+    });
+    const newDriver = new FakeMediaRoom();
+    const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      loader,
+      undefined,
+      availableMediaDevices,
+    );
+
+    adapter.setAccount("old-account");
+    await adapter.join("old-room");
+    adapter.setAccount("new-account");
+    const newJoin = adapter.join("new-room");
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(loader).toHaveBeenCalledTimes(1);
+    finishDisconnect!();
+    await newJoin;
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(oldDriver.listener).toBeNull();
+    expect(newDriver.listener).not.toBeNull();
+    expect(adapter.getSnapshot()).toMatchObject({ status: "connected", resourceId: "new-room" });
+    await adapter.setMicrophone(false);
+    expect(newDriver.microphoneCalls.at(-1)?.[0]).toBe(false);
+    await adapter.leave();
+    expect(newDriver.listener).toBeNull();
+  });
+
+  it("does not resume a waiting join after logout during disconnect", async () => {
+    let finishDisconnect: (() => void) | undefined;
+    const disconnectWaiting = new Promise<void>((resolve) => {
+      finishDisconnect = resolve;
+    });
+    const oldDriver = new FakeMediaRoom();
+    const disconnectOld = oldDriver.disconnect.bind(oldDriver);
+    vi.spyOn(oldDriver, "disconnect").mockImplementation(async () => {
+      await disconnectWaiting;
+      await disconnectOld();
+    });
+    const getMediaToken = vi.fn(tokens.getMediaToken);
+    const loader = vi.fn(async () => oldDriver);
+    const adapter = new LiveKitCallAdapter(
+      { getMediaToken },
+      platform(),
+      loader,
+      undefined,
+      availableMediaDevices,
+    );
+
+    adapter.setAccount("old-account");
+    await adapter.join("old-room");
+    const leaving = adapter.leave();
+    const waitingJoin = adapter.join("old-room-again");
+    adapter.setAccount(null);
+    finishDisconnect!();
+    await Promise.all([leaving, waitingJoin]);
+    expect(getMediaToken).toHaveBeenCalledTimes(1);
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(adapter.getSnapshot()).toMatchObject({ status: "idle", resourceId: null });
+  });
+
+  it.each(["microphone", "camera"] as const)(
+    "does not retry an old %s enablement on a replacement room",
+    async (kind) => {
+      let rejectEnable: ((error: Error) => void) | undefined;
+      const oldDriver = new FakeMediaRoom();
+      const newDriver = new FakeMediaRoom();
+      const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+      const adapter = new LiveKitCallAdapter(
+        tokens,
+        platform(),
+        loader,
+        undefined,
+        availableMediaDevices,
+      );
+      try {
+        adapter.setAccount(`old-${kind}-account`);
+        await adapter.join("old-room");
+        await adapter.setMicrophone(false);
+        if (kind === "microphone") {
+          vi.spyOn(oldDriver, "setMicrophoneEnabled").mockImplementation(
+            () => new Promise<boolean>((_resolve, reject) => (rejectEnable = reject)),
+          );
+        } else {
+          vi.spyOn(oldDriver, "setCameraEnabled").mockImplementation(
+            () => new Promise<boolean>((_resolve, reject) => (rejectEnable = reject)),
+          );
+        }
+        const pendingEnable =
+          kind === "microphone" ? adapter.setMicrophone(true) : adapter.setCamera(true);
+        expect(rejectEnable).toBeDefined();
+        adapter.setAccount(`new-${kind}-account`);
+        await adapter.join("new-room");
+        await adapter.setMicrophone(false);
+        const microphoneCalls = newDriver.microphoneCalls.length;
+        const cameraCalls = newDriver.cameraCalls.length;
+        rejectEnable!(new Error("Old selected device failed"));
+        await pendingEnable;
+        expect(newDriver.microphoneCalls).toHaveLength(microphoneCalls);
+        expect(newDriver.cameraCalls).toHaveLength(cameraCalls);
+        expect(adapter.getSnapshot()).toMatchObject({
+          status: "connected",
+          resourceId: "new-room",
+          microphoneEnabled: false,
+          cameraEnabled: false,
+        });
+      } finally {
+        rejectEnable?.(new Error("Old operation cancelled"));
+        await adapter.leave();
+      }
+    },
+  );
+
+  it("does not publish a stale join's microphone fallback over a new room", async () => {
+    let finishFallback: (() => void) | undefined;
+    const fallback = new Promise<boolean>((resolve) => {
+      finishFallback = () => resolve(true);
+    });
+    const oldDriver = new FakeMediaRoom();
+    const setOldMicrophone = vi
+      .spyOn(oldDriver, "setMicrophoneEnabled")
+      .mockImplementation(async (enabled, deviceId) => {
+        if (enabled && deviceId) throw new Error("Selected microphone unavailable");
+        return fallback;
+      });
+    const newDriver = new FakeMediaRoom();
+    const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      loader,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("old-account");
+      const oldJoin = adapter.join("old-room");
+      await vi.waitFor(() => expect(setOldMicrophone).toHaveBeenCalledWith(true));
+      adapter.setAccount("new-account");
+      await adapter.join("new-room");
+      finishFallback!();
+      await oldJoin;
+      expect(adapter.getSnapshot()).toMatchObject({
+        status: "connected",
+        resourceId: "new-room",
+        selectedDevices: { microphoneId: "microphone-1" },
+      });
+    } finally {
+      finishFallback?.();
+      await adapter.leave();
+    }
+  });
+
+  it("does not publish a queued device-listing failure after logout", async () => {
+    let rejectListing: ((error: Error) => void) | undefined;
+    let delayListing = false;
+    const media: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: () =>
+        delayListing
+          ? new Promise<MediaDevice[]>((_resolve, reject) => (rejectListing = reject))
+          : availableMediaDevices.listDevices(),
+    };
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => new FakeMediaRoom(),
+      undefined,
+      media,
+    );
+    adapter.setAccount("old-account");
+    await adapter.refreshDevices();
+    delayListing = true;
+    const refresh = adapter.refreshDevices();
+    try {
+      await vi.waitFor(() => expect(rejectListing).toBeDefined());
+      adapter.setAccount(null);
+      delayListing = false;
+      rejectListing!(new Error("Old device listing failed"));
+      await refresh;
+      await adapter.refreshDevices();
+      expect(adapter.getSnapshot().networkWarning).toBeUndefined();
+    } finally {
+      rejectListing?.(new Error("Old device listing cancelled"));
+      await adapter.leave();
+    }
+  });
+
+  it("does not start screen sharing on a replacement room after source selection", async () => {
+    let finishSelection: (() => void) | undefined;
+    const selection = new Promise<boolean>((resolve) => {
+      finishSelection = () => resolve(true);
+    });
+    const selectScreenSource = vi.fn(() => selection);
+    const oldDriver = new FakeMediaRoom();
+    const newDriver = new FakeMediaRoom();
+    const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(selectScreenSource),
+      loader,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("old-account");
+      await adapter.join("old-room");
+      const pendingShare = adapter.startScreenShare({
+        sourceId: "screen:test",
+        sourceName: "Test source",
+        systemAudioRequested: true,
+        systemAudioAvailable: true,
+        quality: "balanced",
+        frameRate: 30,
+      });
+      expect(selectScreenSource).toHaveBeenCalledOnce();
+      adapter.setAccount("new-account");
+      await adapter.join("new-room");
+      finishSelection!();
+      await pendingShare;
+      expect(newDriver.screenCalls).toHaveLength(0);
+      expect(adapter.getSnapshot()).toMatchObject({
+        status: "connected",
+        resourceId: "new-room",
+        screenShare: { status: "idle" },
+      });
+    } finally {
+      finishSelection?.();
+      await adapter.leave();
+    }
+  });
+
+  it("cancels a pending screen source selection without publishing after stop", async () => {
+    let finishSelection: (() => void) | undefined;
+    const selectScreenSource = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishSelection = () => resolve(true);
+        }),
+    );
+    const driver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(selectScreenSource),
+      async () => driver,
+    );
+    await adapter.join("voice-selection-cancel");
+    const start = adapter.startScreenShare({
+      sourceId: "screen:old",
+      sourceName: "Old",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "balanced",
+      frameRate: 30,
+    });
+    await adapter.stopScreenShare();
+    finishSelection!();
+    await start;
+    expect(driver.screenCalls).toHaveLength(1);
+    expect(driver.participants[0]!.screenShareEnabled).toBe(false);
+    expect(adapter.getSnapshot().screenShare.status).toBe("idle");
+    await adapter.leave();
+  });
+
+  it("cleans up publication that finishes after screen sharing was stopped", async () => {
+    let finishPublication: (() => void) | undefined;
+    const driver = new FakeMediaRoom();
+    const original = driver.setScreenShareEnabled.bind(driver);
+    const screenCall = vi
+      .spyOn(driver, "setScreenShareEnabled")
+      .mockImplementation((enabled, options) => {
+        if (enabled)
+          return new Promise((resolve) => {
+            finishPublication = () => {
+              void original(enabled, options).then(resolve);
+            };
+          });
+        return original(enabled, options);
+      });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver);
+    await adapter.join("voice-publication-cancel");
+    const start = adapter.startScreenShare({
+      sourceId: "screen:old",
+      sourceName: "Old",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "balanced",
+      frameRate: 30,
+    });
+    await vi.waitFor(() => expect(finishPublication).toBeDefined());
+    const stop = adapter.stopScreenShare();
+    await stop;
+    finishPublication!();
+    await start;
+    expect(screenCall.mock.calls.map(([enabled]) => enabled)).toEqual([true, false, false]);
+    expect(driver.participants[0]!.screenShareEnabled).toBe(false);
+    expect(adapter.getSnapshot().screenShare.status).toBe("idle");
+    await adapter.leave();
+  });
+
+  it("does not let an older screen operation stop or reset a newer share", async () => {
+    let finishOld: (() => void) | undefined;
+    const driver = new FakeMediaRoom();
+    const original = driver.setScreenShareEnabled.bind(driver);
+    let delayed = true;
+    const screenCall = vi
+      .spyOn(driver, "setScreenShareEnabled")
+      .mockImplementation((enabled, options) => {
+        if (enabled && delayed) {
+          delayed = false;
+          return new Promise((resolve) => {
+            finishOld = () => {
+              void original(enabled, options).then(resolve);
+            };
+          });
+        }
+        return original(enabled, options);
+      });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver);
+    await adapter.join("voice-replacement-share");
+    const oldStart = adapter.startScreenShare({
+      sourceId: "screen:old",
+      sourceName: "Old",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "balanced",
+      frameRate: 30,
+    });
+    await vi.waitFor(() => expect(finishOld).toBeDefined());
+    await adapter.stopScreenShare();
+    const newStart = adapter.startScreenShare({
+      sourceId: "screen:new",
+      sourceName: "New",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "motion",
+      frameRate: 60,
+    });
+    expect(screenCall.mock.calls.filter(([enabled]) => enabled)).toHaveLength(1);
+    finishOld!();
+    await Promise.all([oldStart, newStart]);
+    expect(screenCall.mock.calls.map(([enabled]) => enabled)).toEqual([true, false, false, true]);
+    expect(driver.participants[0]!.screenShareEnabled).toBe(true);
+    expect(adapter.getSnapshot().screenShare).toMatchObject({
+      status: "active",
+      sourceId: "screen:new",
+    });
+    await adapter.leave();
+  });
+
+  it("starts sharing in a replacement room while the old publication never settles", async () => {
+    let oldEnableStarted: (() => void) | undefined;
+    const oldEnableEntered = new Promise<void>((resolve) => {
+      oldEnableStarted = resolve;
+    });
+    const oldDriver = new FakeMediaRoom();
+    const original = oldDriver.setScreenShareEnabled.bind(oldDriver);
+    vi.spyOn(oldDriver, "setScreenShareEnabled").mockImplementation((enabled, options) => {
+      if (enabled)
+        return new Promise<Awaited<ReturnType<typeof original>>>(() => {
+          oldEnableStarted?.();
+        });
+      return original(enabled, options);
+    });
+    const newDriver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver),
+    );
+    adapter.setAccount("old-account");
+    await adapter.join("old-room");
+    void adapter.startScreenShare({
+      sourceId: "screen:old",
+      sourceName: "Old",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "balanced",
+      frameRate: 30,
+    });
+    await oldEnableEntered;
+    await adapter.stopScreenShare();
+    await adapter.leave();
+    adapter.setAccount("new-account");
+    await adapter.join("new-room");
+    await adapter.startScreenShare({
+      sourceId: "screen:new",
+      sourceName: "New",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "balanced",
+      frameRate: 30,
+    });
+    expect(newDriver.participants[0]!.screenShareEnabled).toBe(true);
+    expect(adapter.getSnapshot().screenShare).toMatchObject({
+      status: "active",
+      sourceId: "screen:new",
+    });
+  });
+
+  it("tears down a late publication on its old driver without stopping the replacement room", async () => {
+    let finishOld: (() => void) | undefined;
+    const oldDriver = new FakeMediaRoom();
+    const original = oldDriver.setScreenShareEnabled.bind(oldDriver);
+    const oldCalls = vi
+      .spyOn(oldDriver, "setScreenShareEnabled")
+      .mockImplementation((enabled, options) => {
+        if (enabled)
+          return new Promise((resolve) => {
+            finishOld = () => {
+              void original(enabled, options).then(resolve);
+            };
+          });
+        return original(enabled, options);
+      });
+    const newDriver = new FakeMediaRoom();
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver),
+    );
+    adapter.setAccount("old-account");
+    await adapter.join("old-room");
+    const oldStart = adapter.startScreenShare({
+      sourceId: "screen:old",
+      sourceName: "Old",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "balanced",
+      frameRate: 30,
+    });
+    await vi.waitFor(() => expect(finishOld).toBeDefined());
+    adapter.setAccount("new-account");
+    await adapter.join("new-room");
+    const newStart = adapter.startScreenShare({
+      sourceId: "screen:new",
+      sourceName: "New",
+      systemAudioRequested: false,
+      systemAudioAvailable: false,
+      quality: "motion",
+      frameRate: 60,
+    });
+    finishOld!();
+    await Promise.all([oldStart, newStart]);
+    expect(oldCalls.mock.calls.map(([enabled]) => enabled)).toEqual([true, false]);
+    expect(oldDriver.participants[0]!.screenShareEnabled).toBe(false);
+    expect(newDriver.participants[0]!.screenShareEnabled).toBe(true);
+    expect(newDriver.screenCalls).toHaveLength(1);
+    expect(adapter.getSnapshot().screenShare).toMatchObject({
+      status: "active",
+      sourceId: "screen:new",
+    });
+    await adapter.leave();
+  });
+
+  it("does not deafen a replacement room when an old mute finishes late", async () => {
+    let finishMute: (() => void) | undefined;
+    const oldDriver = new FakeMediaRoom();
+    const newDriver = new FakeMediaRoom();
+    const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      loader,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("old-account");
+      await adapter.join("old-room");
+      vi.spyOn(oldDriver, "setMicrophoneEnabled").mockImplementation(
+        () => new Promise<boolean>((resolve) => (finishMute = () => resolve(false))),
+      );
+      const pendingDeafen = adapter.setDeafened(true);
+      expect(finishMute).toBeDefined();
+      adapter.setAccount("new-account");
+      await adapter.join("new-room");
+      await adapter.setMicrophone(false);
+      finishMute!();
+      await pendingDeafen;
+      expect(adapter.getSnapshot()).toMatchObject({
+        resourceId: "new-room",
+        microphoneEnabled: false,
+        deafened: false,
+      });
+    } finally {
+      finishMute?.();
+      await adapter.leave();
+    }
+  });
+
+  it("does not retry a rejected old screen share on a replacement room", async () => {
+    let rejectShare: ((error: Error) => void) | undefined;
+    const selectScreenSource = vi.fn(async () => true);
+    const oldDriver = new FakeMediaRoom();
+    const original = oldDriver.setScreenShareEnabled.bind(oldDriver);
+    vi.spyOn(oldDriver, "setScreenShareEnabled").mockImplementation((enabled, options) =>
+      enabled
+        ? new Promise((_resolve, reject) => (rejectShare = reject))
+        : original(enabled, options),
+    );
+    const newDriver = new FakeMediaRoom();
+    const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(selectScreenSource),
+      loader,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("old-account");
+      await adapter.join("old-room");
+      const pendingShare = adapter.startScreenShare({
+        sourceId: "screen:test",
+        sourceName: "Test source",
+        systemAudioRequested: true,
+        systemAudioAvailable: true,
+        quality: "balanced",
+        frameRate: 30,
+      });
+      await vi.waitFor(() => expect(rejectShare).toBeDefined());
+      adapter.setAccount("new-account");
+      await adapter.join("new-room");
+      rejectShare!(new Error("Old audio capture failed"));
+      await pendingShare;
+      expect(selectScreenSource).toHaveBeenCalledOnce();
+      expect(newDriver.screenCalls).toHaveLength(0);
+      expect(adapter.getSnapshot()).toMatchObject({
+        status: "connected",
+        resourceId: "new-room",
+        screenShare: { status: "idle" },
+      });
+    } finally {
+      rejectShare?.(new Error("Old share cancelled"));
+      await adapter.leave();
+    }
+  });
+
+  it("ignores a device selection whose enumeration finishes after logout and rejoin", async () => {
+    let finishListing: ((devices: MediaDevice[]) => void) | undefined;
+    const delayedList = new Promise<MediaDevice[]>((resolve) => {
+      finishListing = resolve;
+    });
+    let delayListing = false;
+    const listDevices = vi.fn(() =>
+      delayListing ? delayedList : availableMediaDevices.listDevices(),
+    );
+    const oldDriver = new FakeMediaRoom();
+    const newDriver = new FakeMediaRoom();
+    const loader = vi.fn().mockResolvedValueOnce(oldDriver).mockResolvedValueOnce(newDriver);
+    const adapter = new LiveKitCallAdapter(tokens, platform(), loader, undefined, {
+      ...availableMediaDevices,
+      listDevices,
+    });
+    try {
+      adapter.setAccount("old-account");
+      await adapter.join("old-room");
+      delayListing = true;
+      const listCount = listDevices.mock.calls.length;
+      const selection = adapter.selectDevice("videoinput", "missing-camera");
+      await vi.waitFor(() => expect(listDevices).toHaveBeenCalledTimes(listCount + 1));
+      adapter.setAccount(null);
+      await adapter.leave();
+      adapter.setAccount("new-account");
+      delayListing = false;
+      const rejoin = adapter.join("new-room");
+      finishListing!(await availableMediaDevices.listDevices());
+      await selection;
+      await rejoin;
+      expect(oldDriver.switchCalls).not.toContainEqual(["videoinput", "missing-camera"]);
+      expect(newDriver.switchCalls).not.toContainEqual(["videoinput", "missing-camera"]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        status: "connected",
+        resourceId: "new-room",
+        preferredDevices: {},
+        selectedDevices: { cameraId: "camera-1" },
+      });
+    } finally {
+      finishListing?.(await availableMediaDevices.listDevices());
+      await adapter.leave();
+    }
+  });
+
+  it("does not fall back on an old room when a device switch finishes after logout", async () => {
+    let finishSwitch: (() => void) | undefined;
+    const switching = new Promise<void>((resolve) => {
+      finishSwitch = resolve;
+    });
+    let devices: MediaDevice[] = [{ id: "mic-1", kind: "audioinput", label: "Mic 1" }];
+    const driver = new FakeMediaRoom();
+    const originalSwitch = driver.switchDevice.bind(driver);
+    const switchDevice = vi.spyOn(driver, "switchDevice").mockImplementation(async (kind, id) => {
+      if (kind === "audioinput" && id === "mic-2") {
+        await switching;
+        return false;
+      }
+      return originalSwitch(kind, id);
+    });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver, undefined, {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    });
+    try {
+      adapter.setAccount("account-a");
+      await adapter.join("old-room");
+      devices = [{ id: "mic-2", kind: "audioinput", label: "Mic 2" }];
+      const refresh = adapter.refreshDevices();
+      await vi.waitFor(() => expect(switchDevice).toHaveBeenCalledWith("audioinput", "mic-2"));
+      adapter.setAccount(null);
+      await adapter.leave();
+      finishSwitch!();
+      await refresh;
+      expect(switchDevice).not.toHaveBeenCalledWith("audioinput", "default");
+      expect(adapter.getSnapshot().status).toBe("idle");
+    } finally {
+      finishSwitch?.();
+      await adapter.leave();
+    }
   });
 
   it("accepts only credential-free WSS media origins from the build allowlist", () => {
@@ -212,6 +1354,8 @@ describe("LiveKit call adapter", () => {
       { getMediaToken },
       platform(selectScreenSource),
       async () => driver,
+      undefined,
+      availableMediaDevices,
     );
     const states: string[] = [];
     const unsubscribe = adapter.subscribe((snapshot) => states.push(snapshot.status));
@@ -279,6 +1423,73 @@ describe("LiveKit call adapter", () => {
     unsubscribe();
   });
 
+  it("reports denied capture and a portal failure after best-effort track teardown", async () => {
+    const deniedDriver = new FakeMediaRoom();
+    deniedDriver.stopFails = true;
+    const deniedError = new Error("Permission denied");
+    deniedError.name = "NotAllowedError";
+    const denied = new LiveKitCallAdapter(
+      tokens,
+      platform(
+        vi.fn(async () => {
+          throw deniedError;
+        }),
+      ),
+      async () => deniedDriver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      await denied.join("voice-denied");
+      await denied.startScreenShare({
+        sourceId: "screen:denied",
+        sourceName: "Denied",
+        systemAudioRequested: false,
+        systemAudioAvailable: false,
+        quality: "balanced",
+        frameRate: 30,
+      });
+      expect(denied.getSnapshot().screenShare).toMatchObject({
+        status: "failed",
+        systemAudioActive: false,
+      });
+      expect(denied.getSnapshot().screenShare.error).toMatch(/cancelled or denied/u);
+      expect(deniedDriver.screenCalls).toEqual([
+        { audio: false, quality: "balanced", frameRate: 30 },
+      ]);
+    } finally {
+      await denied.leave();
+    }
+
+    const portalDriver = new FakeMediaRoom();
+    portalDriver.screenMode = "fails";
+    const portal = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => portalDriver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      await portal.join("voice-portal");
+      await portal.startScreenShare({
+        sourceId: "screen:portal",
+        sourceName: "Portal",
+        systemAudioRequested: false,
+        systemAudioAvailable: false,
+        quality: "motion",
+        frameRate: 60,
+      });
+      expect(portalDriver.screenCalls).toHaveLength(2);
+      expect(portal.getSnapshot().screenShare).toMatchObject({
+        status: "failed",
+      });
+      expect(portal.getSnapshot().screenShare.error).toMatch(/PipeWire and your desktop portal/u);
+    } finally {
+      await portal.leave();
+    }
+  });
+
   it("reports connection, device, capture, and track failures without optimistic success", async () => {
     const blockedLoader = vi.fn(async () => new FakeMediaRoom());
     const blocked = new LiveKitCallAdapter(
@@ -308,6 +1519,8 @@ describe("LiveKit call adapter", () => {
       tokens,
       platform(vi.fn(async () => false)),
       async () => driver,
+      undefined,
+      availableMediaDevices,
     );
     await adapter.join("voice-2");
     driver.microphoneFails = true;
@@ -318,7 +1531,7 @@ describe("LiveKit call adapter", () => {
     expect(adapter.getSnapshot().cameraEnabled).toBe(false);
     driver.deviceMode = "missing";
     await adapter.selectDevice("videoinput", "missing-camera");
-    expect(adapter.getSnapshot().selectedDevices.cameraId).toBeUndefined();
+    expect(adapter.getSnapshot().selectedDevices.cameraId).toBe("camera-1");
     driver.deviceMode = "throws";
     await adapter.selectDevice("audiooutput", "gone-speaker");
     expect(adapter.getSnapshot().networkWarning).toContain("disappeared");
@@ -343,6 +1556,283 @@ describe("LiveKit call adapter", () => {
 });
 
 describe("browser media device adapter", () => {
+  it("notifies active device-change subscribers and removes the browser listener after the last one", () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { addEventListener, removeEventListener },
+    });
+    try {
+      const service = new BrowserMediaDevicesService();
+      const first = vi.fn();
+      const second = vi.fn();
+      const unsubscribeFirst = service.onDevicesChanged(first);
+      const unsubscribeSecond = service.onDevicesChanged(second);
+      expect(addEventListener).toHaveBeenCalledOnce();
+      const notify = addEventListener.mock.calls[0]![1] as () => void;
+      notify();
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
+      unsubscribeFirst();
+      notify();
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledTimes(2);
+      expect(removeEventListener).not.toHaveBeenCalled();
+      unsubscribeSecond();
+      expect(removeEventListener).toHaveBeenCalledWith("devicechange", notify);
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
+  it("does not clear a replacement preview when an older active session stops", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    const streamA = { getTracks: () => [{ stop: stopA }] } as unknown as MediaStream;
+    const streamB = { getTracks: () => [{ stop: stopB }] } as unknown as MediaStream;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async ({ video }: { video: { deviceId: { exact: string } } }) =>
+          video.deviceId.exact === "camera-a" ? streamA : streamB,
+      },
+    });
+    const video = document.createElement("video");
+    const pause = vi.fn();
+    Object.defineProperty(video, "play", {
+      configurable: true,
+      value: vi.fn(async () => undefined),
+    });
+    Object.defineProperty(video, "pause", { configurable: true, value: pause });
+    try {
+      const service = new BrowserMediaDevicesService();
+      const sessionA = await service.startCameraPreview("camera-a", video);
+      const sessionB = await service.startCameraPreview("camera-b", video);
+      sessionA.stop();
+      expect(video.srcObject).toBe(streamB);
+      expect(pause).not.toHaveBeenCalled();
+      expect(stopA).toHaveBeenCalledOnce();
+      expect(stopB).not.toHaveBeenCalled();
+      sessionB.stop();
+      expect(video.srcObject).toBeNull();
+      expect(stopB).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
+  it("keeps the newer camera preview bound when an older request finishes late", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const pending = new Map<string, (stream: MediaStream) => void>();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: ({ video }: { video: { deviceId: { exact: string } } }) =>
+          new Promise<MediaStream>((resolve) => pending.set(video.deviceId.exact, resolve)),
+      },
+    });
+    const video = document.createElement("video");
+    const pause = vi.fn();
+    Object.defineProperty(video, "play", {
+      configurable: true,
+      value: vi.fn(async () => undefined),
+    });
+    Object.defineProperty(video, "pause", { configurable: true, value: pause });
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    const streamA = { getTracks: () => [{ stop: stopA }] } as unknown as MediaStream;
+    const streamB = { getTracks: () => [{ stop: stopB }] } as unknown as MediaStream;
+    try {
+      const service = new BrowserMediaDevicesService();
+      const requestA = service.startCameraPreview("camera-a", video);
+      const requestB = service.startCameraPreview("camera-b", video);
+      pending.get("camera-b")!(streamB);
+      const sessionB = await requestB;
+      pending.get("camera-a")!(streamA);
+      const sessionA = await requestA;
+      sessionA.stop();
+      expect(video.srcObject).toBe(streamB);
+      expect(pause).not.toHaveBeenCalled();
+      expect(stopA).toHaveBeenCalledOnce();
+      expect(stopB).not.toHaveBeenCalled();
+      sessionB.stop();
+      expect(video.srcObject).toBeNull();
+      expect(stopB).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
+  it("does not clear the newer camera when an older play attempt rejects", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    const streamA = { getTracks: () => [{ stop: stopA }] } as unknown as MediaStream;
+    const streamB = { getTracks: () => [{ stop: stopB }] } as unknown as MediaStream;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async ({ video }: { video: { deviceId: { exact: string } } }) =>
+          video.deviceId.exact === "camera-a" ? streamA : streamB,
+      },
+    });
+    let rejectPlay: ((error: Error) => void) | undefined;
+    const video = document.createElement("video");
+    const pause = vi.fn();
+    Object.defineProperty(video, "play", {
+      configurable: true,
+      value: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              rejectPlay = reject;
+            }),
+        )
+        .mockResolvedValue(undefined),
+    });
+    Object.defineProperty(video, "pause", { configurable: true, value: pause });
+    try {
+      const service = new BrowserMediaDevicesService();
+      const requestA = service.startCameraPreview("camera-a", video);
+      await vi.waitFor(() => expect(video.srcObject).toBe(streamA));
+      const sessionB = await service.startCameraPreview("camera-b", video);
+      rejectPlay!(new Error("play failed"));
+      await expect(requestA).rejects.toThrow("play failed");
+      expect(video.srcObject).toBe(streamB);
+      expect(pause).not.toHaveBeenCalled();
+      expect(stopA).toHaveBeenCalledOnce();
+      expect(stopB).not.toHaveBeenCalled();
+      sessionB.stop();
+      expect(stopB).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
+  it("releases an acquired microphone when audio setup fails", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const originalAudioContext = globalThis.AudioContext;
+    const stop = vi.fn();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) },
+    });
+    Object.defineProperty(globalThis, "AudioContext", {
+      configurable: true,
+      value: class {
+        constructor() {
+          throw new Error("Audio setup failed");
+        }
+      },
+    });
+    try {
+      await expect(
+        new BrowserMediaDevicesService().startMicrophoneTest(undefined, vi.fn()),
+      ).rejects.toThrow("Audio setup failed");
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+      Object.defineProperty(globalThis, "AudioContext", {
+        configurable: true,
+        value: originalAudioContext,
+      });
+    }
+  });
+
+  it("disconnects the audio source and closes the context when analyser setup fails", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const originalAudioContext = globalThis.AudioContext;
+    const stop = vi.fn();
+    const disconnect = vi.fn();
+    const close = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) },
+    });
+    Object.defineProperty(globalThis, "AudioContext", {
+      configurable: true,
+      value: class {
+        createMediaStreamSource() {
+          return { disconnect };
+        }
+        createAnalyser() {
+          throw new Error("Analyser unavailable");
+        }
+        close() {
+          return close();
+        }
+      },
+    });
+    try {
+      await expect(
+        new BrowserMediaDevicesService().startMicrophoneTest(undefined, vi.fn()),
+      ).rejects.toThrow("Analyser unavailable");
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(stop).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+      Object.defineProperty(globalThis, "AudioContext", {
+        configurable: true,
+        value: originalAudioContext,
+      });
+    }
+  });
+
+  it("releases a camera track and clears its preview when playback is denied", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stop = vi.fn();
+    const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => stream },
+    });
+    const video = document.createElement("video");
+    const pause = vi.fn();
+    Object.defineProperty(video, "play", {
+      configurable: true,
+      value: vi.fn(async () => {
+        throw new Error("Playback denied");
+      }),
+    });
+    Object.defineProperty(video, "pause", { configurable: true, value: pause });
+    try {
+      await expect(
+        new BrowserMediaDevicesService().startCameraPreview(undefined, video),
+      ).rejects.toThrow("Playback denied");
+      expect(video.srcObject).toBeNull();
+      expect(pause).toHaveBeenCalledOnce();
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
   it("returns no devices when enumeration is unavailable and maps supported kinds", async () => {
     const original = navigator.mediaDevices;
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });

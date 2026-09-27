@@ -9,6 +9,9 @@ import type {
 import type { CallService, MediaTokensService } from "../ports";
 import type { OrbitChatPlatformApi } from "../../../shared/ipc";
 import { loadBrowserLiveKitDriver } from "./browser-driver";
+import { BrowserMediaDevicesService } from "./BrowserMediaDevicesService";
+import { DevicePreferences, deviceKey, resolveDevices, validDeviceId } from "./device-selection";
+import type { MediaDevicesService } from "../ports";
 import type {
   MediaDriverParticipant,
   MediaRoomDriver,
@@ -33,6 +36,7 @@ function initialSnapshot(): CallSnapshot {
       frameRate: 30,
     },
     selectedDevices: {},
+    preferredDevices: {},
   };
 }
 
@@ -105,7 +109,15 @@ export class LiveKitCallAdapter implements CallService {
   private driver: MediaRoomDriver | null = null;
   private unsubscribeDriver: (() => void) | null = null;
   private leaving = false;
+  private pendingLeave: Promise<void> | null = null;
   private generation = 0;
+  private accountId: string | null = null;
+  private readonly preferences = new DevicePreferences();
+  private deviceQueue: Promise<void> = Promise.resolve();
+  private cameraWanted = false;
+  private screenShareOperation = 0;
+  private screenSharePublication: Promise<void> = Promise.resolve();
+  private screenSharePublicationGeneration = -1;
 
   public constructor(
     private readonly tokens: MediaTokensService,
@@ -114,7 +126,109 @@ export class LiveKitCallAdapter implements CallService {
     private readonly allowedMediaOrigins: ReadonlySet<string> = new Set([
       "wss://media.orbitchat.example",
     ]),
-  ) {}
+    private readonly mediaDevices: MediaDevicesService = new BrowserMediaDevicesService(),
+  ) {
+    mediaDevices.onDevicesChanged?.(() => {
+      void this.refreshDevices();
+    });
+  }
+
+  public setAccount(accountId: string | null): void {
+    if (this.accountId === accountId) return;
+    this.generation += 1;
+    this.cameraWanted = false;
+    if (this.driver)
+      void this.leave()
+        .catch(() => undefined)
+        .finally(() => {
+          if (this.accountId === accountId) void this.refreshDevices();
+        });
+    this.accountId = accountId;
+    this.preferences.setAccount(accountId);
+    this.publish({ selectedDevices: {}, preferredDevices: this.preferences.get() });
+    void this.refreshDevices();
+  }
+
+  private queueDeviceChange(task: () => Promise<void>): Promise<void> {
+    const pending = this.deviceQueue.then(task, task);
+    this.deviceQueue = pending.catch(() => undefined);
+    return pending;
+  }
+
+  private async restoreWantedCamera(driver: MediaRoomDriver, deviceId?: string): Promise<void> {
+    if (
+      !this.cameraWanted ||
+      driver
+        .getParticipants()
+        .some((participant) => participant.isLocal && participant.cameraEnabled)
+    )
+      return;
+    if (!(await driver.setCameraEnabled(true, deviceId))) throw new Error("Camera unavailable");
+    if (!this.cameraWanted && driver === this.driver) await driver.setCameraEnabled(false);
+  }
+
+  public refreshDevices(): Promise<void> {
+    const accountId = this.accountId;
+    const generation = this.generation;
+    return this.queueDeviceChange(async () => {
+      if (accountId !== this.accountId || generation !== this.generation) return;
+      let devices: MediaDevice[];
+      try {
+        devices = await this.mediaDevices.listDevices();
+      } catch {
+        if (accountId === this.accountId && generation === this.generation)
+          this.publish({ networkWarning: "Media devices could not be listed." });
+        return;
+      }
+      if (accountId !== this.accountId || generation !== this.generation) return;
+      const supported = this.mediaDevices.supportsOutputSelection?.() ?? false;
+      const effective = resolveDevices(this.preferences.get(), devices, supported);
+      for (const kind of ["audioinput", "audiooutput", "videoinput"] as const) {
+        if (accountId !== this.accountId || generation !== this.generation) return;
+        const key = deviceKey[kind];
+        const id = effective[key];
+        if (
+          this.driver &&
+          this.snapshot.status === "connected" &&
+          id !== this.snapshot.selectedDevices[key] &&
+          (id || this.snapshot.selectedDevices[key])
+        ) {
+          try {
+            if (!(await this.driver.switchDevice(kind, id ?? "default")))
+              throw new Error("Device unavailable");
+            if (kind === "videoinput") await this.restoreWantedCamera(this.driver, id);
+          } catch {
+            if (accountId !== this.accountId || generation !== this.generation) return;
+            let defaultSelected = false;
+            if (id && id !== "default") {
+              try {
+                defaultSelected = await this.driver.switchDevice(kind, "default");
+                if (defaultSelected && kind === "videoinput")
+                  await this.restoreWantedCamera(this.driver);
+              } catch {
+                // Keep the preference; the device can reappear on a later refresh.
+              }
+            }
+            if (accountId !== this.accountId || generation !== this.generation) return;
+            if (defaultSelected) {
+              delete effective[key];
+              this.publish({ networkWarning: "A media device changed. Using the system default." });
+            } else {
+              const previous = this.snapshot.selectedDevices[key];
+              if (previous) effective[key] = previous;
+              else delete effective[key];
+              this.publish({
+                networkWarning: "A media device could not be switched. Check device availability.",
+              });
+            }
+          }
+        }
+      }
+      if (accountId !== this.accountId || generation !== this.generation) return;
+      this.publish({ selectedDevices: effective, preferredDevices: this.preferences.get() });
+      this.refreshParticipants();
+    });
+  }
 
   public async getDiagnostics(): Promise<MediaDiagnostics | null> {
     return (await this.driver?.getDiagnostics?.()) ?? null;
@@ -124,6 +238,12 @@ export class LiveKitCallAdapter implements CallService {
     this.snapshot = { ...this.snapshot, ...patch };
     const copy = this.getSnapshot();
     this.listeners.forEach((listener) => listener(copy));
+  }
+
+  private withoutDevice(kind: MediaDevice["kind"]): CallSnapshot["selectedDevices"] {
+    const selected = { ...this.snapshot.selectedDevices };
+    delete selected[deviceKey[kind]];
+    return selected;
   }
 
   private refreshParticipants(): void {
@@ -173,8 +293,15 @@ export class LiveKitCallAdapter implements CallService {
     resourceId: string,
     resourceType: CallResourceType = "voice_channel",
   ): Promise<void> {
-    if (this.driver) await this.leave();
-    const generation = ++this.generation;
+    const accountId = this.accountId;
+    let generation = ++this.generation;
+    this.cameraWanted = false;
+    if (this.driver || this.pendingLeave) {
+      const pending = this.leave().catch(() => undefined);
+      generation = this.generation;
+      await pending;
+      if (accountId !== this.accountId || generation !== this.generation) return;
+    }
     let joiningDriver: MediaRoomDriver | null = null;
     this.publish({ status: "joining", resourceType, resourceId });
     try {
@@ -195,6 +322,43 @@ export class LiveKitCallAdapter implements CallService {
         await driver.disconnect();
         return;
       }
+      await this.refreshDevices();
+      if (generation !== this.generation) {
+        await driver.disconnect();
+        return;
+      }
+      const outputId = this.snapshot.selectedDevices.speakerId;
+      if (outputId) {
+        try {
+          if (!(await driver.switchDevice("audiooutput", outputId)))
+            throw new Error("Output unavailable");
+        } catch {
+          if (generation !== this.generation) {
+            await driver.disconnect();
+            return;
+          }
+          let defaultSelected = false;
+          try {
+            defaultSelected = await driver.switchDevice("audiooutput", "default");
+          } catch {
+            defaultSelected = false;
+          }
+          if (generation !== this.generation) {
+            await driver.disconnect();
+            return;
+          }
+          this.publish({
+            selectedDevices: this.withoutDevice("audiooutput"),
+            networkWarning: defaultSelected
+              ? "Selected output is unavailable. Using the system default."
+              : "Selected output could not be switched. Check device availability.",
+          });
+        }
+      }
+      if (generation !== this.generation) {
+        await driver.disconnect();
+        return;
+      }
       let microphoneEnabled = false;
       let networkWarning: string | undefined;
       try {
@@ -203,7 +367,20 @@ export class LiveKitCallAdapter implements CallService {
           this.snapshot.selectedDevices.microphoneId,
         );
       } catch {
-        networkWarning = "Connected without a microphone. Check device permission and selection.";
+        if (generation !== this.generation) {
+          await driver.disconnect();
+          return;
+        }
+        try {
+          microphoneEnabled = await driver.setMicrophoneEnabled(true);
+          if (generation !== this.generation) {
+            await driver.disconnect();
+            return;
+          }
+          this.publish({ selectedDevices: this.withoutDevice("audioinput") });
+        } catch {
+          networkWarning = "Connected without a microphone. Check device permission and selection.";
+        }
       }
       if (generation !== this.generation) {
         await driver.disconnect();
@@ -212,7 +389,7 @@ export class LiveKitCallAdapter implements CallService {
       this.publish({
         status: "connected",
         microphoneEnabled,
-        ...(networkWarning ? { networkWarning } : { networkWarning: undefined }),
+        ...(networkWarning ? { networkWarning } : {}),
       });
       this.refreshParticipants();
     } catch {
@@ -229,72 +406,163 @@ export class LiveKitCallAdapter implements CallService {
   }
 
   public async leave(): Promise<void> {
+    if (this.pendingLeave) return this.pendingLeave;
     this.generation += 1;
+    this.cameraWanted = false;
     this.leaving = true;
+    const driver = this.driver;
+    const unsubscribe = this.unsubscribeDriver;
+    const pending = (async () => {
+      try {
+        await driver?.disconnect();
+      } finally {
+        unsubscribe?.();
+        if (this.driver === driver) {
+          this.unsubscribeDriver = null;
+          this.driver = null;
+          const { selectedDevices, preferredDevices } = this.snapshot;
+          this.snapshot = {
+            ...initialSnapshot(),
+            selectedDevices,
+            ...(preferredDevices ? { preferredDevices } : {}),
+          };
+          this.publish({});
+          this.leaving = false;
+        }
+      }
+    })();
+    this.pendingLeave = pending;
     try {
-      await this.driver?.disconnect();
+      await pending;
     } finally {
-      this.unsubscribeDriver?.();
-      this.unsubscribeDriver = null;
-      this.driver = null;
-      const selectedDevices = this.snapshot.selectedDevices;
-      this.snapshot = { ...initialSnapshot(), selectedDevices };
-      this.publish({});
-      this.leaving = false;
+      if (this.pendingLeave === pending) this.pendingLeave = null;
     }
   }
 
   public async setMicrophone(enabled: boolean): Promise<void> {
-    if (!this.driver || this.snapshot.status !== "connected") return;
+    const driver = this.driver;
+    if (!driver || this.snapshot.status !== "connected") return;
+    const accountId = this.accountId;
+    const generation = this.generation;
+    const deviceId = this.snapshot.selectedDevices.microphoneId;
+    const isCurrent = () =>
+      driver === this.driver && accountId === this.accountId && generation === this.generation;
     try {
-      const active = await this.driver.setMicrophoneEnabled(
-        enabled,
-        this.snapshot.selectedDevices.microphoneId,
-      );
+      const active = await driver.setMicrophoneEnabled(enabled, deviceId);
+      if (!isCurrent()) return;
       this.publish({ microphoneEnabled: active, networkWarning: undefined });
       this.refreshParticipants();
     } catch {
+      if (!isCurrent()) return;
+      if (enabled && deviceId) {
+        try {
+          const active = await driver.setMicrophoneEnabled(true);
+          if (!isCurrent()) return;
+          this.publish({
+            microphoneEnabled: active,
+            selectedDevices: this.withoutDevice("audioinput"),
+            networkWarning: "Selected microphone is unavailable. Using the system default.",
+          });
+          this.refreshParticipants();
+          return;
+        } catch {
+          if (!isCurrent()) return;
+        }
+      }
       this.publish({ networkWarning: "The microphone change did not complete." });
     }
   }
 
   public async setDeafened(deafened: boolean): Promise<void> {
+    const driver = this.driver;
+    const accountId = this.accountId;
+    const generation = this.generation;
     if (deafened && this.snapshot.microphoneEnabled) await this.setMicrophone(false);
+    if (driver !== this.driver || accountId !== this.accountId || generation !== this.generation)
+      return;
     this.publish({ deafened });
   }
 
   public async setCamera(enabled: boolean): Promise<void> {
-    if (!this.driver || this.snapshot.status !== "connected") return;
+    const driver = this.driver;
+    if (!driver || this.snapshot.status !== "connected") return;
+    this.cameraWanted = enabled;
+    const accountId = this.accountId;
+    const generation = this.generation;
+    const deviceId = this.snapshot.selectedDevices.cameraId;
+    const isCurrent = () =>
+      driver === this.driver && accountId === this.accountId && generation === this.generation;
     try {
-      const active = await this.driver.setCameraEnabled(
-        enabled,
-        this.snapshot.selectedDevices.cameraId,
-      );
+      const active = await driver.setCameraEnabled(enabled, deviceId);
+      if (!isCurrent()) return;
       this.publish({ cameraEnabled: active, networkWarning: undefined });
       this.refreshParticipants();
     } catch {
+      if (!isCurrent()) return;
+      if (enabled && deviceId) {
+        try {
+          const active = await driver.setCameraEnabled(true);
+          if (!isCurrent()) return;
+          this.publish({
+            cameraEnabled: active,
+            selectedDevices: this.withoutDevice("videoinput"),
+            networkWarning: "Selected camera is unavailable. Using the system default.",
+          });
+          this.refreshParticipants();
+          return;
+        } catch {
+          if (!isCurrent()) return;
+        }
+      }
       this.publish({ networkWarning: "The camera change did not complete." });
     }
   }
 
   public async selectDevice(kind: MediaDevice["kind"], deviceId: string): Promise<void> {
-    const key =
-      kind === "audioinput" ? "microphoneId" : kind === "audiooutput" ? "speakerId" : "cameraId";
-    if (this.driver) {
-      try {
-        const selected = await this.driver.switchDevice(kind, deviceId);
-        if (!selected) {
-          this.publish({ networkWarning: "The selected device is not available." });
-          return;
-        }
-      } catch {
-        this.publish({ networkWarning: "The selected device disappeared." });
+    if (!validDeviceId(deviceId)) return;
+    const accountId = this.accountId;
+    const generation = this.generation;
+    const isCurrent = () => accountId === this.accountId && generation === this.generation;
+    await this.queueDeviceChange(async () => {
+      if (!isCurrent()) return;
+      if (kind === "audiooutput" && !this.mediaDevices.supportsOutputSelection?.()) {
+        this.publish({ networkWarning: "Output selection is unavailable on this device." });
         return;
       }
-    }
-    this.publish({
-      selectedDevices: { ...this.snapshot.selectedDevices, [key]: deviceId },
-      networkWarning: undefined,
+      let devices: MediaDevice[];
+      try {
+        devices = await this.mediaDevices.listDevices();
+      } catch {
+        if (isCurrent()) this.publish({ networkWarning: "Media devices could not be listed." });
+        return;
+      }
+      if (!isCurrent()) return;
+      if (!devices.some((device) => device.kind === kind && device.id === deviceId)) {
+        this.publish({ networkWarning: "The selected device is not available." });
+        return;
+      }
+      const driver = this.driver;
+      if (driver && this.snapshot.status === "connected") {
+        try {
+          const selected = await driver.switchDevice(kind, deviceId);
+          if (!isCurrent() || driver !== this.driver) return;
+          if (!selected) {
+            this.publish({ networkWarning: "The selected device is not available." });
+            return;
+          }
+        } catch {
+          if (isCurrent() && driver === this.driver)
+            this.publish({ networkWarning: "The selected device disappeared." });
+          return;
+        }
+      }
+      if (!isCurrent()) return;
+      this.preferences.select(kind, deviceId);
+      this.publish({
+        selectedDevices: { ...this.snapshot.selectedDevices, [deviceKey[kind]]: deviceId },
+        preferredDevices: this.preferences.get(),
+        networkWarning: undefined,
+      });
     });
   }
 
@@ -306,7 +574,16 @@ export class LiveKitCallAdapter implements CallService {
     quality: "balanced" | "detail" | "motion";
     frameRate: 15 | 30 | 60;
   }): Promise<void> {
-    if (!this.driver || this.snapshot.status !== "connected") return;
+    const driver = this.driver;
+    if (!driver || this.snapshot.status !== "connected") return;
+    const accountId = this.accountId;
+    const generation = this.generation;
+    const operation = ++this.screenShareOperation;
+    const isCurrent = () =>
+      driver === this.driver &&
+      accountId === this.accountId &&
+      generation === this.generation &&
+      operation === this.screenShareOperation;
     this.publish({
       screenShare: {
         ...this.snapshot.screenShare,
@@ -322,23 +599,41 @@ export class LiveKitCallAdapter implements CallService {
       quality: input.quality,
       frameRate: input.frameRate,
     };
+    let finishPublication: (() => void) | undefined;
+    let attemptedPublication = false;
     try {
       const selected = await this.platform.selectScreenSource({
         sourceId: input.sourceId,
         systemAudioRequested: options.audio,
       });
+      if (!isCurrent()) return;
       if (!selected) throw new Error("Screen source expired");
+      const previousPublication =
+        this.screenSharePublicationGeneration === generation
+          ? this.screenSharePublication
+          : Promise.resolve();
+      this.screenSharePublicationGeneration = generation;
+      this.screenSharePublication = new Promise<void>((resolve) => {
+        finishPublication = resolve;
+      });
+      await previousPublication;
+      if (!isCurrent()) return;
       let result;
       try {
-        result = await this.driver.setScreenShareEnabled(true, options);
+        attemptedPublication = true;
+        result = await driver.setScreenShareEnabled(true, options);
+        if (!isCurrent()) return;
       } catch (error) {
+        if (!isCurrent()) return;
         if (!options.audio) throw error;
         const videoOnlySelected = await this.platform.selectScreenSource({
           sourceId: input.sourceId,
           systemAudioRequested: false,
         });
+        if (!isCurrent()) return;
         if (!videoOnlySelected) throw error;
-        result = await this.driver.setScreenShareEnabled(true, { ...options, audio: false });
+        result = await driver.setScreenShareEnabled(true, { ...options, audio: false });
+        if (!isCurrent()) return;
       }
       if (!result.videoActive) throw new Error("Screen video track was not published");
       this.publish({
@@ -357,12 +652,14 @@ export class LiveKitCallAdapter implements CallService {
       });
       this.refreshParticipants();
     } catch (error) {
+      if (!isCurrent()) return;
       // A driver may have created a local track before publication failed.
       try {
-        await this.driver?.setScreenShareEnabled(false, options);
+        await driver.setScreenShareEnabled(false, options);
       } catch {
         /* Best-effort teardown. */
       }
+      if (!isCurrent()) return;
       const denied = error instanceof Error && error.name === "NotAllowedError";
       this.publish({
         screenShare: {
@@ -376,31 +673,62 @@ export class LiveKitCallAdapter implements CallService {
               : "Screen sharing could not start.",
         },
       });
+    } finally {
+      if (
+        attemptedPublication &&
+        !isCurrent() &&
+        (driver !== this.driver || (accountId === this.accountId && generation === this.generation))
+      ) {
+        await driver.setScreenShareEnabled(false, options).catch(() => undefined);
+      }
+      finishPublication?.();
     }
   }
 
   public async stopScreenShare(): Promise<void> {
-    if (this.driver) {
-      try {
-        await this.driver.setScreenShareEnabled(false, {
-          audio: false,
+    const driver = this.driver;
+    const accountId = this.accountId;
+    const generation = this.generation;
+    const operation = ++this.screenShareOperation;
+    const isCurrent = () =>
+      driver === this.driver &&
+      accountId === this.accountId &&
+      generation === this.generation &&
+      operation === this.screenShareOperation;
+    const previousPublication =
+      this.screenSharePublicationGeneration === generation
+        ? this.screenSharePublication
+        : Promise.resolve();
+    this.screenSharePublicationGeneration = generation;
+    const stopping = (async () => {
+      if (driver) {
+        try {
+          await driver.setScreenShareEnabled(false, {
+            audio: false,
+            quality: this.snapshot.screenShare.quality,
+            frameRate: this.snapshot.screenShare.frameRate,
+          });
+        } catch {
+          if (!isCurrent()) return;
+          this.publish({ networkWarning: "The screen track ended unexpectedly." });
+        }
+      }
+      if (!isCurrent()) return;
+      this.publish({
+        screenShare: {
+          status: "idle",
+          systemAudioRequested: false,
+          systemAudioActive: false,
           quality: this.snapshot.screenShare.quality,
           frameRate: this.snapshot.screenShare.frameRate,
-        });
-      } catch {
-        this.publish({ networkWarning: "The screen track ended unexpectedly." });
-      }
-    }
-    this.publish({
-      screenShare: {
-        status: "idle",
-        systemAudioRequested: false,
-        systemAudioActive: false,
-        quality: this.snapshot.screenShare.quality,
-        frameRate: this.snapshot.screenShare.frameRate,
-      },
-    });
-    this.refreshParticipants();
+        },
+      });
+      this.refreshParticipants();
+    })();
+    this.screenSharePublication = Promise.all([previousPublication, stopping]).then(
+      () => undefined,
+    );
+    await stopping;
   }
 
   public attachTrack(

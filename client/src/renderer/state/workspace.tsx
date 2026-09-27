@@ -489,6 +489,9 @@ export function WorkspaceProvider({
 
   const unreadCount = state.authStatus === "ready" ? totalUnread(state.snapshot) : 0;
   useEffect(() => {
+    services.calls.setAccount?.(state.session?.user.id ?? null);
+  }, [services.calls, state.session?.user.id]);
+  useEffect(() => {
     void services.platform.setUnreadBadge?.(unreadCount).catch(() => undefined);
   }, [services.platform, unreadCount]);
 

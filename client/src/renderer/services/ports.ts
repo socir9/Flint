@@ -172,6 +172,8 @@ export interface MediaTokensService {
 
 export interface MediaDevicesService {
   listDevices: () => Promise<MediaDevice[]>;
+  onDevicesChanged?: (listener: () => void) => () => void;
+  supportsOutputSelection?: () => boolean;
   startMicrophoneTest: (
     deviceId: string | undefined,
     onLevel: (level: number) => void,
@@ -189,6 +191,8 @@ export interface MediaTestSession {
 
 export interface CallService {
   getDiagnostics?: () => Promise<MediaDiagnostics | null>;
+  setAccount?: (accountId: string | null) => void;
+  refreshDevices?: () => Promise<void>;
   getSnapshot: () => CallSnapshot;
   subscribe: (listener: (snapshot: CallSnapshot) => void) => () => void;
   join: (resourceId: string, resourceType?: CallResourceType) => Promise<void>;

@@ -116,7 +116,8 @@ export function secureWindowOptions(): BrowserWindowConstructorOptions {
 
 export async function createWindow(): Promise<BrowserWindow> {
   const window = new BrowserWindow(secureWindowOptions());
-  if (testMode) window.webContents.setAudioMuted(true);
+  if (testMode && !(isolatedDisplay && process.env.ORBITCHAT_AUDIO_E2E === "1"))
+    window.webContents.setAudioMuted(true);
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) void nativeServices.openExternal(url);

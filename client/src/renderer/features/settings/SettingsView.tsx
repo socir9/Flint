@@ -392,6 +392,10 @@ function AccessibilitySettings() {
 function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   const services = useServices();
   const [devices, setDevices] = useState<MediaDevice[]>([]);
+  const [snapshot, setSnapshot] = useState(() => services.calls.getSnapshot());
+  const [outputSupported, setOutputSupported] = useState(
+    () => services.mediaDevices.supportsOutputSelection?.() ?? false,
+  );
   const [testing, setTesting] = useState(false);
   const [testPending, setTestPending] = useState(false);
   const [inputLevel, setInputLevel] = useState(0);
@@ -400,15 +404,38 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   );
   const [deviceError, setDeviceError] = useState<string>();
   const [outputVolume, setOutputVolume] = useState(80);
-  const [selected, setSelected] = useState(() => services.calls.getSnapshot().selectedDevices);
   const microphoneTest = useRef<MediaTestSession | null>(null);
   const cameraTest = useRef<MediaTestSession | null>(null);
+  const microphoneRequest = useRef(0);
+  const cameraRequest = useRef(0);
   const cameraElement = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    void services.mediaDevices.listDevices().then((items) => setDevices(items));
-  }, [services]);
+    let active = true;
+    const update = () => {
+      void services.mediaDevices.listDevices().then(
+        (items) => {
+          if (active) setDevices(items);
+        },
+        () => {
+          if (active) setDeviceError("Media devices could not be listed.");
+        },
+      );
+      if (active) setOutputSupported(services.mediaDevices.supportsOutputSelection?.() ?? false);
+    };
+    update();
+    void services.calls.refreshDevices?.();
+    const unsubscribeDevices = services.mediaDevices.onDevicesChanged?.(update);
+    const unsubscribeCall = services.calls.subscribe(setSnapshot);
+    return () => {
+      active = false;
+      unsubscribeDevices?.();
+      unsubscribeCall();
+    };
+  }, [services.calls, services.mediaDevices]);
   useEffect(
     () => () => {
+      microphoneRequest.current += 1;
+      cameraRequest.current += 1;
       microphoneTest.current?.stop();
       cameraTest.current?.stop();
     },
@@ -417,43 +444,68 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   const audioInputs = devices.filter((device) => device.kind === "audioinput");
   const outputs = devices.filter((device) => device.kind === "audiooutput");
   const cameras = devices.filter((device) => device.kind === "videoinput");
+  const selected = snapshot.selectedDevices;
+  const preferred = snapshot.preferredDevices;
   async function selectDevice(deviceKind: MediaDevice["kind"], deviceId: string) {
-    if (deviceKind === "audioinput" && microphoneTest.current) {
-      microphoneTest.current.stop();
+    if (deviceKind === "audioinput") {
+      microphoneRequest.current += 1;
+      microphoneTest.current?.stop();
       microphoneTest.current = null;
       setTesting(false);
+      setTestPending(false);
     }
-    if (deviceKind === "videoinput" && cameraTest.current) {
-      cameraTest.current.stop();
+    if (deviceKind === "videoinput") {
+      cameraRequest.current += 1;
+      cameraTest.current?.stop();
       cameraTest.current = null;
       setCameraPreview("off");
     }
     await services.calls.selectDevice(deviceKind, deviceId);
-    setSelected(services.calls.getSnapshot().selectedDevices);
   }
   async function toggleMicrophoneTest() {
     if (microphoneTest.current) {
+      microphoneRequest.current += 1;
       microphoneTest.current.stop();
       microphoneTest.current = null;
       setTesting(false);
       return;
     }
     setDeviceError(undefined);
+    const request = ++microphoneRequest.current;
     setTestPending(true);
     try {
-      microphoneTest.current = await services.mediaDevices.startMicrophoneTest(
+      const session = await services.mediaDevices.startMicrophoneTest(
         selected.microphoneId ?? audioInputs[0]?.id,
-        setInputLevel,
+        (level) => {
+          if (request === microphoneRequest.current) setInputLevel(level);
+        },
       );
+      if (request !== microphoneRequest.current) {
+        session?.stop();
+        return;
+      }
+      if (!session) throw new Error("Microphone testing is unavailable on this device.");
+      microphoneTest.current = session;
       setTesting(true);
     } catch (error) {
-      setDeviceError(error instanceof Error ? error.message : "Microphone test could not start.");
+      if (request === microphoneRequest.current)
+        setDeviceError(
+          error instanceof DOMException && error.name === "NotAllowedError"
+            ? "Microphone permission was denied. Check system and app permissions."
+            : error instanceof DOMException &&
+                (error.name === "NotFoundError" || error.name === "OverconstrainedError")
+              ? "The selected microphone is unavailable. Choose another input."
+              : error instanceof Error
+                ? error.message
+                : "Microphone test could not start.",
+        );
     } finally {
-      setTestPending(false);
+      if (request === microphoneRequest.current) setTestPending(false);
     }
   }
   async function toggleCameraPreview() {
     if (cameraTest.current) {
+      cameraRequest.current += 1;
       cameraTest.current.stop();
       cameraTest.current = null;
       setCameraPreview("off");
@@ -461,16 +513,25 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
     }
     if (!cameraElement.current) return;
     setDeviceError(undefined);
+    const request = ++cameraRequest.current;
     setCameraPreview("starting");
     try {
-      cameraTest.current = await services.mediaDevices.startCameraPreview(
+      const session = await services.mediaDevices.startCameraPreview(
         selected.cameraId ?? cameras[0]?.id,
         cameraElement.current,
       );
+      if (request !== cameraRequest.current) {
+        session?.stop();
+        return;
+      }
+      if (!session) throw new Error("Camera preview is unavailable on this device.");
+      cameraTest.current = session;
       setCameraPreview(cameraTest.current.kind);
     } catch (error) {
-      setCameraPreview("off");
-      setDeviceError(error instanceof Error ? error.message : "Camera preview could not start.");
+      if (request === cameraRequest.current) {
+        setCameraPreview("off");
+        setDeviceError(error instanceof Error ? error.message : "Camera preview could not start.");
+      }
     }
   }
   if (kind === "audio")
@@ -484,8 +545,11 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
             Microphone
             <select
               onChange={(event) => void selectDevice("audioinput", event.currentTarget.value)}
-              value={selected.microphoneId ?? audioInputs[0]?.id ?? ""}
+              value={selected.microphoneId ?? ""}
             >
+              <option value="" disabled>
+                {audioInputs.length ? "System default" : "No microphones available"}
+              </option>
               {audioInputs.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.label}
@@ -493,6 +557,9 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
               ))}
             </select>
           </label>
+          {preferred?.microphoneId && preferred.microphoneId !== selected.microphoneId && (
+            <p role="status">Preferred microphone unavailable; using an available input.</p>
+          )}
           <div className="device-test">
             <button
               className="button button--quiet button--compact"
@@ -519,9 +586,13 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
           <label className="form-field">
             Speakers or headphones
             <select
+              disabled={!outputSupported || outputs.length === 0}
               onChange={(event) => void selectDevice("audiooutput", event.currentTarget.value)}
-              value={selected.speakerId ?? outputs[0]?.id ?? ""}
+              value={outputSupported ? (selected.speakerId ?? "") : ""}
             >
+              <option value="" disabled>
+                {outputSupported ? "System default" : "Output selection unavailable"}
+              </option>
               {outputs.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.label}
@@ -529,6 +600,11 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
               ))}
             </select>
           </label>
+          {outputSupported &&
+            preferred?.speakerId &&
+            preferred.speakerId !== selected.speakerId && (
+              <p role="status">Preferred output unavailable; using an available output.</p>
+            )}
           <label className="range-setting">
             <span>
               <VolumeIcon />
@@ -559,8 +635,11 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
           Camera
           <select
             onChange={(event) => void selectDevice("videoinput", event.currentTarget.value)}
-            value={selected.cameraId ?? cameras[0]?.id ?? ""}
+            value={selected.cameraId ?? ""}
           >
+            <option value="" disabled>
+              {cameras.length ? "System default" : "No cameras available"}
+            </option>
             {cameras.map((device) => (
               <option key={device.id} value={device.id}>
                 {device.label}
@@ -568,6 +647,9 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
             ))}
           </select>
         </label>
+        {preferred?.cameraId && preferred.cameraId !== selected.cameraId && (
+          <p role="status">Preferred camera unavailable; using an available camera.</p>
+        )}
         <div className="camera-preview">
           {/* A local, muted camera preview has no audio track to caption. */}
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}

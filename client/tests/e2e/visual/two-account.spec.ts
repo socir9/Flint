@@ -273,6 +273,67 @@ test("two isolated production Electron clients exchange profiles, messages, invi
     await register(b, usernames[1]!, "Visual Bob");
     await chooseTheme(a.page, String(info.project.metadata.theme));
     await chooseTheme(b.page, String(info.project.metadata.theme));
+    await a.page.getByRole("link", { name: "Voice & audio", exact: true }).click();
+    const microphoneSelect = a.page.getByRole("combobox", { name: "Microphone" });
+    await expect.poll(() => microphoneSelect.inputValue()).not.toBe("");
+    const selectedMicrophone = await microphoneSelect.inputValue();
+    await a.page.evaluate(() => {
+      const observed = window as typeof window & {
+        __testMicrophoneTracks?: MediaStreamTrack[];
+        __originalGetUserMedia?: MediaDevices["getUserMedia"];
+      };
+      observed.__testMicrophoneTracks = [];
+      observed.__originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(
+        navigator.mediaDevices,
+      );
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        const stream = await observed.__originalGetUserMedia!.call(
+          navigator.mediaDevices,
+          constraints,
+        );
+        if (constraints?.audio && !constraints.video)
+          observed.__testMicrophoneTracks!.push(...stream.getAudioTracks());
+        return stream;
+      };
+    });
+    await a.page.getByRole("button", { name: "Test microphone" }).click();
+    await expect(a.page.locator(".device-test [aria-live='polite']")).toContainText(
+      /Input level [1-9]\d* percent/,
+    );
+    const localMicrophone = await a.page.evaluate(() => {
+      const tracks =
+        (window as typeof window & { __testMicrophoneTracks?: MediaStreamTrack[] })
+          .__testMicrophoneTracks ?? [];
+      return {
+        count: tracks.length,
+        state: tracks[0]?.readyState,
+        deviceId: tracks[0]?.getSettings().deviceId,
+      };
+    });
+    expect(localMicrophone.count).toBe(1);
+    expect(localMicrophone.state).toBe("live");
+    if (selectedMicrophone !== "default") expect(localMicrophone.deviceId).toBe(selectedMicrophone);
+    await a.page.getByRole("button", { name: "Stop test" }).click();
+    await expect(a.page.getByText("Test stopped", { exact: true })).toBeVisible();
+    const stopped = await a.page.evaluate(() => {
+      const observed = window as typeof window & {
+        __testMicrophoneTracks?: MediaStreamTrack[];
+        __originalGetUserMedia?: MediaDevices["getUserMedia"];
+      };
+      navigator.mediaDevices.getUserMedia = observed.__originalGetUserMedia!;
+      return observed.__testMicrophoneTracks?.every((track) => track.readyState === "ended");
+    });
+    expect(stopped).toBe(true);
+    await writeFile(
+      info.outputPath("local-microphone-evidence.json"),
+      JSON.stringify({
+        result: "PASS",
+        browserCapture: true,
+        levelAboveZero: true,
+        selectedDeviceMatched: selectedMicrophone === "default" ? "default alias" : true,
+        stopped,
+      }),
+    );
     await b.page.getByRole("link", { name: "Notifications", exact: true }).click();
     await expect(b.page.getByRole("checkbox", { name: "Message previews" })).not.toBeChecked();
     await checkpoint(b, "notification-settings", usernames);

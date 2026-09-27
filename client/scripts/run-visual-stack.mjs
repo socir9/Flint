@@ -39,6 +39,9 @@ if (targetPlatform === "win32" && process.platform !== "win32")
 const native = targetPlatform === "win32";
 const integration = process.env.ORBITCHAT_E2E_SUITE === "integration";
 if (integration && native) throw new Error("Service integration requires the isolated Linux stack");
+const audioE2E = process.env.ORBITCHAT_AUDIO_E2E === "1";
+if (audioE2E && (native || integration))
+  throw new Error("Real-audio E2E requires the isolated Linux visual stack");
 const renderProfile = process.env.ORBITCHAT_RENDER_PROFILE ?? (native ? "auto" : "software");
 if (!["auto", "software", "gpu"].includes(renderProfile))
   throw new Error("Unknown rendering profile");
@@ -56,6 +59,7 @@ await writeFile(
 );
 let completed = false;
 let cleanupFailure;
+let commandFailure;
 let activeChild;
 let cancelled = false;
 let cleaningUp = false;
@@ -96,6 +100,7 @@ await writeFile(
     environment:
       ORBITCHAT_E2E_RUN_ID: ${runId}
       ORBITCHAT_E2E_SUITE: ${integration ? "integration" : "visual"}
+      ORBITCHAT_AUDIO_E2E: ${audioE2E ? "1" : "0"}
       ORBITCHAT_RENDER_PROFILE: ${renderProfile}
       ORBITCHAT_GPU_DEVICE: "${gpuDevice ?? ""}"
       ${wslGpu ? "GALLIUM_DRIVER: d3d12\n      LD_LIBRARY_PATH: /usr/lib/wsl/lib" : ""}
@@ -143,12 +148,19 @@ function run(
       consume("stdout", "", true);
       consume("stderr", "", true);
     });
-    child.on("error", reject);
-    child.on("close", (code) =>
-      (code === 0 && (!cancelled || cleaningUp)) || allowFailure
-        ? resolve(output)
-        : reject(new Error(`${command} failed (${code})`)),
-    );
+    child.on("error", (error) => {
+      commandFailure ??= { command, exitCode: null, signal: null, error: error.message };
+      reject(error);
+    });
+    child.on("close", (code, signal) => {
+      if (activeChild === child) activeChild = undefined;
+      if ((code === 0 && (!cancelled || cleaningUp)) || allowFailure) {
+        resolve(output);
+        return;
+      }
+      commandFailure ??= { command, exitCode: code, signal: signal ?? null };
+      reject(new Error(`${command} failed (${signal ? `signal ${signal}` : `exit ${code}`})`));
+    });
   });
 }
 const compose = [
@@ -331,6 +343,7 @@ try {
         platform: targetPlatform,
         profile: renderProfile,
         cancelled,
+        commandFailure: commandFailure ?? null,
         destroyed: !cleanupFailure,
         gpuTest:
           renderProfile === "gpu"
