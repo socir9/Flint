@@ -282,6 +282,12 @@ export async function startAudioFixture() {
       env,
       reference,
       feederExits,
+      setMicrophoneGain(side, percent) {
+        if (!["a", "b"].includes(side) || ![0, 25, 100].includes(percent))
+          throw new Error("Unknown input gain");
+        run("pactl", ["set-source-volume", `probe_mic_${side}`, `${percent}%`]);
+        return run("pactl", ["get-source-volume", `probe_mic_${side}`]);
+      },
       removeDevice(device) {
         const names = device === "microphone-b" ? ["mic_b", "mic_carrier_b"] : ["output_b"];
         if (device !== "microphone-b" && device !== "output-b") throw new Error("Unknown device");

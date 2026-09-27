@@ -18,13 +18,18 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import type { AppInfo } from "../../../shared/ipc";
 import { Avatar } from "../../components/Avatar";
-import type { MediaDevice } from "../../domain/models";
+import type { MediaDevice, MicrophoneProcessingPreferences } from "../../domain/models";
 import { useServices } from "../../services/context";
 import type { MediaTestSession } from "../../services/ports";
 import { usePreferences, type Accent } from "../../state/preferences";
 import { useWorkspace } from "../../state/workspace";
 import { useNotifications } from "../../state/notifications";
 import { defaultNotificationPolicy, type NotificationMode } from "../../domain/notifications";
+import {
+  defaultMicrophoneProcessing,
+  MicrophoneGate,
+  type MicrophoneProcessingSupport,
+} from "../../services/livekit/microphone-processing";
 
 function SettingsSection({
   title,
@@ -398,15 +403,22 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   );
   const [testing, setTesting] = useState(false);
   const [testPending, setTestPending] = useState(false);
+  const [processingPending, setProcessingPending] = useState(false);
   const [inputLevel, setInputLevel] = useState(0);
+  const [gateActive, setGateActive] = useState(false);
+  const [testApplied, setTestApplied] = useState<MicrophoneProcessingSupport | null>(null);
+  const [testSupport, setTestSupport] = useState<MicrophoneProcessingSupport | null>(null);
   const [cameraPreview, setCameraPreview] = useState<"off" | "starting" | "synthetic" | "stream">(
     "off",
   );
   const [deviceError, setDeviceError] = useState<string>();
   const [outputVolume, setOutputVolume] = useState(80);
   const microphoneTest = useRef<MediaTestSession | null>(null);
+  const testGate = useRef(new MicrophoneGate());
+  const processingRef = useRef(defaultMicrophoneProcessing);
   const cameraTest = useRef<MediaTestSession | null>(null);
   const microphoneRequest = useRef(0);
+  const processingChange = useRef(false);
   const cameraRequest = useRef(0);
   const cameraElement = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -446,6 +458,75 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   const cameras = devices.filter((device) => device.kind === "videoinput");
   const selected = snapshot.selectedDevices;
   const preferred = snapshot.preferredDevices;
+  const processing = snapshot.microphoneProcessing ?? defaultMicrophoneProcessing;
+  useEffect(() => {
+    processingRef.current = processing;
+  }, [processing]);
+  const inCall = snapshot.status === "connected" || snapshot.status === "reconnecting";
+  const support = inCall ? snapshot.processingSupport : testSupport;
+  const level = inCall ? (snapshot.inputLevel ?? 0) : inputLevel;
+  const available = inCall ? snapshot.inputAvailable === true : testing;
+  async function updateProcessing(
+    patch: Parameters<NonNullable<typeof services.calls.setMicrophoneProcessing>>[0],
+  ) {
+    const changesDsp = "noiseSuppression" in patch || "echoCancellation" in patch;
+    if (changesDsp && processingChange.current) return;
+    if (changesDsp) {
+      processingChange.current = true;
+      setProcessingPending(true);
+    }
+    const before = processingRef.current;
+    const wasTesting = Boolean(microphoneTest.current);
+    try {
+      if (changesDsp && microphoneTest.current) {
+        microphoneRequest.current += 1;
+        microphoneTest.current.stop();
+        microphoneTest.current = null;
+        setTesting(false);
+        setTestApplied(null);
+        setInputLevel(0);
+      }
+      const request = microphoneRequest.current;
+      testGate.current.reset();
+      setGateActive(false);
+      processingRef.current = { ...processingRef.current, ...patch };
+      await services.calls.setMicrophoneProcessing?.(patch);
+      if (request !== microphoneRequest.current) return;
+      if (changesDsp && wasTesting) {
+        const next = services.calls.getSnapshot().microphoneProcessing ?? processingRef.current;
+        processingRef.current = next;
+        const session = await startMicrophoneTest(next);
+        if (request + 1 !== microphoneRequest.current) return;
+        const rejected =
+          session &&
+          (["noiseSuppression", "echoCancellation"] as const).some(
+            (key) => key in patch && !session.processingApplied?.[key],
+          );
+        if (rejected || !session) {
+          if (session) {
+            microphoneRequest.current += 1;
+            session.stop();
+            microphoneTest.current = null;
+            setTesting(false);
+            setTestApplied(null);
+          }
+          const rollbackRequest = microphoneRequest.current;
+          await services.calls.setMicrophoneProcessing?.(before);
+          if (rollbackRequest !== microphoneRequest.current) return;
+          processingRef.current = before;
+          if (rejected) {
+            const restored = await startMicrophoneTest(before);
+            if (restored) setDeviceError("Microphone processing is unavailable on this device.");
+          }
+        }
+      }
+    } finally {
+      if (changesDsp) {
+        processingChange.current = false;
+        setProcessingPending(false);
+      }
+    }
+  }
   async function selectDevice(deviceKind: MediaDevice["kind"], deviceId: string) {
     if (deviceKind === "audioinput") {
       microphoneRequest.current += 1;
@@ -453,6 +534,9 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       microphoneTest.current = null;
       setTesting(false);
       setTestPending(false);
+      setTestSupport(null);
+      setTestApplied(null);
+      testGate.current.reset();
     }
     if (deviceKind === "videoinput") {
       cameraRequest.current += 1;
@@ -462,14 +546,9 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
     }
     await services.calls.selectDevice(deviceKind, deviceId);
   }
-  async function toggleMicrophoneTest() {
-    if (microphoneTest.current) {
-      microphoneRequest.current += 1;
-      microphoneTest.current.stop();
-      microphoneTest.current = null;
-      setTesting(false);
-      return;
-    }
+  async function startMicrophoneTest(
+    preferences: MicrophoneProcessingPreferences,
+  ): Promise<MediaTestSession | null> {
     setDeviceError(undefined);
     const request = ++microphoneRequest.current;
     setTestPending(true);
@@ -477,16 +556,32 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       const session = await services.mediaDevices.startMicrophoneTest(
         selected.microphoneId ?? audioInputs[0]?.id,
         (level) => {
-          if (request === microphoneRequest.current) setInputLevel(level);
+          if (request === microphoneRequest.current) {
+            if (level === null) {
+              microphoneTest.current = null;
+              setTesting(false);
+              setTestSupport(null);
+              setTestApplied(null);
+              setInputLevel(0);
+              setGateActive(false);
+            } else {
+              setInputLevel(level);
+              setGateActive(testGate.current.sample(level, processingRef.current).active);
+            }
+          }
         },
+        preferences,
       );
       if (request !== microphoneRequest.current) {
         session?.stop();
-        return;
+        return null;
       }
       if (!session) throw new Error("Microphone testing is unavailable on this device.");
       microphoneTest.current = session;
+      setTestSupport(session.processingSupport ?? null);
+      setTestApplied(session.processingApplied ?? null);
       setTesting(true);
+      return session;
     } catch (error) {
       if (request === microphoneRequest.current)
         setDeviceError(
@@ -502,6 +597,20 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
     } finally {
       if (request === microphoneRequest.current) setTestPending(false);
     }
+    return null;
+  }
+  async function toggleMicrophoneTest() {
+    if (microphoneTest.current) {
+      microphoneRequest.current += 1;
+      microphoneTest.current.stop();
+      microphoneTest.current = null;
+      setTesting(false);
+      setTestApplied(null);
+      setGateActive(false);
+      testGate.current.reset();
+      return;
+    }
+    await startMicrophoneTest(processingRef.current);
   }
   async function toggleCameraPreview() {
     if (cameraTest.current) {
@@ -539,7 +648,7 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       <>
         <SettingsSection
           title="Input device"
-          description="The test meter uses a deterministic source during automated runs."
+          description="Monitor your selected microphone locally. No audio is saved."
         >
           <label className="form-field">
             Microphone
@@ -563,21 +672,141 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
           <div className="device-test">
             <button
               className="button button--quiet button--compact"
-              disabled={testPending}
+              disabled={testPending || processingPending || inCall}
               onClick={() => void toggleMicrophoneTest()}
               type="button"
             >
               <Mic size={16} />
-              {testPending ? "Starting…" : testing ? "Stop test" : "Test microphone"}
+              {inCall
+                ? "Call microphone active"
+                : testPending
+                  ? "Starting…"
+                  : testing
+                    ? "Stop test"
+                    : "Test microphone"}
             </button>
-            <span className="input-meter">
-              <i style={{ width: `${Math.round(inputLevel * 100)}%` }} />
+            <span
+              className="input-meter"
+              role="meter"
+              aria-label="Microphone input level"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={available ? Math.round(level * 100) : 0}
+              aria-valuetext={available ? `${Math.round(level * 100)} percent` : "Unavailable"}
+            >
+              <i style={{ width: `${Math.round(level * 100)}%` }} />
             </span>
-            <span aria-live="polite">
-              {testing ? `Input level ${Math.round(inputLevel * 100)} percent` : "Test stopped"}
+            <span role="status">
+              {available
+                ? level > 0
+                  ? `Input level ${Math.round(level * 100)} percent`
+                  : "No input signal"
+                : inCall
+                  ? "Meter unavailable"
+                  : "Test stopped"}
             </span>
           </div>
           {deviceError && <p role="alert">{deviceError}</p>}
+        </SettingsSection>
+        <SettingsSection
+          title="Microphone processing"
+          description="Controls are available after your microphone reports support."
+        >
+          <Toggle
+            checked={
+              support?.noiseSuppression === true &&
+              processing.noiseSuppression &&
+              (inCall
+                ? snapshot.processingApplied?.noiseSuppression === true
+                : !testing || testApplied?.noiseSuppression === true)
+            }
+            disabled={support?.noiseSuppression !== true || processingPending}
+            description={
+              support === null || support === undefined
+                ? "Test the microphone to check support."
+                : support.noiseSuppression
+                  ? "Reduce steady background noise."
+                  : "Unavailable on this microphone."
+            }
+            label="Noise suppression"
+            onChange={(noiseSuppression) => void updateProcessing({ noiseSuppression })}
+          />
+          <Toggle
+            checked={
+              support?.echoCancellation === true &&
+              processing.echoCancellation &&
+              (inCall
+                ? snapshot.processingApplied?.echoCancellation === true
+                : !testing || testApplied?.echoCancellation === true)
+            }
+            disabled={support?.echoCancellation !== true || processingPending}
+            description={
+              support === null || support === undefined
+                ? "Test the microphone to check support."
+                : support.echoCancellation
+                  ? "Reduce speaker feedback in calls."
+                  : "Unavailable on this microphone."
+            }
+            label="Echo cancellation"
+            onChange={(echoCancellation) => void updateProcessing({ echoCancellation })}
+          />
+        </SettingsSection>
+        <SettingsSection
+          title="Microphone sensitivity"
+          description="Activate transmission when input rises above the threshold."
+        >
+          <label className="form-field">
+            Sensitivity mode
+            <select
+              disabled={processingPending}
+              value={processing.sensitivityMode}
+              onChange={(event) =>
+                void updateProcessing({
+                  sensitivityMode: event.currentTarget.value === "manual" ? "manual" : "automatic",
+                })
+              }
+            >
+              <option value="automatic">Automatic</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+          {processing.sensitivityMode === "manual" && (
+            <label className="range-setting">
+              <span>
+                <Mic size={16} />
+                <span>
+                  <strong>Activation threshold</strong>
+                  <small>{Math.round(processing.threshold * 100)}% input level</small>
+                </span>
+              </span>
+              <input
+                type="range"
+                aria-label="Activation threshold"
+                disabled={processingPending}
+                min="1"
+                max="50"
+                step="1"
+                value={Math.round(processing.threshold * 100)}
+                aria-valuetext={`${Math.round(processing.threshold * 100)} percent input level`}
+                onChange={(event) =>
+                  void updateProcessing({ threshold: Number(event.currentTarget.value) / 100 })
+                }
+              />
+            </label>
+          )}
+          <p role="status">
+            {!available
+              ? "Activation unavailable"
+              : inCall && !snapshot.microphoneEnabled
+                ? "Microphone muted"
+                : inCall
+                  ? snapshot.gateActive
+                    ? "Transmission active"
+                    : "Transmission inactive"
+                  : gateActive
+                    ? "Voice detected"
+                    : "Voice not detected"}
+          </p>
         </SettingsSection>
         <SettingsSection
           title="Output device"

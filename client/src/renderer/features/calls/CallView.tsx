@@ -18,6 +18,7 @@ import { Dialog } from "../../components/Dialog";
 import { MediaDiagnosticsPanel } from "../settings/MediaDiagnosticsPanel";
 import type { CallResourceType, CallSnapshot, Channel } from "../../domain/models";
 import { useServices } from "../../services/context";
+import { defaultMicrophoneProcessing } from "../../services/livekit/microphone-processing";
 
 function SourcePreview({ source }: { source: ScreenSourceSummary }) {
   if (source.thumbnailDataUrl) return <img alt="" src={source.thumbnailDataUrl} />;
@@ -211,6 +212,9 @@ function DeviceDialog({ onClose }: { onClose: () => void }) {
     ["audiooutput", "Output", snapshot.selectedDevices.speakerId],
     ["videoinput", "Camera", snapshot.selectedDevices.cameraId],
   ] as const;
+  const processing = snapshot.microphoneProcessing ?? defaultMicrophoneProcessing;
+  const level = snapshot.inputLevel ?? 0;
+  const available = snapshot.inputAvailable === true;
   return (
     <Dialog title="Call devices" description="Changes apply to the current room." onClose={onClose}>
       <div className="device-settings">
@@ -261,11 +265,102 @@ function DeviceDialog({ onClose }: { onClose: () => void }) {
         ))}
         <div className="input-test">
           <span>Microphone level</span>
-          <span className="input-meter">
-            <i style={{ width: "46%" }} />
+          <span
+            className="input-meter"
+            role="meter"
+            aria-label="Microphone input level"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={available ? Math.round(level * 100) : 0}
+            aria-valuetext={available ? `${Math.round(level * 100)} percent` : "Unavailable"}
+          >
+            <i style={{ width: `${Math.round(level * 100)}%` }} />
           </span>
-          <small>Synthetic preview in test mode</small>
+          <small role="status">
+            {available
+              ? level > 0
+                ? `Input level ${Math.round(level * 100)} percent`
+                : "No input signal"
+              : "Meter unavailable"}
+          </small>
         </div>
+        {(["noiseSuppression", "echoCancellation"] as const).map((key) => (
+          <label className="toggle-row" key={key}>
+            <span>
+              <strong>
+                {key === "noiseSuppression" ? "Noise suppression" : "Echo cancellation"}
+              </strong>
+              <small>
+                {snapshot.processingSupport?.[key]
+                  ? "Microphone processing"
+                  : "Unavailable on this microphone"}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              aria-label={key === "noiseSuppression" ? "Noise suppression" : "Echo cancellation"}
+              checked={
+                snapshot.processingSupport?.[key] === true &&
+                processing[key] &&
+                snapshot.processingApplied?.[key] === true
+              }
+              disabled={snapshot.processingSupport?.[key] !== true}
+              onChange={(event) =>
+                void services.calls.setMicrophoneProcessing?.({
+                  [key]: event.currentTarget.checked,
+                })
+              }
+            />
+            <i aria-hidden="true" />
+          </label>
+        ))}
+        <label className="form-field">
+          Sensitivity mode
+          <select
+            value={processing.sensitivityMode}
+            onChange={(event) =>
+              void services.calls.setMicrophoneProcessing?.({
+                sensitivityMode: event.currentTarget.value === "manual" ? "manual" : "automatic",
+              })
+            }
+          >
+            <option value="automatic">Automatic</option>
+            <option value="manual">Manual</option>
+          </select>
+        </label>
+        {processing.sensitivityMode === "manual" && (
+          <label className="range-setting">
+            <span>
+              <Mic size={16} />
+              <span>
+                <strong>Activation threshold</strong>
+                <small>{Math.round(processing.threshold * 100)}% input level</small>
+              </span>
+            </span>
+            <input
+              type="range"
+              min="1"
+              max="50"
+              step="1"
+              value={Math.round(processing.threshold * 100)}
+              aria-valuetext={`${Math.round(processing.threshold * 100)} percent input level`}
+              onChange={(event) =>
+                void services.calls.setMicrophoneProcessing?.({
+                  threshold: Number(event.currentTarget.value) / 100,
+                })
+              }
+            />
+          </label>
+        )}
+        <p role="status">
+          {!available
+            ? "Activation unavailable"
+            : !snapshot.microphoneEnabled
+              ? "Microphone muted"
+              : snapshot.gateActive
+                ? "Transmission active"
+                : "Transmission inactive"}
+        </p>
       </div>
       <MediaDiagnosticsPanel />
       <div className="dialog-actions">

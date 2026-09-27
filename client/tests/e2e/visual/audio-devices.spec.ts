@@ -108,6 +108,14 @@ async function removeDevice(device: "microphone-b" | "output-b") {
   return { removed: device, absent: true, defaults };
 }
 
+async function setInputGain(side: "a" | "b", percent: 0 | 25 | 100) {
+  const response = await fetch(
+    `${process.env.ORBITCHAT_AUDIO_MONITOR_URL!.replace(/\/measure$/, "")}/gain/microphone-${side}/${percent}`,
+    { method: "POST", signal: AbortSignal.timeout(10_000) },
+  );
+  if (!response.ok) throw new Error(`Private Pulse gain change failed: ${await response.text()}`);
+}
+
 function expectSilence(measured: Awaited<ReturnType<typeof captureOutputs>>["a"]) {
   expect(measured.bytes).toBe(192000);
   expect(measured.rms).toBeLessThan(0.0015);
@@ -298,6 +306,48 @@ async function senderState(page: Page) {
   });
 }
 
+async function capturedProcessing(page: Page) {
+  return page.evaluate(() => {
+    const captured =
+      (
+        window as typeof window & {
+          __audioCapturedTracks?: { track: MediaStreamTrack }[];
+        }
+      ).__audioCapturedTracks ?? [];
+    const track = captured.filter(({ track }) => track.readyState === "live").at(-1)?.track;
+    if (!track || track.readyState !== "live") throw new Error("No captured microphone track");
+    const { noiseSuppression, echoCancellation, autoGainControl } = track.getSettings();
+    return {
+      count: captured.length,
+      settings: { noiseSuppression, echoCancellation, autoGainControl },
+    };
+  });
+}
+
+async function remoteInputRms(page: Page) {
+  return page.evaluate(async () => {
+    const audio = document.querySelector<HTMLAudioElement>(
+      'article[aria-label^="Audio Alice, microphone on"] audio',
+    );
+    const stream = audio?.srcObject;
+    if (!(stream instanceof MediaStream)) return 0;
+    const context = new AudioContext();
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+    } finally {
+      source.disconnect();
+      await context.close();
+    }
+  });
+}
+
 async function capturedTracks(page: Page, deviceId: string) {
   return page.evaluate((id) => {
     const observed = window as typeof window & {
@@ -399,6 +449,24 @@ test("real PulseAudio A/B microphones and receiver outputs switch during one Liv
     await observeMicrophoneCaptures(alice.page);
     await alice.page.getByRole("button", { name: "Test microphone" }).click();
     await expect(alice.page.getByRole("button", { name: "Stop test" })).toBeVisible();
+    const meter = alice.page.getByRole("meter", { name: "Microphone input level" });
+    await expect
+      .poll(async () => Number(await meter.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(0);
+    const fullLevel = Number(await meter.getAttribute("aria-valuenow"));
+    await setInputGain("a", 0);
+    await expect(alice.page.getByText("No input signal", { exact: true })).toBeVisible();
+    await setInputGain("a", 25);
+    await expect
+      .poll(async () => Number(await meter.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(0);
+    const quietLevel = Number(await meter.getAttribute("aria-valuenow"));
+    expect(quietLevel).toBeLessThan(fullLevel);
+    await setInputGain("a", 100);
+    await expect
+      .poll(async () => Number(await meter.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(quietLevel);
+    evidence.meter = { fullLevel, quietLevel, silence: 0 };
     const localA = await measure(alice.page, "local", 440);
     evidence.local = { A: localA };
     expect(localA.deviceId).toBe(micA.id);
@@ -416,6 +484,9 @@ test("real PulseAudio A/B microphones and receiver outputs switch during one Liv
     await select.selectOption(micB.id);
     await alice.page.getByRole("button", { name: "Test microphone" }).click();
     await expect(alice.page.getByRole("button", { name: "Stop test" })).toBeVisible();
+    await expect
+      .poll(async () => Number(await meter.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(0);
     const localB = await measure(alice.page, "local", 880);
     evidence.local = { A: localA, B: localB };
     expect(localB.deviceId).toBe(micB.id);
@@ -564,6 +635,83 @@ test("real PulseAudio A/B microphones and receiver outputs switch during one Liv
     const remoteA = await measure(bob.page, "remote", 440);
     evidence.call = { remoteA, before };
     expectTone(remoteA, 440);
+    await alice.page.getByRole("button", { name: "Call device settings" }).click();
+    const processingDialog = alice.page.getByRole("dialog", { name: "Call devices" });
+    await expect
+      .poll(async () =>
+        Number(
+          await alice.page
+            .getByRole("meter", { name: "Microphone input level" })
+            .getAttribute("aria-valuenow"),
+        ),
+      )
+      .toBeGreaterThan(0);
+    const processingEvidence: Record<string, unknown> = {
+      initial: await capturedProcessing(alice.page),
+    };
+    evidence.processing = processingEvidence;
+    const noise = processingDialog.getByRole("checkbox", { name: "Noise suppression" });
+    await noise.click();
+    await expect(noise).toBeChecked();
+    await expect(
+      alice.page.getByText("Microphone processing is unavailable on this device."),
+    ).toBeVisible();
+    processingEvidence.unsupportedCombination = await capturedProcessing(alice.page);
+    for (const [label, key] of [
+      ["Echo cancellation", "echoCancellation"],
+      ["Noise suppression", "noiseSuppression"],
+    ] as const) {
+      const toggle = processingDialog.getByRole("checkbox", { name: label });
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).toBeChecked();
+      await toggle.click();
+      await expect(toggle).not.toBeChecked();
+      await expect
+        .poll(async () => (await capturedProcessing(alice.page)).settings[key])
+        .toBe(false);
+      processingEvidence[`${key}Off`] = await capturedProcessing(alice.page);
+    }
+    for (const [label, key] of [
+      ["Noise suppression", "noiseSuppression"],
+      ["Echo cancellation", "echoCancellation"],
+    ] as const) {
+      const toggle = processingDialog.getByRole("checkbox", { name: label });
+      await toggle.click();
+      await expect(toggle).toBeChecked();
+      await expect
+        .poll(async () => (await capturedProcessing(alice.page)).settings[key])
+        .toBe(true);
+      processingEvidence[`${key}On`] = await capturedProcessing(alice.page);
+    }
+    evidence.processing = processingEvidence;
+    await processingDialog
+      .getByRole("combobox", { name: "Sensitivity mode" })
+      .selectOption("manual");
+    const threshold = processingDialog.getByRole("slider", { name: "Activation threshold" });
+    await threshold.fill("50");
+    await expect(alice.page.getByText("Transmission inactive", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await senderState(alice.page)).liveAudioSenders).toBe(0);
+    await expect.poll(() => remoteInputRms(bob.page)).toBeLessThan(0.005);
+    const closed = {
+      threshold: 50,
+      sender: await senderState(alice.page),
+      remoteRms: await remoteInputRms(bob.page),
+    };
+    await threshold.fill("1");
+    await expect(alice.page.getByText("Transmission active", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await senderState(alice.page)).liveAudioSenders).toBe(1);
+    let openRemoteRms = 0;
+    await expect
+      .poll(async () => {
+        openRemoteRms = await remoteInputRms(bob.page);
+        return openRemoteRms;
+      })
+      .toBeGreaterThan(0.005);
+    evidence.sensitivity = {
+      closed,
+      open: { threshold: 1, sender: await senderState(alice.page), remoteRms: openRemoteRms },
+    };
+    await processingDialog.getByRole("button", { name: "Done" }).click();
     const availableOutputs = await outputs(bob.page);
     evidence.output = { idle: idleOutputs, available: availableOutputs };
     expect(availableOutputs.supported).toBe(true);

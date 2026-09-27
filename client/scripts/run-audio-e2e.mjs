@@ -12,6 +12,18 @@ if (
 
 const fixture = await startAudioFixture();
 const monitor = createServer(async (request, response) => {
+  const gain = /^\/gain\/microphone-([ab])\/(0|25|100)$/.exec(request.url ?? "");
+  if (request.method === "POST" && gain) {
+    try {
+      const applied = fixture.setMicrophoneGain(gain[1], Number(gain[2]));
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ applied }));
+    } catch (error) {
+      response.writeHead(500).end(String(error));
+    }
+    return;
+  }
   if (
     request.method === "POST" &&
     ["/remove/microphone-b", "/remove/output-b"].includes(request.url)

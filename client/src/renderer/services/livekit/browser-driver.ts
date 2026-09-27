@@ -1,4 +1,6 @@
 import type { OrbitChatPlatformApi, GpuDiagnostics } from "../../../shared/ipc";
+import type { MicrophoneProcessingPreferences } from "../../domain/models";
+import { microphoneSupport, type MicrophoneProcessingSupport } from "./microphone-processing";
 import {
   readVideoCapabilities,
   selectVideoCodec,
@@ -40,9 +42,13 @@ function connectionQuality(
   return "unknown";
 }
 
-class BrowserLiveKitRoomDriver implements MediaRoomDriver {
+export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   private readonly room: Room;
   private diagnosticRead: Promise<MediaDiagnostics> | null = null;
+  private stopMonitor: (() => void) | null = null;
+  private monitorCallback: ((level: number | null) => void) | null = null;
+  private monitoredTrack: MediaStreamTrack | null = null;
+  private gateActive = true;
 
   public constructor(
     private readonly livekit: LiveKitModule,
@@ -116,6 +122,9 @@ class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   }
 
   public async disconnect(): Promise<void> {
+    this.monitorCallback = null;
+    this.stopMonitor?.();
+    this.stopMonitor = null;
     await this.room.disconnect(true);
   }
 
@@ -146,12 +155,194 @@ class BrowserLiveKitRoomDriver implements MediaRoomDriver {
     }));
   }
 
-  public async setMicrophoneEnabled(enabled: boolean, deviceId?: string): Promise<boolean> {
+  private microphoneTrack(): MediaStreamTrack | undefined {
+    return this.room.localParticipant.getTrackPublication(this.livekit.Track.Source.Microphone)
+      ?.track?.mediaStreamTrack;
+  }
+
+  public async setMicrophoneEnabled(
+    enabled: boolean,
+    deviceId?: string,
+    processing?: MicrophoneProcessingPreferences,
+  ): Promise<boolean> {
+    const supported = navigator.mediaDevices?.getSupportedConstraints?.();
     await this.room.localParticipant.setMicrophoneEnabled(
       enabled,
-      deviceId ? { deviceId } : undefined,
+      enabled
+        ? {
+            ...(deviceId ? { deviceId } : {}),
+            ...(processing && supported?.noiseSuppression
+              ? { noiseSuppression: processing.noiseSuppression }
+              : {}),
+            ...(processing && supported?.echoCancellation
+              ? { echoCancellation: processing.echoCancellation }
+              : {}),
+            ...(processing &&
+            supported &&
+            "voiceIsolation" in supported &&
+            supported.voiceIsolation === true
+              ? { voiceIsolation: false }
+              : {}),
+          }
+        : undefined,
     );
+    if (enabled && processing) await this.applyMicrophoneProcessing(processing);
     return this.room.localParticipant.isMicrophoneEnabled;
+  }
+
+  public async applyMicrophoneProcessing(
+    processing: MicrophoneProcessingPreferences,
+  ): Promise<{ support: MicrophoneProcessingSupport; applied: MicrophoneProcessingSupport }> {
+    const localTrack = this.room.localParticipant.getTrackPublication(
+      this.livekit.Track.Source.Microphone,
+    )?.track;
+    const track = localTrack?.mediaStreamTrack;
+    const support = track
+      ? microphoneSupport(track)
+      : { noiseSuppression: false, echoCancellation: false };
+    const applied = { noiseSuppression: false, echoCancellation: false };
+    if (!track) return { support, applied };
+    const supported = navigator.mediaDevices?.getSupportedConstraints?.();
+    const constraints = {
+      ...track.getConstraints(),
+      ...(supported && "voiceIsolation" in supported && supported.voiceIsolation === true
+        ? { voiceIsolation: false }
+        : {}),
+      ...(supported?.autoGainControl && support.noiseSuppression && support.echoCancellation
+        ? { autoGainControl: processing.noiseSuppression || processing.echoCancellation }
+        : {}),
+      ...(support.noiseSuppression ? { noiseSuppression: processing.noiseSuppression } : {}),
+      ...(support.echoCancellation ? { echoCancellation: processing.echoCancellation } : {}),
+    };
+    const matches = (candidate: MediaStreamTrack) =>
+      (["noiseSuppression", "echoCancellation"] as const).every(
+        (key) => !support[key] || candidate.getSettings()[key] === processing[key],
+      );
+    if (
+      !matches(track) ||
+      (["noiseSuppression", "echoCancellation"] as const).some(
+        (key) => support[key] && track.getConstraints()[key] !== processing[key],
+      )
+    ) {
+      try {
+        await track.applyConstraints(constraints);
+      } catch {
+        // Some browsers require a fresh capture to change DSP modes.
+      }
+    }
+    try {
+      if (!matches(track) && localTrack && navigator.mediaDevices?.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: constraints,
+          video: false,
+        });
+        const replacement = stream.getAudioTracks()[0];
+        if (replacement && matches(replacement)) {
+          const wasMuted = localTrack.isMuted;
+          const onLevel = this.monitorCallback;
+          await localTrack.mute();
+          this.stopMonitor?.();
+          try {
+            await localTrack.replaceTrack(replacement, false);
+            await localTrack.pauseUpstream();
+            if (!wasMuted) await localTrack.unmute();
+            if (this.gateActive && !wasMuted) await localTrack.resumeUpstream();
+          } finally {
+            if (localTrack.mediaStreamTrack !== replacement) replacement.stop();
+            if (onLevel) this.monitorMicrophone(onLevel);
+          }
+        } else {
+          stream.getTracks().forEach((capturedTrack) => capturedTrack.stop());
+          if (processing.noiseSuppression || !processing.echoCancellation) {
+            const previous = track.getSettings();
+            const wasMuted = localTrack.isMuted;
+            const onLevel = this.monitorCallback;
+            await localTrack.mute();
+            this.stopMonitor?.();
+            try {
+              await localTrack.restartTrack(constraints);
+              if (!matches(localTrack.mediaStreamTrack)) {
+                await localTrack.restartTrack({
+                  ...constraints,
+                  noiseSuppression: previous.noiseSuppression,
+                  echoCancellation: previous.echoCancellation,
+                  autoGainControl: previous.autoGainControl,
+                });
+              }
+            } finally {
+              await localTrack.pauseUpstream();
+              if (!wasMuted) await localTrack.unmute();
+              if (this.gateActive && !wasMuted) await localTrack.resumeUpstream();
+              if (onLevel) this.monitorMicrophone(onLevel);
+            }
+          }
+        }
+      }
+    } catch {
+      // An unverified setting must not be reported as applied.
+    }
+    const effective = localTrack?.mediaStreamTrack.getSettings();
+    for (const key of ["noiseSuppression", "echoCancellation"] as const) {
+      applied[key] = support[key] && effective?.[key] === processing[key];
+    }
+    return { support, applied };
+  }
+
+  public monitorMicrophone(onLevel: (level: number | null) => void): (() => void) | null {
+    this.stopMonitor?.();
+    this.monitorCallback = onLevel;
+    const track = this.microphoneTrack();
+    if (!track || typeof AudioContext === "undefined") {
+      this.monitorCallback = null;
+      return null;
+    }
+    this.monitoredTrack = track;
+    const context = new AudioContext();
+    const source = context.createMediaStreamSource(new MediaStream([track]));
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 256;
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const timer = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (const sample of samples) sum += sample * sample;
+      onLevel(Math.min(1, Math.sqrt(sum / samples.length) * 4));
+    }, 80);
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      window.clearInterval(timer);
+      track.removeEventListener("ended", stop);
+      source.disconnect();
+      void context.close();
+      if (this.monitoredTrack === track) this.monitoredTrack = null;
+      if (this.monitorCallback === onLevel && track.readyState === "ended") {
+        this.monitorCallback = null;
+        onLevel(null);
+      }
+      if (this.stopMonitor === stop) this.stopMonitor = null;
+    };
+    track.addEventListener("ended", stop);
+    this.stopMonitor = stop;
+    return () => {
+      if (this.monitorCallback === onLevel) {
+        this.monitorCallback = null;
+        this.stopMonitor?.();
+      }
+    };
+  }
+
+  public async setMicrophoneGate(active: boolean): Promise<void> {
+    if (this.gateActive === active) return;
+    const track = this.room.localParticipant.getTrackPublication(
+      this.livekit.Track.Source.Microphone,
+    )?.track;
+    if (!track) return;
+    if (active) await track.resumeUpstream();
+    else await track.pauseUpstream();
+    this.gateActive = active;
   }
 
   public async setCameraEnabled(enabled: boolean, deviceId?: string): Promise<boolean> {
@@ -159,8 +350,9 @@ class BrowserLiveKitRoomDriver implements MediaRoomDriver {
     return this.room.localParticipant.isCameraEnabled;
   }
 
-  public switchDevice(kind: MediaDeviceKind, deviceId: string): Promise<boolean> {
-    return this.room.switchActiveDevice(kind, deviceId, true);
+  public async switchDevice(kind: MediaDeviceKind, deviceId: string): Promise<boolean> {
+    const switched = await this.room.switchActiveDevice(kind, deviceId, true);
+    return switched;
   }
 
   public async setScreenShareEnabled(

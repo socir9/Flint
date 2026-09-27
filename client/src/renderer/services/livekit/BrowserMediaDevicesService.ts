@@ -1,5 +1,6 @@
-import type { MediaDevice } from "../../domain/models";
+import type { MediaDevice, MicrophoneProcessingPreferences } from "../../domain/models";
 import type { MediaDevicesService, MediaTestSession } from "../ports";
+import { microphoneSupport } from "./microphone-processing";
 
 export class BrowserMediaDevicesService implements MediaDevicesService {
   private readonly listeners = new Set<() => void>();
@@ -43,12 +44,31 @@ export class BrowserMediaDevicesService implements MediaDevicesService {
 
   public async startMicrophoneTest(
     deviceId: string | undefined,
-    onLevel: (level: number) => void,
+    onLevel: (level: number | null) => void,
+    processing?: MicrophoneProcessingPreferences,
   ): Promise<MediaTestSession> {
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error("Microphone testing is unavailable on this device.");
+    const supported = navigator.mediaDevices.getSupportedConstraints?.();
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      audio: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        ...(processing && supported?.noiseSuppression
+          ? { noiseSuppression: processing.noiseSuppression }
+          : {}),
+        ...(processing && supported?.echoCancellation
+          ? { echoCancellation: processing.echoCancellation }
+          : {}),
+        ...(processing && supported?.autoGainControl
+          ? { autoGainControl: processing.noiseSuppression || processing.echoCancellation }
+          : {}),
+        ...(processing &&
+        supported &&
+        "voiceIsolation" in supported &&
+        supported.voiceIsolation === true
+          ? { voiceIsolation: false }
+          : {}),
+      },
       video: false,
     });
     this.notify();
@@ -71,18 +91,37 @@ export class BrowserMediaDevicesService implements MediaDevicesService {
       let stopped = false;
       const activeSource = source;
       const activeContext = context;
-      return {
+      const track = stream.getAudioTracks()[0];
+      const onEnded = () => {
+        session.stop();
+        onLevel(null);
+      };
+      const session: MediaTestSession = {
         kind: "stream",
+        ...(track ? { processingSupport: microphoneSupport(track) } : {}),
+        ...(track && processing
+          ? {
+              processingApplied: {
+                noiseSuppression:
+                  track.getSettings().noiseSuppression === processing.noiseSuppression,
+                echoCancellation:
+                  track.getSettings().echoCancellation === processing.echoCancellation,
+              },
+            }
+          : {}),
         stop: () => {
           if (stopped) return;
           stopped = true;
           window.clearInterval(interval);
+          track?.removeEventListener("ended", onEnded);
           activeSource.disconnect();
           stream.getTracks().forEach((track) => track.stop());
           void activeContext.close();
           onLevel(0);
         },
       };
+      track?.addEventListener("ended", onEnded);
+      return session;
     } catch (error) {
       source?.disconnect();
       stream.getTracks().forEach((track) => track.stop());
