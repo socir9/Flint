@@ -169,26 +169,43 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
     processing?: MicrophoneProcessingPreferences,
   ): Promise<boolean> {
     const supported = navigator.mediaDevices?.getSupportedConstraints?.();
-    await this.room.localParticipant.setMicrophoneEnabled(
-      enabled,
-      enabled
-        ? {
-            ...(deviceId ? { deviceId } : {}),
-            ...(processing && supported?.noiseSuppression
-              ? { noiseSuppression: processing.noiseSuppression }
-              : {}),
-            ...(processing && supported?.echoCancellation
-              ? { echoCancellation: processing.echoCancellation }
-              : {}),
-            ...(processing &&
-            supported &&
-            "voiceIsolation" in supported &&
-            supported.voiceIsolation === true
-              ? { voiceIsolation: false }
-              : {}),
-          }
-        : undefined,
-    );
+    const options = {
+      ...(deviceId ? { deviceId } : {}),
+      ...(processing && supported?.noiseSuppression
+        ? { noiseSuppression: processing.noiseSuppression }
+        : {}),
+      ...(processing && supported?.echoCancellation
+        ? { echoCancellation: processing.echoCancellation }
+        : {}),
+      ...(processing &&
+      supported &&
+      "voiceIsolation" in supported &&
+      supported.voiceIsolation === true
+        ? { voiceIsolation: false }
+        : {}),
+    };
+    const participant = this.room.localParticipant;
+    const publication = participant.getTrackPublication(this.livekit.Track.Source.Microphone);
+    if (enabled && !publication?.track) {
+      const [track] = await participant.createTracks({ audio: options, video: false });
+      if (!track) throw new Error("Microphone capture returned no track");
+      try {
+        await track.mute();
+        await participant.publishTrack(track);
+        if (!participant.getTrackPublication(this.livekit.Track.Source.Microphone)?.track)
+          throw new Error("Published microphone track is unavailable");
+        await this.setMicrophoneGate(false);
+        await track.unmute();
+      } catch (error) {
+        await track.mute();
+        if (!participant.getTrackPublication(this.livekit.Track.Source.Microphone)?.track)
+          track.stop();
+        throw error;
+      }
+    } else {
+      if (enabled && publication?.track?.isMuted) await this.setMicrophoneGate(false);
+      await participant.setMicrophoneEnabled(enabled, enabled ? options : undefined);
+    }
     if (!enabled) {
       this.gatedTrack = null;
       this.gateActive = true;

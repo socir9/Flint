@@ -18,6 +18,8 @@ No backend contract changed. Android remains deferred.
 - `client/artifacts/visual-stack/3b7f431ef0/public/visual-e2e/results/audio-devices-real-PulseAu-0e49b-tch-during-one-LiveKit-call-dark-desktop/audio-e2e-evidence.json`: allowlisted local metrics, real capture settings (ON/ON, ON/OFF, OFF/OFF, ON/OFF, ON/ON), local full/quiet/silent meter, and remote RMS 0 -> 0.018085.
 - `client/artifacts/visual-stack/3b7f431ef0/public/lifecycle.json`: `PASS`, `destroyed: true`, `cancelled: false`, no command failure. The Playwright child passed 1/1 and exited 0; the outer wrapper also exited 0.
 - `client/artifacts/visual-stack/cb3e586c4e/public/lifecycle.json`: reviewed-source rerun `PASS`, `destroyed: true`, `cancelled: false`; Playwright 1/1 and outer wrapper exited 0.
+- `client/artifacts/visual-stack/ed7deb54ae/public/lifecycle.json`: security-fix rerun `PASS`, `destroyed: true`, `cancelled: false`; Playwright 1/1 and outer wrapper exited 0.
+- `client/artifacts/visual-stack/fd37a1fb5b/public/lifecycle.json`: final guarded-source rerun `PASS`, `destroyed: true`, `cancelled: false`; Playwright 1/1 and outer wrapper exited 0.
 - Other local disposable-stack lifecycle PASS records: integration `8daca6147b`, visual `ef762ca907`. These artifacts are Git-ignored and are **not** CI reports. Do not publish entire run directories, raw logs, browser profiles, cookies, or traces.
 
 ## Test Evidence
@@ -33,9 +35,12 @@ push. Inspected quality and evidence-format jobs both completed with `failure`
 after a few seconds and **zero steps**; they contain no executed test results.
 GitHub Actions free quota/budget is exhausted: CI **NOT RUN** (jobs were not
 assigned a runner). A Codex Code Review on `6ba9e8e` reported five suggestions;
-the subsequent client changes address the four code findings with regressions,
-and this commit's `Test-Evidence:` trailer references this report. Review of the
-new HEAD is not implied by the earlier review. Do not interpret created runs as
+the subsequent client changes address the four code findings with regressions.
+A Security Review on `53188a5` found a pre-publication audio disclosure; the
+follow-up change captures and publishes an initially muted track, pauses the
+upstream before unmuting for local metering, and tests the in-flight publish.
+The new commit's `Test-Evidence:` trailer references this report. Review of the
+new HEAD is not implied by earlier reviews. Do not interpret created runs as
 successful CI or merge readiness.
 
 ```json
@@ -51,7 +56,7 @@ successful CI or merge readiness.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/artifacts/coverage/ (local, ignored)",
-      "reason": "Reviewed-source rerun: 34 files, 291/291 tests; statements 91.2%, branches 85.65%, functions 92.01%, lines 94.54%; all preceding checks exited 0"
+      "reason": "Final guarded source: 34 files, 294/294 tests; statements 91.2%, branches 85.65%, functions 92.01%, lines 94.54%; all preceding checks exited 0"
     },
     {
       "platform": "Windows",
@@ -122,6 +127,28 @@ successful CI or merge readiness.
     {
       "platform": "Linux",
       "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_E2E_SUITE=integration ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, hidden Electron, Xvfb, real API, WebSocket and LiveKit; security-fix source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/594b27fdda/public/lifecycle.json",
+      "reason": "Security-fix source: 3/3 tests, wrapper exit 0; lifecycle PASS, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_E2E_SUITE=integration ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, hidden Electron, Xvfb, real API, WebSocket and LiveKit; final guarded source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/bb88f63209/public/lifecycle.json",
+      "reason": "Final guarded source: 3/3 tests, wrapper exit 0; lifecycle PASS, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
       "area": "visual",
       "command": "ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
       "environment": "Docker Desktop Linux; isolated Xvfb, software renderer",
@@ -173,6 +200,50 @@ successful CI or merge readiness.
       "source": "self-reported",
       "artifact": "client/artifacts/visual-stack/cb3e586c4e/public/lifecycle.json",
       "reason": "Playwright 1/1, child and outer wrapper exit 0; lifecycle PASS, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, private PulseAudio, Xvfb, hidden Electron and LiveKit; security-fix source",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/7a6b06522e/public/lifecycle.json",
+      "reason": "Wrapper docker child received SIGTERM while Playwright was running, before any test result; lifecycle FAIL, cancelled true, destroyed true. Fresh retry below completed"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, private PulseAudio, Xvfb, hidden Electron and LiveKit; security-fix source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/ed7deb54ae/public/lifecycle.json",
+      "reason": "Security-fix source: 1/1 Playwright, child and outer wrapper exit 0; lifecycle PASS, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, private PulseAudio, Xvfb, hidden Electron and LiveKit; final guarded source",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/d2dba7fef3/public/lifecycle.json",
+      "reason": "Playwright 1/1 and child exit 0, but docker received SIGTERM during teardown; lifecycle FAIL, cancelled true, destroyed true. Fresh retry below completed"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, private PulseAudio, Xvfb, hidden Electron and LiveKit; final guarded source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/fd37a1fb5b/public/lifecycle.json",
+      "reason": "Final guarded source: 1/1 Playwright, child and outer wrapper exit 0; lifecycle PASS, destroyed true"
     },
     {
       "platform": "Linux",
@@ -235,7 +306,9 @@ successful CI or merge readiness.
     "No native Wayland/GPU/media hardware result is claimed; container renderer is software and Xvfb-based.",
     "Self-reported local tests are not machine-proven CI gates; merge requires any applicable protected checks and review.",
     "Two visual specs are intentionally gated by private audio fixture and guest camera, respectively; the dedicated real-audio run covers the former.",
-    "An earlier reviewed-source audio run failed only during fixture cleanup (ENOTEMPTY); both the retry and the final-source run passed with complete teardown."
+    "An earlier reviewed-source audio run failed only during fixture cleanup (ENOTEMPTY); both the retry and reviewed-source run passed with complete teardown.",
+    "The first security-fix audio run was interrupted by SIGTERM before test results; the fresh retry passed with complete teardown.",
+    "On final guarded source Playwright passed but the first wrapper received SIGTERM during teardown; a fresh rerun passed with full teardown."
   ]
 }
 ```

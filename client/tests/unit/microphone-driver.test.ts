@@ -85,6 +85,93 @@ describe("LiveKit microphone capture", () => {
     expect(track.resumeUpstream).toHaveBeenCalledOnce();
   });
 
+  it("publishes an initially captured microphone muted until the upstream is gated", async () => {
+    const { driver, track, participant } = fixture(true);
+    let releasePublish: (() => void) | undefined;
+    const publishing = new Promise<void>((resolve) => {
+      releasePublish = resolve;
+    });
+    let published = false;
+    let upstreamPaused = false;
+    const captureTrack = Object.assign(track, {
+      enabled: true,
+      stop: vi.fn(),
+      mute: vi.fn(async () => {
+        captureTrack.enabled = false;
+      }),
+      unmute: vi.fn(async () => {
+        expect(upstreamPaused).toBe(true);
+        captureTrack.enabled = true;
+      }),
+      pauseUpstream: vi.fn(async () => {
+        upstreamPaused = true;
+      }),
+    });
+    const createTracks = vi.fn(async () => [captureTrack]);
+    const publishTrack = vi.fn(async () => {
+      expect(captureTrack.enabled).toBe(false);
+      await publishing;
+      published = true;
+      return { track: captureTrack };
+    });
+    Object.assign(participant, {
+      getTrackPublication: () => (published ? { track: captureTrack } : undefined),
+      createTracks,
+      publishTrack,
+    });
+    const enabling = driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
+    try {
+      await vi.waitFor(() => expect(publishTrack).toHaveBeenCalledOnce());
+      expect(captureTrack.enabled).toBe(false);
+      expect(upstreamPaused).toBe(false);
+      releasePublish?.();
+      await enabling;
+      expect(createTracks).toHaveBeenCalledOnce();
+      expect(captureTrack.pauseUpstream).toHaveBeenCalledOnce();
+      expect(upstreamPaused).toBe(true);
+      expect(captureTrack.enabled).toBe(true);
+    } finally {
+      releasePublish?.();
+    }
+  });
+
+  it("gates an existing muted publication before LiveKit unmutes it", async () => {
+    const { driver, track, participant } = fixture(true);
+    let upstreamPaused = false;
+    const mutedTrack = Object.assign(track, {
+      isMuted: true,
+      pauseUpstream: vi.fn(async () => {
+        upstreamPaused = true;
+      }),
+    });
+    participant.getTrackPublication = () => ({ track: mutedTrack });
+    participant.setMicrophoneEnabled.mockImplementation(async (enabled: boolean) => {
+      if (enabled) expect(upstreamPaused).toBe(true);
+      participant.isMicrophoneEnabled = enabled;
+    });
+    await driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
+    expect(mutedTrack.pauseUpstream).toHaveBeenCalledOnce();
+  });
+
+  it("does not unmute capture if LiveKit has no publication to gate", async () => {
+    const { driver, track, participant } = fixture(true);
+    const captureTrack = Object.assign(track, {
+      stop: vi.fn(),
+      mute: vi.fn(async () => undefined),
+      unmute: vi.fn(async () => undefined),
+    });
+    Object.assign(participant, {
+      getTrackPublication: () => undefined,
+      createTracks: vi.fn(async () => [captureTrack]),
+      publishTrack: vi.fn(async () => ({ track: captureTrack })),
+    });
+    await expect(
+      driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing),
+    ).rejects.toThrow("Published microphone track is unavailable");
+    expect(captureTrack.unmute).not.toHaveBeenCalled();
+    expect(captureTrack.stop).toHaveBeenCalledOnce();
+  });
+
   it("pauses a replacement microphone after unmute even when the previous gate was closed", async () => {
     const { driver, track, participant } = fixture(true);
     await driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
