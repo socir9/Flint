@@ -27,6 +27,12 @@ Windows PowerShell host, Docker Desktop Linux containers with isolated Xvfb,
 private PulseAudio, LiveKit and disposable Compose networks/volumes. Host camera,
 microphone, screen, audio and visible GUI were never used.
 
+GitHub created Actions runs `36339779395` and `36339779356` automatically on
+push. Inspected quality and evidence-format jobs both completed with `failure`
+after a few seconds and **zero steps**; they contain no executed test results.
+The other required checks are failing or skipped, and no review has been
+submitted. Do not interpret created runs as successful CI or merge readiness.
+
 ```json
 {
   "version": 1,
@@ -160,8 +166,8 @@ microphone, screen, audio and visible GUI were never used.
       "environment": "GitHub-hosted CI",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none - no CI run",
-      "reason": "Actions budget previously prevented jobs from starting; do not claim CI provenance"
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36339779395 (failed job metadata; zero steps)",
+      "reason": "Workflow created automatically on push; inspected jobs failed before executing tests; do not claim CI provenance"
     },
     {
       "platform": "Linux",
@@ -171,8 +177,8 @@ microphone, screen, audio and visible GUI were never used.
       "environment": "GitHub-hosted CI",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none - no CI run",
-      "reason": "No CI run started for this branch"
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36339779356 (failed job metadata; zero steps)",
+      "reason": "Workflow created automatically on push; inspected evidence-format job failed before executing any steps"
     }
   ],
   "limitations": [
