@@ -126,6 +126,7 @@ export class LiveKitCallAdapter implements CallService {
   private readonly processing = new MicrophoneProcessingStore();
   private readonly gate = new MicrophoneGate();
   private gateDesired = false;
+  private inputSwitching = false;
   private microphoneWanted = false;
   private deafenWanted = false;
   private stopMicrophoneMonitor: (() => void) | null = null;
@@ -202,6 +203,33 @@ export class LiveKitCallAdapter implements CallService {
     if (!this.cameraWanted && driver === this.driver) await driver.setCameraEnabled(false);
   }
 
+  private async switchInputDevice(
+    driver: MediaRoomDriver,
+    generation: number,
+    switchDevice: () => Promise<void>,
+  ): Promise<void> {
+    this.inputSwitching = true;
+    this.gateDesired = false;
+    let gateClosed = false;
+    try {
+      await this.gateQueue;
+      if (driver !== this.driver || generation !== this.generation) return;
+      await driver.setMicrophoneGate?.(false);
+      gateClosed = true;
+      if (driver !== this.driver || generation !== this.generation) return;
+      this.publish({ gateActive: false, inputLevel: 0 });
+      await switchDevice();
+    } finally {
+      this.inputSwitching = false;
+      if (driver === this.driver && generation === this.generation) {
+        if (gateClosed && driver.monitorMicrophone && this.microphoneWanted) {
+          this.monitorInput(driver, generation);
+          await this.restoreUnmonitoredInput(driver, generation);
+        }
+      }
+    }
+  }
+
   public refreshDevices(): Promise<void> {
     const accountId = this.accountId;
     const generation = this.generation;
@@ -228,35 +256,58 @@ export class LiveKitCallAdapter implements CallService {
           id !== this.snapshot.selectedDevices[key] &&
           (id || this.snapshot.selectedDevices[key])
         ) {
-          try {
-            if (!(await this.driver.switchDevice(kind, id ?? "default")))
-              throw new Error("Device unavailable");
-            if (kind === "videoinput") await this.restoreWantedCamera(this.driver, id);
-          } catch {
-            if (accountId !== this.accountId || generation !== this.generation) return;
-            let defaultSelected = false;
-            if (id && id !== "default") {
-              try {
-                defaultSelected = await this.driver.switchDevice(kind, "default");
-                if (defaultSelected && kind === "videoinput")
-                  await this.restoreWantedCamera(this.driver);
-              } catch {
-                // Keep the preference; the device can reappear on a later refresh.
+          const driver = this.driver;
+          let switchAttempted = false;
+          const switchWithFallback = async () => {
+            switchAttempted = true;
+            try {
+              if (!(await driver.switchDevice(kind, id ?? "default")))
+                throw new Error("Device unavailable");
+              if (kind === "videoinput") await this.restoreWantedCamera(driver, id);
+            } catch {
+              if (accountId !== this.accountId || generation !== this.generation) return;
+              let defaultSelected = false;
+              if (id && id !== "default") {
+                try {
+                  defaultSelected = await driver.switchDevice(kind, "default");
+                  if (defaultSelected && kind === "videoinput")
+                    await this.restoreWantedCamera(driver);
+                } catch {
+                  // Keep the preference; the device can reappear on a later refresh.
+                }
+              }
+              if (accountId !== this.accountId || generation !== this.generation) return;
+              if (defaultSelected) {
+                delete effective[key];
+                this.publish({
+                  networkWarning: "A media device changed. Using the system default.",
+                });
+              } else {
+                const previous = this.snapshot.selectedDevices[key];
+                if (previous) effective[key] = previous;
+                else delete effective[key];
+                this.publish({
+                  networkWarning:
+                    "A media device could not be switched. Check device availability.",
+                });
               }
             }
-            if (accountId !== this.accountId || generation !== this.generation) return;
-            if (defaultSelected) {
-              delete effective[key];
-              this.publish({ networkWarning: "A media device changed. Using the system default." });
-            } else {
-              const previous = this.snapshot.selectedDevices[key];
-              if (previous) effective[key] = previous;
-              else delete effective[key];
+          };
+          if (kind === "audioinput") {
+            try {
+              await this.switchInputDevice(driver, generation, switchWithFallback);
+            } catch {
+              if (accountId !== this.accountId || generation !== this.generation) return;
+              if (!switchAttempted) {
+                const previous = this.snapshot.selectedDevices[key];
+                if (previous) effective[key] = previous;
+                else delete effective[key];
+              }
               this.publish({
                 networkWarning: "A media device could not be switched. Check device availability.",
               });
             }
-          }
+          } else await switchWithFallback();
         }
       }
       if (accountId !== this.accountId || generation !== this.generation) return;
@@ -314,7 +365,11 @@ export class LiveKitCallAdapter implements CallService {
     }
     const result = this.gate.sample(level, this.processing.get());
     const wanted =
-      this.microphoneWanted && !this.snapshot.deafened && !this.processingChange && result.active;
+      this.microphoneWanted &&
+      !this.snapshot.deafened &&
+      !this.processingChange &&
+      !this.inputSwitching &&
+      result.active;
     this.gateDesired = wanted;
     const rounded = Math.round(level * 100) / 100;
     if (rounded !== this.snapshot.inputLevel) this.publish({ inputLevel: rounded });
@@ -325,6 +380,7 @@ export class LiveKitCallAdapter implements CallService {
         this.microphoneWanted &&
         !this.snapshot.deafened &&
         !this.processingChange &&
+        !this.inputSwitching &&
         this.gateDesired;
       if (active === this.snapshot.gateActive) return;
       await driver.setMicrophoneGate?.(active);
@@ -789,7 +845,12 @@ export class LiveKitCallAdapter implements CallService {
       const driver = this.driver;
       if (driver && this.snapshot.status === "connected") {
         try {
-          const selected = await driver.switchDevice(kind, deviceId);
+          let selected = false;
+          if (kind === "audioinput") {
+            await this.switchInputDevice(driver, generation, async () => {
+              selected = await driver.switchDevice(kind, deviceId);
+            });
+          } else selected = await driver.switchDevice(kind, deviceId);
           if (!isCurrent() || driver !== this.driver) return;
           if (!selected) {
             this.publish({ networkWarning: "The selected device is not available." });
@@ -803,15 +864,7 @@ export class LiveKitCallAdapter implements CallService {
       }
       if (!isCurrent()) return;
       this.preferences.select(kind, deviceId);
-      if (
-        kind === "audioinput" &&
-        driver?.monitorMicrophone &&
-        driver.setMicrophoneGate &&
-        this.microphoneWanted
-      ) {
-        await driver.setMicrophoneGate(false);
-        if (!isCurrent() || driver !== this.driver) return;
-        this.monitorInput(driver, generation);
+      if (kind === "audioinput" && driver?.monitorMicrophone && this.microphoneWanted) {
         const result = await driver.applyMicrophoneProcessing?.(this.processing.get());
         if (result && isCurrent())
           this.publish({ processingSupport: result.support, processingApplied: result.applied });
@@ -821,8 +874,6 @@ export class LiveKitCallAdapter implements CallService {
         preferredDevices: this.preferences.get(),
         networkWarning: undefined,
       });
-      if (kind === "audioinput" && driver?.monitorMicrophone && this.microphoneWanted)
-        await this.restoreUnmonitoredInput(driver, generation);
     });
   }
 

@@ -29,7 +29,7 @@ describe("LiveKit microphone capture", () => {
     track.mediaStreamTrack = track as unknown as MediaStreamTrack;
     const participant = {
       isMicrophoneEnabled: false,
-      getTrackPublication: () => ({ track }),
+      getTrackPublication: () => ({ track, audioTrack: track }),
       setMicrophoneEnabled: vi.fn(async (enabled: boolean) => {
         participant.isMicrophoneEnabled = enabled;
       }),
@@ -58,7 +58,7 @@ describe("LiveKit microphone capture", () => {
         getSupportedConstraints: () => ({ noiseSuppression: capable, echoCancellation: capable }),
       },
     });
-    return { driver, track, participant };
+    return { driver, track, participant, room };
   }
 
   it("applies ON and OFF to the captured track and pauses the published sender", async () => {
@@ -144,7 +144,7 @@ describe("LiveKit microphone capture", () => {
         upstreamPaused = true;
       }),
     });
-    participant.getTrackPublication = () => ({ track: mutedTrack });
+    participant.getTrackPublication = () => ({ track: mutedTrack, audioTrack: mutedTrack });
     participant.setMicrophoneEnabled.mockImplementation(async (enabled: boolean) => {
       if (enabled) expect(upstreamPaused).toBe(true);
       participant.isMicrophoneEnabled = enabled;
@@ -172,6 +172,118 @@ describe("LiveKit microphone capture", () => {
     expect(captureTrack.stop).toHaveBeenCalledOnce();
   });
 
+  it("keeps the microphone silent during input replacement and gates the new track", async () => {
+    const { driver, track, room, participant } = fixture(true);
+    let releaseCapture: (() => void) | undefined;
+    const capturing = new Promise<void>((resolve) => {
+      releaseCapture = resolve;
+    });
+    let transmitting = false;
+    const replacement = {
+      enabled: true,
+      getSettings: () => ({ deviceId: "mic-b" }),
+      getConstraints: () => ({ deviceId: "mic-b" }),
+      stop: vi.fn(),
+    };
+    Object.assign(participant, { activeDeviceMap: new Map<string, string>() });
+    Object.assign(room, { options: { audioCaptureDefaults: {} } });
+    const mutedTrack = Object.assign(track, {
+      isMuted: false,
+      stopOnMute: true,
+      mute: vi.fn(async () => {
+        expect(mutedTrack.stopOnMute).toBe(false);
+        mutedTrack.isMuted = true;
+        transmitting = false;
+      }),
+      unmute: vi.fn(async () => {
+        expect(mutedTrack.stopOnMute).toBe(false);
+        expect(transmitting).toBe(false);
+        mutedTrack.isMuted = false;
+      }),
+      replaceTrack: vi.fn(async (next: typeof replacement) => {
+        expect(next.enabled).toBe(false);
+        mutedTrack.mediaStreamTrack = next as unknown as MediaStreamTrack;
+        transmitting = next.enabled;
+      }),
+      pauseUpstream: vi.fn(async () => {
+        transmitting = false;
+      }),
+    });
+    const capture = vi.fn(async () => {
+      await capturing;
+      return { getAudioTracks: () => [replacement], getTracks: () => [replacement] };
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getSupportedConstraints: () => ({ noiseSuppression: true, echoCancellation: true }),
+        getUserMedia: capture,
+      },
+    });
+    const switching = driver.switchDevice("audioinput", "mic-b");
+    try {
+      await vi.waitFor(() => expect(capture).toHaveBeenCalledOnce());
+      expect(transmitting).toBe(false);
+      releaseCapture?.();
+      await expect(switching).resolves.toBe(true);
+      expect(mutedTrack.replaceTrack).toHaveBeenCalledOnce();
+      expect(room.switchActiveDevice).not.toHaveBeenCalled();
+      expect(track.mediaStreamTrack).toBe(replacement);
+      expect(mutedTrack.stopOnMute).toBe(true);
+      expect(transmitting).toBe(false);
+    } finally {
+      releaseCapture?.();
+    }
+  });
+
+  it("restores the prior capture only behind a closed gate if replacement capture fails", async () => {
+    const { driver, track } = fixture(true);
+    const original = Object.assign(track, {
+      isMuted: false,
+      stopOnMute: true,
+      mute: vi.fn(async () => {
+        original.isMuted = true;
+      }),
+      unmute: vi.fn(async () => {
+        expect(original.pauseUpstream).toHaveBeenCalledOnce();
+        original.isMuted = false;
+      }),
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => {
+          throw new Error("capture unavailable");
+        }),
+      },
+    });
+    await expect(driver.switchDevice("audioinput", "mic-b")).rejects.toThrow("capture unavailable");
+    expect(original.isMuted).toBe(false);
+    expect(original.stopOnMute).toBe(true);
+    expect(original.resumeUpstream).not.toHaveBeenCalled();
+  });
+
+  it("leaves the old microphone muted when its upstream cannot be paused", async () => {
+    const { driver, track } = fixture(true);
+    const oldTrack = Object.assign(track, {
+      isMuted: false,
+      stopOnMute: true,
+      mute: vi.fn(async () => {
+        oldTrack.isMuted = true;
+      }),
+      unmute: vi.fn(async () => {
+        oldTrack.isMuted = false;
+      }),
+      pauseUpstream: vi.fn(async () => {
+        throw new Error("sender unavailable");
+      }),
+    });
+    await expect(driver.switchDevice("audioinput", "mic-b")).rejects.toThrow("sender unavailable");
+    expect(oldTrack.isMuted).toBe(true);
+    expect(oldTrack.unmute).not.toHaveBeenCalled();
+    expect(oldTrack.stopOnMute).toBe(true);
+  });
+
   it("pauses a replacement microphone after unmute even when the previous gate was closed", async () => {
     const { driver, track, participant } = fixture(true);
     await driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
@@ -183,7 +295,7 @@ describe("LiveKit microphone capture", () => {
       resumeUpstream: vi.fn(async () => undefined),
     };
     replacement.mediaStreamTrack = replacement as unknown as MediaStreamTrack;
-    participant.getTrackPublication = () => ({ track: replacement });
+    participant.getTrackPublication = () => ({ track: replacement, audioTrack: replacement });
     await driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
     await driver.setMicrophoneGate(false);
     expect(replacement.pauseUpstream).toHaveBeenCalledOnce();
@@ -268,7 +380,7 @@ describe("LiveKit microphone capture", () => {
       support: { noiseSuppression: false, echoCancellation: false },
       applied: { noiseSuppression: false, echoCancellation: false },
     });
-    participant.getTrackPublication = () => ({ track });
+    participant.getTrackPublication = () => ({ track, audioTrack: track });
     Object.assign(track, {
       getCapabilities: () => ({
         noiseSuppression: [true, false],

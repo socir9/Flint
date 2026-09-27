@@ -376,8 +376,50 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   }
 
   public async switchDevice(kind: MediaDeviceKind, deviceId: string): Promise<boolean> {
-    const switched = await this.room.switchActiveDevice(kind, deviceId, true);
-    return switched;
+    const participant = this.room.localParticipant;
+    const track = participant.getTrackPublication(this.livekit.Track.Source.Microphone)?.audioTrack;
+    if (kind !== "audioinput" || !track) return this.room.switchActiveDevice(kind, deviceId, true);
+
+    const wasMuted = track.isMuted;
+    const stopOnMute = track.stopOnMute;
+    const onLevel = this.monitorCallback;
+    track.stopOnMute = false;
+    let replacement: MediaStreamTrack | undefined;
+    let gateClosed = false;
+    try {
+      await track.mute();
+      await this.setMicrophoneGate(false);
+      gateClosed = true;
+      this.stopMonitor?.();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { ...track.mediaStreamTrack.getConstraints(), deviceId: { exact: deviceId } },
+        video: false,
+      });
+      replacement = stream.getAudioTracks()[0];
+      if (
+        !replacement ||
+        (deviceId !== "default" && replacement.getSettings().deviceId !== deviceId)
+      ) {
+        stream.getTracks().forEach((capturedTrack) => capturedTrack.stop());
+        throw new Error("Selected microphone is unavailable");
+      }
+      replacement.enabled = false;
+      await track.replaceTrack(replacement, false);
+      this.gatedTrack = null;
+      await this.setMicrophoneGate(false);
+      this.room.options.audioCaptureDefaults!.deviceId = { exact: deviceId };
+      participant.activeDeviceMap.set("audioinput", deviceId);
+      if (!wasMuted) await track.unmute();
+      return true;
+    } catch (error) {
+      if (replacement && track.mediaStreamTrack !== replacement) replacement.stop();
+      if (gateClosed && !wasMuted && track.mediaStreamTrack !== replacement && track.isMuted)
+        await track.unmute();
+      throw error;
+    } finally {
+      track.stopOnMute = stopOnMute;
+      if (onLevel) this.monitorMicrophone(onLevel);
+    }
   }
 
   public async setScreenShareEnabled(

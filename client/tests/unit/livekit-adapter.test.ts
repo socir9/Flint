@@ -806,6 +806,117 @@ describe("LiveKit call adapter", () => {
     }
   });
 
+  it("reconciles the microphone gate and monitor after an automatic input switch", async () => {
+    let devices: MediaDevice[] = [
+      { id: "mic-1", kind: "audioinput", label: "Mic 1" },
+      { id: "mic-2", kind: "audioinput", label: "Mic 2" },
+    ];
+    let onLevel: ((level: number | null) => void) | undefined;
+    const monitor = vi.fn((listener: (level: number | null) => void) => {
+      onLevel = listener;
+      return vi.fn();
+    });
+    const gate = vi.fn(async (active: boolean) => {
+      void active;
+    });
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: monitor,
+      setMicrophoneGate: gate,
+      switchDevice: vi.fn(async (kind: MediaDevice["kind"], deviceId: string) => {
+        driver.switchCalls.push([kind, deviceId]);
+        await gate(false);
+        return true;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver, undefined, {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    });
+    try {
+      await adapter.join("voice-monitor-fallback");
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+      await vi.waitFor(() => expect(adapter.getSnapshot().gateActive).toBe(true));
+      devices = devices.slice(1);
+      await adapter.refreshDevices();
+      expect(driver.switchCalls).toContainEqual(["audioinput", "mic-2"]);
+      expect(adapter.getSnapshot().gateActive).toBe(false);
+      expect(monitor).toHaveBeenCalledTimes(2);
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+      await vi.waitFor(() => expect(adapter.getSnapshot().gateActive).toBe(true));
+      expect(gate.mock.calls.at(-1)).toEqual([true]);
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("does not switch input devices when the upstream gate cannot be closed", async () => {
+    let devices: MediaDevice[] = [
+      { id: "mic-a", kind: "audioinput", label: "Mic A" },
+      { id: "mic-b", kind: "audioinput", label: "Mic B" },
+    ];
+    let failGate = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      setMicrophoneGate: vi.fn(async () => {
+        if (failGate) throw new Error("gate unavailable");
+      }),
+      monitorMicrophone: vi.fn(() => vi.fn()),
+    });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver, undefined, {
+      ...availableMediaDevices,
+      listDevices: async () => devices,
+    });
+    try {
+      await adapter.join("voice-gate-failure");
+      failGate = true;
+      devices = devices.slice(1);
+      await expect(adapter.refreshDevices()).resolves.toBeUndefined();
+      expect(driver.switchCalls).not.toContainEqual(["audioinput", "mic-b"]);
+      expect(adapter.getSnapshot().selectedDevices.microphoneId).toBe("mic-a");
+      expect(adapter.getSnapshot().networkWarning).toMatch(/could not be switched/u);
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("closes an active microphone gate before manual input replacement", async () => {
+    let onLevel: ((level: number | null) => void) | undefined;
+    const gate = vi.fn(async (active: boolean) => {
+      void active;
+    });
+    const driver = Object.assign(new FakeMediaRoom(), {
+      setMicrophoneGate: gate,
+      monitorMicrophone: vi.fn((listener: (level: number | null) => void) => {
+        onLevel = listener;
+        return vi.fn();
+      }),
+      switchDevice: vi.fn(async () => {
+        expect(gate.mock.calls.at(-1)).toEqual([false]);
+        return true;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(tokens, platform(), async () => driver, undefined, {
+      ...availableMediaDevices,
+      listDevices: async () => [
+        { id: "microphone-1", kind: "audioinput", label: "Mic 1" },
+        { id: "microphone-2", kind: "audioinput", label: "Mic 2" },
+      ],
+    });
+    try {
+      await adapter.join("voice-manual-switch");
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+      await vi.waitFor(() => expect(adapter.getSnapshot().gateActive).toBe(true));
+      await adapter.selectDevice("audioinput", "microphone-2");
+      expect(driver.switchDevice).toHaveBeenCalledWith("audioinput", "microphone-2");
+      expect(adapter.getSnapshot().gateActive).toBe(false);
+      expect(driver.monitorMicrophone).toHaveBeenCalledTimes(2);
+    } finally {
+      await adapter.leave();
+    }
+  });
+
   it("reacquires an ended camera publication when its removed device falls back", async () => {
     const key = "orbitchat.media-device-preferences.v1";
     localStorage.removeItem(key);

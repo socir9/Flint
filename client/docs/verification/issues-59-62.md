@@ -13,6 +13,14 @@ No backend contract changed. Android remains deferred.
 | #61 echo cancellation | The same constraints, effective verification, per-account persistence, fallback, and cleanup apply. Real media records ON/OFF/ON; a capability-only claim cannot mark an ineffective setting as enabled.                                                                                                                                                                                                        |
 | #62 sensitivity       | Automatic gate and manual 1%-50% threshold, visible activation status, mute/deafen behavior, and account-scoped persistence are tested. Real media measured zero remote RMS while gated at 50%, then positive RMS at 1%, with a live sender only when open. Threshold adjustments keep the preview capture alive.                                                                                               |
 
+The follow-up for Security Review finding `4116767989` replaces the unsafe
+LiveKit input-switch restart: the old sender is muted and paused, the new
+capture is disabled before sender replacement, and upstream is re-paused before
+local metering can unmute. Manual selection and automatic hot-plug both fence
+queued gate updates, reset the gate snapshot, and reattach monitoring. Unit
+regressions cover capture in flight, stop-on-mute reacquisition, failed capture,
+failed pause, manual switching, and automatic fallback.
+
 ### Final local media artifacts
 
 - `client/artifacts/visual-stack/3b7f431ef0/public/visual-e2e/results/audio-devices-real-PulseAu-0e49b-tch-during-one-LiveKit-call-dark-desktop/audio-e2e-evidence.json`: allowlisted local metrics, real capture settings (ON/ON, ON/OFF, OFF/OFF, ON/OFF, ON/ON), local full/quiet/silent meter, and remote RMS 0 -> 0.018085.
@@ -20,6 +28,9 @@ No backend contract changed. Android remains deferred.
 - `client/artifacts/visual-stack/cb3e586c4e/public/lifecycle.json`: reviewed-source rerun `PASS`, `destroyed: true`, `cancelled: false`; Playwright 1/1 and outer wrapper exited 0.
 - `client/artifacts/visual-stack/ed7deb54ae/public/lifecycle.json`: security-fix rerun `PASS`, `destroyed: true`, `cancelled: false`; Playwright 1/1 and outer wrapper exited 0.
 - `client/artifacts/visual-stack/fd37a1fb5b/public/lifecycle.json`: final guarded-source rerun `PASS`, `destroyed: true`, `cancelled: false`; Playwright 1/1 and outer wrapper exited 0.
+- `client/artifacts/visual-stack/0512a0b673/public/lifecycle.json`: input-switch fix initial run `FAIL`, `cancelled: true`, `destroyed: true`; Playwright 1/1 passed, but Docker received SIGTERM during cleanup. Preserved as a failed wrapper result.
+- `client/artifacts/visual-stack/c79e0542c8/public/lifecycle.json`: input-switch fix retry `PASS`, `cancelled: false`, `destroyed: true`; Playwright 1/1 and outer wrapper exited 0. Its allowlisted `audio-e2e-evidence.json` records remote RMS 0 / zero live senders when closed at 50%, then remote RMS 0.0183356 / one live sender when open at 1%, followed by successful manual mic change and unplug fallback.
+- `client/artifacts/visual-stack/383aabb1cd/public/lifecycle.json`: current source Linux integration `PASS`, `cancelled: false`, `destroyed: true`; 3/3 tests and outer wrapper exited 0.
 - Other local disposable-stack lifecycle PASS records: integration `8daca6147b`, visual `ef762ca907`. These artifacts are Git-ignored and are **not** CI reports. Do not publish entire run directories, raw logs, browser profiles, cookies, or traces.
 
 ## Test Evidence
@@ -43,10 +54,130 @@ The new commit's `Test-Evidence:` trailer references this report. Review of the
 new HEAD is not implied by earlier reviews. Do not interpret created runs as
 successful CI or merge readiness.
 
+On the input-switch follow-up source, the first `npm run test:release` stopped at
+ESLint errors in the new tests (subsequently fixed). A second run passed
+contracts, format, lint and typecheck, then failed 1/300 coverage tests due to
+an unrelated server-management heading timeout under parallel load. That
+component's 2/2 tests passed in isolation with coverage (the isolated run fails
+global coverage thresholds by design); the complete coverage suite then passed
+300/300 with `--maxWorkers=1`. These failed attempts are not reclassified as
+PASS. Security Review on `9c1634f` identified the additional input-switch
+finding; the follow-up commit requires a new review on its exact SHA.
+
 ```json
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run test:release",
+      "environment": "Windows PowerShell, Node, npm; input-switch follow-up working tree",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "First attempt: lint failed on new test mocks (corrected). Second attempt: contracts, format, lint and typecheck passed; coverage 299/300, unrelated server-management setup timeout in parallel run"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npx vitest run tests/components/server-management.test.tsx --coverage --maxWorkers=1",
+      "environment": "Windows PowerShell, isolated component test with V8 coverage",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "The previously timed-out component passed 2/2; the isolated run exited 1 because full-project global coverage thresholds cannot be met by one test file"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npx vitest run --coverage --maxWorkers=1",
+      "environment": "Windows PowerShell, Node, npm; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/coverage/ (local, ignored)",
+      "reason": "34 files, 300/300; statements 91.47%, branches 86.17%, functions 92.05%, lines 94.83%; exit 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run contracts:check; npm run format:check; npm run lint; npm run typecheck",
+      "environment": "Windows PowerShell, Node, npm; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "All four checks exited 0 in the second release-gate run"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never npm run test:e2e:renderer",
+      "environment": "Windows headless Chromium with synthetic fixtures; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/ (local, ignored)",
+      "reason": "5/5 renderer E2E passed; command exited 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never npm run test:e2e:electron",
+      "environment": "Windows hidden Electron with synthetic fixtures; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/ (local, ignored)",
+      "reason": "One passed, one Linux-only test skipped; build:test and runner exited 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run build; npm run test:packaging; npm audit --omit=dev --audit-level=high",
+      "environment": "Windows PowerShell, headless build and npm; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "Production build exited 0, packaging 8/8, zero production dependency vulnerabilities"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio, Xvfb, hidden Electron and LiveKit; input-switch follow-up source",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/0512a0b673/public/lifecycle.json",
+      "reason": "Playwright passed 1/1, but Docker received SIGTERM on teardown; cancelled true, destroyed true; wrapper exited nonzero"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio, Xvfb, hidden Electron and LiveKit; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/c79e0542c8/public/lifecycle.json",
+      "reason": "Fresh retry: 1/1 Playwright, wrapper exit 0, cancelled false, destroyed true; sender and remote RMS gate evidence in allowlisted audio-e2e-evidence.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_E2E_SUITE=integration ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs",
+      "environment": "Windows host, Docker Desktop Linux isolated API, WebSocket, LiveKit and hidden Electron; input-switch follow-up source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/383aabb1cd/public/lifecycle.json",
+      "reason": "3/3 tests, wrapper exit 0, cancelled false, destroyed true"
+    },
     {
       "platform": "Windows",
       "kind": "automated",
