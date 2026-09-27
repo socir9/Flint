@@ -245,6 +245,66 @@ describe("authenticated workspace components", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/up to 5 MiB/u);
   });
 
+  it("reports microphone permission and device failures without claiming a running test", async () => {
+    const services = createMockServices();
+    const start = vi.spyOn(services.mediaDevices, "startMicrophoneTest");
+    start.mockRejectedValueOnce(new DOMException("Permission denied", "NotAllowedError"));
+    start.mockRejectedValueOnce(new DOMException("Missing input", "NotFoundError"));
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Microphone permission was denied");
+    expect(screen.getByText("Test stopped")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "selected microphone is unavailable",
+    );
+    expect(screen.queryByRole("button", { name: "Stop test" })).not.toBeInTheDocument();
+    expect(services.calls.getSnapshot().status).not.toBe("connected");
+  });
+
+  it("stops a microphone session that resolves after closing settings", async () => {
+    const services = createMockServices();
+    const stop = vi.fn();
+    let resolveStart!: (session: { kind: "stream"; stop: () => void }) => void;
+    const start = vi.spyOn(services.mediaDevices, "startMicrophoneTest").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    const join = vi.spyOn(services.calls, "join");
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    expect(screen.getByRole("button", { name: /Starting/ })).toBeDisabled();
+    await user.click(screen.getByRole("link", { name: "Home and direct messages" }));
+    await act(async () => resolveStart({ kind: "stream", stop }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it("repeatedly starts and stops microphone testing without retaining a session", async () => {
+    const services = createMockServices();
+    const stop = vi.fn();
+    const start = vi
+      .spyOn(services.mediaDevices, "startMicrophoneTest")
+      .mockImplementation(async () => ({ kind: "stream", stop }));
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await user.click(screen.getByRole("button", { name: "Test microphone" }));
+      await user.click(await screen.findByRole("button", { name: "Stop test" }));
+      expect(screen.getByText("Test stopped")).toBeVisible();
+    }
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(stop).toHaveBeenCalledTimes(3);
+  });
+
   it("starts a private call from a DM and operates deterministic media controls", async () => {
     const services = createMockServices();
     services.platform = {

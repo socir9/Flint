@@ -196,5 +196,10 @@ export interface CallSnapshot {
     speakerId?: string;
     cameraId?: string;
   };
+  preferredDevices?: {
+    microphoneId?: string;
+    speakerId?: string;
+    cameraId?: string;
+  };
   networkWarning?: string | undefined;
 }

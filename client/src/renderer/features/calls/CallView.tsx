@@ -179,10 +179,33 @@ function DeviceDialog({ onClose }: { onClose: () => void }) {
   const [devices, setDevices] = useState<
     Awaited<ReturnType<typeof services.mediaDevices.listDevices>>
   >([]);
-  const snapshot = services.calls.getSnapshot();
+  const [snapshot, setSnapshot] = useState(() => services.calls.getSnapshot());
+  const [outputSupported, setOutputSupported] = useState(
+    () => services.mediaDevices.supportsOutputSelection?.() ?? false,
+  );
   useEffect(() => {
-    void services.mediaDevices.listDevices().then((items) => setDevices(items));
-  }, [services]);
+    let active = true;
+    const update = () => {
+      void services.mediaDevices
+        .listDevices()
+        .then((items) => {
+          if (active) setDevices(items);
+        })
+        .catch(() => {
+          if (active) setDevices([]);
+        });
+      if (active) setOutputSupported(services.mediaDevices.supportsOutputSelection?.() ?? false);
+    };
+    update();
+    void services.calls.refreshDevices?.();
+    const unsubscribeDevices = services.mediaDevices.onDevicesChanged?.(update);
+    const unsubscribeCall = services.calls.subscribe(setSnapshot);
+    return () => {
+      active = false;
+      unsubscribeDevices?.();
+      unsubscribeCall();
+    };
+  }, [services.calls, services.mediaDevices]);
   const fields = [
     ["audioinput", "Microphone", snapshot.selectedDevices.microphoneId],
     ["audiooutput", "Output", snapshot.selectedDevices.speakerId],
@@ -195,11 +218,20 @@ function DeviceDialog({ onClose }: { onClose: () => void }) {
           <label className="form-field" key={kind}>
             {label}
             <select
-              defaultValue={value}
+              disabled={
+                (kind === "audiooutput" && !outputSupported) ||
+                !devices.some((device) => device.kind === kind)
+              }
+              value={kind === "audiooutput" && !outputSupported ? "" : (value ?? "")}
               onChange={(event) =>
                 void services.calls.selectDevice(kind, event.currentTarget.value)
               }
             >
+              <option value="" disabled>
+                {kind === "audiooutput" && !outputSupported
+                  ? "Output selection unavailable"
+                  : "System default"}
+              </option>
               {devices
                 .filter((device) => device.kind === kind)
                 .map((device) => (
@@ -208,6 +240,23 @@ function DeviceDialog({ onClose }: { onClose: () => void }) {
                   </option>
                 ))}
             </select>
+            {snapshot.preferredDevices?.[
+              kind === "audioinput"
+                ? "microphoneId"
+                : kind === "audiooutput"
+                  ? "speakerId"
+                  : "cameraId"
+            ] !== undefined &&
+              snapshot.preferredDevices?.[
+                kind === "audioinput"
+                  ? "microphoneId"
+                  : kind === "audiooutput"
+                    ? "speakerId"
+                    : "cameraId"
+              ] !== value &&
+              (kind !== "audiooutput" || outputSupported) && (
+                <small>Preferred device unavailable; using an available device.</small>
+              )}
           </label>
         ))}
         <div className="input-test">
