@@ -365,6 +365,7 @@ export class LiveKitCallAdapter implements CallService {
     }
     const result = this.gate.sample(level, this.processing.get());
     const wanted =
+      this.snapshot.status === "connected" &&
       this.microphoneWanted &&
       !this.snapshot.deafened &&
       !this.processingChange &&
@@ -377,6 +378,7 @@ export class LiveKitCallAdapter implements CallService {
     const pending = this.gateQueue.then(async () => {
       if (driver !== this.driver || generation !== this.generation) return;
       const active =
+        this.snapshot.status === "connected" &&
         this.microphoneWanted &&
         !this.snapshot.deafened &&
         !this.processingChange &&
@@ -385,7 +387,9 @@ export class LiveKitCallAdapter implements CallService {
       if (active === this.snapshot.gateActive) return;
       await driver.setMicrophoneGate?.(active);
       if (driver === this.driver && generation === this.generation)
-        this.publish({ gateActive: active });
+        this.publish({
+          gateActive: active && this.snapshot.status === "connected" && this.gateDesired,
+        });
     });
     this.gateQueue = pending.catch(() => {
       if (driver === this.driver && generation === this.generation)
@@ -416,6 +420,7 @@ export class LiveKitCallAdapter implements CallService {
       if (
         driver !== this.driver ||
         generation !== this.generation ||
+        this.snapshot.status !== "connected" ||
         !this.microphoneWanted ||
         this.deafenWanted
       )
@@ -424,6 +429,7 @@ export class LiveKitCallAdapter implements CallService {
       if (
         driver === this.driver &&
         generation === this.generation &&
+        this.snapshot.status === "connected" &&
         this.microphoneWanted &&
         !this.deafenWanted
       )
@@ -507,11 +513,28 @@ export class LiveKitCallAdapter implements CallService {
       : never,
   ): void {
     if (event === "reconnecting") {
-      this.publish({ status: "reconnecting", networkWarning: "Media connection interrupted." });
+      this.gateDesired = false;
+      this.gate.reset();
+      this.stopMicrophoneMonitor?.();
+      this.stopMicrophoneMonitor = null;
+      this.publish({
+        status: "reconnecting",
+        gateActive: false,
+        inputLevel: 0,
+        inputAvailable: false,
+        networkWarning: "Media connection interrupted.",
+      });
       return;
     }
     if (event === "reconnected") {
-      this.publish({ status: "connected" });
+      this.gateDesired = false;
+      this.gate.reset();
+      this.publish({ status: "connected", gateActive: false });
+      if (this.driver?.monitorMicrophone && this.microphoneWanted) {
+        this.monitorInput(this.driver, this.generation);
+        if (!this.stopMicrophoneMonitor)
+          this.publish({ networkWarning: "Microphone monitoring is unavailable after reconnect." });
+      }
       this.refreshParticipants();
       return;
     }

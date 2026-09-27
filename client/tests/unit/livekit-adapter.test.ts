@@ -288,6 +288,46 @@ describe("LiveKit call adapter", () => {
     await adapter.leave();
   });
 
+  it("rebuilds the microphone monitor and gate after a full reconnect", async () => {
+    let onLevel: ((level: number | null) => void) | undefined;
+    let transmitting = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: vi.fn((listener: (level: number | null) => void) => {
+        onLevel = listener;
+        return () => {
+          if (onLevel === listener) onLevel = undefined;
+        };
+      }),
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        transmitting = active;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("full-reconnect-gate");
+    await adapter.join("voice");
+    onLevel?.(0.3);
+    onLevel?.(0.3);
+    await vi.waitFor(() => expect(transmitting).toBe(true));
+    driver.emit("reconnecting");
+    expect(onLevel).toBeUndefined();
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, inputAvailable: false });
+    driver.emit("reconnected");
+    expect(transmitting).toBe(true);
+    expect(driver.monitorMicrophone).toHaveBeenCalledTimes(2);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, inputAvailable: true });
+    onLevel?.(0.3);
+    onLevel?.(0.3);
+    await vi.waitFor(() => expect(transmitting).toBe(true));
+    await vi.waitFor(() => expect(adapter.getSnapshot().gateActive).toBe(true));
+    await adapter.leave();
+  });
+
   it("does not reopen transmission when an earlier gate request completes after mute", async () => {
     let onLevel: ((level: number | null) => void) | undefined;
     let finishOpen: (() => void) | undefined;

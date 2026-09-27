@@ -9,7 +9,7 @@ No backend contract changed. Android remains deferred.
 | Issue                 | Local acceptance evidence                                                                                                                                                                                                                                                                                                                                                                                       |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #59 input meter       | The Settings preview and connected-call meter sample the selected live track; the private PulseAudio fixture produced full/quiet/silent levels, with no captured PCM written to client storage. Component and media tests cover no signal, denied/unavailable input, repeated starts/stops, late completion, and ended tracks. Meter and activation have accessible labels/status and reduced-motion rendering. |
-| #60 suppression       | Per-account setting requests actual capture constraints; support checks both constraints and track capabilities. Effective `getSettings()` is verified, with fresh capture/serialized restart and rollback on mismatch. Real-media evidence records ON/OFF/ON and rejects the unsupported noise-OFF/echo-ON combination.                                                                                        |
+| #60 suppression       | Per-account setting requests actual capture constraints; support checks both constraints and track capabilities. Effective `getSettings()` is verified, with fresh capture, gated reacquisition and rollback on mismatch. Real-media evidence records ON/OFF/ON and rejects the unsupported noise-OFF/echo-ON combination.                                                                                      |
 | #61 echo cancellation | The same constraints, effective verification, per-account persistence, fallback, and cleanup apply. Real media records ON/OFF/ON; a capability-only claim cannot mark an ineffective setting as enabled.                                                                                                                                                                                                        |
 | #62 sensitivity       | Automatic gate and manual 1%-50% threshold, visible activation status, mute/deafen behavior, and account-scoped persistence are tested. Real media measured zero remote RMS while gated at 50%, then positive RMS at 1%, with a live sender only when open. Threshold adjustments keep the preview capture alive.                                                                                               |
 
@@ -20,6 +20,24 @@ local metering can unmute. Manual selection and automatic hot-plug both fence
 queued gate updates, reset the gate snapshot, and reattach monitoring. Unit
 regressions cover capture in flight, stop-on-mute reacquisition, failed capture,
 failed pause, manual switching, and automatic fallback.
+The same sender-before-disable SDK behavior was reproduced during DSP recapture.
+The follow-up disables each candidate before sender replacement, releases a
+gated provisional capture before retrying DSP constraints, and verifies the
+effective settings. Failed retry restores prior settings behind the gate; if
+even restoration fails, the ended publication is removed so it cannot be
+restarted unsafely by a later unmute.
+Security Review finding `4116904873` on `e5d2ff2` identified a separate
+exposure on full LiveKit reconnect. The pinned SDK emits `Reconnecting` before
+republishing but emits `Reconnected` afterward. The driver now disables and
+marks the microphone muted synchronously before SDK republish, gates the
+replacement sender before restoring a live capture without SDK reacquisition,
+and refuses to reopen an ended capture. The adapter resets stale gate state
+and rebuilds monitoring. Focused regressions simulate SDK republish order and
+ended capture; private real-audio E2E below does **not** force a full reconnect.
+New-SHA review remains required.
+An additional regression confirmed that LiveKit can retain the previous
+upstream-paused flag while publishing a new sender, so the driver also detaches
+that sender explicitly before restoring the local live track.
 
 ### Final local media artifacts
 
@@ -31,6 +49,16 @@ failed pause, manual switching, and automatic fallback.
 - `client/artifacts/visual-stack/0512a0b673/public/lifecycle.json`: input-switch fix initial run `FAIL`, `cancelled: true`, `destroyed: true`; Playwright 1/1 passed, but Docker received SIGTERM during cleanup. Preserved as a failed wrapper result.
 - `client/artifacts/visual-stack/c79e0542c8/public/lifecycle.json`: input-switch fix retry `PASS`, `cancelled: false`, `destroyed: true`; Playwright 1/1 and outer wrapper exited 0. Its allowlisted `audio-e2e-evidence.json` records remote RMS 0 / zero live senders when closed at 50%, then remote RMS 0.0183356 / one live sender when open at 1%, followed by successful manual mic change and unplug fallback.
 - `client/artifacts/visual-stack/383aabb1cd/public/lifecycle.json`: current source Linux integration `PASS`, `cancelled: false`, `destroyed: true`; 3/3 tests and outer wrapper exited 0.
+- `client/artifacts/visual-stack/dc02d1b47a/public/lifecycle.json`: DSP restart removed without safe retry, real-media Playwright `FAIL` at suppression-OFF toggle; wrapper also received teardown SIGTERM. This exposed a functional regression and led to the controlled retry.
+- `client/artifacts/visual-stack/f70c6cfbfd/public/lifecycle.json`: provisional capture was still active during retry; real-media Playwright `FAIL` at the suppression-OFF toggle, followed by teardown SIGTERM.
+- `client/artifacts/visual-stack/76beb7e116/public/lifecycle.json`: stopped provisional capture, real-media Playwright 1/1, but wrapper `FAIL` after teardown SIGTERM (`destroyed: true`).
+- `client/artifacts/visual-stack/35282bbc4d/public/lifecycle.json`: controlled-retry source `PASS`, `cancelled: false`, `destroyed: true`; Playwright 1/1 and wrapper exited 0.
+- `client/artifacts/visual-stack/2204024274/public/lifecycle.json`: final guarded-source Linux integration `PASS`, `cancelled: false`, `destroyed: true`; 3/3 and wrapper exited 0.
+- `client/artifacts/visual-stack/fe0ee29b52/public/lifecycle.json`: final guarded-source real virtual audio `PASS`, `cancelled: false`, `destroyed: true`; 1/1 and wrapper exited 0. No physical audio devices were accessed.
+- `client/artifacts/visual-stack/1ce3a46a4a/public/lifecycle.json`: reconnect-fix source Linux integration `PASS`, `cancelled: false`, `destroyed: true`; 3/3 and wrapper exited 0.
+- `client/artifacts/visual-stack/34e2bcf645/public/lifecycle.json`: reconnect-fix source private virtual audio `PASS`, `cancelled: false`, `destroyed: true`; 1/1 and wrapper exited 0; did not force a full reconnect.
+- `client/artifacts/visual-stack/a150a9599d/public/lifecycle.json`: final sender-detachment source Linux integration `PASS`, `cancelled: false`, `destroyed: true`; 3/3 and wrapper exited 0.
+- `client/artifacts/visual-stack/e8cbdafc73/public/lifecycle.json`: final sender-detachment source private virtual audio `PASS`, `cancelled: false`, `destroyed: true`; 1/1 and wrapper exited 0; did not force a full reconnect.
 - Other local disposable-stack lifecycle PASS records: integration `8daca6147b`, visual `ef762ca907`. These artifacts are Git-ignored and are **not** CI reports. Do not publish entire run directories, raw logs, browser profiles, cookies, or traces.
 
 ## Test Evidence
@@ -62,12 +90,231 @@ component's 2/2 tests passed in isolation with coverage (the isolated run fails
 global coverage thresholds by design); the complete coverage suite then passed
 300/300 with `--maxWorkers=1`. These failed attempts are not reclassified as
 PASS. Security Review on `9c1634f` identified the additional input-switch
-finding; the follow-up commit requires a new review on its exact SHA.
+finding. `e5d2ff2` fixed the input switch and both earlier security threads
+were answered and resolved. Security Review then reported the distinct full
+reconnect finding `4116904873` on that SHA. The DSP and reconnect follow-up
+requires review on its new exact SHA. Code-review requests returned a Codex
+usage limit. Do not treat earlier reviews as clearance for a newer commit.
+At `e5d2ff2`, Actions runs `36348920253`, `36348887656`, `36348887585` and
+`36348887556` produced 24 jobs with zero assigned runners and zero executed
+steps: CI **NOT RUN**. The follow-up commit's CI must be checked separately.
+
+The first DSP follow-up real-audio run (`dc02d1b47a`) failed at the supported
+suppression-OFF toggle because removing the unsafe restart removed the only
+working recapture. A controlled but still-contended retry (`f70c6cfbfd`)
+failed the same check. Releasing the already gated provisional capture made
+the test pass; the first successful child (`76beb7e116`) had a teardown-only
+wrapper failure, followed by complete PASS (`35282bbc4d`). The final
+ended-publication cleanup was checked on exact-source virtual media
+(`fe0ee29b52`) and integration (`2204024274`).
+The later reconnect fix passed local Windows and private Linux checks below.
+The first audio command exited 1 before Docker/test execution because the
+PowerShell session retained `ORBITCHAT_E2E_SUITE=integration`; clearing that
+variable allowed the audio run to pass. A forced SDK full reconnect has only
+the targeted unit regression, not a private real-media E2E result.
 
 ```json
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npx vitest run --coverage --maxWorkers=1; npm run contracts:check; npm run format:check; npm run lint; npm run typecheck",
+      "environment": "Windows PowerShell, Node and npm; final sender-detachment source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/coverage/ (local, ignored)",
+      "reason": "34 files, 308/308 tests; statements 91.54%, branches 86.32%, functions 92.05%, lines 94.86%; all checks individually exited 0"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Remove-Item Env:ORBITCHAT_AUDIO_E2E; ORBITCHAT_E2E_SUITE=integration ORBITCHAT_VISUAL_PLATFORM=linux DISABLE_TELEMETRY=1 node client/scripts/run-visual-stack.mjs",
+      "environment": "Windows PowerShell host; Docker Desktop Linux Xvfb, hidden Electron and isolated LiveKit; final sender-detachment working tree",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/a150a9599d/public/lifecycle.json",
+      "reason": "3/3 Playwright; child and wrapper exit 0, cancelled false, destroyed true; forced SDK full reconnect not exercised"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "Remove-Item Env:ORBITCHAT_E2E_SUITE; ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux DISABLE_TELEMETRY=1 node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell host; Docker Desktop Linux private PulseAudio, Xvfb, hidden Electron and LiveKit; final sender-detachment working tree",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/e8cbdafc73/public/lifecycle.json",
+      "reason": "1/1 Playwright; child and wrapper exit 0, cancelled false, destroyed true; forced SDK full reconnect not exercised"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run contracts:check; npm run format:check; npm run lint; npm run typecheck; npx vitest run --coverage --maxWorkers=1",
+      "environment": "Windows PowerShell, Node and npm; DSP and full-reconnect fix before final sender-detachment guard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/coverage/ (local, ignored)",
+      "reason": "All five checks individually exited 0; 34 test files, 307/307 tests; statements 91.54%, branches 86.32%, functions 92.05%, lines 94.86%"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never npm run test:e2e:renderer; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never npm run test:e2e:electron",
+      "environment": "Windows headless Chromium and hidden Electron, synthetic fixtures; reconnect fix before final sender-detachment guard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/ (local, ignored)",
+      "reason": "Renderer 5/5; hidden Electron one passed and one Linux-only skipped; both commands exited 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run build; npm run test:packaging; npm audit --omit=dev --audit-level=high",
+      "environment": "Windows PowerShell, headless Node/npm; reconnect fix before final sender-detachment guard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "Production build exited 0, packaging 8/8, zero production dependency vulnerabilities"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_E2E_SUITE=integration ORBITCHAT_VISUAL_PLATFORM=linux DISABLE_TELEMETRY=1 node client/scripts/run-visual-stack.mjs",
+      "environment": "Windows PowerShell host; Docker Desktop Linux, Xvfb, hidden Electron and isolated LiveKit; reconnect fix before final sender-detachment guard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/1ce3a46a4a/public/lifecycle.json",
+      "reason": "3/3 Playwright, wrapper exited 0; cancelled false, destroyed true; no forced full SDK reconnect"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_E2E_SUITE=integration ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux DISABLE_TELEMETRY=1 node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell inherited ORBITCHAT_E2E_SUITE from integration; preflight only",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "Exited 1 before Docker or Playwright: real-audio suite rejects integration mode; corrected by clearing inherited environment variable"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "Remove-Item Env:ORBITCHAT_E2E_SUITE; ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux DISABLE_TELEMETRY=1 node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows PowerShell host; Docker Desktop Linux private PulseAudio/LiveKit, Xvfb, hidden Electron; reconnect fix before final sender-detachment guard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/34e2bcf645/public/lifecycle.json",
+      "reason": "1/1 Playwright, child and wrapper exit 0; cancelled false, destroyed true; no forced full SDK reconnect"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run contracts:check; npm run format:check; npm run lint; npm run typecheck; npx vitest run --coverage --maxWorkers=1",
+      "environment": "Windows PowerShell, Node and npm; DSP and microphone-switch source before reconnect fix",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/coverage/ (local, ignored)",
+      "reason": "All checks exited 0; 34 test files, 304/304 tests; statements 91.5%, branches 86.23%, functions 92.05%, lines 94.83%"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never npm run test:e2e:renderer; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never npm run test:e2e:electron",
+      "environment": "Windows headless Chromium and hidden Electron, synthetic fixtures; before reconnect fix",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/ (local, ignored)",
+      "reason": "5/5 renderer; Electron one passed and one Linux-only skipped; both commands exited 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd client; npm run build; npm run test:packaging; npm audit --omit=dev --audit-level=high",
+      "environment": "Windows PowerShell, headless production build, Node and npm; before reconnect fix",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal result",
+      "reason": "Production build and packaging 8/8 exited 0; zero production dependency vulnerabilities"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio/LiveKit and hidden Electron; DSP follow-up before safe retry",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/dc02d1b47a/public/lifecycle.json",
+      "reason": "Suppression OFF toggle rejected; Playwright failed 1/1, Docker teardown also SIGTERM, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio/LiveKit and hidden Electron; contended DSP retry source",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/f70c6cfbfd/public/lifecycle.json",
+      "reason": "Suppression OFF toggle rejected; Playwright failed 1/1, Docker teardown also SIGTERM, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio/LiveKit and hidden Electron; controlled DSP retry source",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/76beb7e116/public/lifecycle.json",
+      "reason": "Playwright passed 1/1, but Docker received SIGTERM on teardown; cancelled true, destroyed true; wrapper exited nonzero"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio/LiveKit and hidden Electron; controlled DSP retry source",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/35282bbc4d/public/lifecycle.json",
+      "reason": "Playwright 1/1 and wrapper exit 0; cancelled false, destroyed true"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "ORBITCHAT_AUDIO_E2E=1 ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs --project=dark-desktop",
+      "environment": "Windows host, Docker Desktop Linux private PulseAudio/LiveKit and hidden Electron; before reconnect fix",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/fe0ee29b52/public/lifecycle.json",
+      "reason": "Playwright 1/1 and wrapper exit 0; cancelled false, destroyed true; ON/OFF DSP, sensitivity sender gate, manual microphone switch and hotplug fallback"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_E2E_SUITE=integration ORBITCHAT_VISUAL_PLATFORM=linux node client/scripts/run-visual-stack.mjs",
+      "environment": "Windows host, Docker Desktop Linux API/WebSocket/LiveKit, Xvfb and hidden Electron; before reconnect fix",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/visual-stack/2204024274/public/lifecycle.json",
+      "reason": "3/3 tests and wrapper exit 0; cancelled false, destroyed true"
+    },
     {
       "platform": "Windows",
       "kind": "automated",
