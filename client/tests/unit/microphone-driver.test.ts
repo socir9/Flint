@@ -85,6 +85,24 @@ describe("LiveKit microphone capture", () => {
     expect(track.resumeUpstream).toHaveBeenCalledOnce();
   });
 
+  it("pauses a replacement microphone after unmute even when the previous gate was closed", async () => {
+    const { driver, track, participant } = fixture(true);
+    await driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
+    await driver.setMicrophoneGate(false);
+    await driver.setMicrophoneEnabled(false);
+    const replacement = {
+      ...track,
+      pauseUpstream: vi.fn(async () => undefined),
+      resumeUpstream: vi.fn(async () => undefined),
+    };
+    replacement.mediaStreamTrack = replacement as unknown as MediaStreamTrack;
+    participant.getTrackPublication = () => ({ track: replacement });
+    await driver.setMicrophoneEnabled(true, undefined, defaultMicrophoneProcessing);
+    await driver.setMicrophoneGate(false);
+    expect(replacement.pauseUpstream).toHaveBeenCalledOnce();
+    expect(replacement.resumeUpstream).not.toHaveBeenCalled();
+  });
+
   it("restarts capture only when a shared microphone cannot verify both DSP settings", async () => {
     const { driver, track } = fixture(true);
     const originalSettings = { noiseSuppression: true, echoCancellation: false };

@@ -228,6 +228,159 @@ describe("LiveKit call adapter", () => {
     expect(adapter.getSnapshot().inputAvailable).toBe(false);
   });
 
+  it("restores transmission if microphone monitoring cannot start", async () => {
+    let transmitting = true;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => null,
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        transmitting = active;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("monitor-unavailable");
+    await adapter.join("voice");
+    expect(adapter.getSnapshot()).toMatchObject({ microphoneEnabled: true, inputAvailable: false });
+    expect(transmitting).toBe(true);
+    await adapter.setMicrophone(false);
+    expect(transmitting).toBe(false);
+    await adapter.setMicrophone(true);
+    expect(adapter.getSnapshot()).toMatchObject({ microphoneEnabled: true, inputAvailable: false });
+    expect(transmitting).toBe(true);
+    await adapter.setMicrophoneProcessing({ sensitivityMode: "manual", threshold: 0.5 });
+    expect(transmitting).toBe(true);
+    await adapter.leave();
+  });
+
+  it("closes an open sender when sensitivity changes during reconnecting", async () => {
+    let onLevel: ((level: number | null) => void) | undefined;
+    let transmitting = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: (listener: (level: number | null) => void) => {
+        onLevel = listener;
+        return () => undefined;
+      },
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        transmitting = active;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("reconnect-sensitivity");
+    await adapter.join("voice");
+    onLevel?.(0.3);
+    onLevel?.(0.3);
+    await vi.waitFor(() => expect(transmitting).toBe(true));
+    driver.emit("reconnecting");
+    await adapter.setMicrophoneProcessing({ sensitivityMode: "manual", threshold: 0.5 });
+    expect(adapter.getSnapshot().gateActive).toBe(false);
+    expect(transmitting).toBe(false);
+    await adapter.leave();
+  });
+
+  it("does not reopen transmission when an earlier gate request completes after mute", async () => {
+    let onLevel: ((level: number | null) => void) | undefined;
+    let finishOpen: (() => void) | undefined;
+    const opening = new Promise<void>((resolve) => {
+      finishOpen = resolve;
+    });
+    let transmitting = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: (listener: (level: number | null) => void) => {
+        onLevel = listener;
+        return () => undefined;
+      },
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (active) await opening;
+        transmitting = active;
+      }),
+      applyMicrophoneProcessing: async () => ({
+        support: { noiseSuppression: true, echoCancellation: true },
+        applied: { noiseSuppression: true, echoCancellation: true },
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("late-gate-mute");
+      await adapter.join("voice");
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+      await vi.waitFor(() => expect(driver.setMicrophoneGate).toHaveBeenCalledWith(true));
+      const mute = adapter.setMicrophone(false);
+      finishOpen?.();
+      await mute;
+      await vi.waitFor(() => expect(adapter.getSnapshot().gateActive).toBe(false));
+      expect(transmitting).toBe(false);
+    } finally {
+      finishOpen?.();
+      await adapter.leave();
+    }
+  });
+
+  it("does not unmute while deafen is still closing an in-flight gate", async () => {
+    let onLevel: ((level: number | null) => void) | undefined;
+    let finishOpen: (() => void) | undefined;
+    const opening = new Promise<void>((resolve) => {
+      finishOpen = resolve;
+    });
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: (listener: (level: number | null) => void) => {
+        onLevel = listener;
+        return () => undefined;
+      },
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (active) await opening;
+      }),
+      applyMicrophoneProcessing: async () => ({
+        support: { noiseSuppression: true, echoCancellation: true },
+        applied: { noiseSuppression: true, echoCancellation: true },
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("deafen-race");
+      await adapter.join("voice");
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+      await vi.waitFor(() => expect(driver.setMicrophoneGate).toHaveBeenCalledWith(true));
+      const deafen = adapter.setDeafened(true);
+      const unmute = adapter.setMicrophone(true);
+      finishOpen?.();
+      await Promise.all([deafen, unmute]);
+      expect(adapter.getSnapshot()).toMatchObject({
+        deafened: true,
+        microphoneEnabled: false,
+        gateActive: false,
+      });
+      expect(driver.participants[0]!.microphoneEnabled).toBe(false);
+    } finally {
+      finishOpen?.();
+      await adapter.leave();
+    }
+  });
+
   it("keeps transmission closed during DSP changes and preserves queued preferences", async () => {
     const key = "orbitchat.microphone-processing.v1";
     localStorage.removeItem(key);
@@ -283,6 +436,50 @@ describe("LiveKit call adapter", () => {
       expect(gate.mock.calls.filter(([active]) => active)).toHaveLength(openCalls);
     } finally {
       releaseFirst?.();
+      await adapter.leave();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("rolls back a DSP change that disturbs the other supported preference", async () => {
+    const key = "orbitchat.microphone-processing.v1";
+    localStorage.removeItem(key);
+    const apply = vi.fn(async (settings: MicrophoneProcessingPreferences) => ({
+      support: { noiseSuppression: true, echoCancellation: true },
+      applied: {
+        noiseSuppression: true,
+        echoCancellation: settings.noiseSuppression,
+      },
+    }));
+    const driver = Object.assign(new FakeMediaRoom(), {
+      setMicrophoneGate: vi.fn(async () => undefined),
+      applyMicrophoneProcessing: apply,
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("coupled-dsp");
+      await adapter.join("voice");
+      await adapter.setMicrophoneProcessing({ noiseSuppression: false });
+      expect(adapter.getSnapshot().microphoneProcessing).toMatchObject({
+        noiseSuppression: true,
+        echoCancellation: true,
+      });
+      expect(adapter.getSnapshot().networkWarning).toContain("unavailable");
+      expect(apply).toHaveBeenLastCalledWith(
+        expect.objectContaining({ noiseSuppression: true, echoCancellation: true }),
+      );
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<
+        string,
+        MicrophoneProcessingPreferences
+      >;
+      expect(stored["coupled-dsp"]?.noiseSuppression).toBe(true);
+    } finally {
       await adapter.leave();
       localStorage.removeItem(key);
     }

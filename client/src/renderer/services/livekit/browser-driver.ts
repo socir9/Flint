@@ -49,6 +49,7 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   private monitorCallback: ((level: number | null) => void) | null = null;
   private monitoredTrack: MediaStreamTrack | null = null;
   private gateActive = true;
+  private gatedTrack: MediaStreamTrack | null = null;
 
   public constructor(
     private readonly livekit: LiveKitModule,
@@ -125,6 +126,8 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
     this.monitorCallback = null;
     this.stopMonitor?.();
     this.stopMonitor = null;
+    this.gatedTrack = null;
+    this.gateActive = true;
     await this.room.disconnect(true);
   }
 
@@ -186,6 +189,10 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
           }
         : undefined,
     );
+    if (!enabled) {
+      this.gatedTrack = null;
+      this.gateActive = true;
+    }
     if (enabled && processing) await this.applyMicrophoneProcessing(processing);
     return this.room.localParticipant.isMicrophoneEnabled;
   }
@@ -335,14 +342,15 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   }
 
   public async setMicrophoneGate(active: boolean): Promise<void> {
-    if (this.gateActive === active) return;
     const track = this.room.localParticipant.getTrackPublication(
       this.livekit.Track.Source.Microphone,
     )?.track;
     if (!track) return;
+    if (this.gatedTrack === track.mediaStreamTrack && this.gateActive === active) return;
     if (active) await track.resumeUpstream();
     else await track.pauseUpstream();
     this.gateActive = active;
+    this.gatedTrack = track.mediaStreamTrack;
   }
 
   public async setCameraEnabled(enabled: boolean, deviceId?: string): Promise<boolean> {
