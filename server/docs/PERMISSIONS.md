@@ -55,7 +55,8 @@ time the evaluator reduces every permission — after channel overrides and for 
 `VIEW_CHANNEL`, so sending, reacting, editing, uploading, typing, inviting, voice and moderation are
 rejected with `member_timed_out` or `permission_denied`. The value survives leave/rejoin and
 reconnects and expires without a job. Kick, ban, timeout and leave queue `media_evictions` rows in
-the same transaction for every recent voice connection in that server; the request makes one
+the same transaction for every joined participant and every retained voice grant (no age filter;
+grants live for `media_event_retention_days` after expiry) in that server; the request makes one
 immediate LiveKit attempt and a background worker retries pending rows with capped backoff (a
 missing participant counts as removed; failures stay pending, retried every five minutes at most,
 until LiveKit confirms, and only confirmed rows are pruned by retention cleanup). A LiveKit join webhook for a user who lost voice access queues an eviction as well.

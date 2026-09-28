@@ -959,7 +959,8 @@ async def test_voice_evictions_are_durable_and_retried_until_confirmed(
                 participant_identity(user_id, session_id),
                 participant_identity(user_id, uuid7()),
             ]
-            for identity in identities:
+            # The second grant is long expired: its connection may still be open.
+            for identity, issued_at in zip(identities, (now, now - timedelta(days=2)), strict=True):
                 session.add(
                     MediaRoomGrant(
                         user_id=user_id,
@@ -969,8 +970,8 @@ async def test_voice_evictions_are_durable_and_retried_until_confirmed(
                         room_name=room,
                         participant_identity=identity,
                         publish_sources=["microphone"],
-                        issued_at=now,
-                        expires_at=now + timedelta(minutes=5),
+                        issued_at=issued_at,
+                        expires_at=issued_at + timedelta(minutes=5),
                     )
                 )
             await session.commit()

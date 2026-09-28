@@ -23,8 +23,6 @@ from orbitchat.db.models import (
 from orbitchat.db.session import Database
 
 logger = logging.getLogger(__name__)
-# Voice participants may stay connected after their short-lived join grant expires.
-VOICE_EVICTION_LOOKBACK = timedelta(hours=12)
 EVICTION_WARNING_ATTEMPTS = 20
 MAX_EVICTION_BACKOFF_SECONDS = 300
 MAX_RECORDED_ATTEMPTS = 32_767
@@ -61,9 +59,12 @@ async def schedule_participant_eviction(
 async def schedule_server_voice_evictions(
     session: AsyncSession, *, server_id: UUID, user_id: UUID, now: datetime
 ) -> list[UUID]:
-    """Queue every recent voice connection of a user in one server for removal."""
+    """Queue every retained voice grant or joined participant of a user in one server.
+
+    Grants are not filtered by age: an established LiveKit connection outlives its token,
+    so every grant kept by maintenance retention remains an eviction candidate.
+    """
     prefix = f"oc_v1_vc_{server_id.hex}_"
-    since = now - VOICE_EVICTION_LOOKBACK
     targets = (
         await session.execute(
             union(
@@ -77,7 +78,6 @@ async def schedule_server_voice_evictions(
                     MediaRoomGrant.user_id == user_id,
                     MediaRoomGrant.resource_type == MediaResourceType.VOICE_CHANNEL,
                     MediaRoomGrant.room_name.startswith(prefix, autoescape=True),
-                    MediaRoomGrant.issued_at >= since,
                 ),
             )
         )
