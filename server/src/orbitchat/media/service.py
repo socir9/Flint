@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -38,10 +37,9 @@ from orbitchat.media.rooms import (
 )
 from orbitchat.media.schemas import MediaPublishSource, MediaTokenRequest, MediaTokenResponse
 from orbitchat.messages.service import MessageService, member_timed_out
+from orbitchat.moderation.evictions import attempt_after_commit, schedule_participant_eviction
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
-
-logger = logging.getLogger(__name__)
 
 SOURCE_ORDER = {
     MediaPublishSource.MICROPHONE: 0,
@@ -75,7 +73,7 @@ class MediaService:
         self.redis = redis
         self.livekit = livekit
         self.settings = settings
-        self._unauthorized_joins: list[tuple[str, str]] = []
+        self._unauthorized_joins: list[UUID] = []
 
     async def issue_token(
         self,
@@ -185,19 +183,10 @@ class MediaService:
                 occurred_at,
             )
         await self.session.commit()
-        await self._evict_unauthorized_joins()
-        return True
-
-    async def _evict_unauthorized_joins(self) -> None:
         # A still-valid join token must not outlive a kick, ban or timeout.
         pending, self._unauthorized_joins = self._unauthorized_joins, []
-        for room_name, identity in pending:
-            try:
-                await self.livekit.remove_participant(
-                    room_name=room_name, participant_identity=identity
-                )
-            except Exception:  # The participant may already have disconnected.
-                logger.info("unauthorized_voice_eviction_skipped room=%s", room_name)
+        await attempt_after_commit(self.session, self.livekit, pending)
+        return True
 
     async def _rate_limit(self, user_id: UUID) -> None:
         try:
@@ -313,7 +302,15 @@ class MediaService:
                 state is MediaParticipantState.JOINED
                 and room.resource_type is MediaResourceType.VOICE_CHANNEL
             ):
-                self._unauthorized_joins.append((room_name, identity))
+                eviction_id = await schedule_participant_eviction(
+                    self.session,
+                    user_id=parsed_identity.user_id,
+                    room_name=room_name,
+                    participant_identity=identity,
+                    now=datetime.now(UTC),
+                )
+                if eviction_id is not None:
+                    self._unauthorized_joins.append(eviction_id)
             return
         await self.session.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(f"{room_name}:{identity}", 0)))

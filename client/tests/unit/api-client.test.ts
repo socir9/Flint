@@ -811,10 +811,12 @@ describe("server moderation requests", () => {
           manage_channels: false,
           manage_invites: false,
           manage_messages: true,
+          manage_messages_channel_ids: [],
           kick_members: true,
           ban_members: true,
           moderate_members: true,
-          timeout_until: null,
+          timeout_until: "2099-01-01T00:10:00Z",
+          server_time: "2099-01-01T00:00:00Z",
         });
       if (url.pathname.endsWith("/timeout")) return json(member);
       if (url.pathname === `/api/v1/messages/${deleted.id}` && method === "GET")
@@ -822,11 +824,16 @@ describe("server moderation requests", () => {
       return json(null, 204);
     });
     await login(client);
+    const before = Date.now();
     const [loaded] = await client.listServers();
     expect(loaded).toMatchObject({
       ownerId: user.id,
       memberships: [{ memberId, userId: bob.id, timeoutUntil: "2099-01-01T00:00:00Z" }],
     });
+    // The member timeout ends at the server's current time, so a refresh is due immediately
+    // regardless of the local clock; the caller's own timeout would be ten minutes later.
+    expect(loaded!.timeoutRefreshAt).toBeGreaterThanOrEqual(before);
+    expect(loaded!.timeoutRefreshAt).toBeLessThanOrEqual(Date.now());
     calls.length = 0;
     await client.kickMember(server.id, memberId, "Spam");
     await client.banMember(server.id, memberId);

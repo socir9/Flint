@@ -30,9 +30,10 @@ export function canModerateMessage(
   server: CommunityServer | undefined,
   viewerId: string | undefined,
   authorId: string,
+  channelId: string,
 ): boolean {
   return Boolean(
-    server?.capabilities?.manage_messages &&
+    server?.capabilities?.manage_messages_channel_ids.includes(channelId) &&
     viewerId &&
     authorId !== viewerId &&
     authorId !== server.ownerId,

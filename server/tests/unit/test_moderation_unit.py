@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from livekit import api
 
+from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.config import Settings
 from orbitchat.db.models import (
     ALL_PERMISSIONS,
     Channel,
@@ -16,8 +21,8 @@ from orbitchat.db.models import (
     Permission,
     ServerMember,
 )
+from orbitchat.moderation.evictions import VoiceEvictionWorker, attempt_after_commit
 from orbitchat.moderation.schemas import REASON_MAX_LENGTH, validated_reason
-from orbitchat.moderation.service import evict_from_server_voice
 from orbitchat.permissions.service import (
     PermissionContext,
     active_timeout,
@@ -99,7 +104,64 @@ def test_channel_overrides_cannot_regrant_actions_during_timeout() -> None:
 
 
 async def test_voice_eviction_is_skipped_without_media_adapter() -> None:
-    assert (
-        await evict_from_server_voice(cast(Any, object()), None, server_id=uuid4(), user_id=uuid4())
-        == 0
+    session = cast(Any, object())
+    assert await attempt_after_commit(session, None, [uuid4()]) is None
+    assert await attempt_after_commit(session, cast(Any, object()), []) is None
+
+
+async def test_immediate_eviction_failure_is_left_for_the_worker() -> None:
+    class BrokenSession:
+        rolled_back = False
+
+        async def scalars(self, *_: object, **__: object) -> None:
+            raise RuntimeError("database unavailable")
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    session = BrokenSession()
+    await attempt_after_commit(cast(Any, session), cast(Any, object()), [uuid4()])
+    assert session.rolled_back is True
+
+
+async def test_eviction_worker_survives_iteration_failures_and_stops() -> None:
+    worker = VoiceEvictionWorker(cast(Any, None), cast(Any, None), poll_seconds=0.5)
+    calls = 0
+
+    async def run_once() -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("transient")
+        worker._stop.set()  # pyright: ignore[reportPrivateUsage]
+        return 0
+
+    worker.run_once = run_once  # type: ignore[method-assign]
+    await worker.start()
+    task = worker._task  # pyright: ignore[reportPrivateUsage]
+    await worker.start()
+    assert task is not None and worker._task is task  # pyright: ignore[reportPrivateUsage]
+    await asyncio.wait_for(task, timeout=5)
+    await worker.close()
+    assert calls == 2
+
+
+async def test_livekit_removal_treats_missing_participants_as_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = MagicMock()
+    client.aclose = AsyncMock()
+    client.room.remove_participant = AsyncMock(
+        side_effect=[
+            None,
+            api.TwirpError("not_found", "participant not found", status=404),
+            api.TwirpError("unavailable", "try later", status=503),
+        ]
     )
+    monkeypatch.setattr(api, "LiveKitAPI", MagicMock(return_value=client))
+    adapter = LiveKitAdapter(Settings(environment="test"))
+    await adapter.remove_participant(room_name="room", participant_identity="identity")
+    await adapter.remove_participant(room_name="room", participant_identity="identity")
+    with pytest.raises(api.TwirpError):
+        await adapter.remove_participant(room_name="room", participant_identity="identity")
+    assert client.aclose.await_count == 3

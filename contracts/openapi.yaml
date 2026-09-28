@@ -2368,10 +2368,13 @@ paths:
                 manage_channels: false
                 manage_invites: false
                 manage_messages: false
+                manage_messages_channel_ids:
+                - 019f5b20-0000-7000-8000-000000000001
                 kick_members: false
                 ban_members: false
                 moderate_members: false
                 timeout_until: '2026-07-13T10:00:00Z'
+                server_time: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -9415,6 +9418,13 @@ components:
         manage_messages:
           type: boolean
           title: Manage Messages
+        manage_messages_channel_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Manage Messages Channel Ids
+          description: Channels where the caller may delete other members' messages
         kick_members:
           type: boolean
           title: Kick Members
@@ -9431,16 +9441,23 @@ components:
           - type: 'null'
           title: Timeout Until
           description: Server-time expiry of the caller's active timeout
+        server_time:
+          type: string
+          format: date-time
+          title: Server Time
+          description: Server clock when evaluated, so clients can schedule timeout refreshes
       type: object
       required:
       - create_invites
       - manage_channels
       - manage_invites
       - manage_messages
+      - manage_messages_channel_ids
       - kick_members
       - ban_members
       - moderate_members
       - timeout_until
+      - server_time
       title: ServerCapabilities
     ServerCreate:
       properties:

@@ -20,6 +20,7 @@ from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
     AuditLog,
+    MediaEviction,
     MediaResourceType,
     MediaRoomGrant,
     MembershipState,
@@ -34,7 +35,9 @@ from orbitchat.db.models import (
 )
 from orbitchat.db.session import Database
 from orbitchat.media.rooms import participant_identity, voice_channel_room
+from orbitchat.moderation.evictions import MAX_EVICTION_ATTEMPTS, VoiceEvictionWorker
 from tests.helpers import authorization, register
+from tests.integration.test_media_api import _signed_webhook
 
 pytestmark = pytest.mark.integration
 
@@ -910,37 +913,52 @@ def test_moderator_message_deletion_hides_foreign_and_direct_scopes(api_client: 
     assert hidden.status_code == 404
 
 
-async def test_voice_access_is_evicted_after_moderation(
+async def test_voice_evictions_are_durable_retried_and_bounded(
     api_client: TestClient, integration_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     removed: list[tuple[str, str]] = []
+    failing: set[str] = set()
 
     async def remove_participant(
         self: LiveKitAdapter, *, room_name: str, participant_identity: str
     ) -> None:
         removed.append((room_name, participant_identity))
-        if len(removed) == 1:
-            raise ConnectionError("participant already disconnected")
+        if participant_identity in failing:
+            raise ConnectionError("LiveKit temporarily unavailable")
 
     monkeypatch.setattr(LiveKitAdapter, "remove_participant", remove_participant)
     community = _community(api_client, names=("mod",))
     room = voice_channel_room(UUID(community.server_id), UUID(community.voice_id))
-    identities = [participant_identity(UUID(community.users["normal"]), uuid7()) for _ in range(2)]
+    user_id = UUID(community.users["normal"])
     database = Database(integration_settings)
+
+    async def evictions() -> list[MediaEviction]:
+        async with database.sessions() as session:
+            return list(
+                (
+                    await session.scalars(
+                        select(MediaEviction).order_by(MediaEviction.created_at, MediaEviction.id)
+                    )
+                ).all()
+            )
+
     try:
         async with database.sessions() as session:
             now = datetime.now(UTC)
             session_id = await session.scalar(
                 select(AuditLog.session_id).where(
-                    AuditLog.actor_id == UUID(community.users["normal"]),
-                    AuditLog.session_id.is_not(None),
+                    AuditLog.actor_id == user_id, AuditLog.session_id.is_not(None)
                 )
             )
             assert session_id is not None
+            identities = [
+                participant_identity(user_id, session_id),
+                participant_identity(user_id, uuid7()),
+            ]
             for identity in identities:
                 session.add(
                     MediaRoomGrant(
-                        user_id=UUID(community.users["normal"]),
+                        user_id=user_id,
                         session_id=session_id,
                         resource_type=MediaResourceType.VOICE_CHANNEL,
                         resource_id=UUID(community.voice_id),
@@ -952,34 +970,152 @@ async def test_voice_access_is_evicted_after_moderation(
                     )
                 )
             await session.commit()
+
+        failing.add(identities[0])
+        timed_out = api_client.put(
+            community.member_path("normal", "/timeout"),
+            headers=community.headers("mod"),
+            json={"duration_seconds": 60},
+        )
+        assert timed_out.status_code == 200
+        assert sorted(removed) == sorted((room, identity) for identity in identities)
+        rows = await evictions()
+        pending = [row for row in rows if row.completed_at is None]
+        assert len(rows) == 2 and len(pending) == 1
+        assert pending[0].participant_identity == identities[0] and pending[0].attempts == 1
+        assert pending[0].next_attempt_at > datetime.now(UTC)
+
+        # A new moderation action does not duplicate the pending eviction.
+        removed.clear()
+        banned = api_client.post(
+            community.member_path("normal", "/ban"), headers=community.headers("mod"), json={}
+        )
+        assert banned.status_code == 204
+        assert removed == [(room, identities[1])]
+        assert len([row for row in await evictions() if row.completed_at is None]) == 1
+
+        # The background worker retries the persisted eviction once it is due.
+        failing.clear()
+        removed.clear()
+        async with database.sessions() as session:
+            await session.execute(
+                update(MediaEviction)
+                .where(MediaEviction.completed_at.is_(None))
+                .values(next_attempt_at=datetime.now(UTC) - timedelta(seconds=1))
+            )
+            await session.commit()
+        worker = VoiceEvictionWorker(database, LiveKitAdapter(integration_settings), poll_seconds=1)
+        assert await worker.run_once() == 1
+        assert removed == [(room, identities[0])]
+        assert all(row.completed_at is not None for row in await evictions())
+        assert await worker.run_once() == 0
+
+        removed.clear()
+        reactivated = api_client.patch(
+            community.member_path("normal"),
+            headers=community.headers("owner"),
+            json={"state": "active"},
+        )
+        assert reactivated.status_code == 200 and removed == []
+        patched = api_client.patch(
+            community.member_path("normal"),
+            headers=community.headers("owner"),
+            json={"state": "left"},
+        )
+        assert patched.status_code == 200 and len(removed) == 2
+
+        # A LiveKit join by a member without voice access is evicted as well, once per target.
+        removed.clear()
+        failing.add(identities[0])
+        for attempt in range(2):
+            body, headers = _signed_webhook(
+                integration_settings,
+                {
+                    "event": "participant_joined",
+                    "id": f"EV_moderation_join_{attempt}_{uuid7().hex}",
+                    "createdAt": int(datetime.now(UTC).timestamp()),
+                    "room": {"name": room},
+                    "participant": {"identity": identities[0]},
+                },
+            )
+            webhook = api_client.post(
+                "/api/v1/media/webhooks/livekit", content=body, headers=headers
+            )
+            assert webhook.status_code == 204
+        assert removed == [(room, identities[0])]
+        failing.clear()
+
+        # Persistent failures stop after a bounded number of attempts.
+        failing.add(identities[1])
+        async with database.sessions() as session:
+            stuck = MediaEviction(
+                user_id=user_id,
+                room_name=room,
+                participant_identity=identities[1],
+                created_at=datetime.now(UTC) - timedelta(hours=1),
+                next_attempt_at=datetime.now(UTC) - timedelta(seconds=1),
+                attempts=MAX_EVICTION_ATTEMPTS - 1,
+            )
+            session.add(stuck)
+            await session.commit()
+            stuck_id = stuck.id
+        assert await worker.run_once() == 0
+        async with database.sessions() as session:
+            abandoned = await session.get(MediaEviction, stuck_id)
+            assert abandoned is not None and abandoned.completed_at is not None
+            assert abandoned.attempts == MAX_EVICTION_ATTEMPTS
     finally:
         await database.close()
+
+
+async def test_channel_scoped_message_moderation_is_advertised_and_enforced(
+    api_client: TestClient,
+) -> None:
+    community = _community(api_client, names=("low",))
+    other = api_client.post(
+        f"/api/v1/servers/{community.server_id}/channels",
+        headers=community.headers("owner"),
+        json={"type": "text", "name": "other"},
+    ).json()
+    granted = api_client.put(
+        f"/api/v1/channels/{community.channel_id}/permission-overrides/member/"
+        f"{community.members['low']}",
+        headers=community.headers("owner"),
+        json={"allow_permissions": int(Permission.MANAGE_MESSAGES)},
+    )
+    assert granted.status_code == 200, granted.text
+    capabilities = api_client.get(
+        f"/api/v1/servers/{community.server_id}/capabilities", headers=community.headers("low")
+    ).json()
+    assert capabilities["manage_messages"] is False
+    assert capabilities["manage_messages_channel_ids"] == [community.channel_id]
+    target = community.post_message("normal", "moderated here")
+    allowed = api_client.post(
+        f"/api/v1/messages/{target}/moderator-delete", headers=community.headers("low"), json={}
+    )
+    assert allowed.status_code == 204
+    elsewhere = api_client.post(
+        f"/api/v1/channels/{other['id']}/messages",
+        headers={**community.headers("normal"), "Idempotency-Key": "elsewhere"},
+        json={"content": "not moderated here"},
+    ).json()
+    denied = api_client.post(
+        f"/api/v1/messages/{elsewhere['id']}/moderator-delete",
+        headers=community.headers("low"),
+        json={},
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "message_delete_denied"
     timed_out = api_client.put(
-        community.member_path("normal", "/timeout"),
-        headers=community.headers("mod"),
+        community.member_path("low", "/timeout"),
+        headers=community.headers("owner"),
         json={"duration_seconds": 60},
     )
     assert timed_out.status_code == 200
-    assert sorted(removed) == sorted((room, identity) for identity in identities)
-    removed.clear()
-    assert (
-        api_client.post(
-            community.member_path("normal", "/ban"), headers=community.headers("mod"), json={}
-        ).status_code
-        == 204
-    )
-    assert len(removed) == 2
-    removed.clear()
-    reactivated = api_client.patch(
-        community.member_path("normal"),
-        headers=community.headers("owner"),
-        json={"state": "active"},
-    )
-    assert reactivated.status_code == 200 and removed == []
-    patched = api_client.patch(
-        community.member_path("normal"), headers=community.headers("owner"), json={"state": "left"}
-    )
-    assert patched.status_code == 200 and len(removed) == 2
+    restricted = api_client.get(
+        f"/api/v1/servers/{community.server_id}/capabilities", headers=community.headers("low")
+    ).json()
+    assert restricted["manage_messages_channel_ids"] == []
 
 
 async def _audit(settings: Settings, action: str | None) -> list[AuditLog]:

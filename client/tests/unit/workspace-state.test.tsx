@@ -1172,11 +1172,15 @@ describe("moderation state synchronization", () => {
               manage_channels: false,
               manage_invites: false,
               manage_messages: false,
+              manage_messages_channel_ids: [],
               kick_members: false,
               ban_members: false,
               moderate_members: false,
-              timeout_until: new Date(Date.now() + 100).toISOString(),
+              // A client clock far ahead of the server must not strand the refresh.
+              timeout_until: "2000-01-01T00:00:00.000Z",
+              server_time: "1999-12-31T23:59:59.900Z",
             },
+            timeoutRefreshAt: Date.now() - 60_000,
           }
         : server,
     );

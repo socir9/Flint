@@ -54,9 +54,11 @@ partial unique index. A timeout stores `server_members.timeout_until`; while it 
 time the evaluator reduces every permission — after channel overrides and for administrators — to
 `VIEW_CHANNEL`, so sending, reacting, editing, uploading, typing, inviting, voice and moderation are
 rejected with `member_timed_out` or `permission_denied`. The value survives leave/rejoin and
-reconnects and expires without a job. Kick, ban and timeout remove live voice participants through
-LiveKit after commit, and a LiveKit join webhook for a user who lost voice access evicts that
-participant as well.
+reconnects and expires without a job. Kick, ban, timeout and leave queue `media_evictions` rows in
+the same transaction for every recent voice connection in that server; the request makes one
+immediate LiveKit attempt and a background worker retries pending rows with capped backoff (a
+missing participant counts as removed; rows are abandoned after 20 failures and pruned by retention
+cleanup). A LiveKit join webhook for a user who lost voice access queues an eviction as well.
 
 Moderator message deletion uses the same owner and hierarchy rule for active authors. It tombstones
 the message, marks attachments `deleted` for the retention cleanup and records

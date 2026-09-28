@@ -874,17 +874,13 @@ export function WorkspaceProvider({
 
   useEffect(() => {
     if (state.authStatus !== "ready") return;
-    const now = Date.now();
-    const expiries = servers
-      .flatMap((server) => [
-        server.capabilities?.timeout_until,
-        ...(server.memberships ?? []).map((membership) => membership.timeoutUntil),
-      ])
-      .map((value) => (value ? Date.parse(value) : Number.NaN))
-      .filter((value) => Number.isFinite(value) && value > now);
-    if (!expiries.length) return;
-    // The server decides expiry; this only refreshes the displayed state afterwards.
-    const delay = Math.min(Math.min(...expiries) - now + 1000, 2_147_000_000);
+    const deadlines = servers
+      .map((server) => server.timeoutRefreshAt)
+      .filter((value): value is number => typeof value === "number");
+    if (!deadlines.length) return;
+    // The server decides expiry; refresh shortly after its server-relative deadline, and at
+    // least a second later so a still-active timeout re-arms instead of looping.
+    const delay = Math.min(Math.max(Math.min(...deadlines) - Date.now(), 0) + 1000, 2_147_000_000);
     const timer = window.setTimeout(() => void refreshServers().catch(() => undefined), delay);
     return () => window.clearTimeout(timer);
   }, [refreshServers, servers, state.authStatus]);

@@ -838,6 +838,34 @@ class MediaParticipant(UUIDPrimaryKeyMixin, Base):
     )
 
 
+class MediaEviction(UUIDPrimaryKeyMixin, Base):
+    """Durable request to disconnect a voice participant who lost access."""
+
+    __tablename__ = "media_evictions"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    room_name: Mapped[str] = mapped_column(String(96), nullable=False)
+    participant_identity: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+
+    __table_args__ = (
+        CheckConstraint("attempts >= 0", name="nonnegative_attempts"),
+        Index(
+            "uq_media_evictions_pending_target",
+            "room_name",
+            "participant_identity",
+            unique=True,
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+        Index("ix_media_evictions_due", "completed_at", "next_attempt_at"),
+    )
+
+
 class AuditLog(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "audit_logs"
 

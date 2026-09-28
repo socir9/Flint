@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response, status
+from sqlalchemy import select
 
 from orbitchat.api.dependencies import (
     AuthDependency,
@@ -42,14 +44,20 @@ from orbitchat.communities.schemas import (
 )
 from orbitchat.communities.server_service import ServerService
 from orbitchat.core.errors import ErrorEnvelope
-from orbitchat.db.models import OverrideTargetType, Permission
+from orbitchat.db.models import (
+    Channel,
+    ChannelPermissionOverride,
+    ChannelType,
+    OverrideTargetType,
+    Permission,
+)
 from orbitchat.moderation.schemas import (
     MemberBanRequest,
     MemberKickRequest,
     MemberTimeoutRequest,
 )
 from orbitchat.moderation.service import ModerationService
-from orbitchat.permissions.service import evaluate_permissions
+from orbitchat.permissions.service import channel_permissions, evaluate_permissions
 
 router = APIRouter()
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -118,15 +126,45 @@ async def server_capabilities(
     server_id: UUID, context: AuthDependency, session: SessionDependency
 ) -> ServerCapabilities:
     permissions = await evaluate_permissions(session, server_id=server_id, user_id=context.user.id)
+    channels = list(
+        (
+            await session.scalars(
+                select(Channel).where(
+                    Channel.server_id == server_id, Channel.type != ChannelType.CATEGORY
+                )
+            )
+        ).all()
+    )
+    overrides: dict[UUID, list[ChannelPermissionOverride]] = {}
+    for override in (
+        await session.scalars(
+            select(ChannelPermissionOverride).where(
+                ChannelPermissionOverride.channel_id.in_([channel.id for channel in channels])
+            )
+        )
+    ).all():
+        overrides.setdefault(override.channel_id, []).append(override)
+    moderated = int(Permission.VIEW_CHANNEL | Permission.MANAGE_MESSAGES)
     return ServerCapabilities(
         create_invites=permissions.has(Permission.CREATE_INVITES),
         manage_channels=permissions.has(Permission.MANAGE_CHANNELS),
         manage_invites=permissions.has(Permission.MANAGE_SERVER),
         manage_messages=permissions.has(Permission.MANAGE_MESSAGES),
+        manage_messages_channel_ids=sorted(
+            (
+                channel.id
+                for channel in channels
+                if channel_permissions(permissions, channel, overrides.get(channel.id, []))
+                & moderated
+                == moderated
+            ),
+            key=str,
+        ),
         kick_members=permissions.has(Permission.KICK_MEMBERS),
         ban_members=permissions.has(Permission.BAN_MEMBERS),
         moderate_members=permissions.has(Permission.MODERATE_MEMBERS),
         timeout_until=permissions.timeout_until,
+        server_time=datetime.now(UTC),
     )
 
 

@@ -1919,8 +1919,19 @@ export interface components {
             readonly manage_invites: boolean;
             /** Manage Messages */
             readonly manage_messages: boolean;
+            /**
+             * Manage Messages Channel Ids
+             * @description Channels where the caller may delete other members' messages
+             */
+            readonly manage_messages_channel_ids: readonly string[];
             /** Moderate Members */
             readonly moderate_members: boolean;
+            /**
+             * Server Time
+             * Format: date-time
+             * @description Server clock when evaluated, so clients can schedule timeout refreshes
+             */
+            readonly server_time: string;
             /**
              * Timeout Until
              * @description Server-time expiry of the caller's active timeout
@@ -10222,10 +10233,14 @@ export interface operations {
                      *       "manage_channels": false,
                      *       "manage_invites": false,
                      *       "manage_messages": false,
+                     *       "manage_messages_channel_ids": [
+                     *         "019f5b20-0000-7000-8000-000000000001"
+                     *       ],
                      *       "kick_members": false,
                      *       "ban_members": false,
                      *       "moderate_members": false,
-                     *       "timeout_until": "2026-07-13T10:00:00Z"
+                     *       "timeout_until": "2026-07-13T10:00:00Z",
+                     *       "server_time": "2026-07-13T10:00:00Z"
                      *     }
                      */
                     readonly "application/json": components["schemas"]["ServerCapabilities"];

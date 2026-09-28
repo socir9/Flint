@@ -255,7 +255,7 @@ function MessageItem({
   );
   const moderatable =
     message.delivery === "confirmed" &&
-    canModerateMessage(server, state.session?.user.id, message.author.id);
+    canModerateMessage(server, state.session?.user.id, message.author.id, message.scopeId);
 
   async function commitEdit() {
     const content = draft.trim();

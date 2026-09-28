@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.config import Settings
 from orbitchat.db.models import (
+    MediaEviction,
     MediaParticipant,
     MediaParticipantState,
     MediaRoomGrant,
@@ -22,6 +23,7 @@ class RetentionCleanupResult:
     media_grants: int
     media_participants: int
     media_webhook_events: int
+    media_evictions: int = 0
 
 
 class RetentionService:
@@ -108,10 +110,30 @@ class RetentionService:
         if outbox_ids:
             await self.session.execute(delete(OutboxEvent).where(OutboxEvent.id.in_(outbox_ids)))
 
+        eviction_ids = list(
+            (
+                await self.session.scalars(
+                    select(MediaEviction.id)
+                    .where(
+                        MediaEviction.completed_at.is_not(None),
+                        MediaEviction.completed_at < media_cutoff,
+                    )
+                    .order_by(MediaEviction.completed_at, MediaEviction.id)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+        )
+        if eviction_ids:
+            await self.session.execute(
+                delete(MediaEviction).where(MediaEviction.id.in_(eviction_ids))
+            )
+
         await self.session.commit()
         return RetentionCleanupResult(
             outbox_events=len(outbox_ids),
             media_grants=len(grant_ids),
             media_participants=len(participant_ids),
             media_webhook_events=len(webhook_ids),
+            media_evictions=len(eviction_ids),
         )

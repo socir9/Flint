@@ -32,11 +32,11 @@ from orbitchat.db.models import (
     ServerMemberRole,
     ServerRole,
 )
+from orbitchat.moderation.evictions import attempt_after_commit, schedule_server_voice_evictions
 from orbitchat.moderation.schemas import ModerationAction
 from orbitchat.moderation.service import (
     ModerationService,
     ensure_moderatable,
-    evict_from_server_voice,
     lock_target_member,
     record_ban,
     revoke_ban,
@@ -349,11 +349,15 @@ class ServerService:
             target_id=member_id,
             metadata_safe={"fields": sorted(fields)},
         )
-        await self.session.commit()
-        if lost_access:
-            await evict_from_server_voice(
-                self.session, self.livekit, server_id=server_id, user_id=target.user_id
+        evictions = (
+            await schedule_server_voice_evictions(
+                self.session, server_id=server_id, user_id=target.user_id, now=now
             )
+            if lost_access
+            else []
+        )
+        await self.session.commit()
+        await attempt_after_commit(self.session, self.livekit, evictions)
         return await member_response(self.session, target)
 
     async def remove_member(
@@ -400,7 +404,8 @@ class ServerService:
             target_type="server_member",
             target_id=member_id,
         )
-        await self.session.commit()
-        await evict_from_server_voice(
-            self.session, self.livekit, server_id=server_id, user_id=target.user_id
+        evictions = await schedule_server_voice_evictions(
+            self.session, server_id=server_id, user_id=target.user_id, now=now
         )
+        await self.session.commit()
+        await attempt_after_commit(self.session, self.livekit, evictions)

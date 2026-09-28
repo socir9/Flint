@@ -67,6 +67,10 @@ class LiveKitAdapter:
             await client.room.remove_participant(
                 api.RoomParticipantIdentity(room=room_name, identity=participant_identity)
             )
+        except api.TwirpError as exc:
+            # The participant or room is already gone, which is the requested outcome.
+            if exc.code != api.TwirpErrorCode.NOT_FOUND:
+                raise
         finally:
             await client.aclose()
 

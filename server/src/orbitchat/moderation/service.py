@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select, text, union
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,23 +18,16 @@ from orbitchat.communities.common import (
 from orbitchat.communities.schemas import ServerMemberResponse
 from orbitchat.core.errors import ApiError
 from orbitchat.db.models import (
-    MediaParticipant,
-    MediaParticipantState,
-    MediaResourceType,
-    MediaRoomGrant,
     MembershipState,
     Permission,
     ServerBan,
     ServerMember,
     ServerMemberRole,
 )
+from orbitchat.moderation.evictions import attempt_after_commit, schedule_server_voice_evictions
 from orbitchat.moderation.schemas import ModerationAction
 from orbitchat.permissions.service import PermissionContext, require_permission
 from orbitchat.realtime.outbox import enqueue_events
-
-logger = logging.getLogger(__name__)
-# Voice participants may stay connected after their short-lived join grant expires.
-VOICE_EVICTION_LOOKBACK = timedelta(hours=12)
 
 
 async def lock_target_member(
@@ -146,46 +138,18 @@ async def revoke_ban(
     return True
 
 
-async def evict_from_server_voice(
-    session: AsyncSession, livekit: LiveKitAdapter | None, *, server_id: UUID, user_id: UUID
-) -> int:
-    """Best-effort, post-commit removal of a user's live voice connections in one server."""
-    if livekit is None:
-        return 0
-    prefix = f"oc_v1_vc_{server_id.hex}_"
-    since = datetime.now(UTC) - VOICE_EVICTION_LOOKBACK
-    rows = (
-        await session.execute(
-            union(
-                select(MediaParticipant.room_name, MediaParticipant.participant_identity).where(
-                    MediaParticipant.user_id == user_id,
-                    MediaParticipant.state == MediaParticipantState.JOINED,
-                    MediaParticipant.resource_type == MediaResourceType.VOICE_CHANNEL,
-                    MediaParticipant.room_name.startswith(prefix, autoescape=True),
-                ),
-                select(MediaRoomGrant.room_name, MediaRoomGrant.participant_identity).where(
-                    MediaRoomGrant.user_id == user_id,
-                    MediaRoomGrant.resource_type == MediaResourceType.VOICE_CHANNEL,
-                    MediaRoomGrant.room_name.startswith(prefix, autoescape=True),
-                    MediaRoomGrant.issued_at >= since,
-                ),
-            )
-        )
-    ).all()
-    removed = 0
-    for room_name, identity in rows:
-        try:
-            await livekit.remove_participant(room_name=room_name, participant_identity=identity)
-            removed += 1
-        except Exception:  # The participant may already have disconnected.
-            logger.info("voice_eviction_skipped room=%s", room_name)
-    return removed
-
-
 class ModerationService:
     def __init__(self, session: AsyncSession, livekit: LiveKitAdapter | None = None) -> None:
         self.session = session
         self.livekit = livekit
+
+    async def _commit_and_evict(self, server_id: UUID, user_id: UUID, now: datetime) -> None:
+        # Evictions are queued in the moderation transaction so a LiveKit outage cannot lose them.
+        evictions = await schedule_server_voice_evictions(
+            self.session, server_id=server_id, user_id=user_id, now=now
+        )
+        await self.session.commit()
+        await attempt_after_commit(self.session, self.livekit, evictions)
 
     async def _announce_removal(
         self,
@@ -267,10 +231,7 @@ class ModerationService:
             now=now,
             reason=reason,
         )
-        await self.session.commit()
-        await evict_from_server_voice(
-            self.session, self.livekit, server_id=server_id, user_id=target.user_id
-        )
+        await self._commit_and_evict(server_id, target.user_id, now)
 
     async def ban(
         self,
@@ -307,10 +268,7 @@ class ModerationService:
             reason=reason,
             extra={"ban_id": str(ban_id)},
         )
-        await self.session.commit()
-        await evict_from_server_voice(
-            self.session, self.livekit, server_id=server_id, user_id=target.user_id
-        )
+        await self._commit_and_evict(server_id, target.user_id, now)
 
     async def set_timeout(
         self,
@@ -346,10 +304,7 @@ class ModerationService:
                 "duration_seconds": str(duration_seconds),
             },
         )
-        await self.session.commit()
-        await evict_from_server_voice(
-            self.session, self.livekit, server_id=server_id, user_id=target.user_id
-        )
+        await self._commit_and_evict(server_id, target.user_id, now)
         return await member_response(self.session, target)
 
     async def remove_timeout(

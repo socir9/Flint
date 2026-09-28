@@ -75,10 +75,12 @@ function community(overrides: Partial<CommunityServer> = {}): CommunityServer {
       manage_channels: false,
       manage_invites: false,
       manage_messages: true,
+      manage_messages_channel_ids: ["channel"],
       kick_members: true,
       ban_members: true,
       moderate_members: true,
       timeout_until: null,
+      server_time: "2026-09-28T10:00:00.000Z",
     },
     ...overrides,
   };
@@ -287,10 +289,16 @@ describe("moderator message deletion", () => {
     }
   });
 
-  it("hides moderator deletion without the manage-messages capability", async () => {
+  it("hides moderator deletion outside channels granting manage-messages", async () => {
     const user = userEvent.setup();
     renderTimeline(
-      community({ capabilities: { ...community().capabilities!, manage_messages: false } }),
+      community({
+        capabilities: {
+          ...community().capabilities!,
+          manage_messages: true,
+          manage_messages_channel_ids: ["another-channel"],
+        },
+      }),
       [message("bob-1", bob)],
     );
     await user.click(screen.getByRole("button", { name: "Actions for message from Bob" }));

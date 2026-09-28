@@ -821,6 +821,16 @@ export class ApiClient
         `servers/${encodeURIComponent(response.id)}/capabilities`,
       ),
     ]);
+    const memberships = memberItems.map((item) => ({
+      memberId: item.id,
+      userId: item.user.id,
+      ...(item.timeout_until ? { timeoutUntil: item.timeout_until } : {}),
+    }));
+    // Remaining time is measured on the server clock, so local clock skew cannot strand it.
+    const serverNow = Date.parse(capabilities.server_time);
+    const remaining = [capabilities.timeout_until, ...memberships.map((item) => item.timeoutUntil)]
+      .map((value) => (value ? Date.parse(value) - serverNow : Number.NaN))
+      .filter((value) => Number.isFinite(value));
     return {
       id: response.id,
       name: response.name,
@@ -828,13 +838,12 @@ export class ApiClient
       accent: "mint",
       channels,
       members: memberItems.map((item) => this.cacheProfile(profileFromUser(item.user))),
-      memberships: memberItems.map((item) => ({
-        memberId: item.id,
-        userId: item.user.id,
-        ...(item.timeout_until ? { timeoutUntil: item.timeout_until } : {}),
-      })),
+      memberships,
       ownerId: response.owner_id,
       capabilities,
+      ...(remaining.length
+        ? { timeoutRefreshAt: Date.now() + Math.max(0, Math.min(...remaining)) }
+        : {}),
     };
   }
 

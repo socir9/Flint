@@ -74,6 +74,8 @@ export interface CommunityServer {
   capabilities?: ServerCapabilities;
   ownerId?: EntityId;
   memberships?: ServerMembership[];
+  /** Local-clock deadline derived from server time for the next timeout expiry refresh. */
+  timeoutRefreshAt?: number;
   id: EntityId;
   name: string;
   initials: string;
