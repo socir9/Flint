@@ -174,3 +174,21 @@ bounded to 50 per page with a signed cursor bound to the filters, and contain
 scope, server, masked author, timestamp, plain-text excerpt and attachment
 count. Migration `20260926_0006` adds `pg_trgm` and the content trigram, scope
 and author time indexes. OpenAPI and generated client types are updated.
+
+## CR-013 — server moderation
+
+Implemented on `feat/issues-68-71` for #68–#71 (additive): `moderationKick`,
+`moderationBan` (POST `/servers/{id}/members/{member}/kick|ban`, optional
+`reason`, 204), `moderationTimeoutSet`/`moderationTimeoutRemove` (PUT/DELETE
+`.../timeout`, `duration_seconds` 60–2,419,200, returns the member) and
+`moderationMessageDelete` (POST `/messages/{id}/moderator-delete`, 204).
+`ServerMemberResponse.timeout_until` and `ServerCapabilities` gain
+`manage_messages`, `kick_members`, `ban_members`, `moderate_members` and the
+caller's `timeout_until`. New permission bit `MODERATE_MEMBERS = 1 << 12`.
+Realtime keeps v1 event names: `member.left` data adds `user_id` and `action`
+(`kick`, `ban` or `leave`); timeout changes send `member.updated` with
+`fields: ["timeout_until"]`. Errors: `invalid_moderation_target` (422),
+`owner_protected`/`role_hierarchy_denied`/`member_timed_out` (403),
+`member_already_banned` (409). Migration `20260928_0007` adds `server_bans`
+and `server_members.timeout_until`. `DELETE /messages/{id}` still returns 204;
+the client now reloads the tombstone with `GET` instead of parsing an empty body.

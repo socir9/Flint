@@ -351,3 +351,8 @@ for commands, acceptance status, platform coverage and remaining limitations.
 ## Issue 37 installed acceptance and CI follow-up
 
 Two installed clients now use native input and passive isolated observations; production permissions and packaged CDP prohibition remain unchanged. The existing Arch CI job runs real start/frames/stop/cancel and service-failure cases. See [issue-37-completion.md](issue-37-completion.md) for evidence and CI status.
+
+## 2026-09-28 — Issues #68–#71
+
+Server moderation (kick, ban, timeout, moderator message deletion) extends the permission
+evaluator, membership and message paths; see [the task evidence report](issues-68-71.md) and CR-013.

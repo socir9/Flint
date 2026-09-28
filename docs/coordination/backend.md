@@ -1091,3 +1091,8 @@ networking/TURN, ClamAV scheduling, external cleanup/metrics aggregation) are un
 The dedicated `feat/issues-37-41` task branch extends the existing message and
 media paths. Owner worktrees are unchanged. See [the task evidence report](issues-37-41.md)
 for commands, acceptance status, platform coverage and remaining limitations.
+
+## 2026-09-28 — Issues #68–#71
+
+Server moderation (kick, ban, timeout, moderator message deletion) extends the permission
+evaluator, membership and message paths; see [the task evidence report](issues-68-71.md) and CR-013.
