@@ -481,10 +481,53 @@ export class ApiClient
   }
 
   public async listMembers(serverId: string): Promise<UserProfile[]> {
-    const response = await this.request<{ items: ServerMemberResponse[] }>(
-      `servers/${encodeURIComponent(serverId)}/members`,
+    return (await this.fetchMembers(serverId)).map((item) =>
+      this.cacheProfile(profileFromUser(item.user)),
     );
-    return response.items.map((item) => this.cacheProfile(profileFromUser(item.user)));
+  }
+
+  public async kickMember(serverId: string, memberId: string, reason?: string): Promise<void> {
+    await this.request(this.memberPath(serverId, memberId, "kick"), {
+      method: "POST",
+      body: reason ? { reason } : {},
+    });
+  }
+
+  public async banMember(serverId: string, memberId: string, reason?: string): Promise<void> {
+    await this.request(this.memberPath(serverId, memberId, "ban"), {
+      method: "POST",
+      body: reason ? { reason } : {},
+    });
+  }
+
+  public async timeoutMember(
+    serverId: string,
+    memberId: string,
+    durationSeconds: number,
+    reason?: string,
+  ): Promise<void> {
+    await this.request<ServerMemberResponse>(this.memberPath(serverId, memberId, "timeout"), {
+      method: "PUT",
+      body: { duration_seconds: durationSeconds, ...(reason ? { reason } : {}) },
+    });
+  }
+
+  public async removeMemberTimeout(serverId: string, memberId: string): Promise<void> {
+    await this.request<ServerMemberResponse>(this.memberPath(serverId, memberId, "timeout"), {
+      method: "DELETE",
+    });
+  }
+
+  private memberPath(serverId: string, memberId: string, action: string): string {
+    return `servers/${encodeURIComponent(serverId)}/members/${encodeURIComponent(memberId)}/${action}`;
+  }
+
+  private async fetchMembers(serverId: string): Promise<readonly ServerMemberResponse[]> {
+    return (
+      await this.request<{ items: ServerMemberResponse[] }>(
+        `servers/${encodeURIComponent(serverId)}/members`,
+      )
+    ).items;
   }
 
   public async listChannels(serverId: string): Promise<Channel[]> {
@@ -544,10 +587,19 @@ export class ApiClient
   }
 
   public async deleteMessage(messageId: string): Promise<ChatMessage> {
+    await this.request(`messages/${encodeURIComponent(messageId)}`, { method: "DELETE" });
     return this.messageFromResponse(
-      await this.request<MessageResponse>(`messages/${encodeURIComponent(messageId)}`, {
-        method: "DELETE",
-      }),
+      await this.request<MessageResponse>(`messages/${encodeURIComponent(messageId)}`),
+    );
+  }
+
+  public async moderatorDeleteMessage(messageId: string, reason?: string): Promise<ChatMessage> {
+    await this.request(`messages/${encodeURIComponent(messageId)}/moderator-delete`, {
+      method: "POST",
+      body: reason ? { reason } : {},
+    });
+    return this.messageFromResponse(
+      await this.request<MessageResponse>(`messages/${encodeURIComponent(messageId)}`),
     );
   }
 
@@ -762,9 +814,9 @@ export class ApiClient
   }
 
   private async serverFromResponse(response: ServerResponse): Promise<CommunityServer> {
-    const [channels, members, capabilities] = await Promise.all([
+    const [channels, memberItems, capabilities] = await Promise.all([
       this.listChannels(response.id),
-      this.listMembers(response.id),
+      this.fetchMembers(response.id),
       this.request<Schemas["ServerCapabilities"]>(
         `servers/${encodeURIComponent(response.id)}/capabilities`,
       ),
@@ -775,7 +827,13 @@ export class ApiClient
       initials: initials(response.name),
       accent: "mint",
       channels,
-      members,
+      members: memberItems.map((item) => this.cacheProfile(profileFromUser(item.user))),
+      memberships: memberItems.map((item) => ({
+        memberId: item.id,
+        userId: item.user.id,
+        ...(item.timeout_until ? { timeoutUntil: item.timeout_until } : {}),
+      })),
+      ownerId: response.owner_id,
       capabilities,
     };
   }

@@ -94,6 +94,7 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
     server?.members ?? (conversation ? [state.session!.user, conversation.participant] : []);
   const targetMessage =
     targetKey && !targetLoaded ? (missingTarget === targetKey ? "missing" : "loading") : null;
+  const timeoutUntil = server?.capabilities?.timeout_until;
 
   if (kind === "server" && !channel)
     return (
@@ -245,7 +246,14 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           )}
           <MessageComposer
             canAttach={permissions.attachFiles}
-            canSend={permissions.sendMessages}
+            canSend={permissions.sendMessages && !timeoutUntil}
+            {...(timeoutUntil
+              ? {
+                  disabledReason: `You are timed out in this server until ${new Date(
+                    timeoutUntil,
+                  ).toLocaleString()}. You can still read messages.`,
+                }
+              : {})}
             label={conversation ? title : `#${title}`}
             scopeId={scopeId}
           />
@@ -254,6 +262,7 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           <MemberPanel
             label={server ? `${server.name} members` : "Conversation details"}
             members={members}
+            {...(server ? { server } : {})}
           />
         )}
       </div>

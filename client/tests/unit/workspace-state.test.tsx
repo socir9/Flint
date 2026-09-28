@@ -1104,3 +1104,87 @@ it("keeps newer reaction snapshots during refresh and invalidates an unloaded re
   );
   expect(workspaceReducer(state, { type: "reply-sent", messageId: current.id }).replyTo).toBeNull();
 });
+
+describe("moderation state synchronization", () => {
+  it("drops cached content, typing and replies for servers whose access was revoked", () => {
+    const snapshot = createFixtureSnapshot();
+    const lobbyMessage = snapshot.messagesByScope["channel-lobby"]![0]!;
+    let state: WorkspaceState = {
+      ...readyState(snapshot),
+      replyTo: lobbyMessage,
+      typingUsers: { "channel-lobby": ["user-niko"], "dm-niko": ["user-niko"] },
+    };
+    state = workspaceReducer(state, {
+      type: "set-servers",
+      servers: snapshot.servers.filter((server) => server.id !== "server-drift"),
+    });
+    expect(state.snapshot.messagesByScope["channel-lobby"]).toBeUndefined();
+    expect(state.snapshot.messagesByScope["channel-garden"]).toBeDefined();
+    expect(state.snapshot.messagesByScope["dm-niko"]).toBeDefined();
+    expect(state.typingUsers).toEqual({ "dm-niko": ["user-niko"] });
+    expect(state.replyTo).toBeNull();
+    const unchanged = workspaceReducer(state, {
+      type: "set-servers",
+      servers: state.snapshot.servers,
+    });
+    expect(unchanged.snapshot.messagesByScope).toBe(state.snapshot.messagesByScope);
+  });
+
+  it("deletes as moderator, leaves revoked voice rooms and refreshes when a timeout ends", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    const target = result.current.state.snapshot.messagesByScope["channel-lobby"]!.find(
+      (message) => message.author.id !== currentUser.id,
+    )!;
+    await act(async () => result.current.moderatorDeleteMessage(target.id, "Spam"));
+    expect(
+      result.current.state.snapshot.messagesByScope["channel-lobby"]!.find(
+        (message) => message.id === target.id,
+      )?.deletedAt,
+    ).toBeTruthy();
+
+    const leave = vi.spyOn(services.calls, "leave").mockResolvedValue(undefined);
+    vi.spyOn(services.calls, "getSnapshot").mockReturnValue({
+      ...services.calls.getSnapshot(),
+      status: "connected",
+      resourceType: "voice_channel",
+      resourceId: "channel-hush",
+    });
+    const remaining = result.current.state.snapshot.servers.filter(
+      (server) => server.id !== "server-drift",
+    );
+    const timedOut = remaining.map((server, index) =>
+      index === 0
+        ? {
+            ...server,
+            capabilities: {
+              create_invites: false,
+              manage_channels: false,
+              manage_invites: false,
+              manage_messages: false,
+              kick_members: false,
+              ban_members: false,
+              moderate_members: false,
+              timeout_until: new Date(Date.now() + 100).toISOString(),
+            },
+          }
+        : server,
+    );
+    const listServers = vi.spyOn(services.servers, "listServers").mockResolvedValue(timedOut);
+    await act(async () => result.current.refreshServers());
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    listServers.mockClear();
+    listServers.mockResolvedValue(remaining);
+    await waitFor(() => expect(listServers).toHaveBeenCalled(), { timeout: 4000 });
+  });
+});

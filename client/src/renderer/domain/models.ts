@@ -63,8 +63,17 @@ export interface Channel {
 
 export type ServerCapabilities = components["schemas"]["ServerCapabilities"];
 
+export interface ServerMembership {
+  memberId: EntityId;
+  userId: EntityId;
+  /** Server-time expiry of an active timeout; enforcement is always server-side. */
+  timeoutUntil?: string;
+}
+
 export interface CommunityServer {
   capabilities?: ServerCapabilities;
+  ownerId?: EntityId;
+  memberships?: ServerMembership[];
   id: EntityId;
   name: string;
   initials: string;

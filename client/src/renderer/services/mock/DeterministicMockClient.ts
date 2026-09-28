@@ -375,7 +375,18 @@ export class DeterministicMockClient
         .slice(0, 2)
         .toUpperCase(),
       accent: "sky",
-      capabilities: { create_invites: true, manage_channels: true, manage_invites: true },
+      capabilities: {
+        create_invites: true,
+        manage_channels: true,
+        manage_invites: true,
+        manage_messages: true,
+        kick_members: true,
+        ban_members: true,
+        moderate_members: true,
+        timeout_until: null,
+      },
+      ownerId: this.profile.id,
+      memberships: [{ memberId: this.nextId("member"), userId: this.profile.id }],
       members: [this.profile],
       channels: [
         {
@@ -407,7 +418,12 @@ export class DeterministicMockClient
     if (code.trim().toUpperCase() !== "ORBIT-2026") {
       throw new MockServiceError("invite_invalid", "That invitation is invalid or has expired.");
     }
-    return this.createServer("Signal Commons");
+    const joined = await this.createServer("Signal Commons");
+    const server = this.workspace.servers.find((item) => item.id === joined.id)!;
+    const guest = people[1]!;
+    server.members.push(guest);
+    server.memberships?.push({ memberId: this.nextId("member"), userId: guest.id });
+    return structuredClone(server);
   }
 
   public async listMembers(serverId: string): Promise<UserProfile[]> {
@@ -415,6 +431,53 @@ export class DeterministicMockClient
     const server = this.workspace.servers.find((candidate) => candidate.id === serverId);
     if (!server) throw new MockServiceError("not_found", "Server not found");
     return structuredClone(server.members);
+  }
+
+  private moderationTarget(serverId: string, memberId: string, capability: string) {
+    const server = this.workspace.servers.find((candidate) => candidate.id === serverId);
+    const capabilities = server?.capabilities as Record<string, unknown> | undefined;
+    if (!server || capabilities?.[capability] !== true)
+      throw new MockServiceError("permission_denied", "You do not have permission for this action");
+    const membership = server.memberships?.find((item) => item.memberId === memberId);
+    if (!membership) throw new MockServiceError("member_not_found", "Member not found");
+    if (membership.userId === this.profile.id || membership.userId === server.ownerId)
+      throw new MockServiceError("owner_protected", "This member cannot be moderated");
+    return { server, membership };
+  }
+
+  private removeMembership(serverId: string, memberId: string, capability: string) {
+    const { server, membership } = this.moderationTarget(serverId, memberId, capability);
+    server.members = server.members.filter((member) => member.id !== membership.userId);
+    server.memberships = server.memberships?.filter((item) => item.memberId !== memberId) ?? [];
+    this.emit("member.left", { server_id: serverId, member_id: memberId });
+  }
+
+  public async kickMember(serverId: string, memberId: string): Promise<void> {
+    await this.pause("servers.kick");
+    this.removeMembership(serverId, memberId, "kick_members");
+  }
+
+  public async banMember(serverId: string, memberId: string): Promise<void> {
+    await this.pause("servers.ban");
+    this.removeMembership(serverId, memberId, "ban_members");
+  }
+
+  public async timeoutMember(
+    serverId: string,
+    memberId: string,
+    durationSeconds: number,
+  ): Promise<void> {
+    await this.pause("servers.timeout");
+    const { membership } = this.moderationTarget(serverId, memberId, "moderate_members");
+    membership.timeoutUntil = new Date(Date.now() + durationSeconds * 1000).toISOString();
+    this.emit("member.updated", { server_id: serverId, member_id: memberId });
+  }
+
+  public async removeMemberTimeout(serverId: string, memberId: string): Promise<void> {
+    await this.pause("servers.timeout");
+    const { membership } = this.moderationTarget(serverId, memberId, "moderate_members");
+    delete membership.timeoutUntil;
+    this.emit("member.updated", { server_id: serverId, member_id: memberId });
   }
 
   private readonly invitations = new Map<string, Invitation>();
@@ -561,6 +624,22 @@ export class DeterministicMockClient
       deletedAt: "2026-07-13T12:31:00.000Z",
       attachments: [],
     });
+  }
+
+  public async moderatorDeleteMessage(messageId: string): Promise<ChatMessage> {
+    await this.pause("messages.moderator-delete");
+    const found = this.findMessage(messageId);
+    if (found.message.author.id === this.profile.id)
+      throw new MockServiceError("invalid_moderation_target", "Delete your own messages normally");
+    const deleted = this.replaceMessage({
+      ...found.message,
+      content: "",
+      deletedAt: "2026-07-13T12:32:00.000Z",
+      attachments: [],
+      reactions: [],
+    });
+    this.emit("message.deleted", { message_id: messageId, message: deleted });
+    return deleted;
   }
 
   public async searchMessages(input: MessageSearchInput): Promise<MessageSearchPage> {

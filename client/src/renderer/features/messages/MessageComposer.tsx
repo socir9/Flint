@@ -28,9 +28,16 @@ interface MessageComposerProps {
   label: string;
   canSend: boolean;
   canAttach: boolean;
+  disabledReason?: string;
 }
 
-export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageComposerProps) {
+export function MessageComposer({
+  scopeId,
+  label,
+  canSend,
+  canAttach,
+  disabledReason,
+}: MessageComposerProps) {
   const services = useServices();
   const { cancelUpload, queueUpload, retryUpload, sendMessage, setReply, state } = useWorkspace();
   const [text, setText] = useState("");
@@ -146,7 +153,7 @@ export function MessageComposer({ scopeId, label, canSend, canAttach }: MessageC
   if (!canSend)
     return (
       <div className="composer-disabled" role="note">
-        You can read this channel, but your role cannot send messages here.
+        {disabledReason ?? "You can read this channel, but your role cannot send messages here."}
       </div>
     );
 

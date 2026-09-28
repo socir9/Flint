@@ -181,8 +181,34 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       };
     case "set-conversations":
       return { ...state, snapshot: { ...state.snapshot, conversations: action.conversations } };
-    case "set-servers":
-      return { ...state, snapshot: { ...state.snapshot, servers: action.servers } };
+    case "set-servers": {
+      // Revoked server access must also drop cached channel content, typing and replies.
+      const remaining = new Set(
+        action.servers.flatMap((server) => server.channels.map((channel) => channel.id)),
+      );
+      const revoked = state.snapshot.servers
+        .flatMap((server) => server.channels.map((channel) => channel.id))
+        .filter((channelId) => !remaining.has(channelId));
+      if (!revoked.length)
+        return { ...state, snapshot: { ...state.snapshot, servers: action.servers } };
+      const gone = new Set(revoked);
+      return {
+        ...state,
+        replyTo: state.replyTo && gone.has(state.replyTo.scopeId) ? null : state.replyTo,
+        typingUsers: Object.fromEntries(
+          Object.entries(state.typingUsers).filter(([scopeId]) => !gone.has(scopeId)),
+        ),
+        snapshot: {
+          ...state.snapshot,
+          servers: action.servers,
+          messagesByScope: Object.fromEntries(
+            Object.entries(state.snapshot.messagesByScope).filter(
+              ([scopeId]) => !gone.has(scopeId),
+            ),
+          ),
+        },
+      };
+    }
     case "set-messages":
       return {
         ...state,
@@ -431,6 +457,7 @@ interface WorkspaceContextValue {
   retryMessage: (message: ChatMessage) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
+  moderatorDeleteMessage: (messageId: string, reason?: string) => Promise<void>;
   toggleReaction: (messageId: string, emoji: string) => Promise<void>;
   loadEarlier: (scopeId: string) => Promise<boolean>;
   markRead: (scopeId: string, messageId: string) => Promise<void>;
@@ -834,6 +861,34 @@ export function WorkspaceProvider({
       announce("Connected to OrbitChat.");
   }, [announce, state.authStatus, state.connection]);
 
+  const servers = state.snapshot.servers;
+  useEffect(() => {
+    if (state.authStatus !== "ready") return;
+    const call = services.calls.getSnapshot();
+    if (call.resourceType !== "voice_channel" || !call.resourceId || call.status === "idle") return;
+    const accessible = servers.some((server) =>
+      server.channels.some((channel) => channel.id === call.resourceId),
+    );
+    if (!accessible) void services.calls.leave().catch(() => undefined);
+  }, [servers, services.calls, state.authStatus]);
+
+  useEffect(() => {
+    if (state.authStatus !== "ready") return;
+    const now = Date.now();
+    const expiries = servers
+      .flatMap((server) => [
+        server.capabilities?.timeout_until,
+        ...(server.memberships ?? []).map((membership) => membership.timeoutUntil),
+      ])
+      .map((value) => (value ? Date.parse(value) : Number.NaN))
+      .filter((value) => Number.isFinite(value) && value > now);
+    if (!expiries.length) return;
+    // The server decides expiry; this only refreshes the displayed state afterwards.
+    const delay = Math.min(Math.min(...expiries) - now + 1000, 2_147_000_000);
+    const timer = window.setTimeout(() => void refreshServers().catch(() => undefined), delay);
+    return () => window.clearTimeout(timer);
+  }, [refreshServers, servers, state.authStatus]);
+
   const authenticate = useCallback(
     async (operation: () => Promise<Session>): Promise<boolean> => {
       sessionGeneration.current += 1;
@@ -1037,6 +1092,11 @@ export function WorkspaceProvider({
           type: "replace-message",
           message: await services.messages.deleteMessage(messageId),
         });
+      },
+      moderatorDeleteMessage: async (messageId, reason) => {
+        const message = await services.messages.moderatorDeleteMessage(messageId, reason);
+        dispatch({ type: "replace-message", message });
+        dispatch({ type: "invalidate-reply", messageId });
       },
       toggleReaction: async (messageId, emoji) => {
         try {

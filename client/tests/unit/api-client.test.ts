@@ -764,3 +764,97 @@ describe("authoritative message interactions", () => {
     expect((removed.data.message as { reactions: unknown[] }).reactions).toEqual([]);
   });
 });
+
+describe("server moderation requests", () => {
+  it("sends only target identifiers and optional reasons, then reloads authoritative state", async () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = [];
+    const memberId = "00000000-0000-4000-8000-000000000061";
+    const deleted = {
+      id: "00000000-0000-4000-8000-000000000075",
+      author_id: bob.id,
+      direct_conversation_id: null,
+      channel_id: channel.id,
+      content: null,
+      reply_to_id: null,
+      created_at: "2026-07-13T10:00:00Z",
+      edited_at: null,
+      deleted_at: "2026-07-13T10:05:00Z",
+      idempotency_key: "k",
+      client_nonce: null,
+      reactions: [],
+      attachments: [],
+    };
+    const member = {
+      id: memberId,
+      server_id: server.id,
+      user: bob,
+      nickname: null,
+      joined_at: "2026-07-13T10:00:00Z",
+      state: "active",
+      role_ids: [],
+      timeout_until: "2099-01-01T00:00:00Z",
+    };
+    const client = api((url, method, init) => {
+      const common = authenticationRoutes(url, method);
+      if (common) return common;
+      calls.push({
+        method,
+        path: url.pathname,
+        body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      if (url.pathname === "/api/v1/servers") return json({ items: [server] });
+      if (url.pathname.endsWith("/channels")) return json({ items: [] });
+      if (url.pathname.endsWith("/members")) return json({ items: [member] });
+      if (url.pathname.endsWith("/capabilities"))
+        return json({
+          create_invites: true,
+          manage_channels: false,
+          manage_invites: false,
+          manage_messages: true,
+          kick_members: true,
+          ban_members: true,
+          moderate_members: true,
+          timeout_until: null,
+        });
+      if (url.pathname.endsWith("/timeout")) return json(member);
+      if (url.pathname === `/api/v1/messages/${deleted.id}` && method === "GET")
+        return json(deleted);
+      return json(null, 204);
+    });
+    await login(client);
+    const [loaded] = await client.listServers();
+    expect(loaded).toMatchObject({
+      ownerId: user.id,
+      memberships: [{ memberId, userId: bob.id, timeoutUntil: "2099-01-01T00:00:00Z" }],
+    });
+    calls.length = 0;
+    await client.kickMember(server.id, memberId, "Spam");
+    await client.banMember(server.id, memberId);
+    await client.timeoutMember(server.id, memberId, 600, "Cool down");
+    await client.removeMemberTimeout(server.id, memberId);
+    const moderated = await client.moderatorDeleteMessage(deleted.id, "Doxxing");
+    await client.deleteMessage(deleted.id);
+    const base = `/api/v1/servers/${server.id}/members/${memberId}`;
+    expect(calls).toEqual([
+      { method: "POST", path: `${base}/kick`, body: { reason: "Spam" } },
+      { method: "POST", path: `${base}/ban`, body: {} },
+      {
+        method: "PUT",
+        path: `${base}/timeout`,
+        body: { duration_seconds: 600, reason: "Cool down" },
+      },
+      { method: "DELETE", path: `${base}/timeout`, body: undefined },
+      {
+        method: "POST",
+        path: `/api/v1/messages/${deleted.id}/moderator-delete`,
+        body: { reason: "Doxxing" },
+      },
+      { method: "GET", path: `/api/v1/messages/${deleted.id}`, body: undefined },
+      { method: "DELETE", path: `/api/v1/messages/${deleted.id}`, body: undefined },
+      { method: "GET", path: `/api/v1/messages/${deleted.id}`, body: undefined },
+    ]);
+    expect(moderated).toMatchObject({ id: deleted.id, content: "", deletedAt: deleted.deleted_at });
+    await client.moderatorDeleteMessage(deleted.id);
+    expect(calls.at(-2)).toMatchObject({ body: {} });
+  });
+});

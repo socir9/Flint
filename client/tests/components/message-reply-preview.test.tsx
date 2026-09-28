@@ -12,7 +12,7 @@ vi.mock("../../src/renderer/state/workspace", () => ({
     retryMessage: vi.fn(),
     setReply: vi.fn(),
     toggleReaction: vi.fn(),
-    state: { session: { user: { id: "me" } } },
+    state: { session: { user: { id: "me" } }, snapshot: { servers: [] } },
   }),
 }));
 vi.mock("../../src/renderer/services/context", () => ({ useServices: () => ({}) }));
