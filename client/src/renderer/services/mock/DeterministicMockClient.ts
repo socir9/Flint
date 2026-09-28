@@ -31,10 +31,12 @@ import type {
   MessageSearchInput,
   MessageSearchPage,
   MessagesService,
+  PinnedMessagesPage,
   RealtimeEvent,
   RealtimeService,
   RegistrationInput,
   ScenarioControls,
+  SearchScope,
   SendMessageInput,
   ServerAuditFilters,
   ServerAuditPage,
@@ -90,6 +92,7 @@ export class DeterministicMockClient
   private readonly uploadItems: UploadItem[] = [];
   private readonly bans = new Map<string, ServerBanPage["items"][number][]>();
   private readonly audit = new Map<string, ServerAuditPage["items"][number][]>();
+  private readonly messagePinDates = new Map<string, string>();
   private idCounter = 100;
   private sequence = 80;
   private readonly latencyMs: number;
@@ -802,6 +805,7 @@ export class DeterministicMockClient
             (message) =>
               !message.deletedAt &&
               (!text || message.content.toLocaleLowerCase().includes(text)) &&
+              (!input.hasAttachments || message.attachments.length > 0) &&
               (!input.authorId || message.author.id === input.authorId) &&
               Date.parse(message.createdAt) >= after &&
               Date.parse(message.createdAt) < before,
@@ -826,6 +830,84 @@ export class DeterministicMockClient
       items,
       ...(offset + 25 < matches.length ? { nextCursor: String(offset + 25) } : {}),
     };
+  }
+
+  public async listPinnedMessages(
+    scope: SearchScope,
+    cursor?: string,
+  ): Promise<PinnedMessagesPage> {
+    await this.pause("messages.pins.list");
+    const conversation = this.workspace.conversations.find((item) => item.id === scope.id);
+    const server = this.workspace.servers.find((item) =>
+      item.channels.some((channel) => channel.id === scope.id),
+    );
+    const channel = server?.channels.find((item) => item.id === scope.id);
+    if ((scope.kind === "channel") !== Boolean(channel)) return { items: [] };
+    const offset = cursor ? Number(cursor) : 0;
+    const pinned = (this.workspace.messagesByScope[scope.id] ?? [])
+      .filter((message) => message.isPinned)
+      .sort((first, second) =>
+        (this.messagePinDates.get(second.id) ?? "").localeCompare(
+          this.messagePinDates.get(first.id) ?? "",
+        ),
+      );
+    const items = pinned.slice(offset, offset + 50).map((message) => ({
+      messageId: message.id,
+      scope,
+      scopeName: channel?.name ?? conversation?.participant.displayName ?? "Conversation",
+      ...(server ? { serverId: server.id, serverName: server.name } : {}),
+      authorId: message.deletedAt ? null : message.author.id,
+      author: message.deletedAt ? null : structuredClone(message.author),
+      createdAt: message.createdAt,
+      content: message.deletedAt ? null : message.content || "Attachment",
+      deletedAt: message.deletedAt ?? null,
+      pinnedAt: this.messagePinDates.get(message.id) ?? message.createdAt,
+    }));
+    return {
+      items,
+      ...(offset + 50 < pinned.length ? { nextCursor: String(offset + 50) } : {}),
+    };
+  }
+
+  public async pinMessage(messageId: string): Promise<void> {
+    await this.pause("messages.pin");
+    const found = this.findMessage(messageId);
+    if (found.message.deletedAt)
+      throw new MockServiceError("message_deleted", "Deleted messages cannot be pinned.");
+    if (found.message.isPinned) return;
+    const pinnedAt = new Date().toISOString();
+    this.messagePinDates.set(messageId, pinnedAt);
+    const channel = this.workspace.servers.some((item) =>
+      item.channels.some((candidate) => candidate.id === found.scopeId),
+    );
+    this.replaceMessage({ ...found.message, isPinned: true });
+    this.emit("message.pin_updated", {
+      message_id: messageId,
+      scope_id: found.scopeId,
+      channel_id: channel ? found.scopeId : null,
+      direct_conversation_id: channel ? null : found.scopeId,
+      is_pinned: true,
+      pinned_at: pinnedAt,
+    });
+  }
+
+  public async unpinMessage(messageId: string): Promise<void> {
+    await this.pause("messages.unpin");
+    const found = this.findMessage(messageId);
+    if (!found.message.isPinned) return;
+    this.messagePinDates.delete(messageId);
+    const channel = this.workspace.servers.some((item) =>
+      item.channels.some((candidate) => candidate.id === found.scopeId),
+    );
+    this.replaceMessage({ ...found.message, isPinned: false });
+    this.emit("message.pin_updated", {
+      message_id: messageId,
+      scope_id: found.scopeId,
+      channel_id: channel ? found.scopeId : null,
+      direct_conversation_id: channel ? null : found.scopeId,
+      is_pinned: false,
+      pinned_at: null,
+    });
   }
 
   public async listReactionUsers(messageId: string, emoji: string) {

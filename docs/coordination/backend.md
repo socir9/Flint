@@ -1110,3 +1110,15 @@ the readiness head; OpenAPI and generated client types are synchronized. See
 PR #89 review closed a legacy member `PATCH` bypass: unban there also checks
 the ban-time hierarchy, and attempts to reactivate a banned or still-active-ban
 account return 409 until it is unbanned and rejoins through a valid invitation.
+
+## 2026-09-28 — Message search and pins (#47, #76)
+
+`GET /messages/search` now supports attachment-only filtering and bounded attachment filename/kind
+summaries while retaining visible-scope checks and signed filter-bound cursors. Persistent message
+pins are stored by migration `20260928_0012`; channel mutations recheck `MANAGE_MESSAGES`, direct
+conversation mutations require participant access, and list cursors are scope-bound. Tombstoned
+pin results redact message content and author details. Pin/unpin transitions commit transactional
+`message.pin_updated` outbox events, and search/pin author projection hides identity for either
+direction of a user block. OpenAPI and generated client bindings are synchronized. See the
+[issues #42/#47/#76/#77 acceptance evidence](../../client/docs/verification/issues-42-47-76-77.md)
+for exact local tests and platform limitations.

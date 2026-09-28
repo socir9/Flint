@@ -45,6 +45,7 @@ export function MessageSearchPanel({ currentScope, onClose }: MessageSearchPanel
   const [activeCandidate, setActiveCandidate] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [hasAttachments, setHasAttachments] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [results, setResults] = useState<MessageSearchResult[]>([]);
   const [nextCursor, setNextCursor] = useState<string | undefined>();
@@ -98,7 +99,12 @@ export function MessageSearchPanel({ currentScope, onClose }: MessageSearchPanel
   const range = localDayRange(from, to);
   const invalidRange = Boolean(range.after && range.before && range.after >= range.before);
   const hasCriteria = Boolean(
-    query.trim().length >= 2 || author || scope !== "all" || range.after || range.before,
+    query.trim().length >= 2 ||
+    author ||
+    scope !== "all" ||
+    range.after ||
+    range.before ||
+    hasAttachments,
   );
 
   function chooseAuthor(person: UserProfile) {
@@ -116,6 +122,7 @@ export function MessageSearchPanel({ currentScope, onClose }: MessageSearchPanel
         ...(query.trim() ? { query: query.trim() } : {}),
         ...(author ? { authorId: author.id } : {}),
         ...(selectedScope ? { scope: selectedScope } : {}),
+        ...(hasAttachments ? { hasAttachments: true } : {}),
         ...range,
         ...(cursor ? { cursor } : {}),
       });
@@ -253,6 +260,14 @@ export function MessageSearchPanel({ currentScope, onClose }: MessageSearchPanel
             <input onChange={(event) => setTo(event.currentTarget.value)} type="date" value={to} />
           </label>
         </fieldset>
+        <label className="message-search__attachment-filter">
+          <input
+            checked={hasAttachments}
+            onChange={(event) => setHasAttachments(event.currentTarget.checked)}
+            type="checkbox"
+          />
+          <span>Only messages with attachments</span>
+        </label>
         <div className="message-search__actions">
           <button
             className="button button--primary button--compact"
@@ -303,6 +318,15 @@ export function MessageSearchPanel({ currentScope, onClose }: MessageSearchPanel
                   <small>
                     {result.attachmentCount} attachment{result.attachmentCount === 1 ? "" : "s"}
                   </small>
+                )}
+                {result.attachmentSummaries && result.attachmentSummaries.length > 0 && (
+                  <span className="message-search__attachment-summaries">
+                    {result.attachmentSummaries.map((attachment) => (
+                      <small key={`${attachment.kind}:${attachment.filename}`}>
+                        {attachment.filename} · {attachment.kind}
+                      </small>
+                    ))}
+                  </span>
                 )}
               </button>
             </li>

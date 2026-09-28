@@ -195,6 +195,116 @@ describe("deterministic application adapter", () => {
     await expect(client.editMessage("missing", "x")).rejects.toBeInstanceOf(MockServiceError);
   });
 
+  it("searches deterministic messages with combined filters and stable cursors", async () => {
+    const client = new DeterministicMockClient({ latencyMs: 0 });
+    const attachmentsOnly = await client.searchMessages({ query: "  ", hasAttachments: true });
+    expect(attachmentsOnly.items).toHaveLength(1);
+    expect(attachmentsOnly.items[0]).toMatchObject({
+      messageId: "msg-lobby-013",
+      scope: { kind: "channel", id: "channel-lobby" },
+      authorId: "user-ada",
+      attachmentCount: 1,
+    });
+
+    const filtered = await client.searchMessages({
+      query: "FIELD NOTE 13",
+      authorId: "user-ada",
+      scope: { kind: "channel", id: "channel-lobby" },
+      hasAttachments: true,
+      after: "2026-07-13T08:12:00.000Z",
+      before: "2026-07-13T08:13:00.000Z",
+    });
+    expect(filtered.items.map((item) => item.messageId)).toEqual(["msg-lobby-013"]);
+    await expect(
+      client.searchMessages({
+        ...{
+          query: "FIELD NOTE 13",
+          authorId: "user-ada",
+          scope: { kind: "channel", id: "channel-lobby" },
+          hasAttachments: true,
+          after: "2026-07-13T08:13:00.000Z",
+          before: "2026-07-13T08:14:00.000Z",
+        },
+      }),
+    ).resolves.toMatchObject({ items: [] });
+
+    const first = await client.searchMessages({ query: "field note" });
+    const firstCursor = first.nextCursor;
+    expect(firstCursor).toBe("25");
+    if (firstCursor === undefined) throw new Error("Expected another search page");
+    const second = await client.searchMessages({ query: "field note", cursor: firstCursor });
+    const secondCursor = second.nextCursor;
+    expect(secondCursor).toBe("50");
+    if (secondCursor === undefined) throw new Error("Expected a third search page");
+    const third = await client.searchMessages({ query: "field note", cursor: secondCursor });
+    const allItems = [...first.items, ...second.items, ...third.items];
+    expect(first.items).toHaveLength(25);
+    expect(first.nextCursor).toBe("25");
+    expect(second.nextCursor).toBe("50");
+    expect(third.nextCursor).toBeUndefined();
+    expect(allItems).toHaveLength(71);
+    expect(new Set(allItems.map((item) => item.messageId)).size).toBe(allItems.length);
+    expect(allItems[0]?.messageId).toBe("msg-lobby-072");
+    expect(allItems.at(-1)?.messageId).toBe("msg-lobby-001");
+  });
+
+  it("paginates scoped pins, masks deleted messages, and emits idempotent transitions", async () => {
+    const client = new DeterministicMockClient({ latencyMs: 0 });
+    const events: RealtimeEvent[] = [];
+    client.subscribe((event) => events.push(event));
+    const lobbyMessages = (await client.listMessages("channel-lobby")).items;
+    for (const message of lobbyMessages.slice(0, 51)) await client.pinMessage(message.id);
+
+    const channelScope = { kind: "channel", id: "channel-lobby" } as const;
+    const first = await client.listPinnedMessages(channelScope);
+    const second = await client.listPinnedMessages(channelScope, first.nextCursor);
+    const complete = [...first.items, ...second.items];
+    expect(first.items).toHaveLength(50);
+    expect(first.nextCursor).toBe("50");
+    expect(second.items).toHaveLength(1);
+    expect(second.nextCursor).toBeUndefined();
+    expect(new Set(complete.map((item) => item.messageId)).size).toBe(51);
+    expect(
+      (await client.listPinnedMessages(channelScope)).items.map((item) => item.messageId),
+    ).toEqual(first.items.map((item) => item.messageId));
+    expect(await client.listPinnedMessages({ kind: "conversation", id: "channel-lobby" })).toEqual({
+      items: [],
+    });
+
+    await client.deleteMessage("msg-lobby-013");
+    await expect(client.pinMessage("msg-lobby-013")).rejects.toMatchObject({
+      code: "message_deleted",
+    });
+    const refreshed = [
+      ...(await client.listPinnedMessages(channelScope)).items,
+      ...(await client.listPinnedMessages(channelScope, first.nextCursor)).items,
+    ];
+    const deletedPin = refreshed.find((item) => item.messageId === "msg-lobby-013");
+    expect(deletedPin).toMatchObject({
+      authorId: null,
+      author: null,
+      content: null,
+    });
+    expect(typeof deletedPin?.deletedAt).toBe("string");
+    expect(JSON.stringify(deletedPin)).not.toContain("navigation-sketch.png");
+
+    await client.pinMessage("msg-n-1");
+    await expect(
+      client.listPinnedMessages({ kind: "conversation", id: "dm-niko" }),
+    ).resolves.toMatchObject({ items: [expect.objectContaining({ messageId: "msg-n-1" })] });
+    const eventsBeforeNoop = events.length;
+    await client.pinMessage("msg-lobby-014");
+    expect(events).toHaveLength(eventsBeforeNoop);
+    await client.unpinMessage("msg-lobby-014");
+    const eventsAfterUnpin = events.length;
+    await client.unpinMessage("msg-lobby-014");
+    expect(events).toHaveLength(eventsAfterUnpin);
+    expect(events.at(-1)).toMatchObject({
+      type: "message.pin_updated",
+      data: { message_id: "msg-lobby-014", is_pinned: false, pinned_at: null },
+    });
+  });
+
   it("uploads, cancels, downloads, and provides scoped media metadata", async () => {
     const client = new DeterministicMockClient({ latencyMs: 0 });
     const progress: number[] = [];

@@ -105,6 +105,7 @@ export type WorkspaceAction =
   | { type: "prepend-messages"; scopeId: string; messages: ChatMessage[] }
   | { type: "optimistic-message"; message: ChatMessage }
   | { type: "confirm-message"; message: ChatMessage }
+  | { type: "message-pin"; scopeId: string; messageId: string; isPinned: boolean }
   | { type: "fail-message"; scopeId: string; clientNonce: string }
   | {
       type: "slowmode-blocked";
@@ -339,6 +340,22 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         },
       };
     }
+    case "message-pin": {
+      const existing = state.snapshot.messagesByScope[action.scopeId];
+      if (!existing) return state;
+      return {
+        ...state,
+        snapshot: {
+          ...state.snapshot,
+          messagesByScope: {
+            ...state.snapshot.messagesByScope,
+            [action.scopeId]: existing.map((message) =>
+              message.id === action.messageId ? { ...message, isPinned: action.isPinned } : message,
+            ),
+          },
+        },
+      };
+    }
     case "fail-message": {
       const existing = state.snapshot.messagesByScope[action.scopeId] ?? [];
       return {
@@ -497,7 +514,11 @@ interface WorkspaceContextValue {
   deleteMessage: (messageId: string) => Promise<void>;
   moderatorDeleteMessage: (messageId: string, reason?: string) => Promise<void>;
   toggleReaction: (messageId: string, emoji: string) => Promise<void>;
-  loadEarlier: (scopeId: string) => Promise<boolean>;
+  setMessagePinned: (scopeId: string, messageId: string, isPinned: boolean) => Promise<void>;
+  loadEarlier: (
+    scopeId: string,
+    stopAfterMessageId?: string,
+  ) => Promise<{ hasMore: boolean; targetFound: boolean }>;
   markRead: (scopeId: string, messageId: string) => Promise<void>;
   setReply: (message: ChatMessage | null) => void;
   queueUpload: (input: UploadRequest) => Promise<Attachment | null>;
@@ -787,6 +808,16 @@ export function WorkspaceProvider({
       if (processedRealtimeEventIds.current.size > 2048) {
         const oldest = processedRealtimeEventIds.current.values().next().value;
         if (oldest) processedRealtimeEventIds.current.delete(oldest);
+      }
+      if (event.type === "message.pin_updated") {
+        const { message_id: messageId, scope_id: scopeId, is_pinned: isPinned } = event.data;
+        if (
+          typeof messageId === "string" &&
+          typeof scopeId === "string" &&
+          typeof isPinned === "boolean"
+        )
+          dispatch({ type: "message-pin", scopeId, messageId, isPinned });
+        return;
       }
       if (event.type === "message.deleted" && typeof event.data.message_id === "string")
         dispatch({ type: "invalidate-reply", messageId: event.data.message_id });
@@ -1188,10 +1219,20 @@ export function WorkspaceProvider({
           dispatch({ type: "error", message: userFacingError(error) });
         }
       },
-      loadEarlier: async (scopeId) => {
+      setMessagePinned: async (scopeId, messageId, isPinned) => {
+        if (isPinned) await services.messages.pinMessage(messageId);
+        else await services.messages.unpinMessage(messageId);
+        dispatch({ type: "message-pin", scopeId, messageId, isPinned });
+      },
+      loadEarlier: async (scopeId, stopAfterMessageId) => {
         const page = await services.messages.listMessages(scopeId, "older");
-        dispatch({ type: "prepend-messages", scopeId, messages: page.items });
-        return Boolean(page.nextCursor);
+        dispatch({ type: "prepend-messages", scopeId, messages: [...page.items].reverse() });
+        return {
+          hasMore: Boolean(page.nextCursor),
+          targetFound: Boolean(
+            stopAfterMessageId && page.items.some((item) => item.id === stopAfterMessageId),
+          ),
+        };
       },
       markRead: async (scopeId, messageId) => {
         if (state.snapshot.conversations.some((conversation) => conversation.id === scopeId))

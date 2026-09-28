@@ -2,16 +2,24 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text, update
 
 from orbitchat.config import Settings
-from orbitchat.db.models import Message, Permission
+from orbitchat.db.models import (
+    Message,
+    MessageAttachment,
+    Permission,
+    StorageObject,
+    UploadPurpose,
+    UploadState,
+)
 from orbitchat.db.session import Database
 from orbitchat.messages.search import excerpt
+from orbitchat.uploads.validation import sanitize_filename
 from tests.helpers import authorization
 from tests.integration.test_media_api import _direct_conversation
 from tests.integration.test_messages_api import _account, _community_with_member, _message
@@ -34,6 +42,55 @@ def _dm(
 
 def _search(client: TestClient, token: str, **params: object):
     return client.get(SEARCH, headers=authorization(token), params=params)
+
+
+async def _add_search_attachments(
+    settings: Settings, records: list[tuple[str, str, str, str]]
+) -> None:
+    database = Database(settings)
+    now = datetime.now(UTC)
+    positions: dict[str, int] = {}
+    try:
+        async with database.sessions() as session:
+            for message_id, owner_id, filename, content_type in records:
+                storage_id = uuid4()
+                session.add(
+                    StorageObject(
+                        id=storage_id,
+                        owner_id=UUID(owner_id),
+                        bucket="orbitchat-search-test",
+                        object_key=f"search/{uuid4().hex}",
+                        display_filename=filename,
+                        claimed_content_type=content_type,
+                        detected_content_type=content_type,
+                        expected_size=1,
+                        actual_size=1,
+                        expected_checksum_sha256="0" * 64,
+                        actual_checksum_sha256="0" * 64,
+                        state=UploadState.READY,
+                        purpose=UploadPurpose.ATTACHMENT,
+                        created_at=now,
+                        expires_at=now + timedelta(days=1),
+                        completed_at=now,
+                    )
+                )
+                await session.flush()
+                position = positions.get(message_id, 0)
+                positions[message_id] = position + 1
+                session.add(
+                    MessageAttachment(
+                        message_id=UUID(message_id),
+                        storage_object_id=storage_id,
+                        file_name=filename,
+                        content_type=content_type,
+                        size=1,
+                        checksum_sha256="0" * 64,
+                        position=position,
+                    )
+                )
+            await session.commit()
+    finally:
+        await database.close()
 
 
 def test_text_search_is_permission_scoped_and_describes_results(api_client: TestClient) -> None:
@@ -233,6 +290,158 @@ async def test_date_range_boundaries_and_explicit_time_zones(
     assert naive.json()["error"]["code"] == "search_time_zone_required"
     inverted = _search(api_client, b, after=before.isoformat(), before=after.isoformat())
     assert inverted.json()["error"]["code"] == "search_range_invalid"
+
+
+async def test_attachment_only_search_combines_filters_and_preserves_privacy(
+    api_client: TestClient,
+    integration_settings: Settings,
+) -> None:
+    owner, owner_id = _account(api_client, "attachment_search_owner")
+    member, member_id = _account(api_client, "attachment_search_member")
+    outsider, _ = _account(api_client, "attachment_search_outsider")
+    server_id, general, member_record_id = _community_with_member(api_client, owner, member)
+    hidden = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=authorization(owner),
+        json={"type": "text", "name": "hidden"},
+    ).json()["id"]
+    assert (
+        api_client.put(
+            f"/api/v1/channels/{hidden}/permission-overrides/member/{member_record_id}",
+            headers=authorization(owner),
+            json={"deny_permissions": int(Permission.VIEW_CHANNEL)},
+        ).status_code
+        == 200
+    )
+    owner_member = _direct_conversation(api_client, owner, member)
+    owner_outsider = _direct_conversation(api_client, owner, outsider)
+
+    plain = _message(api_client, general, member, "report without files", "as-plain").json()
+    attached = _message(api_client, general, member, "report with files", "as-files").json()
+    second = _message(api_client, general, owner, "report from another author", "as-second").json()
+    hidden_message = _message(
+        api_client, hidden, owner, "report in hidden scope", "as-hidden"
+    ).json()
+    direct = _dm(api_client, owner_member, owner, "report in direct conversation", "as-dm")
+    outsider_direct = _dm(
+        api_client, owner_outsider, owner, "report in private DM", "as-private-dm"
+    )
+    deleted = _message(api_client, general, member, "report deleted with file", "as-deleted").json()
+
+    await _add_search_attachments(
+        integration_settings,
+        [
+            (attached["id"], member_id, r"C:\private\report.pdf", "application/pdf"),
+            (attached["id"], member_id, "photo.png", "image/png"),
+            (attached["id"], member_id, "voice.ogg", "audio/ogg"),
+            (attached["id"], member_id, "extra.txt", "text/plain"),
+            (second["id"], owner_id, "second.pdf", "application/pdf"),
+            (hidden_message["id"], owner_id, "hidden.png", "image/png"),
+            (direct["id"], owner_id, "direct.pdf", "application/pdf"),
+            (outsider_direct["id"], owner_id, "private-dm.pdf", "application/pdf"),
+            (deleted["id"], member_id, "deleted.pdf", "application/pdf"),
+        ],
+    )
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            await session.execute(
+                update(Message)
+                .where(Message.id == UUID(attached["id"]))
+                .values(created_at=datetime(2026, 5, 15, 12, tzinfo=UTC))
+            )
+            await session.execute(
+                update(Message)
+                .where(Message.id == UUID(second["id"]))
+                .values(created_at=datetime(2026, 5, 20, 12, tzinfo=UTC))
+            )
+            await session.execute(
+                update(Message)
+                .where(Message.id == UUID(direct["id"]))
+                .values(created_at=datetime(2026, 5, 16, 12, tzinfo=UTC))
+            )
+            await session.commit()
+    finally:
+        await database.close()
+    assert (
+        api_client.delete(
+            f"/api/v1/messages/{deleted['id']}", headers=authorization(member)
+        ).status_code
+        == 204
+    )
+
+    attachment_only = _search(api_client, member, has_attachments=True)
+    assert attachment_only.status_code == 200, attachment_only.text
+    results = attachment_only.json()["items"]
+    result_ids = {item["message_id"] for item in results}
+    assert result_ids == {attached["id"], second["id"], direct["id"]}
+    assert plain["id"] not in result_ids
+    result = next(item for item in results if item["message_id"] == attached["id"])
+    assert result["attachment_count"] == 4
+    assert result["attachment_summaries"] == [
+        {"filename": sanitize_filename(r"C:\private\report.pdf"), "kind": "file"},
+        {"filename": "photo.png", "kind": "image"},
+        {"filename": "voice.ogg", "kind": "audio"},
+    ]
+    assert all(
+        "/" not in item["filename"] and "\\" not in item["filename"]
+        for item in result["attachment_summaries"]
+    )
+    assert set(result["attachment_summaries"][0]) == {"filename", "kind"}
+
+    text_filtered = _search(api_client, member, q="with files", has_attachments=True).json()[
+        "items"
+    ]
+    assert [item["message_id"] for item in text_filtered] == [attached["id"]]
+    author_filtered = _search(api_client, member, author_id=member_id, has_attachments=True).json()[
+        "items"
+    ]
+    assert [item["message_id"] for item in author_filtered] == [attached["id"]]
+    channel_filtered = _search(api_client, member, channel_id=general, has_attachments=True).json()[
+        "items"
+    ]
+    assert {item["message_id"] for item in channel_filtered} == {attached["id"], second["id"]}
+    direct_filtered = _search(
+        api_client, member, conversation_id=owner_member, has_attachments=True
+    ).json()["items"]
+    assert [item["message_id"] for item in direct_filtered] == [direct["id"]]
+    dated = _search(
+        api_client,
+        member,
+        has_attachments=True,
+        after="2026-05-15T00:00:00Z",
+        before="2026-05-17T00:00:00Z",
+    ).json()["items"]
+    assert {item["message_id"] for item in dated} == {attached["id"], direct["id"]}
+    combined = _search(
+        api_client,
+        member,
+        q="report",
+        author_id=member_id,
+        channel_id=general,
+        has_attachments=True,
+        after="2026-05-15T00:00:00Z",
+        before="2026-05-16T00:00:00Z",
+    ).json()["items"]
+    assert [item["message_id"] for item in combined] == [attached["id"]]
+
+    first_page = _search(api_client, member, q="report", has_attachments=True, limit=1).json()
+    assert first_page["next_cursor"]
+    mismatched = _search(api_client, member, q="report", limit=1, cursor=first_page["next_cursor"])
+    assert mismatched.status_code == 400
+    assert mismatched.json()["error"]["code"] == "invalid_cursor"
+    assert hidden_message["id"] not in result_ids
+    assert outsider_direct["id"] not in result_ids
+    assert deleted["id"] not in result_ids
+    assert (
+        api_client.post(f"/api/v1/blocks/{owner_id}", headers=authorization(member)).status_code
+        == 204
+    )
+    blocked_dm = _search(
+        api_client, member, conversation_id=owner_member, has_attachments=True
+    ).json()["items"]
+    assert blocked_dm[0]["message_id"] == direct["id"]
+    assert blocked_dm[0]["author"] is None
 
 
 async def test_search_predicates_use_indexes(

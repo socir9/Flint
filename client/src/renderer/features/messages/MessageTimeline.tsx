@@ -6,6 +6,7 @@ import {
   Download,
   FileText,
   MoreHorizontal,
+  Pin,
   Pencil,
   Play,
   RotateCcw,
@@ -31,9 +32,25 @@ import {
 interface MessageTimelineProps {
   messages: ChatMessage[];
   scopeId: string;
+  onRevealMessage?: (messageId: string) => void;
+  canPinMessages?: boolean;
   unreadCount?: number;
   /** A message to reveal; `key` distinguishes repeated requests for the same message. */
   target?: { messageId: string; key: string };
+}
+
+interface PendingReveal {
+  key: string;
+  frames: Set<number>;
+  timer?: number;
+}
+
+function cancelPendingReveal(reference: { current: PendingReveal | null }): void {
+  const work = reference.current;
+  if (!work) return;
+  work.frames.forEach((frame) => window.cancelAnimationFrame(frame));
+  if (work.timer !== undefined) window.clearTimeout(work.timer);
+  reference.current = null;
 }
 
 function sameGroup(previous: ChatMessage | undefined, current: ChatMessage): boolean {
@@ -230,16 +247,21 @@ function MessageItem({
   grouped,
   highlighted = false,
   message,
+  onRevealMessage,
+  canPinMessages,
 }: {
   grouped: boolean;
   highlighted?: boolean;
   message: ChatMessage;
+  onRevealMessage?: (messageId: string) => void;
+  canPinMessages: boolean;
 }) {
   const {
     deleteMessage,
     editMessage,
     moderatorDeleteMessage,
     retryMessage,
+    setMessagePinned,
     setReply,
     state,
     toggleReaction,
@@ -247,8 +269,10 @@ function MessageItem({
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [moderating, setModerating] = useState(false);
+  const [pinError, setPinError] = useState(false);
   const [draft, setDraft] = useState(message.content);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const replyTo = message.replyTo;
   const own = state.session?.user.id === message.author.id;
   const server = state.snapshot.servers.find((item) =>
     item.channels.some((channel) => channel.id === message.scopeId),
@@ -266,6 +290,16 @@ function MessageItem({
     }
     await editMessage(message.id, content);
     setEditing(false);
+  }
+
+  async function togglePin() {
+    try {
+      await setMessagePinned(message.scopeId, message.id, !message.isPinned);
+      setMenu(false);
+      setPinError(false);
+    } catch {
+      setPinError(true);
+    }
   }
 
   return (
@@ -292,20 +326,16 @@ function MessageItem({
             {message.editedAt && <span>(edited)</span>}
           </header>
         )}
-        {message.replyTo && (
+        {replyTo && (
           <button
             className="reply-reference"
             type="button"
-            disabled={message.replyTo.unavailable}
-            onClick={() =>
-              document
-                .querySelector(`[data-message-id="${CSS.escape(message.replyTo!.id)}"]`)
-                ?.scrollIntoView({ block: "center" })
-            }
+            disabled={replyTo.unavailable}
+            onClick={() => onRevealMessage?.(replyTo.id)}
           >
             <CornerUpLeft size={13} />
-            <strong>{message.replyTo.authorName}</strong>
-            <span>{message.replyTo.excerpt}</span>
+            <strong>{replyTo.authorName}</strong>
+            <span>{replyTo.excerpt}</span>
           </button>
         )}
         {editing ? (
@@ -370,6 +400,7 @@ function MessageItem({
             Couldn’t send. Retry
           </button>
         )}
+        {pinError && <p role="alert">The pin could not be updated. Try again.</p>}
       </div>
       {!message.deletedAt && (
         <button
@@ -414,6 +445,12 @@ function MessageItem({
             <CornerUpLeft size={15} />
             Reply
           </button>
+          {canPinMessages && (
+            <button onClick={() => void togglePin()} role="menuitem" type="button">
+              <Pin size={15} />
+              {message.isPinned ? "Unpin message" : "Pin message"}
+            </button>
+          )}
           <button
             onClick={() => {
               void toggleReaction(message.id, "✨");
@@ -507,6 +544,8 @@ function MessageItem({
 export function MessageTimeline({
   messages,
   scopeId,
+  onRevealMessage,
+  canPinMessages = false,
   target,
   unreadCount = 0,
 }: MessageTimelineProps) {
@@ -515,7 +554,9 @@ export function MessageTimeline({
   const [atLatest, setAtLatest] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const handledTarget = useRef<string | null>(null);
-  const pending = useRef<{ frames: number[]; timer?: number }>({ frames: [] });
+  const pending = useRef<PendingReveal | null>(null);
+  const currentTargetKey = useRef(target?.key ?? "");
+  currentTargetKey.current = target?.key ?? "";
   const unreadIndex = unreadCount > 0 ? Math.max(0, messages.length - unreadCount) : -1;
   const latestMessageId = messages.at(-1)?.id;
   // TanStack Virtual intentionally exposes mutable measurement functions.
@@ -541,36 +582,57 @@ export function MessageTimeline({
       virtualizer.scrollToIndex(messages.length - 1, { align: "end" });
   }, [atLatest, latestMessageId, messages.length, virtualizer]);
 
-  const targetIndex = target ? messages.findIndex((item) => item.id === target.messageId) : -1;
+  const targetKey = target?.key;
+  const targetMessageId = target?.messageId;
+  const targetIndex = targetMessageId
+    ? messages.findIndex((item) => item.id === targetMessageId)
+    : -1;
   useEffect(() => {
-    if (!target || targetIndex < 0 || handledTarget.current === target.key) return;
-    handledTarget.current = target.key;
-    const work = pending.current;
-    // Runs after the initial scroll-to-latest frame so the target wins.
-    work.frames.push(
-      window.requestAnimationFrame(() => {
-        setAtLatest(false);
-        setHighlightId(target.messageId);
-        virtualizer.scrollToIndex(targetIndex, { align: "center" });
-        work.frames.push(
-          window.requestAnimationFrame(() =>
-            scrollRef.current
-              ?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.messageId)}"]`)
-              ?.focus({ preventScroll: true }),
-          ),
+    if (!targetKey || !targetMessageId || targetIndex < 0) {
+      cancelPendingReveal(pending);
+      setHighlightId(null);
+      return;
+    }
+    if (handledTarget.current === targetKey) return;
+    cancelPendingReveal(pending);
+    handledTarget.current = targetKey;
+    setHighlightId(null);
+    const work: PendingReveal = { key: targetKey, frames: new Set<number>() };
+    pending.current = work;
+    const active = () => pending.current === work && currentTargetKey.current === work.key;
+    const scheduleFrame = (callback: () => void) => {
+      let frame = 0;
+      frame = window.requestAnimationFrame(() => {
+        work.frames.delete(frame);
+        if (active()) callback();
+      });
+      work.frames.add(frame);
+    };
+    scheduleFrame(() => {
+      setAtLatest(false);
+      setHighlightId(targetMessageId);
+      virtualizer.scrollToIndex(targetIndex, { align: "center" });
+      let attemptsRemaining = 8;
+      const focusTarget = () => {
+        const element = scrollRef.current?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(targetMessageId)}"]`,
         );
-        window.clearTimeout(work.timer);
-        work.timer = window.setTimeout(() => setHighlightId(null), 2500);
-      }),
-    );
-  }, [target, targetIndex, virtualizer]);
+        if (element) {
+          element.focus({ preventScroll: true });
+        } else if (attemptsRemaining > 0) {
+          attemptsRemaining -= 1;
+          scheduleFrame(focusTarget);
+        }
+      };
+      scheduleFrame(focusTarget);
+      work.timer = window.setTimeout(() => {
+        if (active()) setHighlightId(null);
+      }, 2500);
+    });
+  }, [scopeId, targetKey, targetMessageId, targetIndex, virtualizer]);
 
   useEffect(() => {
-    const work = pending.current;
-    return () => {
-      work.frames.forEach((frame) => window.cancelAnimationFrame(frame));
-      window.clearTimeout(work.timer);
-    };
+    return () => cancelPendingReveal(pending);
   }, []);
 
   async function loadHistory() {
@@ -626,6 +688,8 @@ export function MessageTimeline({
                   grouped={sameGroup(previous, message)}
                   highlighted={highlightId === message.id}
                   message={message}
+                  canPinMessages={canPinMessages}
+                  {...(onRevealMessage ? { onRevealMessage } : {})}
                 />
               </div>
             );

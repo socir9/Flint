@@ -13,12 +13,15 @@ from orbitchat.api.dependencies import (
     SettingsDependency,
 )
 from orbitchat.core.errors import ApiError, ErrorEnvelope
+from orbitchat.messages.pins import MessagePinService
 from orbitchat.messages.schemas import (
     MessageCreate,
+    MessagePinResponse,
     MessageResponse,
     MessageSearchResponse,
     MessagesResponse,
     MessageUpdate,
+    PinnedMessagesResponse,
     ReactionCreate,
     ReactionResponse,
     ReactionUsersResponse,
@@ -155,7 +158,8 @@ async def create_channel_message(
     description=(
         "Search non-deleted messages in every channel and direct conversation the caller can "
         "currently view. Filters combine with AND. `after` is inclusive and `before` exclusive; "
-        "both must carry an explicit UTC offset. Results are newest first."
+        "both must carry an explicit UTC offset. `has_attachments` restricts results to messages "
+        "with one or more attachments. Results are newest first."
     ),
 )
 async def search_messages(
@@ -166,6 +170,9 @@ async def search_messages(
     author_id: UUID | None = None,
     channel_id: UUID | None = None,
     conversation_id: UUID | None = None,
+    has_attachments: bool = Query(
+        default=False, description="Only messages containing one or more attachments"
+    ),
     after: datetime | None = None,
     before: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 25,
@@ -186,12 +193,90 @@ async def search_messages(
         author_id=author_id,
         channel_id=channel_id,
         conversation_id=conversation_id,
+        has_attachments=has_attachments,
         after=after.astimezone(UTC) if after else None,
         before=before.astimezone(UTC) if before else None,
     )
     return await MessageSearchService(session, settings).search(
         context.user.id, filters, limit=limit, cursor=cursor
     )
+
+
+@router.get(
+    "/channels/{channel_id}/pins",
+    response_model=PinnedMessagesResponse,
+    tags=["messages"],
+    responses=ERRORS,
+    operation_id="channelMessagePinsList",
+)
+async def list_channel_pins(
+    channel_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> PinnedMessagesResponse:
+    return await MessagePinService(session, settings).list_channel(
+        context.user.id, channel_id, limit=limit, cursor=cursor
+    )
+
+
+@router.get(
+    "/direct-conversations/{conversation_id}/pins",
+    response_model=PinnedMessagesResponse,
+    tags=["messages"],
+    responses=ERRORS,
+    operation_id="directMessagePinsList",
+)
+async def list_direct_pins(
+    conversation_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> PinnedMessagesResponse:
+    return await MessagePinService(session, settings).list_conversation(
+        context.user.id, conversation_id, limit=limit, cursor=cursor
+    )
+
+
+@router.put(
+    "/messages/{message_id}/pin",
+    response_model=MessagePinResponse,
+    tags=["messages"],
+    responses=ERRORS,
+    operation_id="messagesPin",
+    description=(
+        "Pin a message. Channel pins require MANAGE_MESSAGES; direct-conversation participants "
+        "may pin unless interaction is blocked. Pin changes are delivered through realtime."
+    ),
+)
+async def pin_message(
+    message_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> MessagePinResponse:
+    return await MessagePinService(session, settings).pin(context.user.id, message_id)
+
+
+@router.delete(
+    "/messages/{message_id}/pin",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["messages"],
+    responses=ERRORS,
+    operation_id="messagesUnpin",
+)
+async def unpin_message(
+    message_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> Response:
+    await MessagePinService(session, settings).unpin(context.user.id, message_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

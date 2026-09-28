@@ -121,6 +121,7 @@ export interface ChatMessage {
   deletedAt?: string;
   replyTo?: MessageReply;
   reactionsRevision?: number;
+  isPinned?: boolean;
   reactions: Reaction[];
   attachments: Attachment[];
   delivery: DeliveryState;

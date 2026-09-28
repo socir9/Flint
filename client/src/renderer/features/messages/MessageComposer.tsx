@@ -1,4 +1,4 @@
-import { FileUp, Mic, Paperclip, Send, Smile, X } from "lucide-react";
+import { FileUp, Mic, Paperclip, Send, Smile, Trash2, X } from "lucide-react";
 import {
   useEffect,
   useMemo,
@@ -15,6 +15,7 @@ import type { UploadRequest } from "../../services/ports";
 import { useWorkspace } from "../../state/workspace";
 import { formatBytes } from "../../utils/format";
 import { VoiceRecorder } from "../voice-messages/VoiceRecorder";
+import { messageDraftStore, MESSAGE_DRAFT_MAX_LENGTH } from "./draft-store";
 import { TypingThrottle } from "./typing-throttle";
 
 const browserTypingScheduler = {
@@ -42,9 +43,15 @@ export function MessageComposer({
 }: MessageComposerProps) {
   const services = useServices();
   const { cancelUpload, queueUpload, retryUpload, sendMessage, setReply, state } = useWorkspace();
-  const [text, setText] = useState("");
+  const accountId = state.session?.user.id ?? "";
+  const draftKey = JSON.stringify([accountId, scopeId]);
+  const activeDraftKey = useRef(draftKey);
+  const [text, setText] = useState(() => messageDraftStore.get(accountId, scopeId));
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(false);
+  const [draftStorageError, setDraftStorageError] = useState(() =>
+    messageDraftStore.hasPersistenceError(),
+  );
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -72,7 +79,12 @@ export function MessageComposer({
   );
 
   useEffect(() => () => typing.stop(), [typing]);
-
+  useEffect(
+    () => () => {
+      if (activeDraftKey.current === draftKey) activeDraftKey.current = "";
+    },
+    [draftKey],
+  );
   useEffect(() => {
     if (!activeWait) return;
     const firstTick = window.setTimeout(() => setClock(performance.now()), 0);
@@ -119,20 +131,42 @@ export function MessageComposer({
     const content = text.trim();
     if ((!content && attachments.length === 0) || !canSend || sending || remainingSeconds > 0)
       return;
+    const submittedDraftKey = draftKey;
     setSending(true);
     setSendError(false);
     typing.stop();
-    const result = await sendMessage(
-      scopeId,
-      content,
-      attachments.map((attachment) => attachment.id),
-    );
+    let result: "sent" | "failed" | "slowmode";
+    try {
+      result = await sendMessage(
+        scopeId,
+        content,
+        attachments.map((attachment) => attachment.id),
+      );
+    } catch {
+      result = "failed";
+    }
+    if (activeDraftKey.current !== submittedDraftKey) return;
     setSending(false);
     if (result === "sent") {
       setText("");
+      setDraftStorageError(!messageDraftStore.clear(accountId, scopeId));
       setAttachments([]);
     } else if (result === "failed") setSendError(true);
     textarea.current?.focus();
+  }
+
+  function clearDraft() {
+    setText("");
+    setDraftStorageError(!messageDraftStore.clear(accountId, scopeId));
+    setSendError(false);
+    typing.stop();
+    textarea.current?.focus();
+  }
+
+  function updateDraft(value: string) {
+    const bounded = value.slice(0, MESSAGE_DRAFT_MAX_LENGTH);
+    setText(bounded);
+    setDraftStorageError(!messageDraftStore.set(accountId, scopeId, bounded));
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -296,9 +330,10 @@ export function MessageComposer({
             Message {label}
           </label>
           <textarea
+            maxLength={MESSAGE_DRAFT_MAX_LENGTH}
             id={`composer-${scopeId}`}
             onChange={(event) => {
-              setText(event.currentTarget.value);
+              updateDraft(event.currentTarget.value);
               typing.input();
             }}
             onKeyDown={keyDown}
@@ -331,7 +366,11 @@ export function MessageComposer({
                   aria-label={`Insert ${emoji}`}
                   key={emoji}
                   onClick={() => {
-                    setText((value) => `${value}${emoji}`);
+                    setText((value) => {
+                      const updated = `${value}${emoji}`.slice(0, MESSAGE_DRAFT_MAX_LENGTH);
+                      setDraftStorageError(!messageDraftStore.set(accountId, scopeId, updated));
+                      return updated;
+                    });
                     setEmojiOpen(false);
                     textarea.current?.focus();
                   }}
@@ -350,6 +389,17 @@ export function MessageComposer({
           >
             <Mic size={19} />
           </button>
+          {text.length > 0 && (
+            <button
+              className="composer-action"
+              aria-label="Clear draft"
+              onClick={clearDraft}
+              title="Clear draft"
+              type="button"
+            >
+              <Trash2 size={18} />
+            </button>
+          )}
           <button
             className="composer-send"
             aria-label="Send message"
@@ -373,6 +423,12 @@ export function MessageComposer({
       )}
       {sendError && (
         <p role="alert">Message could not be sent. Your draft and reply are preserved.</p>
+      )}
+      {draftStorageError && (
+        <p role="status">
+          Device draft storage failed. Drafts may not survive a restart, and an older saved draft
+          could reappear.
+        </p>
       )}
       {remainingSeconds > 0 && (
         <p className="composer-slowmode" role="status" aria-label="Slowmode">

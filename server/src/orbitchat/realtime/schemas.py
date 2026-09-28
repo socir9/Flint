@@ -27,6 +27,7 @@ EVENT_TYPES = frozenset(
         "message.created",
         "message.updated",
         "message.deleted",
+        "message.pin_updated",
         "reaction.added",
         "reaction.removed",
         "read_state.updated",

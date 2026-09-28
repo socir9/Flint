@@ -30,7 +30,9 @@ import type {
   MessageSearchInput,
   MessageSearchPage,
   MessagesService,
+  PinnedMessagesPage,
   RegistrationInput,
+  SearchScope,
   SendMessageInput,
   ServerAuditFilters,
   ServerAuditPage,
@@ -664,6 +666,7 @@ export class ApiClient
     if (input.authorId) query.set("author_id", input.authorId);
     if (input.scope?.kind === "channel") query.set("channel_id", input.scope.id);
     if (input.scope?.kind === "conversation") query.set("conversation_id", input.scope.id);
+    if (input.hasAttachments) query.set("has_attachments", "true");
     if (input.after) query.set("after", input.after);
     if (input.before) query.set("before", input.before);
     if (input.cursor) query.set("cursor", input.cursor);
@@ -684,10 +687,57 @@ export class ApiClient
           createdAt: item.created_at,
           excerpt: item.excerpt,
           attachmentCount: item.attachment_count ?? 0,
+          ...(item.attachment_summaries?.length
+            ? {
+                attachmentSummaries: item.attachment_summaries.map((attachment) => ({
+                  filename: attachment.filename,
+                  kind: attachment.kind,
+                })),
+              }
+            : {}),
         };
       }),
       ...(page.next_cursor ? { nextCursor: page.next_cursor } : {}),
     };
+  }
+
+  public async listPinnedMessages(
+    scope: SearchScope,
+    cursor?: string,
+  ): Promise<PinnedMessagesPage> {
+    const path =
+      scope.kind === "channel"
+        ? `channels/${encodeURIComponent(scope.id)}/pins`
+        : `direct-conversations/${encodeURIComponent(scope.id)}/pins`;
+    const query = new URLSearchParams({ limit: "50", ...(cursor ? { cursor } : {}) });
+    const page = await this.request<Schemas["PinnedMessagesResponse"]>(`${path}?${query}`);
+    return {
+      items: page.items.map((item) => ({
+        messageId: item.message_id,
+        scope: { kind: item.scope_kind, id: item.scope_id },
+        scopeName: item.scope_name,
+        ...(item.server_id ? { serverId: item.server_id } : {}),
+        ...(item.server_name ? { serverName: item.server_name } : {}),
+        authorId: item.author_id,
+        author: item.author ? this.cacheProfile(profileFromUser(item.author)) : null,
+        createdAt: item.created_at,
+        content: item.content,
+        deletedAt: item.deleted_at,
+        pinnedAt: item.pinned_at,
+      })),
+      ...(page.next_cursor ? { nextCursor: page.next_cursor } : {}),
+    };
+  }
+
+  public async pinMessage(messageId: string): Promise<void> {
+    await this.request<Schemas["MessagePinResponse"]>(
+      `messages/${encodeURIComponent(messageId)}/pin`,
+      { method: "PUT" },
+    );
+  }
+
+  public async unpinMessage(messageId: string): Promise<void> {
+    await this.request(`messages/${encodeURIComponent(messageId)}/pin`, { method: "DELETE" });
   }
 
   public async listReactionUsers(messageId: string, emoji: string, cursor?: string) {
@@ -965,6 +1015,7 @@ export class ApiClient
           }
         : {}),
       reactionsRevision: Math.max(response.reactions_revision ?? 0, cached?.reactionsRevision ?? 0),
+      isPinned: response.is_pinned,
       reactions: response.deleted_at
         ? []
         : (cached?.reactionsRevision ?? 0) > (response.reactions_revision ?? 0)

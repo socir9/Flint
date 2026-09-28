@@ -24,6 +24,7 @@ from orbitchat.db.models import (
     MembershipState,
     Message,
     MessageAttachment,
+    MessagePin,
     MessageReaction,
     Permission,
     ReadState,
@@ -231,6 +232,7 @@ class MessageService:
         reactions: dict[UUID, list[MessageReaction]] = {}
         attachments: dict[UUID, list[MessageAttachment]] = {}
         voices: dict[UUID, VoiceMessageMetadata] = {}
+        pinned_ids: set[UUID] = set()
         if ids:
             for reaction in (
                 await self.session.scalars(
@@ -250,6 +252,13 @@ class MessageService:
                 )
             ).all():
                 attachments.setdefault(attachment.message_id, []).append(attachment)
+            pinned_ids = set(
+                (
+                    await self.session.scalars(
+                        select(MessagePin.message_id).where(MessagePin.message_id.in_(ids))
+                    )
+                ).all()
+            )
             attachment_ids = [
                 attachment.id for group in attachments.values() for attachment in group
             ]
@@ -277,6 +286,7 @@ class MessageService:
                     reply_to_id=message.reply_to_id,
                     reply=replies.get(message.id),
                     reactions_revision=message.reactions_revision,
+                    is_pinned=message.id in pinned_ids,
                     created_at=message.created_at,
                     edited_at=message.edited_at,
                     deleted_at=message.deleted_at,

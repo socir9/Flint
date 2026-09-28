@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 async def test_migration_is_at_expected_revision(integration_settings: Settings) -> None:
     database = Database(integration_settings)
     try:
-        assert await database.migration_revision() == "20260928_0011"
+        assert await database.migration_revision() == "20260928_0012"
     finally:
         await database.close()
 
