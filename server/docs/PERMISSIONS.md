@@ -57,8 +57,8 @@ rejected with `member_timed_out` or `permission_denied`. The value survives leav
 reconnects and expires without a job. Kick, ban, timeout and leave queue `media_evictions` rows in
 the same transaction for every recent voice connection in that server; the request makes one
 immediate LiveKit attempt and a background worker retries pending rows with capped backoff (a
-missing participant counts as removed; rows are abandoned after 20 failures and pruned by retention
-cleanup). A LiveKit join webhook for a user who lost voice access queues an eviction as well.
+missing participant counts as removed; failures stay pending, retried every five minutes at most,
+until LiveKit confirms, and only confirmed rows are pruned by retention cleanup). A LiveKit join webhook for a user who lost voice access queues an eviction as well.
 
 Moderator message deletion uses the same owner and hierarchy rule for active authors. It tombstones
 the message, marks attachments `deleted` for the retention cleanup and records

@@ -25,8 +25,9 @@ from orbitchat.db.session import Database
 logger = logging.getLogger(__name__)
 # Voice participants may stay connected after their short-lived join grant expires.
 VOICE_EVICTION_LOOKBACK = timedelta(hours=12)
-MAX_EVICTION_ATTEMPTS = 20
+EVICTION_WARNING_ATTEMPTS = 20
 MAX_EVICTION_BACKOFF_SECONDS = 300
+MAX_RECORDED_ATTEMPTS = 32_767
 
 
 async def schedule_participant_eviction(
@@ -92,7 +93,7 @@ async def schedule_server_voice_evictions(
 
 
 def _backoff(attempts: int) -> timedelta:
-    return timedelta(seconds=min(5 * 2 ** (attempts - 1), MAX_EVICTION_BACKOFF_SECONDS))
+    return timedelta(seconds=min(5 * 2 ** (min(attempts, 16) - 1), MAX_EVICTION_BACKOFF_SECONDS))
 
 
 async def attempt_evictions(
@@ -102,7 +103,7 @@ async def attempt_evictions(
     ids: Sequence[UUID] | None = None,
     limit: int = 50,
 ) -> int:
-    """Try due evictions once; failures are rescheduled with backoff and never lost."""
+    """Try due evictions once; failures stay pending with capped backoff until LiveKit confirms."""
     now = datetime.now(UTC)
     statement = select(MediaEviction).where(
         MediaEviction.completed_at.is_(None), MediaEviction.next_attempt_at <= now
@@ -120,17 +121,16 @@ async def attempt_evictions(
     )
     removed = 0
     for eviction in evictions:
-        eviction.attempts += 1
+        eviction.attempts = min(eviction.attempts + 1, MAX_RECORDED_ATTEMPTS)
         try:
             await livekit.remove_participant(
                 room_name=eviction.room_name, participant_identity=eviction.participant_identity
             )
-        except Exception:  # LiveKit may be briefly unavailable; the row is retried.
-            if eviction.attempts >= MAX_EVICTION_ATTEMPTS:
-                eviction.completed_at = now
-                logger.warning("voice_eviction_abandoned eviction_id=%s", eviction.id)
+        except Exception:  # LiveKit may be unavailable; the row is never dropped unconfirmed.
+            eviction.next_attempt_at = now + _backoff(eviction.attempts)
+            if eviction.attempts >= EVICTION_WARNING_ATTEMPTS:
+                logger.warning("voice_eviction_still_pending eviction_id=%s", eviction.id)
             else:
-                eviction.next_attempt_at = now + _backoff(eviction.attempts)
                 logger.info("voice_eviction_retry_scheduled eviction_id=%s", eviction.id)
             continue
         eviction.completed_at = now

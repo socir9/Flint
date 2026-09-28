@@ -35,7 +35,11 @@ from orbitchat.db.models import (
 )
 from orbitchat.db.session import Database
 from orbitchat.media.rooms import participant_identity, voice_channel_room
-from orbitchat.moderation.evictions import MAX_EVICTION_ATTEMPTS, VoiceEvictionWorker
+from orbitchat.moderation.evictions import (
+    MAX_EVICTION_BACKOFF_SECONDS,
+    MAX_RECORDED_ATTEMPTS,
+    VoiceEvictionWorker,
+)
 from tests.helpers import authorization, register
 from tests.integration.test_media_api import _signed_webhook
 
@@ -913,7 +917,7 @@ def test_moderator_message_deletion_hides_foreign_and_direct_scopes(api_client: 
     assert hidden.status_code == 404
 
 
-async def test_voice_evictions_are_durable_retried_and_bounded(
+async def test_voice_evictions_are_durable_and_retried_until_confirmed(
     api_client: TestClient, integration_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     removed: list[tuple[str, str]] = []
@@ -1045,25 +1049,41 @@ async def test_voice_evictions_are_durable_retried_and_bounded(
         assert removed == [(room, identities[0])]
         failing.clear()
 
-        # Persistent failures stop after a bounded number of attempts.
+        # Persistent failures are never recorded as done; they keep retrying at the capped backoff.
         failing.add(identities[1])
         async with database.sessions() as session:
             stuck = MediaEviction(
                 user_id=user_id,
                 room_name=room,
                 participant_identity=identities[1],
-                created_at=datetime.now(UTC) - timedelta(hours=1),
+                created_at=datetime.now(UTC) - timedelta(days=3),
                 next_attempt_at=datetime.now(UTC) - timedelta(seconds=1),
-                attempts=MAX_EVICTION_ATTEMPTS - 1,
+                attempts=MAX_RECORDED_ATTEMPTS,
             )
             session.add(stuck)
             await session.commit()
             stuck_id = stuck.id
+        before = datetime.now(UTC)
         assert await worker.run_once() == 0
         async with database.sessions() as session:
-            abandoned = await session.get(MediaEviction, stuck_id)
-            assert abandoned is not None and abandoned.completed_at is not None
-            assert abandoned.attempts == MAX_EVICTION_ATTEMPTS
+            still_pending = await session.get(MediaEviction, stuck_id)
+            assert still_pending is not None and still_pending.completed_at is None
+            assert still_pending.attempts == MAX_RECORDED_ATTEMPTS
+            assert still_pending.next_attempt_at >= before + timedelta(
+                seconds=MAX_EVICTION_BACKOFF_SECONDS
+            )
+        failing.clear()
+        async with database.sessions() as session:
+            await session.execute(
+                update(MediaEviction)
+                .where(MediaEviction.id == stuck_id)
+                .values(next_attempt_at=datetime.now(UTC) - timedelta(seconds=1))
+            )
+            await session.commit()
+        assert await worker.run_once() == 1
+        async with database.sessions() as session:
+            recovered = await session.get(MediaEviction, stuck_id)
+            assert recovered is not None and recovered.completed_at is not None
     finally:
         await database.close()
 
