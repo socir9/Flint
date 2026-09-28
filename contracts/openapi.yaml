@@ -2367,6 +2367,11 @@ paths:
                 create_invites: false
                 manage_channels: false
                 manage_invites: false
+                manage_messages: false
+                kick_members: false
+                ban_members: false
+                moderate_members: false
+                timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -2460,6 +2465,7 @@ paths:
                   state: active
                   role_ids:
                   - 019f5b20-0000-7000-8000-000000000001
+                  timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -2566,6 +2572,7 @@ paths:
                 state: active
                 role_ids:
                 - 019f5b20-0000-7000-8000-000000000001
+                timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -2657,6 +2664,429 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/kick:
+    post:
+      tags:
+      - moderation
+      summary: Kick Server Member
+      description: Remove an active member. Requires `KICK_MEMBERS`, a strictly higher role than the target
+        (unless the caller owns the server) and never targets the owner or the caller.
+      operationId: moderationKick
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberKickRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/ban:
+    post:
+      tags:
+      - moderation
+      summary: Ban Server Member
+      description: Persist a server ban for a current or former member, revoke access and block rejoining
+        through any invitation. Requires `BAN_MEMBERS` and role hierarchy.
+      operationId: moderationBan
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberBanRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/timeout:
+    put:
+      tags:
+      - moderation
+      summary: Timeout Server Member
+      description: Restrict an active member to read-only access until server time plus the duration.
+        Requires `MODERATE_MEMBERS` and role hierarchy; replaces any current timeout.
+      operationId: moderationTimeoutSet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberTimeoutRequest'
+            example:
+              duration_seconds: 3600
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMemberResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                user:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                nickname: example
+                joined_at: '2026-07-13T10:00:00Z'
+                state: active
+                role_ids:
+                - 019f5b20-0000-7000-8000-000000000001
+                timeout_until: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - moderation
+      summary: Remove Server Member Timeout
+      description: End a member's timeout early. Idempotent when no timeout is active.
+      operationId: moderationTimeoutRemove
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMemberResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                user:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                nickname: example
+                joined_at: '2026-07-13T10:00:00Z'
+                state: active
+                role_ids:
+                - 019f5b20-0000-7000-8000-000000000001
+                timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -4324,6 +4754,7 @@ paths:
                   state: active
                   role_ids:
                   - 019f5b20-0000-7000-8000-000000000001
+                  timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -5639,6 +6070,111 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/moderator-delete:
+    post:
+      tags:
+      - moderation
+      summary: Moderator Delete Message
+      description: Delete another member's channel message. Requires channel `MANAGE_MESSAGES` and a strictly
+        higher role than an active author; the audit entry never stores content.
+      operationId: moderationMessageDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModeratorMessageDeleteRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/reactions:
     post:
@@ -8148,6 +8684,61 @@ components:
       - publish_sources
       - expires_at
       title: MediaTokenResponse
+    MemberBanRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberBanRequest
+    MemberKickRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberKickRequest
+    MemberTimeoutRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+        duration_seconds:
+          type: integer
+          maximum: 2419200.0
+          minimum: 60.0
+          title: Duration Seconds
+          description: Timeout length; expiry is computed from server time
+          examples:
+          - 3600
+      additionalProperties: false
+      type: object
+      required:
+      - duration_seconds
+      title: MemberTimeoutRequest
     MembershipState:
       type: string
       enum:
@@ -8455,6 +9046,21 @@ components:
       - items
       - next_cursor
       title: MessagesResponse
+    ModeratorMessageDeleteRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: ModeratorMessageDeleteRequest
     OverrideTargetType:
       type: string
       enum:
@@ -8465,13 +9071,13 @@ components:
       properties:
         allow_permissions:
           type: integer
-          maximum: 1073745919.0
+          maximum: 1073750015.0
           minimum: 0.0
           title: Allow Permissions
           default: 0
         deny_permissions:
           type: integer
-          maximum: 1073745919.0
+          maximum: 1073750015.0
           minimum: 0.0
           title: Deny Permissions
           default: 0
@@ -8709,7 +9315,7 @@ components:
           title: Name
         permissions:
           type: integer
-          maximum: 1073745919.0
+          maximum: 1073750015.0
           minimum: 0.0
           title: Permissions
           default: 0
@@ -8771,7 +9377,7 @@ components:
         permissions:
           anyOf:
           - type: integer
-            maximum: 1073745919.0
+            maximum: 1073750015.0
             minimum: 0.0
           - type: 'null'
           title: Permissions
@@ -8806,11 +9412,35 @@ components:
         manage_invites:
           type: boolean
           title: Manage Invites
+        manage_messages:
+          type: boolean
+          title: Manage Messages
+        kick_members:
+          type: boolean
+          title: Kick Members
+        ban_members:
+          type: boolean
+          title: Ban Members
+        moderate_members:
+          type: boolean
+          title: Moderate Members
+        timeout_until:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Timeout Until
+          description: Server-time expiry of the caller's active timeout
       type: object
       required:
       - create_invites
       - manage_channels
       - manage_invites
+      - manage_messages
+      - kick_members
+      - ban_members
+      - moderate_members
+      - timeout_until
       title: ServerCapabilities
     ServerCreate:
       properties:
@@ -8861,6 +9491,13 @@ components:
             format: uuid
           type: array
           title: Role Ids
+        timeout_until:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Timeout Until
+          description: Server-time expiry of an active timeout; null when not restricted
       type: object
       required:
       - id
@@ -8870,6 +9507,7 @@ components:
       - joined_at
       - state
       - role_ids
+      - timeout_until
       title: ServerMemberResponse
     ServerMemberUpdate:
       properties:

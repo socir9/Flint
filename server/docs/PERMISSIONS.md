@@ -31,7 +31,38 @@ Channel override `target_id` means a `ServerRole.id` for `role` targets and a `S
 - The owner cannot be kicked, banned, or leave without first transferring ownership (ownership
   transfer is outside the MVP); deleting the server is always owner-only.
 - Self nickname changes are allowed. Changing another nickname requires `MANAGE_SERVER`; kicking
-  requires `KICK_MEMBERS`; banning or unbanning requires `BAN_MEMBERS`.
+  requires `KICK_MEMBERS`; banning or unbanning requires `BAN_MEMBERS`; timeouts require
+  `MODERATE_MEMBERS`; deleting another member's channel message requires channel `MANAGE_MESSAGES`.
+
+## Moderation
+
+`orbitchat.moderation.service` is the single policy for kick, ban, unban and timeout, including the
+legacy `PATCH /members/{id}` state changes and `DELETE /members/{id}` for another member:
+
+1. The actor must be an active member with the required bit (non-members get 404 before any target
+   lookup, so member IDs cannot be probed); the target must belong to the same server.
+2. Self targets are rejected (`invalid_moderation_target`), the owner is always protected
+   (`owner_protected`), and a non-owner actor needs a strictly higher role than the target
+   (`role_hierarchy_denied`). `ADMINISTRATOR` does not bypass hierarchy.
+3. The actor ID always comes from the authenticated session; payloads accept only an optional
+   reason (whitespace collapsed, at most 512 characters, control/bidi characters rejected).
+
+A kick marks the membership `left` and removes role assignments. A ban additionally writes an
+authoritative `server_bans` row (moderator, reason, UTC timestamps, revocation); invite joins are
+rejected while an unrevoked row exists, and one active ban per user and server is enforced by a
+partial unique index. A timeout stores `server_members.timeout_until`; while it is later than server
+time the evaluator reduces every permission — after channel overrides and for administrators — to
+`VIEW_CHANNEL`, so sending, reacting, editing, uploading, typing, inviting, voice and moderation are
+rejected with `member_timed_out` or `permission_denied`. The value survives leave/rejoin and
+reconnects and expires without a job. Kick, ban and timeout remove live voice participants through
+LiveKit after commit, and a LiveKit join webhook for a user who lost voice access evicts that
+participant as well.
+
+Moderator message deletion uses the same owner and hierarchy rule for active authors. It tombstones
+the message, marks attachments `deleted` for the retention cleanup and records
+`message.moderator_deleted` with identifiers, counts and the reason only — never content or
+filenames. Reasons are stored in `server_bans` and moderation audit entries and are not delivered to
+the target or other members.
 
 All mutations write a safe audit entry and, where the client needs synchronization, a per-recipient
 transactional outbox row in the same PostgreSQL transaction. Redis delivery cannot expose an event

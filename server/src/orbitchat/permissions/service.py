@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orbitchat.core.errors import ApiError
 from orbitchat.db.models import (
     ALL_PERMISSIONS,
+    TIMEOUT_ALLOWED_PERMISSIONS,
     Channel,
     ChannelPermissionOverride,
     CommunityServer,
@@ -30,9 +32,25 @@ class PermissionContext:
     highest_role_position: int
     role_ids: frozenset[UUID]
     everyone_role_id: UUID
+    timeout_until: datetime | None = None
+    base_permissions: int | None = None
 
     def has(self, permission: Permission) -> bool:
         return bool(self.permissions & int(permission))
+
+
+def active_timeout(
+    member: ServerMember, owner_id: UUID, now: datetime | None = None
+) -> datetime | None:
+    """Return the member's unexpired timeout according to server time; owners are exempt."""
+    until = member.timeout_until
+    if until is None or member.user_id == owner_id:
+        return None
+    return until if until > (now or datetime.now(UTC)) else None
+
+
+def restrict_timed_out(permissions: int, timeout_until: datetime | None) -> int:
+    return permissions & TIMEOUT_ALLOWED_PERMISSIONS if timeout_until is not None else permissions
 
 
 def apply_overrides(
@@ -107,13 +125,16 @@ async def evaluate_permissions(
 
     if server.owner_id == user_id or permissions & int(Permission.ADMINISTRATOR):
         permissions = ALL_PERMISSIONS
+    timeout_until = active_timeout(member, server.owner_id)
     context = PermissionContext(
         server=server,
         member=member,
-        permissions=permissions,
+        permissions=restrict_timed_out(permissions, timeout_until),
         highest_role_position=highest_position,
         role_ids=frozenset(role_ids),
         everyone_role_id=everyone_role.id,
+        timeout_until=timeout_until,
+        base_permissions=permissions,
     )
     if channel is None or permissions == ALL_PERMISSIONS:
         return context
@@ -135,9 +156,11 @@ def channel_permissions(
     overrides: Iterable[ChannelPermissionOverride],
 ) -> int:
     """Apply a channel's privacy and overrides to server-level member permissions."""
-    permissions = context.permissions
+    permissions = (
+        context.base_permissions if context.base_permissions is not None else context.permissions
+    )
     if permissions == ALL_PERMISSIONS:
-        return permissions
+        return restrict_timed_out(permissions, context.timeout_until)
     if channel.server_id != context.server.id:
         raise ApiError(404, "channel_not_found", "Channel not found")
     if channel.is_private:
@@ -169,14 +192,17 @@ def channel_permissions(
         ):
             member_allow |= override.allow_permissions
             member_deny |= override.deny_permissions
-    return apply_overrides(
-        permissions,
-        everyone_allow=everyone_allow,
-        everyone_deny=everyone_deny,
-        role_allow=role_allow,
-        role_deny=role_deny,
-        member_allow=member_allow,
-        member_deny=member_deny,
+    return restrict_timed_out(
+        apply_overrides(
+            permissions,
+            everyone_allow=everyone_allow,
+            everyone_deny=everyone_deny,
+            role_allow=role_allow,
+            role_deny=role_deny,
+            member_allow=member_allow,
+            member_deny=member_deny,
+        ),
+        context.timeout_until,
     )
 
 

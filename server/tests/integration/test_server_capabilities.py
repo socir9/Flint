@@ -19,6 +19,11 @@ def test_capabilities_match_enforced_permissions(api_client: TestClient) -> None
         "create_invites": True,
         "manage_channels": True,
         "manage_invites": True,
+        "manage_messages": True,
+        "kick_members": True,
+        "ban_members": True,
+        "moderate_members": True,
+        "timeout_until": None,
     }
     invite = api_client.post(base + "/invites", headers=owner_headers, json={}).json()
     assert (
@@ -31,6 +36,11 @@ def test_capabilities_match_enforced_permissions(api_client: TestClient) -> None
         "create_invites": True,
         "manage_channels": False,
         "manage_invites": False,
+        "manage_messages": False,
+        "kick_members": False,
+        "ban_members": False,
+        "moderate_members": False,
+        "timeout_until": None,
     }
     for kind in ("text", "voice"):
         assert (

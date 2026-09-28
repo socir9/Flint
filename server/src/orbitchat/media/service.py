@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -36,9 +37,11 @@ from orbitchat.media.rooms import (
     voice_channel_room,
 )
 from orbitchat.media.schemas import MediaPublishSource, MediaTokenRequest, MediaTokenResponse
-from orbitchat.messages.service import MessageService
+from orbitchat.messages.service import MessageService, member_timed_out
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
+
+logger = logging.getLogger(__name__)
 
 SOURCE_ORDER = {
     MediaPublishSource.MICROPHONE: 0,
@@ -72,6 +75,7 @@ class MediaService:
         self.redis = redis
         self.livekit = livekit
         self.settings = settings
+        self._unauthorized_joins: list[tuple[str, str]] = []
 
     async def issue_token(
         self,
@@ -181,7 +185,19 @@ class MediaService:
                 occurred_at,
             )
         await self.session.commit()
+        await self._evict_unauthorized_joins()
         return True
+
+    async def _evict_unauthorized_joins(self) -> None:
+        # A still-valid join token must not outlive a kick, ban or timeout.
+        pending, self._unauthorized_joins = self._unauthorized_joins, []
+        for room_name, identity in pending:
+            try:
+                await self.livekit.remove_participant(
+                    room_name=room_name, participant_identity=identity
+                )
+            except Exception:  # The participant may already have disconnected.
+                logger.info("unauthorized_voice_eviction_skipped room=%s", room_name)
 
     async def _rate_limit(self, user_id: UUID) -> None:
         try:
@@ -227,6 +243,8 @@ class MediaService:
         )
         if not permissions.has(Permission.VIEW_CHANNEL):
             raise ApiError(404, "voice_channel_not_found", "Voice channel not found")
+        if permissions.timeout_until is not None:
+            raise member_timed_out(permissions.timeout_until)
         if not permissions.has(Permission.CONNECT):
             raise ApiError(403, "media_connect_denied", "Voice channel connection denied")
         source_set = set(sources)
@@ -291,6 +309,11 @@ class MediaService:
             return
         recipients = await self._authorized_recipients(room, parsed_identity.user_id)
         if not recipients:
+            if (
+                state is MediaParticipantState.JOINED
+                and room.resource_type is MediaResourceType.VOICE_CHANNEL
+            ):
+                self._unauthorized_joins.append((room_name, identity))
             return
         await self.session.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(f"{room_name}:{identity}", 0)))

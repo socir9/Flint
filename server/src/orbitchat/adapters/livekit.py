@@ -61,6 +61,15 @@ class LiveKitAdapter:
             .to_jwt()
         )
 
+    async def remove_participant(self, *, room_name: str, participant_identity: str) -> None:
+        client = api.LiveKitAPI(self.server_url, self.api_key, self.api_secret)
+        try:
+            await client.room.remove_participant(
+                api.RoomParticipantIdentity(room=room_name, identity=participant_identity)
+            )
+        finally:
+            await client.aclose()
+
     def receive_webhook(self, raw_body: str, authorization: str) -> api.WebhookEvent:
         scheme, separator, credentials = authorization.partition(" ")
         token = credentials if separator and scheme.casefold() == "bearer" else authorization

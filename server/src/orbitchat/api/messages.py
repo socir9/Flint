@@ -28,6 +28,7 @@ from orbitchat.messages.schemas import (
 )
 from orbitchat.messages.search import MessageSearchService, SearchFilters
 from orbitchat.messages.service import MessageService
+from orbitchat.moderation.schemas import ModeratorMessageDeleteRequest
 
 router = APIRouter()
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -243,6 +244,31 @@ async def delete_message(
     request_id: RequestIdDependency,
 ) -> Response:
     await MessageService(session, settings).delete(context, message_id, request_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/messages/{message_id}/moderator-delete",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationMessageDelete",
+    description=(
+        "Delete another member's channel message. Requires channel `MANAGE_MESSAGES` and a "
+        "strictly higher role than an active author; the audit entry never stores content."
+    ),
+)
+async def moderator_delete_message(
+    message_id: UUID,
+    payload: ModeratorMessageDeleteRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await MessageService(session, settings).delete(
+        context, message_id, request_id, moderator_request=True, reason=payload.reason
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

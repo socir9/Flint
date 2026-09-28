@@ -7,6 +7,7 @@ from fastapi import APIRouter, Response, status
 
 from orbitchat.api.dependencies import (
     AuthDependency,
+    LiveKitDependency,
     RedisDependency,
     RequestIdDependency,
     SessionDependency,
@@ -42,6 +43,12 @@ from orbitchat.communities.schemas import (
 from orbitchat.communities.server_service import ServerService
 from orbitchat.core.errors import ErrorEnvelope
 from orbitchat.db.models import OverrideTargetType, Permission
+from orbitchat.moderation.schemas import (
+    MemberBanRequest,
+    MemberKickRequest,
+    MemberTimeoutRequest,
+)
+from orbitchat.moderation.service import ModerationService
 from orbitchat.permissions.service import evaluate_permissions
 
 router = APIRouter()
@@ -115,6 +122,11 @@ async def server_capabilities(
         create_invites=permissions.has(Permission.CREATE_INVITES),
         manage_channels=permissions.has(Permission.MANAGE_CHANNELS),
         manage_invites=permissions.has(Permission.MANAGE_SERVER),
+        manage_messages=permissions.has(Permission.MANAGE_MESSAGES),
+        kick_members=permissions.has(Permission.KICK_MEMBERS),
+        ban_members=permissions.has(Permission.BAN_MEMBERS),
+        moderate_members=permissions.has(Permission.MODERATE_MEMBERS),
+        timeout_until=permissions.timeout_until,
     )
 
 
@@ -180,9 +192,10 @@ async def update_server_member(
     payload: ServerMemberUpdate,
     context: AuthDependency,
     session: SessionDependency,
+    livekit: LiveKitDependency,
     request_id: RequestIdDependency,
 ) -> ServerMemberResponse:
-    return await ServerService(session).update_member(
+    return await ServerService(session, livekit).update_member(
         context, server_id, member_id, payload, request_id
     )
 
@@ -199,10 +212,108 @@ async def remove_server_member(
     member_id: UUID,
     context: AuthDependency,
     session: SessionDependency,
+    livekit: LiveKitDependency,
     request_id: RequestIdDependency,
 ) -> Response:
-    await ServerService(session).remove_member(context, server_id, member_id, request_id)
+    await ServerService(session, livekit).remove_member(context, server_id, member_id, request_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/servers/{server_id}/members/{member_id}/kick",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationKick",
+    description=(
+        "Remove an active member. Requires `KICK_MEMBERS`, a strictly higher role than the "
+        "target (unless the caller owns the server) and never targets the owner or the caller."
+    ),
+)
+async def kick_server_member(
+    server_id: UUID,
+    member_id: UUID,
+    payload: MemberKickRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    livekit: LiveKitDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await ModerationService(session, livekit).kick(
+        context, server_id, member_id, payload.reason, request_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/servers/{server_id}/members/{member_id}/ban",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationBan",
+    description=(
+        "Persist a server ban for a current or former member, revoke access and block "
+        "rejoining through any invitation. Requires `BAN_MEMBERS` and role hierarchy."
+    ),
+)
+async def ban_server_member(
+    server_id: UUID,
+    member_id: UUID,
+    payload: MemberBanRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    livekit: LiveKitDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await ModerationService(session, livekit).ban(
+        context, server_id, member_id, payload.reason, request_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/servers/{server_id}/members/{member_id}/timeout",
+    response_model=ServerMemberResponse,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationTimeoutSet",
+    description=(
+        "Restrict an active member to read-only access until server time plus the duration. "
+        "Requires `MODERATE_MEMBERS` and role hierarchy; replaces any current timeout."
+    ),
+)
+async def timeout_server_member(
+    server_id: UUID,
+    member_id: UUID,
+    payload: MemberTimeoutRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    livekit: LiveKitDependency,
+    request_id: RequestIdDependency,
+) -> ServerMemberResponse:
+    return await ModerationService(session, livekit).set_timeout(
+        context, server_id, member_id, payload.duration_seconds, payload.reason, request_id
+    )
+
+
+@router.delete(
+    "/servers/{server_id}/members/{member_id}/timeout",
+    response_model=ServerMemberResponse,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationTimeoutRemove",
+    description="End a member's timeout early. Idempotent when no timeout is active.",
+)
+async def remove_server_member_timeout(
+    server_id: UUID,
+    member_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    request_id: RequestIdDependency,
+) -> ServerMemberResponse:
+    return await ModerationService(session).remove_timeout(
+        context, server_id, member_id, request_id
+    )
 
 
 @router.get(

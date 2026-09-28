@@ -19,6 +19,13 @@ class ServerCapabilities(BaseModel):
     create_invites: bool
     manage_channels: bool
     manage_invites: bool
+    manage_messages: bool
+    kick_members: bool
+    ban_members: bool
+    moderate_members: bool
+    timeout_until: datetime | None = Field(
+        description="Server-time expiry of the caller's active timeout"
+    )
 
 
 class ServerCreate(BaseModel):
@@ -57,6 +64,9 @@ class ServerMemberResponse(BaseModel):
     joined_at: datetime
     state: MembershipState
     role_ids: list[UUID]
+    timeout_until: datetime | None = Field(
+        description="Server-time expiry of an active timeout; null when not restricted"
+    )
 
 
 class ServerMembersResponse(BaseModel):
