@@ -36,7 +36,9 @@ from orbitchat.moderation.evictions import attempt_after_commit, schedule_server
 from orbitchat.moderation.schemas import ModerationAction
 from orbitchat.moderation.service import (
     ModerationService,
+    active_ban,
     ensure_moderatable,
+    ensure_unban_hierarchy,
     lock_target_member,
     record_ban,
     revoke_ban,
@@ -253,6 +255,15 @@ class ServerService:
         )
         await ensure_moderatable(self.session, actor, target)
         previous = target.state
+        if state is MembershipState.ACTIVE and (
+            previous is MembershipState.BANNED
+            or await active_ban(self.session, target.server_id, target.user_id) is not None
+        ):
+            raise ApiError(
+                409,
+                "unban_requires_rejoin",
+                "Unban first, then rejoin with an invitation",
+            )
         if state is previous:
             return
         now = datetime.now(UTC)
@@ -263,6 +274,11 @@ class ServerService:
             )
             action = ModerationAction.BAN
         elif previous is MembershipState.BANNED:
+            ban = await active_ban(self.session, target.server_id, target.user_id)
+            if ban is not None:
+                ensure_unban_hierarchy(actor, ban)
+            elif actor.server.owner_id != context.user.id:
+                raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
             await revoke_ban(
                 self.session,
                 server_id=target.server_id,

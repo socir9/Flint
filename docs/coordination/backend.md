@@ -1107,3 +1107,6 @@ preserves role-hierarchy checks at both ban and unban time; validated reasons
 (#75) stay in protected audit/moderation records. Migrations 0008–0011 advance
 the readiness head; OpenAPI and generated client types are synchronized. See
 [task evidence](issues-72-75.md) and CR-014 for contract and verification details.
+PR #89 review closed a legacy member `PATCH` bypass: unban there also checks
+the ban-time hierarchy, and attempts to reactivate a banned or still-active-ban
+account return 409 until it is unbanned and rejoins through a valid invitation.

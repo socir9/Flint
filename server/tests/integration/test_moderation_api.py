@@ -102,14 +102,17 @@ class Community:
         member = self.client.get(
             f"/api/v1/servers/{self.server_id}/members", headers=self.headers("owner")
         ).json()["items"]
-        if (
-            not any(item["id"] == self.members[name] for item in member)
-            and self.join(name).status_code == 403
-        ):
-            reactivated = self.client.patch(
-                self.member_path(name), headers=self.headers("owner"), json={"state": "active"}
-            )
-            assert reactivated.status_code == 200, reactivated.text
+        if not any(item["id"] == self.members[name] for item in member):
+            joined = self.join(name)
+            if joined.status_code == 403:
+                unbanned = self.client.post(
+                    f"/api/v1/servers/{self.server_id}/bans/{self.users[name]}/unban",
+                    headers=self.headers("owner"),
+                    json={},
+                )
+                assert unbanned.status_code == 204, unbanned.text
+                joined = self.join(name)
+            assert joined.status_code == 200, joined.text
         role = ROLE_BY_ACCOUNT.get(name)
         if role is not None:
             assigned = self.client.put(
@@ -667,6 +670,41 @@ def test_ban_list_unban_preserves_invite_rules_and_audits_reason(api_client: Tes
     )
 
 
+def test_legacy_unban_enforces_ban_hierarchy_and_requires_rejoin(api_client: TestClient) -> None:
+    community = _community(api_client, names=("mod", "peer"))
+    banned = api_client.post(
+        community.member_path("peer", "/ban"), headers=community.headers("owner"), json={}
+    )
+    assert banned.status_code == 204
+    delegated = api_client.patch(
+        community.member_path("peer"),
+        headers=community.headers("mod"),
+        json={"state": "left"},
+    )
+    assert delegated.status_code == 403
+    assert delegated.json()["error"]["code"] == "role_hierarchy_denied"
+    direct_reactivation = api_client.patch(
+        community.member_path("peer"),
+        headers=community.headers("owner"),
+        json={"state": "active"},
+    )
+    assert direct_reactivation.status_code == 409
+    assert community.join("peer").status_code == 403
+    released = api_client.patch(
+        community.member_path("peer"),
+        headers=community.headers("owner"),
+        json={"state": "left"},
+    )
+    assert released.status_code == 200 and released.json()["state"] == "left"
+    assert (
+        api_client.get(
+            f"/api/v1/servers/{community.server_id}", headers=community.headers("peer")
+        ).status_code
+        == 404
+    )
+    assert community.join("peer").status_code == 200
+
+
 async def test_ban_is_persisted_blocks_rejoin_and_survives_races(
     api_client: TestClient, integration_settings: Settings
 ) -> None:
@@ -713,6 +751,13 @@ async def test_ban_is_persisted_blocks_rejoin_and_survives_races(
             member.state = MembershipState.LEFT
             await session.commit()
         assert community.join("low").status_code == 403
+        legacy_reactivation = api_client.patch(
+            community.member_path("low"),
+            headers=community.headers("owner"),
+            json={"state": "active"},
+        )
+        assert legacy_reactivation.status_code == 409
+        assert legacy_reactivation.json()["error"]["code"] == "unban_requires_rejoin"
         async with database.sessions() as session:
             await session.execute(
                 update(ServerMember)
@@ -723,9 +768,10 @@ async def test_ban_is_persisted_blocks_rejoin_and_survives_races(
         unbanned = api_client.patch(
             community.member_path("low"),
             headers=community.headers("owner"),
-            json={"state": "active"},
+            json={"state": "left"},
         )
-        assert unbanned.status_code == 200, unbanned.text
+        assert unbanned.status_code == 200 and unbanned.json()["state"] == "left"
+        assert community.join("low").status_code == 200
         async with database.sessions() as session:
             revoked = await session.scalar(
                 select(ServerBan).where(ServerBan.user_id == UUID(community.users["low"]))
@@ -806,7 +852,7 @@ async def test_legacy_membership_state_changes_share_moderation_policy(
     assert actions.count("member.kicked") == 1
     assert actions.count("member.banned") == 1
     assert actions.count("member.unbanned") == 1
-    # A pre-migration banned membership without a ban record can still be lifted.
+    # Only the owner may lift a pre-migration banned membership without a ban record.
     database = Database(integration_settings)
     try:
         async with database.sessions() as session:
@@ -818,10 +864,18 @@ async def test_legacy_membership_state_changes_share_moderation_policy(
             await session.commit()
     finally:
         await database.close()
-    lifted = api_client.patch(
-        community.member_path("normal"), headers=owner, json={"state": "active"}
+    delegated = api_client.patch(
+        community.member_path("normal"),
+        headers=community.headers("mod"),
+        json={"state": "left"},
     )
-    assert lifted.status_code == 200 and lifted.json()["state"] == "active"
+    assert delegated.status_code == 403
+    assert delegated.json()["error"]["code"] == "role_hierarchy_denied"
+    lifted = api_client.patch(
+        community.member_path("normal"), headers=owner, json={"state": "left"}
+    )
+    assert lifted.status_code == 200 and lifted.json()["state"] == "left"
+    assert community.join("normal").status_code == 200
 
 
 async def test_timeout_restricts_actions_until_server_time_expiry(
@@ -1355,9 +1409,10 @@ async def test_voice_evictions_are_durable_and_retried_until_confirmed(
         reactivated = api_client.patch(
             community.member_path("normal"),
             headers=community.headers("owner"),
-            json={"state": "active"},
+            json={"state": "left"},
         )
-        assert reactivated.status_code == 200 and removed == []
+        assert reactivated.status_code == 200
+        assert community.join("normal").status_code == 200 and removed == []
         patched = api_client.patch(
             community.member_path("normal"),
             headers=community.headers("owner"),

@@ -95,6 +95,13 @@ async def active_ban(session: AsyncSession, server_id: UUID, user_id: UUID) -> S
     )
 
 
+def ensure_unban_hierarchy(actor: PermissionContext, ban: ServerBan) -> None:
+    if actor.server.owner_id != actor.member.user_id and (
+        ban.target_role_position is None or actor.highest_role_position <= ban.target_role_position
+    ):
+        raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
+
+
 async def record_ban(
     session: AsyncSession,
     *,
@@ -301,11 +308,7 @@ class ModerationService:
         ban = await active_ban(self.session, server_id, user_id)
         if ban is None:
             raise ApiError(404, "ban_not_found", "Active ban not found")
-        if actor.server.owner_id != context.user.id and (
-            ban.target_role_position is None
-            or actor.highest_role_position <= ban.target_role_position
-        ):
-            raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
+        ensure_unban_hierarchy(actor, ban)
         now = datetime.now(UTC)
         if not await revoke_ban(
             self.session,

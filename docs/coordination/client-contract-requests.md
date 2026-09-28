@@ -218,6 +218,11 @@ requires hierarchy authorization; rejoining still needs a valid invitation.
 Timeout removal, unban and applicable channel mutations also accept optional
 reasons; server validation caps normalized reasons at 512 characters, rejecting
 controls/bidi. The private reasons are never included in target events.
+The legacy `PATCH /servers/{id}/members/{member_id}` unban path also enforces
+recorded ban-time hierarchy. `state: active` returns 409
+`unban_requires_rejoin` for banned membership or any existing active ban,
+including a stale `left` membership row. After unban, clients must use normal
+invitation join; no direct membership activation occurs.
 
 Migrations `20260928_0008`–`20260928_0011` and the regenerated OpenAPI/client
 types are recorded in [the acceptance report](issues-72-75.md). No further
