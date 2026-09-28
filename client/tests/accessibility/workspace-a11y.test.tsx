@@ -63,4 +63,25 @@ describe("workspace accessibility", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Time out Luma Rowan" })).toBeNull();
   });
+
+  it("keeps ban, audit, and slowmode dialogs accessible at minimum desktop width", async () => {
+    window.innerWidth = 720;
+    window.location.hash = "#/auth";
+    const services = createMockServices();
+    await services.auth.login({ identifier: "ada", password: "orbit-demo" });
+    await services.servers.joinInvitation("ORBIT-2026");
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    await screen.findByRole("heading", { name: /All friends/u });
+    await user.click(screen.getByRole("link", { name: "Signal Commons" }));
+    for (const name of ["Server bans", "Server audit log", "Channel slowmode"]) {
+      await user.click(await screen.findByRole("button", { name }));
+      expect(await screen.findByRole("dialog", { name })).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      expect((await axe.run(document.body, wcag)).violations).toEqual([]);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name })).toBeNull();
+    }
+  });
 });

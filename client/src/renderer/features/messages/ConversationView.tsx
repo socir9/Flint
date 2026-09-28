@@ -247,6 +247,9 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           <MessageComposer
             canAttach={permissions.attachFiles}
             canSend={permissions.sendMessages && !timeoutUntil}
+            {...(channel?.slowmodeSeconds === undefined
+              ? {}
+              : { slowmodeSeconds: channel.slowmodeSeconds })}
             {...(timeoutUntil
               ? {
                   disabledReason: `You are timed out in this server until ${new Date(

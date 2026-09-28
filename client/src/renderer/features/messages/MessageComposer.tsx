@@ -28,6 +28,7 @@ interface MessageComposerProps {
   label: string;
   canSend: boolean;
   canAttach: boolean;
+  slowmodeSeconds?: number;
   disabledReason?: string;
 }
 
@@ -36,6 +37,7 @@ export function MessageComposer({
   label,
   canSend,
   canAttach,
+  slowmodeSeconds,
   disabledReason,
 }: MessageComposerProps) {
   const services = useServices();
@@ -47,7 +49,19 @@ export function MessageComposer({
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [clock, setClock] = useState(() => performance.now());
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const wait = state.slowmodeWaits[scopeId];
+  const activeWait =
+    wait &&
+    (wait.intervalSeconds === undefined ||
+      slowmodeSeconds === undefined ||
+      wait.intervalSeconds === slowmodeSeconds)
+      ? wait
+      : undefined;
+  const remainingSeconds = activeWait
+    ? Math.max(0, Math.ceil((activeWait.deadline - clock) / 1000))
+    : 0;
   const typing = useMemo(
     () =>
       new TypingThrottle(
@@ -58,6 +72,16 @@ export function MessageComposer({
   );
 
   useEffect(() => () => typing.stop(), [typing]);
+
+  useEffect(() => {
+    if (!activeWait) return;
+    const firstTick = window.setTimeout(() => setClock(performance.now()), 0);
+    const timer = window.setInterval(() => setClock(performance.now()), 250);
+    return () => {
+      window.clearTimeout(firstTick);
+      window.clearInterval(timer);
+    };
+  }, [activeWait]);
 
   async function uploadMetadata(
     files: Array<Omit<UploadRequest, "purpose" | "contentType"> & { type: string }>,
@@ -93,20 +117,21 @@ export function MessageComposer({
 
   async function submit() {
     const content = text.trim();
-    if ((!content && attachments.length === 0) || !canSend || sending) return;
+    if ((!content && attachments.length === 0) || !canSend || sending || remainingSeconds > 0)
+      return;
     setSending(true);
     setSendError(false);
     typing.stop();
-    const sent = await sendMessage(
+    const result = await sendMessage(
       scopeId,
       content,
       attachments.map((attachment) => attachment.id),
     );
     setSending(false);
-    if (sent) {
+    if (result === "sent") {
       setText("");
       setAttachments([]);
-    } else setSendError(true);
+    } else if (result === "failed") setSendError(true);
     textarea.current?.focus();
   }
 
@@ -328,7 +353,7 @@ export function MessageComposer({
           <button
             className="composer-send"
             aria-label="Send message"
-            disabled={sending || (!text.trim() && attachments.length === 0)}
+            disabled={sending || remainingSeconds > 0 || (!text.trim() && attachments.length === 0)}
             onClick={() => void submit()}
             type="button"
           >
@@ -348,6 +373,12 @@ export function MessageComposer({
       )}
       {sendError && (
         <p role="alert">Message could not be sent. Your draft and reply are preserved.</p>
+      )}
+      {remainingSeconds > 0 && (
+        <p className="composer-slowmode" role="status" aria-label="Slowmode">
+          Slowmode: wait {remainingSeconds} {remainingSeconds === 1 ? "second" : "seconds"} before
+          sending again.
+        </p>
       )}
       <small className="composer-hint">Enter to send · Shift+Enter for a new line</small>
     </div>

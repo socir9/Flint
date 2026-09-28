@@ -195,3 +195,35 @@ Realtime keeps v1 event names: `member.left` data adds `user_id` and `action`
 `member_already_banned` (409). Migration `20260928_0007` adds `server_bans`,
 `server_members.timeout_until` and the durable `media_evictions` queue. `DELETE /messages/{id}` still returns 204;
 the client now reloads the tombstone with `GET` instead of parsing an empty body.
+
+## CR-014 — channel slowmode, audit log, ban management and reasons
+
+Implemented on `feat/issues-72-75` for #72–#75 (additive). Channels expose
+`slowmode_seconds` (0–21600, text channels only); `PATCH /channels/{id}` may
+include a validated optional `reason`. `POST /channels/{id}/messages` can return
+429 `channel_slowmode` with `Retry-After` and details `retry_at`, `server_time`,
+`retry_after_seconds`. Clients calculate the remaining wait from the two server
+timestamps, not the local wall clock. `channel.updated` broadcasts the new
+interval without a reason. Effective `MANAGE_MESSAGES`, not merely
+`MANAGE_CHANNELS`, bypasses the limit.
+
+`GET /servers/{id}/audit-logs` requires `VIEW_AUDIT_LOG`, supports `action`,
+`actor_id`, `target_type`, `target_id`, `after`, `before`, `limit`, and an opaque
+server/filter-bound cursor, and returns `{items,next_cursor}` with safe metadata.
+`ServerCapabilities` adds `view_audit_log`. `GET /servers/{id}/bans` requires
+`BAN_MEMBERS`, supports `search`, `limit` and server/search-bound cursor, and
+returns active ban identity, moderator, timestamp and reason. `POST
+/servers/{id}/bans/{user_id}/unban` accepts optional `reason`, returns 204 and
+requires hierarchy authorization; rejoining still needs a valid invitation.
+Timeout removal, unban and applicable channel mutations also accept optional
+reasons; server validation caps normalized reasons at 512 characters, rejecting
+controls/bidi. The private reasons are never included in target events.
+The legacy `PATCH /servers/{id}/members/{member_id}` unban path also enforces
+recorded ban-time hierarchy. `state: active` returns 409
+`unban_requires_rejoin` for banned membership or any existing active ban,
+including a stale `left` membership row. After unban, clients must use normal
+invitation join; no direct membership activation occurs.
+
+Migrations `20260928_0008`–`20260928_0011` and the regenerated OpenAPI/client
+types are recorded in [the acceptance report](issues-72-75.md). No further
+client contract change is pending for these issues.

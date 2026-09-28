@@ -12,7 +12,7 @@ import { useWorkspace } from "../../state/workspace";
 import { ModerationDialog, type ModerationInput, type ModerationKind } from "./ModerationDialog";
 import { memberModeration } from "./moderation";
 
-const SUCCESS: Record<Exclude<ModerationKind, "delete-message">, string> = {
+const SUCCESS: Record<Exclude<ModerationKind, "delete-message" | "unban">, string> = {
   kick: "was kicked from the server.",
   ban: "was banned from the server.",
   timeout: "was timed out.",
@@ -30,7 +30,7 @@ export function MemberPanel({
 }) {
   const [profileId, setProfileId] = useState<string | null>(null);
   const [moderation, setModeration] = useState<{
-    kind: Exclude<ModerationKind, "delete-message">;
+    kind: Exclude<ModerationKind, "delete-message" | "unban">;
     member: UserProfile;
     memberId: string;
   } | null>(null);
@@ -70,7 +70,7 @@ export function MemberPanel({
     void navigate(`/app/dm/${conversation.id}`);
   }
 
-  function startModeration(kind: Exclude<ModerationKind, "delete-message">) {
+  function startModeration(kind: Exclude<ModerationKind, "delete-message" | "unban">) {
     if (!profile || !profileModeration) return;
     setModeration({ kind, member: profile, memberId: profileModeration.membership.memberId });
     closeProfile();
@@ -88,7 +88,7 @@ export function MemberPanel({
         input.durationSeconds ?? 600,
         input.reason,
       );
-    else await services.servers.removeMemberTimeout(server.id, memberId);
+    else await services.servers.removeMemberTimeout(server.id, memberId, input.reason);
     announce(`${member.displayName} ${SUCCESS[kind]}`);
     await refreshServers().catch(() => undefined);
   }

@@ -1,5 +1,14 @@
 # Client coordination
 
+## 2026-09-28 - moderation issues #72-#75
+
+Added per-text-channel slowmode settings and server-relative send countdowns,
+protected server audit and active-ban dialogs with filters/pagination, unban
+confirmation, and optional reasons for applicable moderation actions. A 429
+does not consume a draft or leave a retryable failed message; stale list pages
+are discarded when filters change. See [task evidence](issues-72-75.md) and
+CR-014 for the backend contract, headless Windows/Linux outcomes and CI limits.
+
 ## 2026-09-27 - microphone issues #59-#62
 
 Added live microphone level and sensitivity feedback, supported noise

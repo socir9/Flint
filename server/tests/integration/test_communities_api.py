@@ -656,7 +656,7 @@ def test_channel_role_invite_mutations_and_validation_matrix(api_client: TestCli
 
 def test_member_hierarchy_state_and_reactivation_matrix(api_client: TestClient) -> None:
     owner_token, owner_id = _account(api_client, "owner")
-    bob_token, _ = _account(api_client, "bob")
+    bob_token, bob_id = _account(api_client, "bob")
     carol_token, _ = _account(api_client, "carol")
     dave_token, _ = _account(api_client, "dave")
     owner_headers = authorization(owner_token)
@@ -781,8 +781,15 @@ def test_member_hierarchy_state_and_reactivation_matrix(api_client: TestClient) 
         headers=owner_headers,
         json={"state": "active"},
     )
-    assert banned.status_code == reactivated.status_code == 200
-    assert reactivated.json()["state"] == "active"
+    assert banned.status_code == 200
+    assert reactivated.status_code == 409
+    assert reactivated.json()["error"]["code"] == "unban_requires_rejoin"
+    assert api_client.get(f"/api/v1/servers/{server_id}", headers=bob_headers).status_code == 404
+    unbanned = api_client.post(
+        f"/api/v1/servers/{server_id}/bans/{bob_id}/unban", headers=owner_headers, json={}
+    )
+    assert unbanned.status_code == 204
+    assert join(bob_token)["state"] == "active"
     assert (
         api_client.delete(
             f"/api/v1/servers/{server_id}/members/{bob_member['id']}", headers=owner_headers

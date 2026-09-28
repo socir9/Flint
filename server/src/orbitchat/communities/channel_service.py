@@ -123,6 +123,8 @@ class ChannelService:
             select(CommunityServer).where(CommunityServer.id == server_id).with_for_update()
         )
         await self._validate_category(server_id, payload.type, payload.category_id)
+        if payload.slowmode_seconds and payload.type is not ChannelType.TEXT:
+            raise ApiError(422, "invalid_slowmode", "Slowmode requires a text channel")
         max_position = await self.session.scalar(
             select(func.max(Channel.position)).where(Channel.server_id == server_id)
         )
@@ -136,6 +138,7 @@ class ChannelService:
             position=(max_position if max_position is not None else -1) + 1,
             is_private=payload.is_private,
             media_settings=payload.media_settings.model_dump(exclude_none=True),
+            slowmode_seconds=payload.slowmode_seconds,
             created_at=now,
             updated_at=now,
         )
@@ -216,7 +219,10 @@ class ChannelService:
             permission=Permission.MANAGE_CHANNELS,
             channel=channel,
         )
-        fields = payload.model_fields_set
+        fields = payload.model_fields_set - {"reason"}
+        previous_slowmode_seconds = (
+            channel.slowmode_seconds if "slowmode_seconds" in fields else None
+        )
         category_id = payload.category_id if "category_id" in fields else channel.category_id
         await self._validate_category(channel.server_id, channel.type, category_id)
         if "name" in fields:
@@ -235,13 +241,28 @@ class ChannelService:
             if payload.media_settings is None:
                 raise ApiError(422, "validation_failed", "Media settings cannot be null")
             channel.media_settings = payload.media_settings.model_dump(exclude_none=True)
+        if "slowmode_seconds" in fields:
+            if payload.slowmode_seconds is None:
+                raise ApiError(422, "validation_failed", "Slowmode cannot be null")
+            if channel.type is not ChannelType.TEXT and payload.slowmode_seconds:
+                raise ApiError(422, "invalid_slowmode", "Slowmode requires a text channel")
+            channel.slowmode_seconds = payload.slowmode_seconds
         if "position" in fields:
             if payload.position is None:
                 raise ApiError(422, "validation_failed", "Channel position cannot be null")
             await self._move_channel(channel, payload.position)
         now = datetime.now(UTC)
         channel.updated_at = now
-        await self._event_and_audit(context, channel, "channel.updated", request_id, now, fields)
+        await self._event_and_audit(
+            context,
+            channel,
+            "channel.updated",
+            request_id,
+            now,
+            fields,
+            reason=payload.reason,
+            previous_slowmode_seconds=previous_slowmode_seconds,
+        )
         await self.session.commit()
         await self.session.refresh(channel)
         return channel_response(channel)
@@ -388,6 +409,9 @@ class ChannelService:
         request_id: str,
         now: datetime,
         fields: set[str] | None = None,
+        *,
+        reason: str | None = None,
+        previous_slowmode_seconds: int | None = None,
     ) -> None:
         event_type = "channel.deleted" if action == "channel.deleted" else "channel.updated"
         if action == "channel.created":
@@ -401,16 +425,26 @@ class ChannelService:
                 "server_id": str(channel.server_id),
                 "channel_id": str(channel.id),
                 "action": action,
+                "slowmode_seconds": channel.slowmode_seconds,
             },
         )
+        metadata: dict[str, object] = {"fields": sorted(fields)} if fields is not None else {}
+        if previous_slowmode_seconds is not None:
+            metadata["previous_slowmode_seconds"] = previous_slowmode_seconds
+            metadata["slowmode_seconds"] = channel.slowmode_seconds
+        elif action == "channel.created" and channel.slowmode_seconds:
+            metadata["slowmode_seconds"] = channel.slowmode_seconds
+        if reason is not None:
+            metadata["reason"] = reason
         add_audit_event(
             self.session,
             action=action,
             request_id=request_id,
             occurred_at=now,
+            server_id=channel.server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="channel",
             target_id=channel.id,
-            metadata_safe={"fields": sorted(fields)} if fields is not None else {},
+            metadata_safe=metadata,
         )

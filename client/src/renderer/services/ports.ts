@@ -75,6 +75,17 @@ export type InvitationInput = components["schemas"]["InviteCreate"];
 export type ChannelInput = Pick<components["schemas"]["ChannelCreate"], "name"> & {
   type: "text" | "voice";
 };
+export type ServerAuditPage = components["schemas"]["ServerAuditPage"];
+export type ServerBanPage = components["schemas"]["ServerBanPage"];
+
+export interface ServerAuditFilters {
+  action?: string;
+  actorId?: string;
+  targetType?: string;
+  targetId?: string;
+  after?: string;
+  before?: string;
+}
 
 export interface ServersService {
   createInvitation: (serverId: string, input: InvitationInput) => Promise<Invitation>;
@@ -92,12 +103,20 @@ export interface ServersService {
     durationSeconds: number,
     reason?: string,
   ) => Promise<void>;
-  removeMemberTimeout: (serverId: string, memberId: string) => Promise<void>;
+  removeMemberTimeout: (serverId: string, memberId: string, reason?: string) => Promise<void>;
+  listAuditLogs: (
+    serverId: string,
+    filters?: ServerAuditFilters,
+    cursor?: string,
+  ) => Promise<ServerAuditPage>;
+  listBans: (serverId: string, search?: string, cursor?: string) => Promise<ServerBanPage>;
+  unbanMember: (serverId: string, userId: string, reason?: string) => Promise<void>;
 }
 
 export interface ChannelsService {
   createChannel: (serverId: string, input: ChannelInput) => Promise<Channel>;
   listChannels: (serverId: string) => Promise<Channel[]>;
+  updateSlowmode: (channelId: string, seconds: number, reason?: string) => Promise<Channel>;
 }
 
 export interface SendMessageInput {

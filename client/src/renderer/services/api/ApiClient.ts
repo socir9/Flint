@@ -32,6 +32,9 @@ import type {
   MessagesService,
   RegistrationInput,
   SendMessageInput,
+  ServerAuditFilters,
+  ServerAuditPage,
+  ServerBanPage,
   ServersService,
   UploadRequest,
   UploadsService,
@@ -58,6 +61,7 @@ export class ApiClientError extends Error {
     public readonly status: number,
     public readonly code: string,
     public readonly fieldErrors: Record<string, string> = {},
+    public readonly details: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -108,6 +112,7 @@ function channelFromResponse(channel: ChannelResponse): Channel {
     name: channel.name,
     kind: channel.type === "voice" ? "voice" : "text",
     ...(channel.topic ? { topic: channel.topic } : {}),
+    slowmodeSeconds: channel.slowmode_seconds,
     unreadCount: 0,
     muted: false,
     permissions: defaultPermissions(),
@@ -480,6 +485,21 @@ export class ApiClient
     return channelFromResponse(response);
   }
 
+  public async updateSlowmode(
+    channelId: string,
+    seconds: number,
+    reason?: string,
+  ): Promise<Channel> {
+    const response = await this.request<ChannelResponse>(
+      `channels/${encodeURIComponent(channelId)}`,
+      {
+        method: "PATCH",
+        body: { slowmode_seconds: seconds, ...(reason ? { reason } : {}) },
+      },
+    );
+    return channelFromResponse(response);
+  }
+
   public async listMembers(serverId: string): Promise<UserProfile[]> {
     return (await this.fetchMembers(serverId)).map((item) =>
       this.cacheProfile(profileFromUser(item.user)),
@@ -512,10 +532,45 @@ export class ApiClient
     });
   }
 
-  public async removeMemberTimeout(serverId: string, memberId: string): Promise<void> {
+  public async removeMemberTimeout(
+    serverId: string,
+    memberId: string,
+    reason?: string,
+  ): Promise<void> {
     await this.request<ServerMemberResponse>(this.memberPath(serverId, memberId, "timeout"), {
       method: "DELETE",
+      ...(reason ? { body: { reason } } : {}),
     });
+  }
+
+  public listAuditLogs(
+    serverId: string,
+    filters: ServerAuditFilters = {},
+    cursor?: string,
+  ): Promise<ServerAuditPage> {
+    const query = new URLSearchParams({ limit: "50" });
+    if (filters.action) query.set("action", filters.action);
+    if (filters.actorId) query.set("actor_id", filters.actorId);
+    if (filters.targetType) query.set("target_type", filters.targetType);
+    if (filters.targetId) query.set("target_id", filters.targetId);
+    if (filters.after) query.set("after", filters.after);
+    if (filters.before) query.set("before", filters.before);
+    if (cursor) query.set("cursor", cursor);
+    return this.request(`servers/${encodeURIComponent(serverId)}/audit-logs?${query}`);
+  }
+
+  public listBans(serverId: string, search = "", cursor?: string): Promise<ServerBanPage> {
+    const query = new URLSearchParams({ limit: "50" });
+    if (search.trim()) query.set("search", search.trim());
+    if (cursor) query.set("cursor", cursor);
+    return this.request(`servers/${encodeURIComponent(serverId)}/bans?${query}`);
+  }
+
+  public async unbanMember(serverId: string, userId: string, reason?: string): Promise<void> {
+    await this.request(
+      `servers/${encodeURIComponent(serverId)}/bans/${encodeURIComponent(userId)}/unban`,
+      { method: "POST", body: reason ? { reason } : {} },
+    );
   }
 
   private memberPath(serverId: string, memberId: string, action: string): string {
@@ -1049,6 +1104,20 @@ export class ApiClient
       const validationMessage = Object.entries(fieldErrors)
         .map(([field, reason]) => `${labels[field] ?? field}: ${reason}`)
         .join(" ");
+      const slowmodeDetails: Record<string, unknown> = {};
+      const details = error?.error?.details;
+      if (
+        response.status === 429 &&
+        error?.error?.code === "channel_slowmode" &&
+        details &&
+        typeof details === "object" &&
+        !Array.isArray(details)
+      ) {
+        for (const key of ["retry_at", "server_time", "retry_after_seconds"]) {
+          const value = (details as Record<string, unknown>)[key];
+          if (typeof value === "string" || typeof value === "number") slowmodeDetails[key] = value;
+        }
+      }
       throw new ApiClientError(
         validationMessage ||
           error?.error?.message ||
@@ -1056,6 +1125,7 @@ export class ApiClient
         response.status,
         error?.error?.code ?? "request_failed",
         fieldErrors,
+        slowmodeDetails,
       );
     }
     return response;

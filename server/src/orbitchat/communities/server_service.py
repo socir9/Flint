@@ -36,7 +36,9 @@ from orbitchat.moderation.evictions import attempt_after_commit, schedule_server
 from orbitchat.moderation.schemas import ModerationAction
 from orbitchat.moderation.service import (
     ModerationService,
+    active_ban,
     ensure_moderatable,
+    ensure_unban_hierarchy,
     lock_target_member,
     record_ban,
     revoke_ban,
@@ -104,6 +106,7 @@ class ServerService:
             action="server.created",
             request_id=request_id,
             occurred_at=now,
+            server_id=server.id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server",
@@ -171,6 +174,7 @@ class ServerService:
             action="server.updated",
             request_id=request_id,
             occurred_at=now,
+            server_id=server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server",
@@ -200,6 +204,7 @@ class ServerService:
             action="server.deleted",
             request_id=request_id,
             occurred_at=now,
+            server_id=server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server",
@@ -250,6 +255,15 @@ class ServerService:
         )
         await ensure_moderatable(self.session, actor, target)
         previous = target.state
+        if state is MembershipState.ACTIVE and (
+            previous is MembershipState.BANNED
+            or await active_ban(self.session, target.server_id, target.user_id) is not None
+        ):
+            raise ApiError(
+                409,
+                "unban_requires_rejoin",
+                "Unban first, then rejoin with an invitation",
+            )
         if state is previous:
             return
         now = datetime.now(UTC)
@@ -260,6 +274,11 @@ class ServerService:
             )
             action = ModerationAction.BAN
         elif previous is MembershipState.BANNED:
+            ban = await active_ban(self.session, target.server_id, target.user_id)
+            if ban is not None:
+                ensure_unban_hierarchy(actor, ban)
+            elif actor.server.owner_id != context.user.id:
+                raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
             await revoke_ban(
                 self.session,
                 server_id=target.server_id,
@@ -288,6 +307,7 @@ class ServerService:
                 action=action.value,
                 request_id=request_id,
                 occurred_at=now,
+                server_id=target.server_id,
                 actor_id=context.user.id,
                 session_id=context.session.id,
                 target_type="server_member",
@@ -343,6 +363,7 @@ class ServerService:
             action="member.updated",
             request_id=request_id,
             occurred_at=now,
+            server_id=server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server_member",
@@ -399,6 +420,7 @@ class ServerService:
             action="member.left",
             request_id=request_id,
             occurred_at=now,
+            server_id=server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server_member",

@@ -36,6 +36,9 @@ import type {
   RegistrationInput,
   ScenarioControls,
   SendMessageInput,
+  ServerAuditFilters,
+  ServerAuditPage,
+  ServerBanPage,
   ServersService,
   UploadRequest,
   UploadsService,
@@ -85,6 +88,8 @@ export class DeterministicMockClient
   private readonly eventListeners = new Set<(event: RealtimeEvent) => void>();
   private readonly stateListeners = new Set<(state: RealtimeConnectionState) => void>();
   private readonly uploadItems: UploadItem[] = [];
+  private readonly bans = new Map<string, ServerBanPage["items"][number][]>();
+  private readonly audit = new Map<string, ServerAuditPage["items"][number][]>();
   private idCounter = 100;
   private sequence = 80;
   private readonly latencyMs: number;
@@ -106,6 +111,27 @@ export class DeterministicMockClient
   private nextId(prefix: string): string {
     this.idCounter += 1;
     return `${prefix}-${this.idCounter}`;
+  }
+
+  private auditAction(
+    serverId: string,
+    action: string,
+    targetId: string,
+    metadata: Record<string, unknown> = {},
+  ): void {
+    const entries = this.audit.get(serverId) ?? [];
+    entries.unshift({
+      id: this.nextId("audit"),
+      server_id: serverId,
+      actor_id: this.profile.id,
+      actor_username: this.profile.username,
+      action,
+      target_type: "server_member",
+      target_id: targetId,
+      occurred_at: new Date().toISOString(),
+      metadata_safe: metadata,
+    });
+    this.audit.set(serverId, entries);
   }
 
   private setConnectionState(state: RealtimeConnectionState): void {
@@ -384,6 +410,7 @@ export class DeterministicMockClient
         kick_members: true,
         ban_members: true,
         moderate_members: true,
+        view_audit_log: true,
         timeout_until: null,
         server_time: new Date().toISOString(),
       },
@@ -396,6 +423,7 @@ export class DeterministicMockClient
           serverId: id,
           name: "welcome",
           kind: "text",
+          slowmodeSeconds: 0,
           unreadCount: 0,
           muted: false,
           permissions: {
@@ -454,32 +482,113 @@ export class DeterministicMockClient
     this.emit("member.left", { server_id: serverId, member_id: memberId });
   }
 
-  public async kickMember(serverId: string, memberId: string): Promise<void> {
+  public async kickMember(serverId: string, memberId: string, reason?: string): Promise<void> {
     await this.pause("servers.kick");
     this.removeMembership(serverId, memberId, "kick_members");
+    this.auditAction(serverId, "member.kicked", memberId, reason ? { reason } : {});
   }
 
-  public async banMember(serverId: string, memberId: string): Promise<void> {
+  public async banMember(serverId: string, memberId: string, reason?: string): Promise<void> {
     await this.pause("servers.ban");
+    const { server, membership } = this.moderationTarget(serverId, memberId, "ban_members");
+    const target = server.members.find((member) => member.id === membership.userId);
+    if (!target) throw new MockServiceError("member_not_found", "Member not found");
+    const bans = this.bans.get(serverId) ?? [];
+    bans.unshift({
+      id: this.nextId("ban"),
+      server_id: serverId,
+      user: { id: target.id, username: target.username, display_name: target.displayName },
+      moderator: {
+        id: this.profile.id,
+        username: this.profile.username,
+        display_name: this.profile.displayName,
+      },
+      reason: reason ?? null,
+      created_at: new Date().toISOString(),
+    });
+    this.bans.set(serverId, bans);
     this.removeMembership(serverId, memberId, "ban_members");
+    this.auditAction(serverId, "member.banned", memberId, reason ? { reason } : {});
   }
 
   public async timeoutMember(
     serverId: string,
     memberId: string,
     durationSeconds: number,
+    reason?: string,
   ): Promise<void> {
     await this.pause("servers.timeout");
     const { membership } = this.moderationTarget(serverId, memberId, "moderate_members");
     membership.timeoutUntil = new Date(Date.now() + durationSeconds * 1000).toISOString();
     this.emit("member.updated", { server_id: serverId, member_id: memberId });
+    this.auditAction(serverId, "member.timed_out", memberId, reason ? { reason } : {});
   }
 
-  public async removeMemberTimeout(serverId: string, memberId: string): Promise<void> {
+  public async removeMemberTimeout(
+    serverId: string,
+    memberId: string,
+    reason?: string,
+  ): Promise<void> {
     await this.pause("servers.timeout");
     const { membership } = this.moderationTarget(serverId, memberId, "moderate_members");
     delete membership.timeoutUntil;
     this.emit("member.updated", { server_id: serverId, member_id: memberId });
+    this.auditAction(serverId, "member.timeout_removed", memberId, reason ? { reason } : {});
+  }
+
+  public async listAuditLogs(
+    serverId: string,
+    filters: ServerAuditFilters = {},
+    cursor?: string,
+  ): Promise<ServerAuditPage> {
+    await this.pause("servers.audit");
+    const server = this.workspace.servers.find((item) => item.id === serverId);
+    if (!server?.capabilities?.view_audit_log)
+      throw new MockServiceError("permission_denied", "Audit log access denied");
+    const entries = (this.audit.get(serverId) ?? []).filter(
+      (item) =>
+        (!filters.action || item.action === filters.action) &&
+        (!filters.actorId || item.actor_id === filters.actorId),
+    );
+    const offset = Number(cursor ?? 0);
+    return {
+      items: structuredClone(entries.slice(offset, offset + 50)),
+      next_cursor: entries.length > offset + 50 ? String(offset + 50) : null,
+    };
+  }
+
+  public async listBans(serverId: string, search = "", cursor?: string): Promise<ServerBanPage> {
+    await this.pause("servers.bans");
+    const server = this.workspace.servers.find((item) => item.id === serverId);
+    if (!server?.capabilities?.ban_members)
+      throw new MockServiceError("permission_denied", "Ban list access denied");
+    const term = search.trim().toLocaleLowerCase();
+    const bans = (this.bans.get(serverId) ?? []).filter(
+      (item) =>
+        item.user.username.toLocaleLowerCase().includes(term) ||
+        item.user.display_name.toLocaleLowerCase().includes(term),
+    );
+    const offset = Number(cursor ?? 0);
+    return {
+      items: structuredClone(bans.slice(offset, offset + 50)),
+      next_cursor: bans.length > offset + 50 ? String(offset + 50) : null,
+    };
+  }
+
+  public async unbanMember(serverId: string, userId: string, reason?: string): Promise<void> {
+    await this.pause("servers.unban");
+    const server = this.workspace.servers.find((item) => item.id === serverId);
+    if (!server?.capabilities?.ban_members)
+      throw new MockServiceError("permission_denied", "Unban access denied");
+    const bans = this.bans.get(serverId) ?? [];
+    const banned = bans.find((item) => item.user.id === userId);
+    if (!banned) throw new MockServiceError("ban_not_found", "Active ban not found");
+    this.bans.set(
+      serverId,
+      bans.filter((item) => item.user.id !== userId),
+    );
+    this.auditAction(serverId, "member.unbanned", userId, reason ? { reason } : {});
+    this.emit("member.updated", { server_id: serverId, user_id: userId });
   }
 
   private readonly invitations = new Map<string, Invitation>();
@@ -540,6 +649,7 @@ export class DeterministicMockClient
       serverId,
       name: input.name,
       kind: input.type,
+      slowmodeSeconds: 0,
       unreadCount: 0,
       muted: false,
       permissions: {
@@ -561,6 +671,35 @@ export class DeterministicMockClient
     await this.pause("channels.list");
     const server = this.workspace.servers.find((candidate) => candidate.id === serverId);
     return structuredClone(server?.channels ?? []);
+  }
+
+  public async updateSlowmode(
+    channelId: string,
+    seconds: number,
+    reason?: string,
+  ): Promise<Channel> {
+    await this.pause("channels.slowmode");
+    const server = this.workspace.servers.find((item) =>
+      item.channels.some((channel) => channel.id === channelId),
+    );
+    if (!server?.capabilities?.manage_channels)
+      throw new MockServiceError("permission_denied", "Channel management denied");
+    const channel = server.channels.find((item) => item.id === channelId)!;
+    if (channel.kind !== "text" || !Number.isInteger(seconds) || seconds < 0 || seconds > 21600)
+      throw new MockServiceError("invalid_slowmode", "Invalid slowmode interval");
+    const previous = channel.slowmodeSeconds ?? 0;
+    channel.slowmodeSeconds = seconds;
+    this.auditAction(server.id, "channel.updated", channelId, {
+      previous_slowmode_seconds: previous,
+      slowmode_seconds: seconds,
+      ...(reason ? { reason } : {}),
+    });
+    this.emit("channel.updated", {
+      server_id: server.id,
+      channel_id: channelId,
+      slowmode_seconds: seconds,
+    });
+    return structuredClone(channel);
   }
 
   public async listMessages(scopeId: string, cursor?: string): Promise<MessagePage> {

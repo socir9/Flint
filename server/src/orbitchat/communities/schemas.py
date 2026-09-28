@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from orbitchat.db.models import (
     ALL_PERMISSIONS,
@@ -12,6 +12,7 @@ from orbitchat.db.models import (
     MembershipState,
     OverrideTargetType,
 )
+from orbitchat.moderation.schemas import REASON_MAX_LENGTH, validated_reason
 from orbitchat.users.schemas import UserResponse
 
 
@@ -26,6 +27,7 @@ class ServerCapabilities(BaseModel):
     kick_members: bool
     ban_members: bool
     moderate_members: bool
+    view_audit_log: bool
     timeout_until: datetime | None = Field(
         description="Server-time expiry of the caller's active timeout"
     )
@@ -135,6 +137,7 @@ class ChannelCreate(BaseModel):
     position: int | None = Field(default=None, ge=0)
     is_private: bool = False
     media_settings: ChannelMediaSettings = Field(default_factory=ChannelMediaSettings)
+    slowmode_seconds: int = Field(default=0, ge=0, le=21600)
 
 
 class ChannelUpdate(BaseModel):
@@ -146,6 +149,13 @@ class ChannelUpdate(BaseModel):
     position: int | None = Field(default=None, ge=0)
     is_private: bool | None = None
     media_settings: ChannelMediaSettings | None = None
+    slowmode_seconds: int | None = Field(default=None, ge=0, le=21600)
+    reason: str | None = Field(default=None, max_length=REASON_MAX_LENGTH * 2)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str | None) -> str | None:
+        return validated_reason(value)
 
 
 class ChannelResponse(BaseModel):
@@ -158,6 +168,7 @@ class ChannelResponse(BaseModel):
     position: int
     is_private: bool
     media_settings: dict[str, Any]
+    slowmode_seconds: int
     created_at: datetime
     updated_at: datetime
 

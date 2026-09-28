@@ -2373,8 +2373,184 @@ paths:
                 kick_members: false
                 ban_members: false
                 moderate_members: false
+                view_audit_log: false
                 timeout_until: '2026-07-13T10:00:00Z'
                 server_time: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/audit-logs:
+    get:
+      tags:
+      - moderation
+      summary: List Server Audit
+      operationId: serverAuditList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 2048
+          - type: 'null'
+          title: Cursor
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+            pattern: ^[a-z][a-z0-9_.]*$
+          - type: 'null'
+          title: Action
+      - name: actor_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+      - name: target_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 50
+            pattern: ^[a-z_]+$
+          - type: 'null'
+          title: Target Type
+      - name: target_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Target Id
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: After
+      - name: before
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Before
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerAuditPage'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  actor_id: 019f5b20-0000-7000-8000-000000000001
+                  actor_username: example
+                  action: example
+                  target_type: example
+                  target_id: 019f5b20-0000-7000-8000-000000000001
+                  occurred_at: '2026-07-13T10:00:00Z'
+                  metadata_safe: {}
+                next_cursor: example
+        '400':
+          description: Invalid cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
           content:
@@ -2924,6 +3100,236 @@ paths:
                   code: request_too_large
                   message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/bans:
+    get:
+      tags:
+      - moderation
+      summary: List Server Bans
+      operationId: moderationBansList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Search
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 2048
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerBanPage'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                  moderator:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                  reason: example
+                  created_at: '2026-07-13T10:00:00Z'
+                next_cursor: example
+        '400':
+          description: Invalid cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/bans/{user_id}/unban:
+    post:
+      tags:
+      - moderation
+      summary: Unban Server User
+      operationId: moderationUnban
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberUnbanRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members/{member_id}/timeout:
     put:
       tags:
@@ -3068,6 +3474,15 @@ paths:
           type: string
           format: uuid
           title: Member Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/MemberTimeoutRemoveRequest'
+              - type: 'null'
+              title: Payload
+            example: {}
       responses:
         '200':
           description: Successful Response
@@ -3726,6 +4141,7 @@ paths:
                   position: 1
                   is_private: false
                   media_settings: {}
+                  slowmode_seconds: 1
                   created_at: '2026-07-13T10:00:00Z'
                   updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -3808,6 +4224,7 @@ paths:
               type: text
               name: Orbital Station
               is_private: false
+              slowmode_seconds: 0
       responses:
         '201':
           description: Successful Response
@@ -3825,6 +4242,7 @@ paths:
                 position: 1
                 is_private: false
                 media_settings: {}
+                slowmode_seconds: 1
                 created_at: '2026-07-13T10:00:00Z'
                 updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -3926,6 +4344,7 @@ paths:
                 position: 1
                 is_private: false
                 media_settings: {}
+                slowmode_seconds: 1
                 created_at: '2026-07-13T10:00:00Z'
                 updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -4022,6 +4441,7 @@ paths:
                 position: 1
                 is_private: false
                 media_settings: {}
+                slowmode_seconds: 1
                 created_at: '2026-07-13T10:00:00Z'
                 updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -5220,6 +5640,17 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
+        '429':
+          description: Channel slowmode wait; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Channel slowmode wait; Retry-After in seconds
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -5542,6 +5973,17 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
+        '429':
+          description: Channel slowmode wait; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Channel slowmode wait; Retry-After in seconds
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -7969,6 +8411,24 @@ components:
       - expires_in
       - session
       title: AuthResponse
+    BanIdentity:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      title: BanIdentity
     BlockResponse:
       properties:
         user:
@@ -8047,6 +8507,12 @@ components:
           default: false
         media_settings:
           $ref: '#/components/schemas/ChannelMediaSettings'
+        slowmode_seconds:
+          type: integer
+          maximum: 21600.0
+          minimum: 0.0
+          title: Slowmode Seconds
+          default: 0
       additionalProperties: false
       type: object
       required:
@@ -8116,6 +8582,9 @@ components:
           additionalProperties: true
           type: object
           title: Media Settings
+        slowmode_seconds:
+          type: integer
+          title: Slowmode Seconds
         created_at:
           type: string
           format: date-time
@@ -8135,6 +8604,7 @@ components:
       - position
       - is_private
       - media_settings
+      - slowmode_seconds
       - created_at
       - updated_at
       title: ChannelResponse
@@ -8181,6 +8651,19 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ChannelMediaSettings'
           - type: 'null'
+        slowmode_seconds:
+          anyOf:
+          - type: integer
+            maximum: 21600.0
+            minimum: 0.0
+          - type: 'null'
+          title: Slowmode Seconds
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
       additionalProperties: false
       type: object
       title: ChannelUpdate
@@ -8717,6 +9200,21 @@ components:
       additionalProperties: false
       type: object
       title: MemberKickRequest
+    MemberTimeoutRemoveRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberTimeoutRemoveRequest
     MemberTimeoutRequest:
       properties:
         reason:
@@ -8742,6 +9240,21 @@ components:
       required:
       - duration_seconds
       title: MemberTimeoutRequest
+    MemberUnbanRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberUnbanRequest
     MembershipState:
       type: string
       enum:
@@ -9074,13 +9587,13 @@ components:
       properties:
         allow_permissions:
           type: integer
-          maximum: 1073750015.0
+          maximum: 1073758207.0
           minimum: 0.0
           title: Allow Permissions
           default: 0
         deny_permissions:
           type: integer
-          maximum: 1073750015.0
+          maximum: 1073758207.0
           minimum: 0.0
           title: Deny Permissions
           default: 0
@@ -9318,7 +9831,7 @@ components:
           title: Name
         permissions:
           type: integer
-          maximum: 1073750015.0
+          maximum: 1073758207.0
           minimum: 0.0
           title: Permissions
           default: 0
@@ -9380,7 +9893,7 @@ components:
         permissions:
           anyOf:
           - type: integer
-            maximum: 1073750015.0
+            maximum: 1073758207.0
             minimum: 0.0
           - type: 'null'
           title: Permissions
@@ -9404,6 +9917,129 @@ components:
       required:
       - items
       title: RolesResponse
+    ServerAuditEntry:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        actor_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+        actor_username:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actor Username
+        action:
+          type: string
+          title: Action
+        target_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Target Type
+        target_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Target Id
+        occurred_at:
+          type: string
+          format: date-time
+          title: Occurred At
+        metadata_safe:
+          additionalProperties: true
+          type: object
+          title: Metadata Safe
+      type: object
+      required:
+      - id
+      - server_id
+      - actor_id
+      - actor_username
+      - action
+      - target_type
+      - target_id
+      - occurred_at
+      - metadata_safe
+      title: ServerAuditEntry
+    ServerAuditPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerAuditEntry'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ServerAuditPage
+    ServerBanPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerBanResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ServerBanPage
+    ServerBanResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        user:
+          $ref: '#/components/schemas/BanIdentity'
+        moderator:
+          anyOf:
+          - $ref: '#/components/schemas/BanIdentity'
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - server_id
+      - user
+      - moderator
+      - reason
+      - created_at
+      title: ServerBanResponse
     ServerCapabilities:
       properties:
         create_invites:
@@ -9434,6 +10070,9 @@ components:
         moderate_members:
           type: boolean
           title: Moderate Members
+        view_audit_log:
+          type: boolean
+          title: View Audit Log
         timeout_until:
           anyOf:
           - type: string
@@ -9456,6 +10095,7 @@ components:
       - kick_members
       - ban_members
       - moderate_members
+      - view_audit_log
       - timeout_until
       - server_time
       title: ServerCapabilities

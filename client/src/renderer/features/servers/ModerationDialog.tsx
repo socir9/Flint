@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 
 import { Dialog } from "../../components/Dialog";
 
-export type ModerationKind = "kick" | "ban" | "timeout" | "untimeout" | "delete-message";
+export type ModerationKind = "kick" | "ban" | "unban" | "timeout" | "untimeout" | "delete-message";
 
 export interface ModerationInput {
   reason?: string;
@@ -36,6 +36,14 @@ const COPY: Record<
     busy: "Banning…",
     reason: true,
   },
+  unban: {
+    title: "Unban",
+    description:
+      "They may rejoin with a valid invitation. Membership is not restored automatically.",
+    confirm: "Unban member",
+    busy: "Unbanning…",
+    reason: true,
+  },
   timeout: {
     title: "Time out",
     description: "They can still read, but cannot send, react or join voice until it ends.",
@@ -48,7 +56,7 @@ const COPY: Record<
     description: "Their normal permissions return immediately.",
     confirm: "Remove timeout",
     busy: "Removing timeout…",
-    reason: false,
+    reason: true,
   },
   "delete-message": {
     title: "Delete message from",

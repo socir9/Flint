@@ -165,7 +165,17 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
       dispatch({ type: "upload-failed", message: "The voice message could not be uploaded." });
       return;
     }
-    await sendMessage(scopeId, "Voice message", [attachment.id]);
+    const result = await sendMessage(scopeId, "Voice message", [attachment.id]);
+    if (result !== "sent") {
+      dispatch({
+        type: "upload-failed",
+        message:
+          result === "slowmode"
+            ? "Slowmode is active. Wait before sending this recording again."
+            : "The voice message could not be sent.",
+      });
+      return;
+    }
     releasePreview();
     dispatch({ type: "sent" });
     onClose();
