@@ -36,7 +36,8 @@ from orbitchat.media.rooms import (
     voice_channel_room,
 )
 from orbitchat.media.schemas import MediaPublishSource, MediaTokenRequest, MediaTokenResponse
-from orbitchat.messages.service import MessageService
+from orbitchat.messages.service import MessageService, member_timed_out
+from orbitchat.moderation.evictions import attempt_after_commit, schedule_participant_eviction
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
 
@@ -72,6 +73,7 @@ class MediaService:
         self.redis = redis
         self.livekit = livekit
         self.settings = settings
+        self._unauthorized_joins: list[UUID] = []
 
     async def issue_token(
         self,
@@ -181,6 +183,9 @@ class MediaService:
                 occurred_at,
             )
         await self.session.commit()
+        # A still-valid join token must not outlive a kick, ban or timeout.
+        pending, self._unauthorized_joins = self._unauthorized_joins, []
+        await attempt_after_commit(self.session, self.livekit, pending)
         return True
 
     async def _rate_limit(self, user_id: UUID) -> None:
@@ -227,6 +232,8 @@ class MediaService:
         )
         if not permissions.has(Permission.VIEW_CHANNEL):
             raise ApiError(404, "voice_channel_not_found", "Voice channel not found")
+        if permissions.timeout_until is not None:
+            raise member_timed_out(permissions.timeout_until)
         if not permissions.has(Permission.CONNECT):
             raise ApiError(403, "media_connect_denied", "Voice channel connection denied")
         source_set = set(sources)
@@ -291,6 +298,19 @@ class MediaService:
             return
         recipients = await self._authorized_recipients(room, parsed_identity.user_id)
         if not recipients:
+            if (
+                state is MediaParticipantState.JOINED
+                and room.resource_type is MediaResourceType.VOICE_CHANNEL
+            ):
+                eviction_id = await schedule_participant_eviction(
+                    self.session,
+                    user_id=parsed_identity.user_id,
+                    room_name=room_name,
+                    participant_identity=identity,
+                    now=datetime.now(UTC),
+                )
+                if eviction_id is not None:
+                    self._unauthorized_joins.append(eviction_id)
             return
         await self.session.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(f"{room_name}:{identity}", 0)))

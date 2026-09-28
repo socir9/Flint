@@ -19,6 +19,19 @@ class ServerCapabilities(BaseModel):
     create_invites: bool
     manage_channels: bool
     manage_invites: bool
+    manage_messages: bool
+    manage_messages_channel_ids: list[UUID] = Field(
+        description="Channels where the caller may delete other members' messages"
+    )
+    kick_members: bool
+    ban_members: bool
+    moderate_members: bool
+    timeout_until: datetime | None = Field(
+        description="Server-time expiry of the caller's active timeout"
+    )
+    server_time: datetime = Field(
+        description="Server clock when evaluated, so clients can schedule timeout refreshes"
+    )
 
 
 class ServerCreate(BaseModel):
@@ -57,6 +70,9 @@ class ServerMemberResponse(BaseModel):
     joined_at: datetime
     state: MembershipState
     role_ids: list[UUID]
+    timeout_until: datetime | None = Field(
+        description="Server-time expiry of an active timeout; null when not restricted"
+    )
 
 
 class ServerMembersResponse(BaseModel):

@@ -100,6 +100,55 @@ describe("deterministic application adapter", () => {
     });
   });
 
+  it("moderates deterministic members through the same capability and target rules", async () => {
+    const client = new DeterministicMockClient({ latencyMs: 0 });
+    const events: string[] = [];
+    client.subscribe((event) => events.push(event.type));
+    const joined = await client.joinInvitation("ORBIT-2026");
+    const self = joined.memberships!.find((item) => item.userId === joined.ownerId)!;
+    const guest = joined.memberships!.find((item) => item.userId !== joined.ownerId)!;
+    await expect(client.kickMember(joined.id, self.memberId)).rejects.toMatchObject({
+      code: "owner_protected",
+    });
+    await expect(client.banMember(joined.id, "missing")).rejects.toMatchObject({
+      code: "member_not_found",
+    });
+    await expect(client.kickMember("server-drift", guest.memberId)).rejects.toMatchObject({
+      code: "permission_denied",
+    });
+    await client.timeoutMember(joined.id, guest.memberId, 60);
+    let server = (await client.listServers()).find((item) => item.id === joined.id)!;
+    expect(
+      server.memberships?.find((item) => item.memberId === guest.memberId)?.timeoutUntil,
+    ).toEqual(expect.any(String));
+    await client.removeMemberTimeout(joined.id, guest.memberId);
+    server = (await client.listServers()).find((item) => item.id === joined.id)!;
+    expect(
+      server.memberships?.find((item) => item.memberId === guest.memberId)?.timeoutUntil,
+    ).toBeUndefined();
+    await client.kickMember(joined.id, guest.memberId);
+    expect(await client.listMembers(joined.id)).toHaveLength(1);
+    await expect(client.banMember(joined.id, guest.memberId)).rejects.toMatchObject({
+      code: "member_not_found",
+    });
+    expect(events).toEqual(["member.updated", "member.updated", "member.left"]);
+
+    const other = (await client.listMessages("channel-lobby")).items.find(
+      (message) => message.author.id !== joined.ownerId,
+    )!;
+    const moderated = await client.moderatorDeleteMessage(other.id);
+    expect(moderated).toMatchObject({ content: "", attachments: [], reactions: [] });
+    expect(moderated.deletedAt).toEqual(expect.any(String));
+    const own = await client.sendMessage({
+      scopeId: "channel-lobby",
+      content: "Mine",
+      clientNonce: "moderation-own",
+    });
+    await expect(client.moderatorDeleteMessage(own.id)).rejects.toMatchObject({
+      code: "invalid_moderation_target",
+    });
+  });
+
   it("supports history, idempotent sends, replies, edits, deletion, and reaction branches", async () => {
     const client = new DeterministicMockClient({ latencyMs: 0 });
     const lobby = await client.listMessages("channel-lobby");

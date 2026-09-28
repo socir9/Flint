@@ -120,6 +120,7 @@ class Permission(IntFlag):
     STREAM = 1 << 9
     KICK_MEMBERS = 1 << 10
     BAN_MEMBERS = 1 << 11
+    MODERATE_MEMBERS = 1 << 12
     ADMINISTRATOR = 1 << 30
 
 
@@ -144,8 +145,11 @@ ALL_PERMISSIONS = int(
     | Permission.STREAM
     | Permission.KICK_MEMBERS
     | Permission.BAN_MEMBERS
+    | Permission.MODERATE_MEMBERS
     | Permission.ADMINISTRATOR
 )
+# A timed-out member keeps read access only; every interactive or moderation bit is removed.
+TIMEOUT_ALLOWED_PERMISSIONS = int(Permission.VIEW_CHANNEL)
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -387,10 +391,48 @@ class ServerMember(UUIDPrimaryKeyMixin, Base):
         nullable=False,
         default=MembershipState.ACTIVE,
     )
+    timeout_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         UniqueConstraint("server_id", "user_id", name="uq_server_members_server_user"),
         Index("ix_server_members_user_state", "user_id", "state"),
+    )
+
+
+class ServerBan(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "server_bans"
+
+    server_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("community_servers.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    moderator_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reason: Mapped[str | None] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "reason IS NULL OR char_length(reason) BETWEEN 1 AND 512", name="reason_length"
+        ),
+        CheckConstraint(
+            "revoked_at IS NULL OR revoked_at >= created_at", name="revocation_after_creation"
+        ),
+        Index(
+            "uq_server_bans_active_user",
+            "server_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+        Index("ix_server_bans_server_created", "server_id", "created_at"),
     )
 
 
@@ -793,6 +835,34 @@ class MediaParticipant(UUIDPrimaryKeyMixin, Base):
         ),
         Index("ix_media_participants_resource_state", "resource_type", "resource_id", "state"),
         Index("ix_media_participants_user_state", "user_id", "state"),
+    )
+
+
+class MediaEviction(UUIDPrimaryKeyMixin, Base):
+    """Durable request to disconnect a voice participant who lost access."""
+
+    __tablename__ = "media_evictions"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    room_name: Mapped[str] = mapped_column(String(96), nullable=False)
+    participant_identity: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+
+    __table_args__ = (
+        CheckConstraint("attempts >= 0", name="nonnegative_attempts"),
+        Index(
+            "uq_media_evictions_pending_target",
+            "room_name",
+            "participant_identity",
+            unique=True,
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+        Index("ix_media_evictions_due", "completed_at", "next_attempt_at"),
     )
 
 

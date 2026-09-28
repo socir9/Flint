@@ -3,15 +3,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
 from orbitchat.communities.common import (
     active_member_user_ids,
-    highest_role_position,
     member_response,
     server_response,
 )
@@ -32,13 +32,24 @@ from orbitchat.db.models import (
     ServerMemberRole,
     ServerRole,
 )
+from orbitchat.moderation.evictions import attempt_after_commit, schedule_server_voice_evictions
+from orbitchat.moderation.schemas import ModerationAction
+from orbitchat.moderation.service import (
+    ModerationService,
+    ensure_moderatable,
+    lock_target_member,
+    record_ban,
+    revoke_ban,
+    revoke_membership,
+)
 from orbitchat.permissions.service import evaluate_permissions, require_permission
 from orbitchat.realtime.outbox import enqueue_event, enqueue_events
 
 
 class ServerService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, livekit: LiveKitAdapter | None = None) -> None:
         self.session = session
+        self.livekit = livekit
 
     async def create(
         self, context: AuthContext, payload: ServerCreate, request_id: str
@@ -214,34 +225,78 @@ class ServerService:
         return [await member_response(self.session, member) for member in members]
 
     async def _target_member(self, server_id: UUID, member_id: UUID) -> ServerMember:
-        member = await self.session.scalar(
-            select(ServerMember)
-            .where(ServerMember.id == member_id, ServerMember.server_id == server_id)
-            .with_for_update()
-        )
-        if member is None:
-            raise ApiError(404, "member_not_found", "Member not found")
-        return member
+        return await lock_target_member(self.session, server_id, member_id)
 
-    async def _check_hierarchy(
+    async def _apply_state(
         self,
         context: AuthContext,
-        server_id: UUID,
         target: ServerMember,
-        permission: Permission,
+        state: MembershipState,
+        everyone_role_id: UUID,
+        request_id: str,
     ) -> None:
+        if target.user_id == context.user.id:
+            raise ApiError(409, "use_leave_endpoint", "Use the leave endpoint for yourself")
+        required = (
+            Permission.BAN_MEMBERS
+            if MembershipState.BANNED in {state, target.state}
+            else Permission.KICK_MEMBERS
+        )
         actor = await require_permission(
             self.session,
-            server_id=server_id,
+            server_id=target.server_id,
             user_id=context.user.id,
-            permission=permission,
+            permission=required,
         )
-        if target.user_id == actor.server.owner_id:
-            raise ApiError(403, "owner_protected", "The server owner cannot be moderated")
-        if actor.server.owner_id != context.user.id:
-            target_position = await highest_role_position(self.session, target.id)
-            if actor.highest_role_position <= target_position:
-                raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
+        await ensure_moderatable(self.session, actor, target)
+        previous = target.state
+        if state is previous:
+            return
+        now = datetime.now(UTC)
+        action: ModerationAction | None = None
+        if state is MembershipState.BANNED:
+            await record_ban(
+                self.session, target=target, moderator_id=context.user.id, reason=None, now=now
+            )
+            action = ModerationAction.BAN
+        elif previous is MembershipState.BANNED:
+            await revoke_ban(
+                self.session,
+                server_id=target.server_id,
+                user_id=target.user_id,
+                revoked_by_id=context.user.id,
+                now=now,
+            )
+            action = ModerationAction.UNBAN
+        elif state is MembershipState.LEFT:
+            action = ModerationAction.KICK
+        if state is MembershipState.ACTIVE:
+            target.state = state
+            target.joined_at = now
+            await self.session.execute(
+                insert(ServerMemberRole)
+                .values(member_id=target.id, role_id=everyone_role_id, assigned_at=now)
+                .on_conflict_do_nothing(
+                    index_elements=[ServerMemberRole.member_id, ServerMemberRole.role_id]
+                )
+            )
+        else:
+            await revoke_membership(self.session, target, state)
+        if action is not None:
+            add_audit_event(
+                self.session,
+                action=action.value,
+                request_id=request_id,
+                occurred_at=now,
+                actor_id=context.user.id,
+                session_id=context.session.id,
+                target_type="server_member",
+                target_id=target.id,
+                metadata_safe={
+                    "server_id": str(target.server_id),
+                    "target_user_id": str(target.user_id),
+                },
+            )
 
     async def update_member(
         self,
@@ -260,39 +315,15 @@ class ServerService:
             if target.user_id != context.user.id and not actor.has(Permission.MANAGE_SERVER):
                 raise ApiError(403, "permission_denied", "Cannot change another member's nickname")
             target.nickname = payload.nickname
+        lost_access = False
         if "state" in fields:
             if payload.state is None:
                 raise ApiError(422, "validation_failed", "Membership state cannot be null")
-            if target.user_id == context.user.id:
-                raise ApiError(409, "use_leave_endpoint", "Use the leave endpoint for yourself")
-            required = (
-                Permission.BAN_MEMBERS
-                if payload.state in {MembershipState.BANNED, MembershipState.ACTIVE}
-                and (
-                    payload.state is MembershipState.BANNED
-                    or target.state is MembershipState.BANNED
-                )
-                else Permission.KICK_MEMBERS
+            was_active = target.state is MembershipState.ACTIVE
+            await self._apply_state(
+                context, target, payload.state, actor.everyone_role_id, request_id
             )
-            await self._check_hierarchy(context, server_id, target, required)
-            target.state = payload.state
-            if target.state is MembershipState.ACTIVE:
-                target.joined_at = datetime.now(UTC)
-                await self.session.execute(
-                    insert(ServerMemberRole)
-                    .values(
-                        member_id=target.id,
-                        role_id=actor.everyone_role_id,
-                        assigned_at=target.joined_at,
-                    )
-                    .on_conflict_do_nothing(
-                        index_elements=[ServerMemberRole.member_id, ServerMemberRole.role_id]
-                    )
-                )
-            else:
-                await self.session.execute(
-                    delete(ServerMemberRole).where(ServerMemberRole.member_id == target.id)
-                )
+            lost_access = was_active and target.state is not MembershipState.ACTIVE
         now = datetime.now(UTC)
         recipients = await active_member_user_ids(self.session, server_id)
         recipients.add(target.user_id)
@@ -318,7 +349,15 @@ class ServerService:
             target_id=member_id,
             metadata_safe={"fields": sorted(fields)},
         )
+        evictions = (
+            await schedule_server_voice_evictions(
+                self.session, server_id=server_id, user_id=target.user_id, now=now
+            )
+            if lost_access
+            else []
+        )
         await self.session.commit()
+        await attempt_after_commit(self.session, self.livekit, evictions)
         return await member_response(self.session, target)
 
     async def remove_member(
@@ -332,15 +371,14 @@ class ServerService:
             self.session, server_id=server_id, user_id=context.user.id
         )
         target = await self._target_member(server_id, member_id)
-        if target.user_id == context.user.id:
-            if actor.server.owner_id == context.user.id:
-                raise ApiError(409, "owner_cannot_leave", "Transfer or delete the server first")
-        else:
-            await self._check_hierarchy(context, server_id, target, Permission.KICK_MEMBERS)
-        target.state = MembershipState.LEFT
-        await self.session.execute(
-            delete(ServerMemberRole).where(ServerMemberRole.member_id == target.id)
-        )
+        if target.user_id != context.user.id:
+            await ModerationService(self.session, self.livekit).kick(
+                context, server_id, member_id, None, request_id
+            )
+            return
+        if actor.server.owner_id == context.user.id:
+            raise ApiError(409, "owner_cannot_leave", "Transfer or delete the server first")
+        await revoke_membership(self.session, target, MembershipState.LEFT)
         now = datetime.now(UTC)
         recipients = await active_member_user_ids(self.session, server_id)
         recipients.add(target.user_id)
@@ -349,7 +387,12 @@ class ServerService:
             recipient_user_ids=recipients,
             event_type="member.left",
             occurred_at=now,
-            data={"server_id": str(server_id), "member_id": str(member_id)},
+            data={
+                "server_id": str(server_id),
+                "member_id": str(member_id),
+                "user_id": str(target.user_id),
+                "action": "leave",
+            },
         )
         add_audit_event(
             self.session,
@@ -361,4 +404,8 @@ class ServerService:
             target_type="server_member",
             target_id=member_id,
         )
+        evictions = await schedule_server_voice_evictions(
+            self.session, server_id=server_id, user_id=target.user_id, now=now
+        )
         await self.session.commit()
+        await attempt_after_commit(self.session, self.livekit, evictions)

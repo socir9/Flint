@@ -35,8 +35,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resources = ApplicationResources.create(resolved)
         application.state.resources = resources
         try:
-            if resolved.realtime_publisher_enabled:
-                await resources.start()
+            await resources.start(
+                realtime=resolved.realtime_publisher_enabled,
+                voice_evictions=resolved.voice_eviction_worker_enabled,
+            )
             yield
         finally:
             await resources.close()

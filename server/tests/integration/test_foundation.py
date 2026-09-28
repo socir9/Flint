@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 async def test_migration_is_at_expected_revision(integration_settings: Settings) -> None:
     database = Database(integration_settings)
     try:
-        assert await database.migration_revision() == "20260926_0006"
+        assert await database.migration_revision() == "20260928_0007"
     finally:
         await database.close()
 
@@ -111,6 +111,7 @@ def test_production_responses_enable_hsts_and_disable_interactive_docs() -> None
         livekit_public_url="wss://livekit.example.test",
         livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
         realtime_publisher_enabled=False,
+        voice_eviction_worker_enabled=False,
     )
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/v1/health/live")

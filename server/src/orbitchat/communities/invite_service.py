@@ -35,6 +35,7 @@ from orbitchat.db.models import (
     ServerRole,
     UserBlock,
 )
+from orbitchat.moderation.service import active_ban
 from orbitchat.permissions.service import require_permission
 from orbitchat.realtime.outbox import enqueue_events
 
@@ -229,7 +230,9 @@ class InviteService:
             )
             .with_for_update()
         )
-        if member is not None and member.state is MembershipState.BANNED:
+        if (member is not None and member.state is MembershipState.BANNED) or (
+            await active_ban(self.session, server.id, context.user.id) is not None
+        ):
             raise ApiError(403, "server_join_denied", "You cannot join this server")
         if member is not None and member.state is MembershipState.ACTIVE:
             return InviteJoinResponse(

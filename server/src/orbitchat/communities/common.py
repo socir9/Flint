@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -100,6 +101,11 @@ async def member_response(session: AsyncSession, member: ServerMember) -> Server
         joined_at=member.joined_at,
         state=member.state,
         role_ids=role_ids,
+        timeout_until=(
+            member.timeout_until
+            if member.timeout_until is not None and member.timeout_until > datetime.now(UTC)
+            else None
+        ),
     )
 
 

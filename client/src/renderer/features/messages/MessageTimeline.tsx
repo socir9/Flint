@@ -18,6 +18,8 @@ import { Avatar } from "../../components/Avatar";
 import type { Attachment, ChatMessage } from "../../domain/models";
 import { useServices } from "../../services/context";
 import { useWorkspace } from "../../state/workspace";
+import { ModerationDialog } from "../servers/ModerationDialog";
+import { canModerateMessage } from "../servers/moderation";
 import {
   formatBytes,
   formatClock,
@@ -233,13 +235,27 @@ function MessageItem({
   highlighted?: boolean;
   message: ChatMessage;
 }) {
-  const { deleteMessage, editMessage, retryMessage, setReply, state, toggleReaction } =
-    useWorkspace();
+  const {
+    deleteMessage,
+    editMessage,
+    moderatorDeleteMessage,
+    retryMessage,
+    setReply,
+    state,
+    toggleReaction,
+  } = useWorkspace();
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [moderating, setModerating] = useState(false);
   const [draft, setDraft] = useState(message.content);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const own = state.session?.user.id === message.author.id;
+  const server = state.snapshot.servers.find((item) =>
+    item.channels.some((channel) => channel.id === message.scopeId),
+  );
+  const moderatable =
+    message.delivery === "confirmed" &&
+    canModerateMessage(server, state.session?.user.id, message.author.id, message.scopeId);
 
   async function commitEdit() {
     const content = draft.trim();
@@ -460,7 +476,29 @@ function MessageItem({
               Delete
             </button>
           )}
+          {moderatable && (
+            <button
+              className="danger-item"
+              onClick={() => {
+                setModerating(true);
+                setMenu(false);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <Trash2 size={15} />
+              Delete as moderator
+            </button>
+          )}
         </Overlay>
+      )}
+      {moderating && (
+        <ModerationDialog
+          kind="delete-message"
+          targetName={message.author.displayName}
+          onClose={() => setModerating(false)}
+          onConfirm={(input) => moderatorDeleteMessage(message.id, input.reason)}
+        />
       )}
     </article>
   );

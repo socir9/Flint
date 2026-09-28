@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
+from orbitchat.communities.common import highest_role_position
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
@@ -19,11 +20,13 @@ from orbitchat.db.models import (
     Channel,
     DirectConversation,
     DirectConversationParticipant,
+    MembershipState,
     Message,
     MessageAttachment,
     MessageReaction,
     Permission,
     ReadState,
+    ServerMember,
     StorageObject,
     UploadPurpose,
     UploadState,
@@ -43,7 +46,12 @@ from orbitchat.messages.schemas import (
     ReplyPreview,
     UnreadStateResponse,
 )
-from orbitchat.permissions.service import evaluate_permissions, users_with_permission
+from orbitchat.moderation.schemas import ModerationAction
+from orbitchat.permissions.service import (
+    PermissionContext,
+    evaluate_permissions,
+    users_with_permission,
+)
 from orbitchat.realtime.outbox import enqueue_events
 from orbitchat.uploads.schemas import MessageAttachmentResponse, VoiceMetadataResponse
 from orbitchat.users.schemas import UserResponse
@@ -55,6 +63,7 @@ class MessageScope:
     channel: Channel | None
     conversation: DirectConversation | None
     recipients: frozenset[UUID]
+    timeout_until: datetime | None = None
 
     @property
     def channel_id(self) -> UUID | None:
@@ -77,6 +86,15 @@ def message_scope_key(*, channel_id: UUID | None, conversation_id: UUID | None) 
     return f"c:{channel_id}" if channel_id is not None else f"d:{conversation_id}"
 
 
+def member_timed_out(until: datetime) -> ApiError:
+    return ApiError(
+        403,
+        "member_timed_out",
+        "You are timed out in this server",
+        {"timeout_until": until.isoformat()},
+    )
+
+
 class MessageService:
     def __init__(self, session: AsyncSession, settings: Settings) -> None:
         self.session = session
@@ -94,6 +112,8 @@ class MessageService:
         if not permissions.has(Permission.VIEW_CHANNEL):
             raise ApiError(404, "channel_not_found", "Channel not found")
         if interactive and not permissions.has(Permission.SEND_MESSAGES):
+            if permissions.timeout_until is not None:
+                raise member_timed_out(permissions.timeout_until)
             raise ApiError(403, "permission_denied", "Message permission denied")
         recipients = await users_with_permission(
             self.session,
@@ -106,6 +126,7 @@ class MessageService:
             channel=channel,
             conversation=None,
             recipients=frozenset(recipients),
+            timeout_until=permissions.timeout_until,
         )
 
     async def direct_scope(
@@ -545,6 +566,8 @@ class MessageService:
         scope = await self.scope_for_message(context.user.id, message, interactive=False)
         if message.author_id != context.user.id:
             raise ApiError(403, "message_edit_denied", "Only the author can edit this message")
+        if scope.timeout_until is not None:
+            raise member_timed_out(scope.timeout_until)
         if message.deleted_at is not None:
             raise ApiError(409, "message_deleted", "Deleted messages cannot be edited")
         now = datetime.now(UTC)
@@ -570,14 +593,53 @@ class MessageService:
         await self.session.commit()
         return await self._response(message)
 
-    async def delete(self, context: AuthContext, message_id: UUID, request_id: str) -> None:
+    async def _ensure_author_moderatable(
+        self, actor: PermissionContext, author_id: UUID | None
+    ) -> None:
+        if author_id is None:
+            return
+        if author_id == actor.server.owner_id:
+            raise ApiError(403, "owner_protected", "The server owner cannot be moderated")
+        if actor.server.owner_id == actor.member.user_id:
+            return
+        author_member = await self.session.scalar(
+            select(ServerMember).where(
+                ServerMember.server_id == actor.server.id,
+                ServerMember.user_id == author_id,
+                ServerMember.state == MembershipState.ACTIVE,
+            )
+        )
+        if author_member is None:
+            return
+        if actor.highest_role_position <= await highest_role_position(
+            self.session, author_member.id
+        ):
+            raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
+
+    async def delete(
+        self,
+        context: AuthContext,
+        message_id: UUID,
+        request_id: str,
+        *,
+        moderator_request: bool = False,
+        reason: str | None = None,
+    ) -> None:
         message = await self.session.scalar(
             select(Message).where(Message.id == message_id).with_for_update()
         )
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        scope = await self.scope_for_message(context.user.id, message, interactive=False)
-        if message.author_id != context.user.id:
+        if moderator_request:
+            scope = await self._reaction_scope(context.user.id, message, interactive=False)
+        else:
+            scope = await self.scope_for_message(context.user.id, message, interactive=False)
+        own = message.author_id == context.user.id
+        if own and moderator_request:
+            raise ApiError(
+                422, "invalid_moderation_target", "Delete your own messages without moderation"
+            )
+        if not own:
             if scope.channel is None:
                 raise ApiError(403, "message_delete_denied", "Cannot delete this message")
             permissions = await evaluate_permissions(
@@ -588,6 +650,7 @@ class MessageService:
             )
             if not permissions.has(Permission.MANAGE_MESSAGES):
                 raise ApiError(403, "message_delete_denied", "Cannot delete this message")
+            await self._ensure_author_moderatable(permissions, message.author_id)
         if message.deleted_at is not None:
             return
         now = datetime.now(UTC)
@@ -616,16 +679,43 @@ class MessageService:
             occurred_at=now,
             data={"message_id": str(message.id), "deleted_at": now.isoformat()},
         )
-        add_audit_event(
-            self.session,
-            action="message.deleted",
-            request_id=request_id,
-            occurred_at=now,
-            actor_id=context.user.id,
-            session_id=context.session.id,
-            target_type="message",
-            target_id=message.id,
-        )
+        if own:
+            add_audit_event(
+                self.session,
+                action="message.deleted",
+                request_id=request_id,
+                occurred_at=now,
+                actor_id=context.user.id,
+                session_id=context.session.id,
+                target_type="message",
+                target_id=message.id,
+            )
+        else:
+            channel = scope.channel
+            if channel is None:  # pragma: no cover - rejected above
+                raise RuntimeError("moderated message has no channel")
+            # Only identifiers and counts: deleted content never enters the audit trail.
+            metadata: dict[str, str | int] = {
+                "scope": scope.key,
+                "server_id": str(channel.server_id),
+                "channel_id": str(channel.id),
+                "attachment_count": len(storage_objects),
+            }
+            if message.author_id is not None:
+                metadata["author_id"] = str(message.author_id)
+            if reason is not None:
+                metadata["reason"] = reason
+            add_audit_event(
+                self.session,
+                action=ModerationAction.MESSAGE_DELETE.value,
+                request_id=request_id,
+                occurred_at=now,
+                actor_id=context.user.id,
+                session_id=context.session.id,
+                target_type="message",
+                target_id=message.id,
+                metadata_safe=metadata,
+            )
         await self.session.commit()
 
     async def add_reaction(

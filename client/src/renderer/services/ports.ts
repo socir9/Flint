@@ -84,6 +84,15 @@ export interface ServersService {
   createServer: (name: string) => Promise<CommunityServer>;
   joinInvitation: (code: string) => Promise<CommunityServer>;
   listMembers: (serverId: string) => Promise<UserProfile[]>;
+  kickMember: (serverId: string, memberId: string, reason?: string) => Promise<void>;
+  banMember: (serverId: string, memberId: string, reason?: string) => Promise<void>;
+  timeoutMember: (
+    serverId: string,
+    memberId: string,
+    durationSeconds: number,
+    reason?: string,
+  ) => Promise<void>;
+  removeMemberTimeout: (serverId: string, memberId: string) => Promise<void>;
 }
 
 export interface ChannelsService {
@@ -146,6 +155,7 @@ export interface MessagesService {
   sendMessage: (input: SendMessageInput) => Promise<ChatMessage>;
   editMessage: (messageId: string, content: string) => Promise<ChatMessage>;
   deleteMessage: (messageId: string) => Promise<ChatMessage>;
+  moderatorDeleteMessage: (messageId: string, reason?: string) => Promise<ChatMessage>;
   toggleReaction: (messageId: string, emoji: string) => Promise<ChatMessage>;
 }
 

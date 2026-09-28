@@ -11,6 +11,7 @@ from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
     DeviceSession,
+    MediaEviction,
     MediaParticipant,
     MediaParticipantState,
     MediaResourceType,
@@ -147,6 +148,24 @@ async def test_retention_cleanup_preserves_pending_replay_and_active_media_state
                         published_at=fresh,
                         publish_attempts=1,
                     ),
+                    MediaEviction(
+                        user_id=user_id,
+                        room_name=old_room,
+                        participant_identity=identity,
+                        created_at=old,
+                        next_attempt_at=old,
+                        completed_at=old,
+                        attempts=1,
+                    ),
+                    MediaEviction(
+                        user_id=user_id,
+                        room_name=active_room,
+                        participant_identity=identity,
+                        created_at=old,
+                        next_attempt_at=old,
+                        completed_at=None,
+                        attempts=3,
+                    ),
                 ]
             )
             await session.commit()
@@ -157,6 +176,11 @@ async def test_retention_cleanup_preserves_pending_replay_and_active_media_state
             assert result.media_grants == 1
             assert result.media_participants == 1
             assert result.media_webhook_events == 1
+            assert result.media_evictions == 1
+
+        async with database.sessions() as session:
+            remaining = list((await session.scalars(select(MediaEviction))).all())
+            assert [item.room_name for item in remaining] == [active_room]
 
         async with database.sessions() as session:
             assert await session.scalar(select(func.count()).select_from(OutboxEvent)) == 2
