@@ -74,6 +74,31 @@ class LiveKitAdapter:
         finally:
             await client.aclose()
 
+    async def list_room_participants(self, *, room_prefix: str) -> list[tuple[str, str]]:
+        """Return (room, identity) for every live participant in rooms named with the prefix."""
+        client = api.LiveKitAPI(self.server_url, self.api_key, self.api_secret)
+        try:
+            rooms = await client.room.list_rooms(api.ListRoomsRequest(names=[]))
+            participants: list[tuple[str, str]] = []
+            for room in rooms.rooms:
+                if not room.name.startswith(room_prefix):
+                    continue
+                try:
+                    listed = await client.room.list_participants(
+                        api.ListParticipantsRequest(room=room.name)
+                    )
+                except api.TwirpError as exc:
+                    # The room closed between listing rooms and listing its participants.
+                    if exc.code != api.TwirpErrorCode.NOT_FOUND:
+                        raise
+                    continue
+                participants.extend(
+                    (room.name, participant.identity) for participant in listed.participants
+                )
+            return participants
+        finally:
+            await client.aclose()
+
     def receive_webhook(self, raw_body: str, authorization: str) -> api.WebhookEvent:
         scheme, separator, credentials = authorization.partition(" ")
         token = credentials if separator and scheme.casefold() == "bearer" else authorization

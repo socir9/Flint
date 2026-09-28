@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from livekit import api
 
 from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.db.models import (
     ALL_PERMISSIONS,
@@ -29,6 +32,7 @@ from orbitchat.permissions.service import (
     channel_permissions,
     restrict_timed_out,
 )
+from orbitchat.resources import ApplicationResources
 
 
 def test_reason_is_normalized_and_rejects_hidden_characters() -> None:
@@ -165,3 +169,115 @@ async def test_livekit_removal_treats_missing_participants_as_done(
     with pytest.raises(api.TwirpError):
         await adapter.remove_participant(room_name="room", participant_identity="identity")
     assert client.aclose.await_count == 3
+
+
+async def test_livekit_lists_participants_of_prefixed_rooms_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = MagicMock()
+    client.aclose = AsyncMock()
+    client.room.list_rooms = AsyncMock(
+        return_value=api.ListRoomsResponse(
+            rooms=[
+                api.Room(name="oc_v1_vc_a"),
+                api.Room(name="oc_v1_dm_b"),
+                api.Room(name="oc_v1_vc_c"),
+            ]
+        )
+    )
+    client.room.list_participants = AsyncMock(
+        side_effect=[
+            api.ListParticipantsResponse(
+                participants=[
+                    api.ParticipantInfo(identity="one"),
+                    api.ParticipantInfo(identity="two"),
+                ]
+            ),
+            api.TwirpError("not_found", "room closed", status=404),
+        ]
+    )
+    monkeypatch.setattr(api, "LiveKitAPI", MagicMock(return_value=client))
+    adapter = LiveKitAdapter(Settings(environment="test"))
+    assert await adapter.list_room_participants(room_prefix="oc_v1_vc_") == [
+        ("oc_v1_vc_a", "one"),
+        ("oc_v1_vc_a", "two"),
+    ]
+    assert [call.args[0].room for call in client.room.list_participants.await_args_list] == [
+        "oc_v1_vc_a",
+        "oc_v1_vc_c",
+    ]
+    client.room.list_participants = AsyncMock(
+        side_effect=api.TwirpError("unavailable", "try later", status=503)
+    )
+    with pytest.raises(api.TwirpError):
+        await adapter.list_room_participants(room_prefix="oc_v1_vc_")
+    assert client.aclose.await_count == 2
+
+
+async def test_eviction_worker_reconciles_on_its_own_interval() -> None:
+    worker = VoiceEvictionWorker(
+        cast(Any, None), cast(Any, None), poll_seconds=0.5, reconcile_seconds=60
+    )
+    reconciles = runs = 0
+
+    async def reconcile_once() -> int:
+        nonlocal reconciles
+        reconciles += 1
+        raise RuntimeError("LiveKit unavailable")
+
+    async def run_once() -> int:
+        nonlocal runs
+        runs += 1
+        if runs == 2:
+            worker._stop.set()  # pyright: ignore[reportPrivateUsage]
+        return 0
+
+    worker.reconcile_once = reconcile_once  # type: ignore[method-assign]
+    worker.run_once = run_once  # type: ignore[method-assign]
+    worker.poll_seconds = 0.01
+    await worker.start()
+    task = worker._task  # pyright: ignore[reportPrivateUsage]
+    assert task is not None
+    await asyncio.wait_for(task, timeout=5)
+    await worker.close()
+    # A failing reconciliation does not stop retries, and it waits for its own interval.
+    assert (reconciles, runs) == (1, 2)
+
+
+async def test_voice_eviction_worker_starts_without_realtime_publisher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[str] = []
+
+    class Recorder:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        async def start(self) -> None:
+            started.append(self.name)
+
+    resources = cast(
+        ApplicationResources,
+        SimpleNamespace(outbox_publisher=Recorder("outbox"), voice_evictions=Recorder("voice")),
+    )
+    await ApplicationResources.start(resources, realtime=False, voice_evictions=True)
+    assert started == ["voice"]
+    await ApplicationResources.start(resources, realtime=True, voice_evictions=False)
+    assert started == ["voice", "outbox"]
+
+    calls: list[dict[str, bool]] = []
+
+    class FakeResources:
+        async def start(self, **flags: bool) -> None:
+            calls.append(flags)
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        ApplicationResources, "create", classmethod(lambda _cls, _s: FakeResources())
+    )
+    settings = Settings(environment="test", realtime_publisher_enabled=False)
+    with TestClient(create_app(settings)):
+        pass
+    assert calls == [{"realtime": False, "voice_evictions": True}]

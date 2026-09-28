@@ -34,7 +34,7 @@ from orbitchat.db.models import (
     UploadState,
 )
 from orbitchat.db.session import Database
-from orbitchat.media.rooms import participant_identity, voice_channel_room
+from orbitchat.media.rooms import direct_call_room, participant_identity, voice_channel_room
 from orbitchat.moderation.evictions import (
     MAX_EVICTION_BACKOFF_SECONDS,
     MAX_RECORDED_ATTEMPTS,
@@ -1085,6 +1085,74 @@ async def test_voice_evictions_are_durable_and_retried_until_confirmed(
         async with database.sessions() as session:
             recovered = await session.get(MediaEviction, stuck_id)
             assert recovered is not None and recovered.completed_at is not None
+    finally:
+        await database.close()
+
+
+async def test_voice_reconciliation_evicts_unauthorized_live_participants(
+    api_client: TestClient, integration_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    community = _community(api_client, names=("mod",))
+    server_id = UUID(community.server_id)
+    room = voice_channel_room(server_id, UUID(community.voice_id))
+
+    def identity(name: str) -> str:
+        return participant_identity(UUID(community.users[name]), uuid7())
+
+    stranger = participant_identity(uuid7(), uuid7())
+    unauthorized = [
+        (room, identity("normal")),
+        (voice_channel_room(server_id, UUID(community.channel_id)), identity("mod")),
+        (voice_channel_room(server_id, uuid7()), identity("mod")),
+    ]
+    live = [
+        *unauthorized,
+        (room, stranger),
+        (room, identity("mod")),
+        (room, identity("owner")),
+        (direct_call_room(uuid7()), identity("mod")),
+        ("oc_v1_vc_invalid", identity("mod")),
+        (room, "not-an-orbitchat-identity"),
+    ]
+    removed: list[tuple[str, str]] = []
+    failing: set[str] = set()
+
+    async def list_room_participants(
+        self: LiveKitAdapter, *, room_prefix: str
+    ) -> list[tuple[str, str]]:
+        assert room_prefix == "oc_v1_vc_"
+        return live
+
+    async def remove_participant(
+        self: LiveKitAdapter, *, room_name: str, participant_identity: str
+    ) -> None:
+        removed.append((room_name, participant_identity))
+        if participant_identity in failing:
+            raise ConnectionError("LiveKit temporarily unavailable")
+
+    monkeypatch.setattr(LiveKitAdapter, "list_room_participants", list_room_participants)
+    monkeypatch.setattr(LiveKitAdapter, "remove_participant", remove_participant)
+    # No grant or participant row exists: the timed-out user is found only through LiveKit.
+    timed_out = api_client.put(
+        community.member_path("normal", "/timeout"),
+        headers=community.headers("mod"),
+        json={"duration_seconds": 60},
+    )
+    assert timed_out.status_code == 200 and removed == []
+    database = Database(integration_settings)
+    try:
+        worker = VoiceEvictionWorker(database, LiveKitAdapter(integration_settings), poll_seconds=1)
+        # A participant whose account no longer exists is removed directly on every pass.
+        assert await worker.reconcile_once() == len(unauthorized) + 1
+        assert removed == [(room, stranger)]
+        failing.add(stranger)
+        assert await worker.reconcile_once() == 1
+        assert removed == [(room, stranger), (room, stranger)]
+        removed.clear()
+        assert await worker.run_once() == len(unauthorized)
+        assert sorted(removed) == sorted(unauthorized)
+        live[:] = [(room, identity("mod"))]
+        assert await worker.reconcile_once() == 0
     finally:
         await database.close()
 

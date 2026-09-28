@@ -37,13 +37,19 @@ class ApplicationResources:
                 database, redis, poll_seconds=settings.realtime_outbox_poll_seconds
             ),
             voice_evictions=VoiceEvictionWorker(
-                database, livekit, poll_seconds=settings.voice_eviction_poll_seconds
+                database,
+                livekit,
+                poll_seconds=settings.voice_eviction_poll_seconds,
+                reconcile_seconds=settings.voice_reconcile_seconds,
             ),
         )
 
-    async def start(self) -> None:
-        await self.outbox_publisher.start()
-        await self.voice_evictions.start()
+    async def start(self, *, realtime: bool = True, voice_evictions: bool = True) -> None:
+        # Voice eviction is a security control and must not depend on realtime publishing.
+        if realtime:
+            await self.outbox_publisher.start()
+        if voice_evictions:
+            await self.voice_evictions.start()
 
     async def close(self) -> None:
         await self.voice_evictions.close()

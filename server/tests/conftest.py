@@ -24,6 +24,7 @@ def integration_settings() -> Settings:
         environment="test",
         auth_rate_limit_attempts=50,
         realtime_publisher_enabled=False,
+        voice_eviction_worker_enabled=False,
         minio_public_endpoint="minio:9000",
     )
 

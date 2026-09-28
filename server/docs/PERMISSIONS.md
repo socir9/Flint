@@ -59,7 +59,12 @@ the same transaction for every joined participant and every retained voice grant
 grants live for `media_event_retention_days` after expiry) in that server; the request makes one
 immediate LiveKit attempt and a background worker retries pending rows with capped backoff (a
 missing participant counts as removed; failures stay pending, retried every five minutes at most,
-until LiveKit confirms, and only confirmed rows are pruned by retention cleanup). A LiveKit join webhook for a user who lost voice access queues an eviction as well.
+until LiveKit confirms, and only confirmed rows are pruned by retention cleanup). A LiveKit join webhook for a user who lost voice access queues an eviction as well. Independently of webhooks,
+grants and retention, the worker reconciles every `voice_reconcile_seconds` (default 60): it lists
+the participants LiveKit reports in OrbitChat voice rooms and queues each one that no longer has
+`VIEW_CHANNEL` and `CONNECT` in that channel (left, kicked, banned, timed out, deleted channel or
+revoked access). The worker is controlled by `voice_eviction_worker_enabled` (default on), separate
+from `realtime_publisher_enabled`.
 
 Moderator message deletion uses the same owner and hierarchy rule for active authors. It tombstones
 the message, marks attachments `deleted` for the retention cleanup and records

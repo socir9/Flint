@@ -12,17 +12,25 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
+    Channel,
+    ChannelType,
     MediaEviction,
     MediaParticipant,
     MediaParticipantState,
     MediaResourceType,
     MediaRoomGrant,
+    Permission,
+    User,
 )
 from orbitchat.db.session import Database
+from orbitchat.media.rooms import parse_media_room, parse_participant_identity
+from orbitchat.permissions.service import evaluate_permissions
 
 logger = logging.getLogger(__name__)
+VOICE_ROOM_PREFIX = "oc_v1_vc_"
 EVICTION_WARNING_ATTEMPTS = 20
 MAX_EVICTION_BACKOFF_SECONDS = 300
 MAX_RECORDED_ATTEMPTS = 32_767
@@ -64,7 +72,7 @@ async def schedule_server_voice_evictions(
     Grants are not filtered by age: an established LiveKit connection outlives its token,
     so every grant kept by maintenance retention remains an eviction candidate.
     """
-    prefix = f"oc_v1_vc_{server_id.hex}_"
+    prefix = f"{VOICE_ROOM_PREFIX}{server_id.hex}_"
     targets = (
         await session.execute(
             union(
@@ -94,6 +102,63 @@ async def schedule_server_voice_evictions(
 
 def _backoff(attempts: int) -> timedelta:
     return timedelta(seconds=min(5 * 2 ** (min(attempts, 16) - 1), MAX_EVICTION_BACKOFF_SECONDS))
+
+
+async def voice_access_allowed(
+    session: AsyncSession, *, server_id: UUID, channel_id: UUID, user_id: UUID
+) -> bool:
+    """Whether the user may currently be connected to the voice channel."""
+    channel = await session.get(Channel, channel_id)
+    if channel is None or channel.server_id != server_id or channel.type is not ChannelType.VOICE:
+        return False
+    try:
+        permissions = await evaluate_permissions(
+            session, server_id=server_id, user_id=user_id, channel=channel
+        )
+    except ApiError:
+        return False
+    # A timeout reduces permissions to VIEW_CHANNEL, so it also fails the CONNECT check.
+    return permissions.has(Permission.VIEW_CHANNEL) and permissions.has(Permission.CONNECT)
+
+
+async def reconcile_voice_participants(session: AsyncSession, livekit: LiveKitAdapter) -> int:
+    """Queue every participant LiveKit reports in a voice room who lost voice access.
+
+    This is authoritative: it does not depend on webhooks, grants or retention, so a kicked,
+    banned or timed-out user is found even when no local record of the connection is left.
+    """
+    now = datetime.now(UTC)
+    queued = 0
+    orphans: list[tuple[str, str]] = []
+    for room_name, identity in await livekit.list_room_participants(room_prefix=VOICE_ROOM_PREFIX):
+        try:
+            room = parse_media_room(room_name)
+            user_id = parse_participant_identity(identity).user_id
+        except ValueError:
+            continue  # Not an OrbitChat-issued room or identity.
+        if room.resource_type is not MediaResourceType.VOICE_CHANNEL or room.server_id is None:
+            continue  # Direct calls are authorized per call, not by server membership.
+        if await voice_access_allowed(
+            session, server_id=room.server_id, channel_id=room.resource_id, user_id=user_id
+        ):
+            continue
+        if await session.get(User, user_id) is None:
+            # A deleted account cannot own a queued row; the next reconciliation retries it.
+            orphans.append((room_name, identity))
+            continue
+        eviction_id = await schedule_participant_eviction(
+            session, user_id=user_id, room_name=room_name, participant_identity=identity, now=now
+        )
+        queued += eviction_id is not None
+    await session.commit()
+    for room_name, identity in orphans:
+        try:
+            await livekit.remove_participant(room_name=room_name, participant_identity=identity)
+        except Exception:
+            logger.warning("voice_reconciliation_orphan_removal_failed room=%s", room_name)
+    if queued or orphans:
+        logger.info("voice_reconciliation count=%d orphans=%d", queued, len(orphans))
+    return queued + len(orphans)
 
 
 async def attempt_evictions(
@@ -153,10 +218,19 @@ async def attempt_after_commit(
 
 
 class VoiceEvictionWorker:
-    def __init__(self, database: Database, livekit: LiveKitAdapter, *, poll_seconds: float) -> None:
+    def __init__(
+        self,
+        database: Database,
+        livekit: LiveKitAdapter,
+        *,
+        poll_seconds: float,
+        reconcile_seconds: float | None = None,
+    ) -> None:
         self.database = database
         self.livekit = livekit
         self.poll_seconds = poll_seconds
+        self.reconcile_seconds = reconcile_seconds
+        self._next_reconcile = 0.0
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
@@ -176,8 +250,19 @@ class VoiceEvictionWorker:
         async with self.database.sessions() as session:
             return await attempt_evictions(session, self.livekit)
 
+    async def reconcile_once(self) -> int:
+        async with self.database.sessions() as session:
+            return await reconcile_voice_participants(session, self.livekit)
+
     async def _run(self) -> None:
+        loop = asyncio.get_running_loop()
         while not self._stop.is_set():
+            if self.reconcile_seconds is not None and loop.time() >= self._next_reconcile:
+                self._next_reconcile = loop.time() + self.reconcile_seconds
+                try:
+                    await self.reconcile_once()
+                except Exception:
+                    logger.exception("voice_reconciliation_failed")
             try:
                 await self.run_once()
             except Exception:
