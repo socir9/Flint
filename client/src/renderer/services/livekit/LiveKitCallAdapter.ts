@@ -4,6 +4,7 @@ import type {
   CallResourceType,
   CallSnapshot,
   MediaDevice,
+  MicrophoneProcessingPreferences,
   UserProfile,
 } from "../../domain/models";
 import type { CallService, MediaTokensService } from "../ports";
@@ -11,6 +12,11 @@ import type { OrbitChatPlatformApi } from "../../../shared/ipc";
 import { loadBrowserLiveKitDriver } from "./browser-driver";
 import { BrowserMediaDevicesService } from "./BrowserMediaDevicesService";
 import { DevicePreferences, deviceKey, resolveDevices, validDeviceId } from "./device-selection";
+import {
+  defaultMicrophoneProcessing,
+  MicrophoneGate,
+  MicrophoneProcessingStore,
+} from "./microphone-processing";
 import type { MediaDevicesService } from "../ports";
 import type {
   MediaDriverParticipant,
@@ -26,6 +32,10 @@ function initialSnapshot(): CallSnapshot {
     resourceId: null,
     participants: [],
     microphoneEnabled: false,
+    inputLevel: 0,
+    inputAvailable: false,
+    gateActive: false,
+    microphoneProcessing: { ...defaultMicrophoneProcessing },
     deafened: false,
     cameraEnabled: false,
     screenShare: {
@@ -113,6 +123,16 @@ export class LiveKitCallAdapter implements CallService {
   private generation = 0;
   private accountId: string | null = null;
   private readonly preferences = new DevicePreferences();
+  private readonly processing = new MicrophoneProcessingStore();
+  private readonly gate = new MicrophoneGate();
+  private gateDesired = false;
+  private inputSwitching = false;
+  private microphoneWanted = false;
+  private deafenWanted = false;
+  private stopMicrophoneMonitor: (() => void) | null = null;
+  private gateQueue: Promise<void> = Promise.resolve();
+  private processingQueue: Promise<void> = Promise.resolve();
+  private processingChange = false;
   private deviceQueue: Promise<void> = Promise.resolve();
   private cameraWanted = false;
   private screenShareOperation = 0;
@@ -136,6 +156,13 @@ export class LiveKitCallAdapter implements CallService {
   public setAccount(accountId: string | null): void {
     if (this.accountId === accountId) return;
     this.generation += 1;
+    this.stopMicrophoneMonitor?.();
+    this.stopMicrophoneMonitor = null;
+    this.gate.reset();
+    this.gateDesired = false;
+    this.processingChange = false;
+    this.microphoneWanted = false;
+    this.deafenWanted = false;
     this.cameraWanted = false;
     if (this.driver)
       void this.leave()
@@ -145,7 +172,16 @@ export class LiveKitCallAdapter implements CallService {
         });
     this.accountId = accountId;
     this.preferences.setAccount(accountId);
-    this.publish({ selectedDevices: {}, preferredDevices: this.preferences.get() });
+    this.processing.setAccount(accountId);
+    this.publish({
+      selectedDevices: {},
+      preferredDevices: this.preferences.get(),
+      microphoneProcessing: this.processing.get(),
+      deafened: false,
+      inputLevel: 0,
+      inputAvailable: false,
+      gateActive: false,
+    });
     void this.refreshDevices();
   }
 
@@ -165,6 +201,33 @@ export class LiveKitCallAdapter implements CallService {
       return;
     if (!(await driver.setCameraEnabled(true, deviceId))) throw new Error("Camera unavailable");
     if (!this.cameraWanted && driver === this.driver) await driver.setCameraEnabled(false);
+  }
+
+  private async switchInputDevice(
+    driver: MediaRoomDriver,
+    generation: number,
+    switchDevice: () => Promise<void>,
+  ): Promise<void> {
+    this.inputSwitching = true;
+    this.gateDesired = false;
+    let gateClosed = false;
+    try {
+      await this.gateQueue;
+      if (driver !== this.driver || generation !== this.generation) return;
+      await driver.setMicrophoneGate?.(false);
+      gateClosed = true;
+      if (driver !== this.driver || generation !== this.generation) return;
+      this.publish({ gateActive: false, inputLevel: 0 });
+      await switchDevice();
+    } finally {
+      this.inputSwitching = false;
+      if (driver === this.driver && generation === this.generation) {
+        if (gateClosed && driver.monitorMicrophone && this.microphoneWanted) {
+          this.monitorInput(driver, generation);
+          await this.restoreUnmonitoredInput(driver, generation);
+        }
+      }
+    }
   }
 
   public refreshDevices(): Promise<void> {
@@ -193,35 +256,58 @@ export class LiveKitCallAdapter implements CallService {
           id !== this.snapshot.selectedDevices[key] &&
           (id || this.snapshot.selectedDevices[key])
         ) {
-          try {
-            if (!(await this.driver.switchDevice(kind, id ?? "default")))
-              throw new Error("Device unavailable");
-            if (kind === "videoinput") await this.restoreWantedCamera(this.driver, id);
-          } catch {
-            if (accountId !== this.accountId || generation !== this.generation) return;
-            let defaultSelected = false;
-            if (id && id !== "default") {
-              try {
-                defaultSelected = await this.driver.switchDevice(kind, "default");
-                if (defaultSelected && kind === "videoinput")
-                  await this.restoreWantedCamera(this.driver);
-              } catch {
-                // Keep the preference; the device can reappear on a later refresh.
+          const driver = this.driver;
+          let switchAttempted = false;
+          const switchWithFallback = async () => {
+            switchAttempted = true;
+            try {
+              if (!(await driver.switchDevice(kind, id ?? "default")))
+                throw new Error("Device unavailable");
+              if (kind === "videoinput") await this.restoreWantedCamera(driver, id);
+            } catch {
+              if (accountId !== this.accountId || generation !== this.generation) return;
+              let defaultSelected = false;
+              if (id && id !== "default") {
+                try {
+                  defaultSelected = await driver.switchDevice(kind, "default");
+                  if (defaultSelected && kind === "videoinput")
+                    await this.restoreWantedCamera(driver);
+                } catch {
+                  // Keep the preference; the device can reappear on a later refresh.
+                }
+              }
+              if (accountId !== this.accountId || generation !== this.generation) return;
+              if (defaultSelected) {
+                delete effective[key];
+                this.publish({
+                  networkWarning: "A media device changed. Using the system default.",
+                });
+              } else {
+                const previous = this.snapshot.selectedDevices[key];
+                if (previous) effective[key] = previous;
+                else delete effective[key];
+                this.publish({
+                  networkWarning:
+                    "A media device could not be switched. Check device availability.",
+                });
               }
             }
-            if (accountId !== this.accountId || generation !== this.generation) return;
-            if (defaultSelected) {
-              delete effective[key];
-              this.publish({ networkWarning: "A media device changed. Using the system default." });
-            } else {
-              const previous = this.snapshot.selectedDevices[key];
-              if (previous) effective[key] = previous;
-              else delete effective[key];
+          };
+          if (kind === "audioinput") {
+            try {
+              await this.switchInputDevice(driver, generation, switchWithFallback);
+            } catch {
+              if (accountId !== this.accountId || generation !== this.generation) return;
+              if (!switchAttempted) {
+                const previous = this.snapshot.selectedDevices[key];
+                if (previous) effective[key] = previous;
+                else delete effective[key];
+              }
               this.publish({
                 networkWarning: "A media device could not be switched. Check device availability.",
               });
             }
-          }
+          } else await switchWithFallback();
         }
       }
       if (accountId !== this.accountId || generation !== this.generation) return;
@@ -257,17 +343,198 @@ export class LiveKitCallAdapter implements CallService {
     });
   }
 
+  private onMicrophoneLevel(
+    driver: MediaRoomDriver,
+    generation: number,
+    level: number | null,
+  ): void {
+    if (driver !== this.driver || generation !== this.generation) return;
+    if (level === null) {
+      this.stopMicrophoneMonitor?.();
+      this.stopMicrophoneMonitor = null;
+      this.gate.reset();
+      this.gateDesired = false;
+      this.publish({
+        inputAvailable: false,
+        inputLevel: 0,
+        gateActive: false,
+        processingSupport: { noiseSuppression: false, echoCancellation: false },
+        processingApplied: { noiseSuppression: false, echoCancellation: false },
+      });
+      return;
+    }
+    const result = this.gate.sample(level, this.processing.get());
+    const wanted =
+      this.snapshot.status === "connected" &&
+      this.microphoneWanted &&
+      !this.snapshot.deafened &&
+      !this.processingChange &&
+      !this.inputSwitching &&
+      result.active;
+    this.gateDesired = wanted;
+    const rounded = Math.round(level * 100) / 100;
+    if (rounded !== this.snapshot.inputLevel) this.publish({ inputLevel: rounded });
+    if (wanted === this.snapshot.gateActive || !driver.setMicrophoneGate) return;
+    const pending = this.gateQueue.then(async () => {
+      if (driver !== this.driver || generation !== this.generation) return;
+      const active =
+        this.snapshot.status === "connected" &&
+        this.microphoneWanted &&
+        !this.snapshot.deafened &&
+        !this.processingChange &&
+        !this.inputSwitching &&
+        this.gateDesired;
+      if (active === this.snapshot.gateActive) return;
+      await driver.setMicrophoneGate?.(active);
+      if (driver === this.driver && generation === this.generation)
+        this.publish({
+          gateActive: active && this.snapshot.status === "connected" && this.gateDesired,
+        });
+    });
+    this.gateQueue = pending.catch(() => {
+      if (driver === this.driver && generation === this.generation)
+        this.publish({ networkWarning: "Microphone activation could not be changed." });
+    });
+  }
+
+  private monitorInput(driver: MediaRoomDriver, generation: number): void {
+    this.stopMicrophoneMonitor?.();
+    this.gate.reset();
+    this.gateDesired = false;
+    this.stopMicrophoneMonitor =
+      driver.monitorMicrophone?.((level) => this.onMicrophoneLevel(driver, generation, level)) ??
+      null;
+    this.publish({
+      inputAvailable: this.stopMicrophoneMonitor !== null,
+      inputLevel: 0,
+      gateActive: false,
+    });
+  }
+
+  private async restoreUnmonitoredInput(
+    driver: MediaRoomDriver,
+    generation: number,
+  ): Promise<void> {
+    if (this.stopMicrophoneMonitor) return;
+    const pending = this.gateQueue.then(async () => {
+      if (
+        driver !== this.driver ||
+        generation !== this.generation ||
+        this.snapshot.status !== "connected" ||
+        !this.microphoneWanted ||
+        this.deafenWanted
+      )
+        return;
+      await driver.setMicrophoneGate?.(true);
+      if (
+        driver === this.driver &&
+        generation === this.generation &&
+        this.snapshot.status === "connected" &&
+        this.microphoneWanted &&
+        !this.deafenWanted
+      )
+        this.publish({ gateActive: true, networkWarning: "Microphone monitoring is unavailable." });
+    });
+    this.gateQueue = pending.catch(() => undefined);
+    await pending;
+  }
+
+  public setMicrophoneProcessing(patch: Partial<MicrophoneProcessingPreferences>): Promise<void> {
+    const accountId = this.accountId;
+    const generation = this.generation;
+    const pending = this.processingQueue.then(async () => {
+      if (accountId !== this.accountId || generation !== this.generation) return;
+      await this.updateMicrophoneProcessing(patch);
+    });
+    this.processingQueue = pending.catch(() => undefined);
+    return pending;
+  }
+
+  private async updateMicrophoneProcessing(
+    patch: Partial<MicrophoneProcessingPreferences>,
+  ): Promise<void> {
+    const before = this.processing.get();
+    if (!this.processing.update(patch)) return;
+    const driver = this.driver;
+    const generation = this.generation;
+    const changesDsp = "noiseSuppression" in patch || "echoCancellation" in patch;
+    if (changesDsp && driver?.applyMicrophoneProcessing && this.snapshot.status === "connected") {
+      this.processingChange = true;
+      this.gateDesired = false;
+      try {
+        await this.gateQueue;
+        if (driver !== this.driver || generation !== this.generation) return;
+        await driver.setMicrophoneGate?.(false);
+        if (driver !== this.driver || generation !== this.generation) return;
+        this.publish({ gateActive: false });
+        const result = await driver.applyMicrophoneProcessing(this.processing.get());
+        if (driver !== this.driver || generation !== this.generation) return;
+        const rejected = (["noiseSuppression", "echoCancellation"] as const).some(
+          (key) =>
+            (key in patch && !result.support[key]) || (result.support[key] && !result.applied[key]),
+        );
+        if (rejected) {
+          this.processing.update(before);
+          await driver.applyMicrophoneProcessing(before);
+          this.publish({ networkWarning: "Microphone processing is unavailable on this device." });
+        } else {
+          this.publish({ processingSupport: result.support, processingApplied: result.applied });
+        }
+      } catch {
+        if (driver !== this.driver || generation !== this.generation) return;
+        this.processing.update(before);
+        this.publish({ networkWarning: "Microphone processing could not be changed." });
+      } finally {
+        if (driver === this.driver && generation === this.generation) this.processingChange = false;
+      }
+    }
+    if (driver !== this.driver || generation !== this.generation) return;
+    this.gate.reset();
+    this.gateDesired = false;
+    if (
+      !changesDsp &&
+      driver?.setMicrophoneGate &&
+      (this.snapshot.status === "connected" || this.snapshot.status === "reconnecting")
+    ) {
+      await this.gateQueue;
+      if (driver !== this.driver || generation !== this.generation) return;
+      await driver.setMicrophoneGate(false);
+    }
+    if (driver === this.driver && generation === this.generation) {
+      this.publish({ microphoneProcessing: this.processing.get(), gateActive: false });
+      if (driver?.monitorMicrophone && this.microphoneWanted)
+        await this.restoreUnmonitoredInput(driver, generation);
+    }
+  }
+
   private handleDriverEvent(
     event: Parameters<MediaRoomDriver["subscribe"]>[0] extends (value: infer Value) => void
       ? Value
       : never,
   ): void {
     if (event === "reconnecting") {
-      this.publish({ status: "reconnecting", networkWarning: "Media connection interrupted." });
+      this.gateDesired = false;
+      this.gate.reset();
+      this.stopMicrophoneMonitor?.();
+      this.stopMicrophoneMonitor = null;
+      this.publish({
+        status: "reconnecting",
+        gateActive: false,
+        inputLevel: 0,
+        inputAvailable: false,
+        networkWarning: "Media connection interrupted.",
+      });
       return;
     }
     if (event === "reconnected") {
-      this.publish({ status: "connected" });
+      this.gateDesired = false;
+      this.gate.reset();
+      this.publish({ status: "connected", gateActive: false });
+      if (this.driver?.monitorMicrophone && this.microphoneWanted) {
+        this.monitorInput(this.driver, this.generation);
+        if (!this.stopMicrophoneMonitor)
+          this.publish({ networkWarning: "Microphone monitoring is unavailable after reconnect." });
+      }
       this.refreshParticipants();
       return;
     }
@@ -365,6 +632,7 @@ export class LiveKitCallAdapter implements CallService {
         microphoneEnabled = await driver.setMicrophoneEnabled(
           true,
           this.snapshot.selectedDevices.microphoneId,
+          this.processing.get(),
         );
       } catch {
         if (generation !== this.generation) {
@@ -372,7 +640,11 @@ export class LiveKitCallAdapter implements CallService {
           return;
         }
         try {
-          microphoneEnabled = await driver.setMicrophoneEnabled(true);
+          microphoneEnabled = await driver.setMicrophoneEnabled(
+            true,
+            undefined,
+            this.processing.get(),
+          );
           if (generation !== this.generation) {
             await driver.disconnect();
             return;
@@ -391,6 +663,29 @@ export class LiveKitCallAdapter implements CallService {
         microphoneEnabled,
         ...(networkWarning ? { networkWarning } : {}),
       });
+      this.microphoneWanted = microphoneEnabled;
+      this.gate.reset();
+      this.gateDesired = false;
+      if (microphoneEnabled && driver.monitorMicrophone && driver.setMicrophoneGate) {
+        try {
+          await driver.setMicrophoneGate(false);
+          if (generation !== this.generation) {
+            await driver.disconnect();
+            return;
+          }
+          this.monitorInput(driver, generation);
+          await this.restoreUnmonitoredInput(driver, generation);
+          const result = await driver.applyMicrophoneProcessing?.(this.processing.get());
+          if (result && generation === this.generation)
+            this.publish({ processingSupport: result.support, processingApplied: result.applied });
+        } catch {
+          if (generation === this.generation)
+            this.publish({
+              inputAvailable: false,
+              networkWarning: "Microphone activation is unavailable.",
+            });
+        }
+      }
       this.refreshParticipants();
     } catch {
       if (generation !== this.generation) {
@@ -408,6 +703,13 @@ export class LiveKitCallAdapter implements CallService {
   public async leave(): Promise<void> {
     if (this.pendingLeave) return this.pendingLeave;
     this.generation += 1;
+    this.stopMicrophoneMonitor?.();
+    this.stopMicrophoneMonitor = null;
+    this.gate.reset();
+    this.gateDesired = false;
+    this.processingChange = false;
+    this.microphoneWanted = false;
+    this.deafenWanted = false;
     this.cameraWanted = false;
     this.leaving = true;
     const driver = this.driver;
@@ -425,6 +727,7 @@ export class LiveKitCallAdapter implements CallService {
             ...initialSnapshot(),
             selectedDevices,
             ...(preferredDevices ? { preferredDevices } : {}),
+            microphoneProcessing: this.processing.get(),
           };
           this.publish({});
           this.leaving = false;
@@ -447,16 +750,34 @@ export class LiveKitCallAdapter implements CallService {
     const deviceId = this.snapshot.selectedDevices.microphoneId;
     const isCurrent = () =>
       driver === this.driver && accountId === this.accountId && generation === this.generation;
+    if (enabled && (this.deafenWanted || this.snapshot.deafened)) return;
+    const previous = this.microphoneWanted;
+    this.microphoneWanted = enabled;
     try {
-      const active = await driver.setMicrophoneEnabled(enabled, deviceId);
+      if ((!enabled || !previous) && driver.setMicrophoneGate) {
+        await this.gateQueue;
+        if (!isCurrent()) return;
+        await driver.setMicrophoneGate(false);
+      }
+      const active = await driver.setMicrophoneEnabled(enabled, deviceId, this.processing.get());
       if (!isCurrent()) return;
+      if (enabled) {
+        await driver.setMicrophoneGate?.(false);
+        this.gate.reset();
+        this.gateDesired = false;
+        if (driver.monitorMicrophone && !this.stopMicrophoneMonitor)
+          this.monitorInput(driver, generation);
+      }
+      if (!enabled) this.publish({ gateActive: false, inputLevel: 0 });
       this.publish({ microphoneEnabled: active, networkWarning: undefined });
       this.refreshParticipants();
+      if (enabled && driver.monitorMicrophone)
+        await this.restoreUnmonitoredInput(driver, generation);
     } catch {
       if (!isCurrent()) return;
       if (enabled && deviceId) {
         try {
-          const active = await driver.setMicrophoneEnabled(true);
+          const active = await driver.setMicrophoneEnabled(true, undefined, this.processing.get());
           if (!isCurrent()) return;
           this.publish({
             microphoneEnabled: active,
@@ -469,6 +790,7 @@ export class LiveKitCallAdapter implements CallService {
           if (!isCurrent()) return;
         }
       }
+      this.microphoneWanted = previous;
       this.publish({ networkWarning: "The microphone change did not complete." });
     }
   }
@@ -477,10 +799,12 @@ export class LiveKitCallAdapter implements CallService {
     const driver = this.driver;
     const accountId = this.accountId;
     const generation = this.generation;
-    if (deafened && this.snapshot.microphoneEnabled) await this.setMicrophone(false);
+    this.deafenWanted = deafened;
+    if (deafened && (this.snapshot.microphoneEnabled || this.microphoneWanted))
+      await this.setMicrophone(false);
     if (driver !== this.driver || accountId !== this.accountId || generation !== this.generation)
       return;
-    this.publish({ deafened });
+    if (this.deafenWanted === deafened) this.publish({ deafened });
   }
 
   public async setCamera(enabled: boolean): Promise<void> {
@@ -544,7 +868,12 @@ export class LiveKitCallAdapter implements CallService {
       const driver = this.driver;
       if (driver && this.snapshot.status === "connected") {
         try {
-          const selected = await driver.switchDevice(kind, deviceId);
+          let selected = false;
+          if (kind === "audioinput") {
+            await this.switchInputDevice(driver, generation, async () => {
+              selected = await driver.switchDevice(kind, deviceId);
+            });
+          } else selected = await driver.switchDevice(kind, deviceId);
           if (!isCurrent() || driver !== this.driver) return;
           if (!selected) {
             this.publish({ networkWarning: "The selected device is not available." });
@@ -558,6 +887,11 @@ export class LiveKitCallAdapter implements CallService {
       }
       if (!isCurrent()) return;
       this.preferences.select(kind, deviceId);
+      if (kind === "audioinput" && driver?.monitorMicrophone && this.microphoneWanted) {
+        const result = await driver.applyMicrophoneProcessing?.(this.processing.get());
+        if (result && isCurrent())
+          this.publish({ processingSupport: result.support, processingApplied: result.applied });
+      }
       this.publish({
         selectedDevices: { ...this.snapshot.selectedDevices, [deviceKey[kind]]: deviceId },
         preferredDevices: this.preferences.get(),

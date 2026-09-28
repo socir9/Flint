@@ -168,6 +168,13 @@ export interface CallParticipant {
 
 export type CallResourceType = "voice_channel" | "direct_call";
 
+export interface MicrophoneProcessingPreferences {
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  sensitivityMode: "automatic" | "manual";
+  threshold: number;
+}
+
 export interface IncomingCall {
   conversationId: EntityId;
   caller: UserProfile;
@@ -179,6 +186,12 @@ export interface CallSnapshot {
   resourceId: EntityId | null;
   participants: CallParticipant[];
   microphoneEnabled: boolean;
+  inputLevel?: number;
+  inputAvailable?: boolean;
+  gateActive?: boolean;
+  processingSupport?: { noiseSuppression: boolean; echoCancellation: boolean };
+  processingApplied?: { noiseSuppression: boolean; echoCancellation: boolean };
+  microphoneProcessing?: MicrophoneProcessingPreferences;
   deafened: boolean;
   cameraEnabled: boolean;
   screenShare: {

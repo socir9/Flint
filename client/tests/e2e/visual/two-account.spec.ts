@@ -297,7 +297,7 @@ test("two isolated production Electron clients exchange profiles, messages, invi
       };
     });
     await a.page.getByRole("button", { name: "Test microphone" }).click();
-    await expect(a.page.locator(".device-test [aria-live='polite']")).toContainText(
+    await expect(a.page.locator(".device-test [role='status']")).toContainText(
       /Input level [1-9]\d* percent/,
     );
     const localMicrophone = await a.page.evaluate(() => {

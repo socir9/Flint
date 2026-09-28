@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../src/renderer/App";
 import { createMockServices } from "../../src/renderer/services/context";
+import { LiveKitCallAdapter } from "../../src/renderer/services/livekit/LiveKitCallAdapter";
 import { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
 import {
   createFixtureSnapshot,
@@ -303,6 +304,179 @@ describe("authenticated workspace components", () => {
     }
     expect(start).toHaveBeenCalledTimes(3);
     expect(stop).toHaveBeenCalledTimes(3);
+  });
+
+  it("updates live sensitivity feedback without replacing the microphone test", async () => {
+    const services = createMockServices();
+    services.calls = new LiveKitCallAdapter(
+      services.mediaTokens,
+      services.platform,
+      undefined,
+      undefined,
+      services.mediaDevices,
+    );
+    const stop = vi.fn();
+    let onLevel: ((level: number | null) => void) | undefined;
+    const start = vi
+      .spyOn(services.mediaDevices, "startMicrophoneTest")
+      .mockImplementation(async (_id, listener) => {
+        onLevel = listener;
+        return { kind: "stream", stop };
+      });
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    await screen.findByRole("button", { name: "Stop test" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Sensitivity mode" }), "manual");
+    const threshold = screen.getByRole("slider", { name: "Activation threshold" });
+    fireEvent.change(threshold, { target: { value: "50" } });
+    await waitFor(() =>
+      expect(services.calls.getSnapshot().microphoneProcessing?.threshold).toBe(0.5),
+    );
+    await act(async () => {
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+    });
+    expect(screen.getByText("Voice not detected")).toBeVisible();
+    fireEvent.change(threshold, { target: { value: "1" } });
+    await waitFor(() =>
+      expect(services.calls.getSnapshot().microphoneProcessing?.threshold).toBe(0.01),
+    );
+    await act(async () => {
+      onLevel?.(0.3);
+      onLevel?.(0.3);
+    });
+    expect(screen.getByText("Voice detected")).toBeVisible();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("restarts the microphone test and persists verified DSP changes", async () => {
+    localStorage.removeItem("orbitchat.microphone-processing.v1");
+    const services = createMockServices();
+    services.calls = new LiveKitCallAdapter(
+      services.mediaTokens,
+      services.platform,
+      undefined,
+      undefined,
+      services.mediaDevices,
+    );
+    const stop = vi.fn();
+    const start = vi
+      .spyOn(services.mediaDevices, "startMicrophoneTest")
+      .mockImplementation(async () => ({
+        kind: "stream",
+        stop,
+        processingSupport: { noiseSuppression: true, echoCancellation: true },
+        processingApplied: { noiseSuppression: true, echoCancellation: true },
+      }));
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    const noise = await screen.findByRole("checkbox", { name: "Noise suppression" });
+    expect(noise).toBeChecked();
+    await user.click(noise);
+    await waitFor(() =>
+      expect(services.calls.getSnapshot().microphoneProcessing?.noiseSuppression).toBe(false),
+    );
+    expect(noise).not.toBeChecked();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls[1]?.[2]?.noiseSuppression).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
+    const stored = JSON.parse(
+      localStorage.getItem("orbitchat.microphone-processing.v1") ?? "{}",
+    ) as Record<string, { noiseSuppression: boolean }>;
+    expect(stored[currentUser.id]?.noiseSuppression).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Stop test" }));
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
+  it("rolls back DSP that the microphone reports supported but cannot apply", async () => {
+    localStorage.removeItem("orbitchat.microphone-processing.v1");
+    const services = createMockServices();
+    services.calls = new LiveKitCallAdapter(
+      services.mediaTokens,
+      services.platform,
+      undefined,
+      undefined,
+      services.mediaDevices,
+    );
+    const stops = [vi.fn(), vi.fn(), vi.fn()];
+    const start = vi
+      .spyOn(services.mediaDevices, "startMicrophoneTest")
+      .mockImplementation(async (_id, _listener, requested) => ({
+        kind: "stream",
+        stop: stops[start.mock.calls.length - 1]!,
+        processingSupport: { noiseSuppression: true, echoCancellation: true },
+        processingApplied: {
+          noiseSuppression: requested?.noiseSuppression !== false,
+          echoCancellation: true,
+        },
+      }));
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    const noise = await screen.findByRole("checkbox", { name: "Noise suppression" });
+    await user.click(noise);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Microphone processing is unavailable",
+    );
+    expect(noise).toBeChecked();
+    expect(services.calls.getSnapshot().microphoneProcessing?.noiseSuppression).toBe(true);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(stops[0]).toHaveBeenCalledTimes(1);
+    expect(stops[1]).toHaveBeenCalledTimes(1);
+    expect(stops[2]).not.toHaveBeenCalled();
+    const stored = JSON.parse(
+      localStorage.getItem("orbitchat.microphone-processing.v1") ?? "{}",
+    ) as Record<string, { noiseSuppression: boolean }>;
+    expect(stored[currentUser.id]?.noiseSuppression).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Stop test" }));
+    expect(stops[2]).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restart a microphone test after leaving during a DSP change", async () => {
+    localStorage.removeItem("orbitchat.microphone-processing.v1");
+    const services = createMockServices();
+    services.calls = new LiveKitCallAdapter(
+      services.mediaTokens,
+      services.platform,
+      undefined,
+      undefined,
+      services.mediaDevices,
+    );
+    const originalSet = services.calls.setMicrophoneProcessing!.bind(services.calls);
+    let resolveChange!: () => void;
+    vi.spyOn(services.calls, "setMicrophoneProcessing").mockImplementation(async (patch) => {
+      if ("noiseSuppression" in patch)
+        await new Promise<void>((resolve) => {
+          resolveChange = resolve;
+        });
+      await originalSet(patch);
+    });
+    const stop = vi.fn();
+    const start = vi
+      .spyOn(services.mediaDevices, "startMicrophoneTest")
+      .mockImplementation(async () => ({
+        kind: "stream",
+        stop,
+        processingSupport: { noiseSuppression: true, echoCancellation: true },
+        processingApplied: { noiseSuppression: true, echoCancellation: true },
+      }));
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Noise suppression" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("combobox", { name: "Sensitivity mode" })).toBeDisabled();
+    await user.click(screen.getByRole("link", { name: "Home and direct messages" }));
+    await act(async () => resolveChange());
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("starts a private call from a DM and operates deterministic media controls", async () => {

@@ -11,6 +11,7 @@ import type {
   ConversationSummary,
   FriendRequest,
   MediaDevice,
+  MicrophoneProcessingPreferences,
   MediaToken,
   MessagePage,
   RealtimeConnectionState,
@@ -176,7 +177,8 @@ export interface MediaDevicesService {
   supportsOutputSelection?: () => boolean;
   startMicrophoneTest: (
     deviceId: string | undefined,
-    onLevel: (level: number) => void,
+    onLevel: (level: number | null) => void,
+    processing?: MicrophoneProcessingPreferences,
   ) => Promise<MediaTestSession>;
   startCameraPreview: (
     deviceId: string | undefined,
@@ -186,12 +188,15 @@ export interface MediaDevicesService {
 
 export interface MediaTestSession {
   kind: "synthetic" | "stream";
+  processingSupport?: { noiseSuppression: boolean; echoCancellation: boolean };
+  processingApplied?: { noiseSuppression: boolean; echoCancellation: boolean };
   stop: () => void;
 }
 
 export interface CallService {
   getDiagnostics?: () => Promise<MediaDiagnostics | null>;
   setAccount?: (accountId: string | null) => void;
+  setMicrophoneProcessing?: (patch: Partial<MicrophoneProcessingPreferences>) => Promise<void>;
   refreshDevices?: () => Promise<void>;
   getSnapshot: () => CallSnapshot;
   subscribe: (listener: (snapshot: CallSnapshot) => void) => () => void;

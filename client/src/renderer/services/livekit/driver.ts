@@ -1,4 +1,6 @@
 import type { MediaDiagnostics } from "./media-capabilities";
+import type { MicrophoneProcessingPreferences } from "../../domain/models";
+import type { MicrophoneProcessingSupport } from "./microphone-processing";
 export type MediaDriverEvent =
   "participants-changed" | "tracks-changed" | "reconnecting" | "reconnected" | "disconnected";
 
@@ -32,7 +34,16 @@ export interface MediaRoomDriver {
   connect: (url: string, token: string) => Promise<void>;
   disconnect: () => Promise<void>;
   getParticipants: () => MediaDriverParticipant[];
-  setMicrophoneEnabled: (enabled: boolean, deviceId?: string) => Promise<boolean>;
+  setMicrophoneEnabled: (
+    enabled: boolean,
+    deviceId?: string,
+    processing?: MicrophoneProcessingPreferences,
+  ) => Promise<boolean>;
+  applyMicrophoneProcessing?: (
+    processing: MicrophoneProcessingPreferences,
+  ) => Promise<{ support: MicrophoneProcessingSupport; applied: MicrophoneProcessingSupport }>;
+  monitorMicrophone?: (onLevel: (level: number | null) => void) => (() => void) | null;
+  setMicrophoneGate?: (active: boolean) => Promise<void>;
   setCameraEnabled: (enabled: boolean, deviceId?: string) => Promise<boolean>;
   switchDevice: (kind: MediaDeviceKind, deviceId: string) => Promise<boolean>;
   setScreenShareEnabled: (

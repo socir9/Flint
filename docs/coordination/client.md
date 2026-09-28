@@ -1,5 +1,14 @@
 # Client coordination
 
+## 2026-09-27 - microphone issues #59-#62
+
+Added live microphone level and sensitivity feedback, supported noise
+suppression/echo cancellation controls, account-scoped persistence, effective
+capture verification and truthful rollback. The client-owned
+[acceptance and structured Test Evidence](../../client/docs/verification/issues-59-62.md)
+records real-media Linux results, a failed teardown attempt, local regressions,
+and explicit Windows/CI limitations. No backend contract changes are requested.
+
 ## 2026-09-26 - notification issues #48-#51
 
 Added device-local per-account notification policies, private native notifications
