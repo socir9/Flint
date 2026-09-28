@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from math import ceil
 from uuid import UUID
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -408,6 +409,29 @@ class MessageService:
         if reply is None or reply.scope_key != scope.key or reply.deleted_at is not None:
             raise ApiError(422, "invalid_reply_target", "Reply target is unavailable")
 
+    async def _replay(self, existing: Message, payload: MessageCreate) -> MessageMutationResult:
+        existing_attachment_ids = tuple(
+            (
+                await self.session.scalars(
+                    select(MessageAttachment.storage_object_id)
+                    .where(MessageAttachment.message_id == existing.id)
+                    .order_by(MessageAttachment.position)
+                )
+            ).all()
+        )
+        if (
+            existing.content != payload.content
+            or existing.reply_to_id != payload.reply_to_id
+            or existing.client_nonce != payload.client_nonce
+            or existing_attachment_ids != tuple(payload.attachment_ids)
+        ):
+            raise ApiError(
+                409,
+                "idempotency_conflict",
+                "Idempotency key was already used with different content",
+            )
+        return MessageMutationResult(message=await self._response(existing), created=False)
+
     async def create(
         self,
         context: AuthContext,
@@ -417,7 +441,60 @@ class MessageService:
         request_id: str,
     ) -> MessageMutationResult:
         await self._validate_reply(scope, payload.reply_to_id)
-        now = datetime.now(UTC)
+        if scope.channel is not None:
+            channel = await self.session.scalar(
+                select(Channel)
+                .where(Channel.id == scope.channel.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if channel is None:
+                raise ApiError(404, "channel_not_found", "Channel not found")
+            permissions = await evaluate_permissions(
+                self.session, server_id=channel.server_id, user_id=context.user.id, channel=channel
+            )
+            if not permissions.has(Permission.VIEW_CHANNEL):
+                raise ApiError(404, "channel_not_found", "Channel not found")
+            if not permissions.has(Permission.SEND_MESSAGES):
+                if permissions.timeout_until is not None:
+                    raise member_timed_out(permissions.timeout_until)
+                raise ApiError(403, "permission_denied", "Message permission denied")
+            existing = await self.session.scalar(
+                select(Message).where(
+                    Message.author_id == context.user.id,
+                    Message.scope_key == scope.key,
+                    Message.idempotency_key == idempotency_key,
+                )
+            )
+            if existing is not None:
+                return await self._replay(existing, payload)
+            now = await self.session.scalar(select(func.clock_timestamp()))
+            if now is None:  # pragma: no cover - database clock invariant
+                raise RuntimeError("database clock unavailable")
+            if channel.slowmode_seconds and not permissions.has(Permission.MANAGE_MESSAGES):
+                last_message_at = await self.session.scalar(
+                    select(Message.created_at)
+                    .where(Message.channel_id == channel.id, Message.author_id == context.user.id)
+                    .order_by(Message.created_at.desc(), Message.id.desc())
+                    .limit(1)
+                )
+                if last_message_at is not None:
+                    retry_at = last_message_at + timedelta(seconds=channel.slowmode_seconds)
+                    if retry_at > now:
+                        retry_after_seconds = ceil((retry_at - now).total_seconds())
+                        raise ApiError(
+                            429,
+                            "channel_slowmode",
+                            "Wait before sending another message",
+                            {
+                                "retry_after_seconds": retry_after_seconds,
+                                "retry_at": retry_at.isoformat(),
+                                "server_time": now.isoformat(),
+                            },
+                            headers={"Retry-After": str(retry_after_seconds)},
+                        )
+        else:
+            now = datetime.now(UTC)
         message_id = uuid7()
         inserted_id = await self.session.scalar(
             insert(Message)
@@ -448,27 +525,7 @@ class MessageService:
             )
             if existing is None:  # pragma: no cover - unique index invariant
                 raise RuntimeError("idempotent message lookup failed")
-            existing_attachment_ids = tuple(
-                (
-                    await self.session.scalars(
-                        select(MessageAttachment.storage_object_id)
-                        .where(MessageAttachment.message_id == existing.id)
-                        .order_by(MessageAttachment.position)
-                    )
-                ).all()
-            )
-            if (
-                existing.content != payload.content
-                or existing.reply_to_id != payload.reply_to_id
-                or existing.client_nonce != payload.client_nonce
-                or existing_attachment_ids != tuple(payload.attachment_ids)
-            ):
-                raise ApiError(
-                    409,
-                    "idempotency_conflict",
-                    "Idempotency key was already used with different content",
-                )
-            return MessageMutationResult(message=await self._response(existing), created=False)
+            return await self._replay(existing, payload)
         message = await self.session.get(Message, inserted_id)
         if message is None:  # pragma: no cover - returned by insert
             raise RuntimeError("message insert failed")
@@ -710,6 +767,7 @@ class MessageService:
                 action=ModerationAction.MESSAGE_DELETE.value,
                 request_id=request_id,
                 occurred_at=now,
+                server_id=channel.server_id,
                 actor_id=context.user.id,
                 session_id=context.session.id,
                 target_type="message",

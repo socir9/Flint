@@ -57,7 +57,7 @@ test("moderator kicks, bans, times out and deletes messages across two live acco
   browser,
   page,
   request,
-}) => {
+}, testInfo) => {
   test.setTimeout(120_000);
   const suffix = Date.now().toString().slice(-9);
   const aliceName = `mod_a_${suffix}`;
@@ -119,7 +119,7 @@ test("moderator kicks, bans, times out and deletes messages across two live acco
         .getByRole("complementary", { name: "Moderation Lab members" })
         .getByLabel(/Timed out until/u),
     ).toBeVisible();
-    await moderateBob(page, "Remove timeout", "Remove timeout");
+    await moderateBob(page, "Remove timeout", "Remove timeout", "Review complete");
     await expect(bobComposer).toBeVisible();
 
     // Moderator deletion propagates to both live clients.
@@ -165,7 +165,175 @@ test("moderator kicks, bans, times out and deletes messages across two live acco
       bobPage.getByRole("link", { name: "Home and direct messages", exact: true }),
     ).toBeVisible();
     await expect(bobPage.getByRole("link", { name: "Moderation Lab", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Server bans" }).click();
+    const bans = page.getByRole("dialog", { name: "Server bans" });
+    await expect(bans.getByText("Bob Moderation")).toBeVisible();
+    await expect(bans.getByText("Raid")).toBeVisible();
+    const desktopViewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: 720, height: 640 });
+    await bans.screenshot({ path: testInfo.outputPath("server-bans-720.png") });
+    await page.setViewportSize({ width: 360, height: 640 });
+    await bans.screenshot({ path: testInfo.outputPath("server-bans-360.png") });
+    await page.setViewportSize(desktopViewport);
+    await bans.getByRole("button", { name: "Unban Bob Moderation" }).click();
+    const unban = page.getByRole("dialog", { name: "Unban Bob Moderation" });
+    await unban.getByLabel(/Reason/u).fill("Appeal accepted");
+    await unban.getByRole("button", { name: "Unban member" }).click();
+    await expect(unban).toHaveCount(0);
+    await expect(bans.getByText("No active bans found.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await api(request, "post", `invites/${invite.code}/join`, bob, undefined, 200);
+    await bobPage.reload();
+    await expect(bobPage.getByRole("link", { name: "Moderation Lab", exact: true })).toBeVisible();
+    for (const path of ["bans", "audit-logs"]) {
+      const denied = await request.get(`${apiBase}servers/${server.id}/${path}`, {
+        headers: { Authorization: `Bearer ${bob}` },
+      });
+      expect(denied.status()).toBe(403);
+    }
+
+    await page.getByRole("button", { name: "Server audit log" }).click();
+    const audit = page.getByRole("dialog", { name: "Server audit log" });
+    for (const [action, reason] of [
+      ["member.unbanned", "Appeal accepted"],
+      ["member.banned", "Raid"],
+      ["member.kicked", "Warning"],
+      ["member.timed_out", "Cool down"],
+      ["member.timeout_removed", "Review complete"],
+      ["message.moderator_deleted", "Spam"],
+    ] as const) {
+      await audit.getByLabel("Action").selectOption(action);
+      await expect(audit.getByText(reason, { exact: true })).toBeVisible();
+      if (action === "member.unbanned") {
+        await page.setViewportSize({ width: 720, height: 640 });
+        await audit.screenshot({ path: testInfo.outputPath("server-audit-720.png") });
+        await page.setViewportSize({ width: 360, height: 640 });
+        await audit.screenshot({ path: testInfo.outputPath("server-audit-360.png") });
+        await page.setViewportSize(desktopViewport);
+      }
+    }
   } finally {
     await bobContext.close();
+  }
+});
+
+test("slowmode updates reach live members, preserve drafts, and protect audit reasons", async ({
+  browser,
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const suffix = Date.now().toString().slice(-9);
+  const ownerName = `slow_o_${suffix}`;
+  const memberName = `slow_m_${suffix}`;
+  const owner = await register(request, ownerName, "Slowmode Owner");
+  const member = await register(request, memberName, "Slowmode Member");
+  const server = await api<{ id: string }>(
+    request,
+    "post",
+    "servers",
+    owner,
+    { name: "Slowmode Lab" },
+    201,
+  );
+  const channel = await api<{ id: string }>(
+    request,
+    "post",
+    `servers/${server.id}/channels`,
+    owner,
+    { type: "text", name: "general" },
+    201,
+  );
+  const invite = await api<{ code: string }>(
+    request,
+    "post",
+    `servers/${server.id}/invites`,
+    owner,
+    {},
+    201,
+  );
+  await api(request, "post", `invites/${invite.code}/join`, member, undefined, 200);
+  await signIn(page, ownerName);
+  await openChannel(page, "Slowmode Lab");
+
+  const memberContext = await browser.newContext();
+  try {
+    const memberPage = await memberContext.newPage();
+    const frames: string[] = [];
+    memberPage.on("websocket", (socket) => {
+      socket.on("framereceived", (event) => frames.push(String(event.payload)));
+    });
+    await signIn(memberPage, memberName);
+    await openChannel(memberPage, "Slowmode Lab");
+
+    await page.getByRole("button", { name: "Channel slowmode" }).click();
+    let settings = page.getByRole("dialog", { name: "Channel slowmode" });
+    await settings.getByLabel("Text channel").selectOption(channel.id);
+    await settings.getByLabel("Wait between messages").fill("30");
+    await settings.getByLabel("Reason (optional)").fill("Message burst review");
+    await settings.getByRole("button", { name: "Save slowmode" }).click();
+    await expect(settings.getByText("Slowmode updated.")).toBeVisible();
+    const desktopViewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: 720, height: 640 });
+    await settings.screenshot({ path: testInfo.outputPath("channel-slowmode-720.png") });
+    await page.setViewportSize({ width: 360, height: 640 });
+    await settings.screenshot({ path: testInfo.outputPath("channel-slowmode-360.png") });
+    await page.setViewportSize(desktopViewport);
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() => frames.some((frame) => frame.includes("channel.updated") && frame.includes("30")))
+      .toBe(true);
+
+    const memberComposer = memberPage.getByRole("textbox", { name: "Message #general" });
+    await memberComposer.fill("First message");
+    await memberComposer.press("Enter");
+    await expect(memberComposer).toHaveValue("");
+    await memberComposer.fill("Keep the second draft");
+    await memberComposer.press("Enter");
+    await expect(memberComposer).toHaveValue("Keep the second draft");
+    await expect(memberPage.getByRole("status", { name: "Slowmode" })).toContainText(
+      /wait \d+ seconds/u,
+    );
+    await expect(memberPage.getByRole("button", { name: "Send message" })).toBeDisabled();
+    await expect(
+      memberPage.getByLabel("Message history").getByText("Keep the second draft"),
+    ).toHaveCount(0);
+
+    const ownerComposer = page.getByRole("textbox", { name: "Message #general" });
+    for (const content of ["Owner first", "Owner second"]) {
+      await ownerComposer.fill(content);
+      await ownerComposer.press("Enter");
+      await expect(ownerComposer).toHaveValue("");
+    }
+    await expect(page.getByRole("status", { name: "Slowmode" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Channel slowmode" }).click();
+    settings = page.getByRole("dialog", { name: "Channel slowmode" });
+    await expect(settings.getByLabel("Wait between messages")).toHaveValue("30");
+    await settings.getByLabel("Wait between messages").fill("0");
+    await settings.getByLabel("Reason (optional)").fill("All clear");
+    await settings.getByRole("button", { name: "Save slowmode" }).click();
+    await expect(settings.getByText("Slowmode updated.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(memberPage.getByRole("status", { name: "Slowmode" })).toHaveCount(0);
+    await expect(memberPage.getByRole("button", { name: "Send message" })).toBeEnabled();
+    await memberPage.getByRole("button", { name: "Send message" }).click();
+    await expect(memberComposer).toHaveValue("");
+    await expect(
+      memberPage.getByLabel("Message history").getByText("Keep the second draft"),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Server audit log" }).click();
+    const audit = page.getByRole("dialog", { name: "Server audit log" });
+    await audit.getByLabel("Action").selectOption("channel.updated");
+    await expect(audit.getByText("All clear")).toBeVisible();
+    await expect(audit.getByText("Message burst review")).toBeVisible();
+    const forbidden = await request.get(`${apiBase}servers/${server.id}/audit-logs`, {
+      headers: { Authorization: `Bearer ${member}` },
+    });
+    expect(forbidden.status()).toBe(403);
+  } finally {
+    await memberContext.close();
   }
 });

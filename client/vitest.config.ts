@@ -8,6 +8,7 @@ export default defineConfig({
     setupFiles: ["./tests/setup.ts"],
     include: ["tests/**/*.test.{ts,tsx}"],
     exclude: ["tests/e2e/**", "node_modules/**", "dist/**", "release/**"],
+    maxWorkers: 2,
     clearMocks: true,
     restoreMocks: true,
     coverage: {

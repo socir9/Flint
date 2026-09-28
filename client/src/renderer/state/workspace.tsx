@@ -53,6 +53,7 @@ export interface WorkspaceState {
   connection: RealtimeConnectionState;
   error: string | null;
   fieldErrors: Record<string, string>;
+  slowmodeWaits: Record<string, { deadline: number; intervalSeconds?: number }>;
   uploads: UploadItem[];
   replyTo: ChatMessage | null;
   typingUsers: Record<string, string[]>;
@@ -76,6 +77,7 @@ export const initialWorkspaceState: WorkspaceState = {
   connection: "idle",
   error: null,
   fieldErrors: {},
+  slowmodeWaits: {},
   uploads: [],
   replyTo: null,
   typingUsers: {},
@@ -104,6 +106,13 @@ export type WorkspaceAction =
   | { type: "optimistic-message"; message: ChatMessage }
   | { type: "confirm-message"; message: ChatMessage }
   | { type: "fail-message"; scopeId: string; clientNonce: string }
+  | {
+      type: "slowmode-blocked";
+      scopeId: string;
+      clientNonce: string;
+      deadline: number;
+      intervalSeconds?: number;
+    }
   | { type: "retry-message"; scopeId: string; clientNonce: string }
   | { type: "replace-message"; message: ChatMessage }
   | { type: "reply"; message: ChatMessage | null }
@@ -343,6 +352,31 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         },
       };
     }
+    case "slowmode-blocked": {
+      const existing = state.snapshot.messagesByScope[action.scopeId] ?? [];
+      return {
+        ...state,
+        slowmodeWaits: {
+          ...state.slowmodeWaits,
+          [action.scopeId]: {
+            deadline: action.deadline,
+            ...(action.intervalSeconds === undefined
+              ? {}
+              : { intervalSeconds: action.intervalSeconds }),
+          },
+        },
+        snapshot: {
+          ...state.snapshot,
+          messagesByScope: {
+            ...state.snapshot.messagesByScope,
+            [action.scopeId]: existing.filter(
+              (message) =>
+                message.clientNonce !== action.clientNonce || message.delivery !== "pending",
+            ),
+          },
+        },
+      };
+    }
     case "retry-message": {
       const existing = state.snapshot.messagesByScope[action.scopeId] ?? [];
       return {
@@ -453,7 +487,11 @@ interface WorkspaceContextValue {
   openConversation: (userId: string) => Promise<ConversationSummary>;
   createServer: (name: string) => Promise<CommunityServer | null>;
   joinServer: (code: string) => Promise<CommunityServer | null>;
-  sendMessage: (scopeId: string, content: string, attachmentIds?: string[]) => Promise<boolean>;
+  sendMessage: (
+    scopeId: string,
+    content: string,
+    attachmentIds?: string[],
+  ) => Promise<"sent" | "slowmode" | "failed">;
   retryMessage: (message: ChatMessage) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
@@ -477,6 +515,20 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 function userFacingError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return "Something went wrong. Please try again.";
+}
+
+function serverSlowmodeWait(error: unknown): number | null {
+  if (
+    !(error instanceof ApiClientError) ||
+    error.status !== 429 ||
+    error.code !== "channel_slowmode"
+  )
+    return null;
+  const retryAt = error.details.retry_at;
+  const serverTime = error.details.server_time;
+  if (typeof retryAt !== "string" || typeof serverTime !== "string") return null;
+  const wait = Date.parse(retryAt) - Date.parse(serverTime);
+  return Number.isFinite(wait) && wait > 0 && wait <= 21_600_000 ? wait : null;
 }
 
 export const DEFAULT_REALTIME_FALLBACK_POLL_MS = 30_000;
@@ -1014,7 +1066,7 @@ export function WorkspaceProvider({
         }
       },
       sendMessage: async (scopeId, content, attachmentIds = []) => {
-        if (!state.session) return false;
+        if (!state.session) return "failed";
         const clientNonce = globalThis.crypto.randomUUID();
         const optimistic = createOptimisticMessage({
           scopeId,
@@ -1045,10 +1097,26 @@ export function WorkspaceProvider({
             type: "reply-sent",
             ...(optimistic.replyTo ? { messageId: optimistic.replyTo.id } : {}),
           });
-          return true;
-        } catch {
+          return "sent";
+        } catch (error) {
+          const wait = serverSlowmodeWait(error);
+          if (wait !== null) {
+            const channel = state.snapshot.servers
+              .flatMap((server) => server.channels)
+              .find((item) => item.id === scopeId);
+            dispatch({
+              type: "slowmode-blocked",
+              scopeId,
+              clientNonce,
+              deadline: performance.now() + wait,
+              ...(channel?.slowmodeSeconds === undefined
+                ? {}
+                : { intervalSeconds: channel.slowmodeSeconds }),
+            });
+            return "slowmode";
+          }
           dispatch({ type: "fail-message", scopeId, clientNonce });
-          return false;
+          return "failed";
         }
       },
       retryMessage: async (message) => {
@@ -1069,7 +1137,23 @@ export function WorkspaceProvider({
               : {}),
           });
           dispatch({ type: "confirm-message", message: confirmed });
-        } catch {
+        } catch (error) {
+          const wait = serverSlowmodeWait(error);
+          if (wait !== null) {
+            const channel = state.snapshot.servers
+              .flatMap((server) => server.channels)
+              .find((item) => item.id === message.scopeId);
+            dispatch({
+              type: "slowmode-blocked",
+              scopeId: message.scopeId,
+              clientNonce: message.clientNonce,
+              deadline: performance.now() + wait,
+              ...(channel?.slowmodeSeconds === undefined
+                ? {}
+                : { intervalSeconds: channel.slowmodeSeconds }),
+            });
+            return;
+          }
           dispatch({
             type: "fail-message",
             scopeId: message.scopeId,

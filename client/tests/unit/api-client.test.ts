@@ -168,6 +168,30 @@ describe("backend registration validation", () => {
     ).rejects.toThrow("OrbitChat API request failed (422)");
   });
 });
+describe("slowmode errors", () => {
+  it("preserves server-relative retry details for the message composer", async () => {
+    const details = {
+      retry_at: "2026-07-13T10:00:30Z",
+      server_time: "2026-07-13T10:00:00Z",
+      retry_after_seconds: 30,
+    };
+    const client = api(() =>
+      json(
+        {
+          error: {
+            code: "channel_slowmode",
+            message: "Wait before sending another message",
+            details,
+          },
+        },
+        429,
+      ),
+    );
+    await expect(
+      client.sendMessage({ scopeId: channel.id, content: "Hello", clientNonce: "slow-retry" }),
+    ).rejects.toMatchObject({ status: 429, code: "channel_slowmode", details });
+  });
+});
 describe("server management API", () => {
   it("uses canonical request types and endpoints for channels and invitations", async () => {
     const requests: Array<{ path: string; method: string; body: unknown }> = [];
@@ -766,6 +790,75 @@ describe("authoritative message interactions", () => {
 });
 
 describe("server moderation requests", () => {
+  it("loads audit and ban pages, updates slowmode, and unbans with a reason", async () => {
+    const calls: Array<{ method: string; path: string; query: string; body: unknown }> = [];
+    const ban = {
+      id: "ban-id",
+      server_id: server.id,
+      user: { id: bob.id, username: "bob", display_name: "Bob" },
+      moderator: { id: user.id, username: "alice", display_name: "Alice" },
+      reason: "Spam",
+      created_at: "2026-07-13T10:00:00Z",
+    };
+    const entry = {
+      id: "audit-id",
+      server_id: server.id,
+      actor_id: user.id,
+      actor_username: "alice",
+      action: "member.banned",
+      target_type: "server_member",
+      target_id: bob.id,
+      occurred_at: "2026-07-13T10:00:00Z",
+      metadata_safe: { reason: "Spam" },
+    };
+    const client = api((url, method, init) => {
+      calls.push({
+        method,
+        path: url.pathname,
+        query: url.search,
+        body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      if (url.pathname.endsWith("/audit-logs"))
+        return json({ items: [entry], next_cursor: "next-audit" });
+      if (url.pathname.endsWith("/bans")) return json({ items: [ban], next_cursor: "next-ban" });
+      if (url.pathname.endsWith("/unban")) return json(null, 204);
+      return json({ ...channel, slowmode_seconds: 30 });
+    });
+
+    expect(
+      (await client.listAuditLogs(server.id, { action: "member.banned" }, "audit+cursor")).items,
+    ).toEqual([entry]);
+    expect((await client.listBans(server.id, "bob &", "ban+cursor")).items).toEqual([ban]);
+    expect((await client.updateSlowmode(channel.id, 30, "  Incident  ")).slowmodeSeconds).toBe(30);
+    await client.unbanMember(server.id, bob.id, "Appeal accepted");
+    expect(calls).toEqual([
+      {
+        method: "GET",
+        path: `/api/v1/servers/${server.id}/audit-logs`,
+        query: "?limit=50&action=member.banned&cursor=audit%2Bcursor",
+        body: undefined,
+      },
+      {
+        method: "GET",
+        path: `/api/v1/servers/${server.id}/bans`,
+        query: "?limit=50&search=bob+%26&cursor=ban%2Bcursor",
+        body: undefined,
+      },
+      {
+        method: "PATCH",
+        path: `/api/v1/channels/${channel.id}`,
+        query: "",
+        body: { slowmode_seconds: 30, reason: "  Incident  " },
+      },
+      {
+        method: "POST",
+        path: `/api/v1/servers/${server.id}/bans/${bob.id}/unban`,
+        query: "",
+        body: { reason: "Appeal accepted" },
+      },
+    ]);
+  });
+
   it("sends only target identifiers and optional reasons, then reloads authoritative state", async () => {
     const calls: Array<{ method: string; path: string; body: unknown }> = [];
     const memberId = "00000000-0000-4000-8000-000000000061";

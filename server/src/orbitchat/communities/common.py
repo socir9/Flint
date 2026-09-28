@@ -62,6 +62,7 @@ def channel_response(channel: Channel) -> ChannelResponse:
         position=channel.position,
         is_private=channel.is_private,
         media_settings=channel.media_settings,
+        slowmode_seconds=channel.slowmode_seconds,
         created_at=channel.created_at,
         updated_at=channel.updated_at,
     )

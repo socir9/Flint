@@ -26,7 +26,11 @@ from orbitchat.db.models import (
 )
 from orbitchat.moderation.evictions import attempt_after_commit, schedule_server_voice_evictions
 from orbitchat.moderation.schemas import ModerationAction
-from orbitchat.permissions.service import PermissionContext, require_permission
+from orbitchat.permissions.service import (
+    PermissionContext,
+    require_permission,
+    users_with_permission,
+)
 from orbitchat.realtime.outbox import enqueue_events
 
 
@@ -106,6 +110,7 @@ async def record_ban(
             user_id=target.user_id,
             moderator_id=moderator_id,
             reason=reason,
+            target_role_position=await highest_role_position(session, target.id),
             created_at=now,
         )
         .on_conflict_do_nothing(
@@ -195,6 +200,7 @@ class ModerationService:
             action=action.value,
             request_id=request_id,
             occurred_at=now,
+            server_id=target.server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server_member",
@@ -270,6 +276,72 @@ class ModerationService:
         )
         await self._commit_and_evict(server_id, target.user_id, now)
 
+    async def unban(
+        self,
+        context: AuthContext,
+        server_id: UUID,
+        user_id: UUID,
+        reason: str | None,
+        request_id: str,
+    ) -> None:
+        actor = await require_permission(
+            self.session,
+            server_id=server_id,
+            user_id=context.user.id,
+            permission=Permission.BAN_MEMBERS,
+        )
+        target = await self.session.scalar(
+            select(ServerMember)
+            .where(ServerMember.server_id == server_id, ServerMember.user_id == user_id)
+            .with_for_update()
+        )
+        if target is None:
+            raise ApiError(404, "ban_not_found", "Active ban not found")
+        await ensure_moderatable(self.session, actor, target)
+        ban = await active_ban(self.session, server_id, user_id)
+        if ban is None:
+            raise ApiError(404, "ban_not_found", "Active ban not found")
+        if actor.server.owner_id != context.user.id and (
+            ban.target_role_position is None
+            or actor.highest_role_position <= ban.target_role_position
+        ):
+            raise ApiError(403, "role_hierarchy_denied", "Role hierarchy denies this action")
+        now = datetime.now(UTC)
+        if not await revoke_ban(
+            self.session,
+            server_id=server_id,
+            user_id=user_id,
+            revoked_by_id=context.user.id,
+            now=now,
+        ):
+            raise ApiError(404, "ban_not_found", "Active ban not found")
+        await revoke_membership(self.session, target, MembershipState.LEFT)
+        self._audit(
+            context,
+            action=ModerationAction.UNBAN,
+            target=target,
+            request_id=request_id,
+            now=now,
+            reason=reason,
+            extra={"ban_id": str(ban.id)},
+        )
+        await enqueue_events(
+            self.session,
+            recipient_user_ids=await users_with_permission(
+                self.session, server_id=server_id, permission=Permission.BAN_MEMBERS
+            ),
+            event_type="member.updated",
+            occurred_at=now,
+            data={
+                "server_id": str(server_id),
+                "member_id": str(target.id),
+                "user_id": str(user_id),
+                "fields": ["ban"],
+                "action": "unban",
+            },
+        )
+        await self.session.commit()
+
     async def set_timeout(
         self,
         context: AuthContext,
@@ -312,6 +384,7 @@ class ModerationService:
         context: AuthContext,
         server_id: UUID,
         member_id: UUID,
+        reason: str | None,
         request_id: str,
     ) -> ServerMemberResponse:
         _, target = await authorize_member_action(
@@ -336,7 +409,7 @@ class ModerationService:
                 target=target,
                 request_id=request_id,
                 now=now,
-                reason=None,
+                reason=reason,
             )
         await self.session.commit()
         return await member_response(self.session, target)

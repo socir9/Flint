@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Gavel, ScrollText, Timer } from "lucide-react";
 import { Dialog } from "../../components/Dialog";
 import type { CommunityServer } from "../../domain/models";
 import { useServices } from "../../services/context";
 import type { Invitation } from "../../services/ports";
 import { useWorkspace } from "../../state/workspace";
+import { ServerAuditLogDialog } from "./ServerAuditLogDialog";
+import { ServerBanListDialog } from "./ServerBanListDialog";
 
 export function ServerManagement({ server }: { server: CommunityServer }) {
   const services = useServices();
   const { refreshServers, state } = useWorkspace();
-  const [mode, setMode] = useState<"invites" | "channel" | null>(null);
+  const [mode, setMode] = useState<"invites" | "channel" | "bans" | "audit" | "slowmode" | null>(
+    null,
+  );
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [slowmodeChannelId, setSlowmodeChannelId] = useState("");
+  const [slowmodeValue, setSlowmodeValue] = useState("0");
   const pending = useRef(false);
   const permissions = server.capabilities;
   useEffect(() => {
@@ -72,6 +79,28 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
       }
     });
   }
+  function saveSlowmode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const channelId = data.get("channel");
+    const reason = data.get("reason");
+    const seconds = Number(data.get("seconds"));
+    if (typeof channelId !== "string") return;
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 21600) {
+      setError("Enter a whole number of seconds between 0 and 21600.");
+      return;
+    }
+    void run(async () => {
+      await services.channels.updateSlowmode(
+        channelId,
+        seconds,
+        typeof reason === "string" && reason.trim() ? reason.trim() : undefined,
+      );
+      await refreshServers();
+      setMessage("Slowmode updated.");
+    });
+  }
+  const textChannels = server.channels.filter((channel) => channel.kind === "text");
   return (
     <>
       {permissions?.create_invites && (
@@ -100,7 +129,91 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
           Create channel
         </button>
       )}
-      {mode && (
+      {permissions?.ban_members && (
+        <button className="button button--quiet" onClick={() => setMode("bans")} type="button">
+          <Gavel size={16} /> Server bans
+        </button>
+      )}
+      {permissions?.view_audit_log && (
+        <button className="button button--quiet" onClick={() => setMode("audit")} type="button">
+          <ScrollText size={16} /> Server audit log
+        </button>
+      )}
+      {permissions?.manage_channels && textChannels.length > 0 && (
+        <button
+          className="button button--quiet"
+          onClick={() => {
+            setMode("slowmode");
+            setMessage("");
+            setError("");
+            setSlowmodeChannelId(textChannels[0]?.id ?? "");
+            setSlowmodeValue(String(textChannels[0]?.slowmodeSeconds ?? 0));
+          }}
+          type="button"
+        >
+          <Timer size={16} /> Channel slowmode
+        </button>
+      )}
+      {mode === "bans" && (
+        <ServerBanListDialog key={server.id} serverId={server.id} onClose={() => setMode(null)} />
+      )}
+      {mode === "audit" && (
+        <ServerAuditLogDialog
+          key={server.id}
+          serverId={server.id}
+          members={server.members}
+          onClose={() => setMode(null)}
+        />
+      )}
+      {mode === "slowmode" && (
+        <Dialog title="Channel slowmode" onClose={() => setMode(null)}>
+          <form className="dialog-form" onSubmit={saveSlowmode}>
+            <label className="form-field">
+              Text channel
+              <select
+                name="channel"
+                required
+                value={slowmodeChannelId}
+                onChange={(event) => {
+                  const channel = textChannels.find((item) => item.id === event.target.value);
+                  setSlowmodeChannelId(event.target.value);
+                  setSlowmodeValue(String(channel?.slowmodeSeconds ?? 0));
+                }}
+              >
+                {textChannels.map((channel) => (
+                  <option key={channel.id} value={channel.id}>
+                    {channel.name} · {channel.slowmodeSeconds ?? 0} seconds
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              Wait between messages
+              <input
+                name="seconds"
+                type="number"
+                min={0}
+                max={21600}
+                step={1}
+                required
+                disabled={busy}
+                value={slowmodeValue}
+                onChange={(event) => setSlowmodeValue(event.target.value)}
+              />
+            </label>
+            <label className="form-field">
+              Reason (optional)
+              <textarea disabled={busy} maxLength={512} name="reason" rows={2} />
+            </label>
+            <button className="button button--primary" disabled={busy} type="submit">
+              Save slowmode
+            </button>
+          </form>
+          {error && <p role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+        </Dialog>
+      )}
+      {(mode === "channel" || mode === "invites") && (
         <Dialog
           title={mode === "channel" ? "Create channel" : "Server invitations"}
           onClose={() => setMode(null)}

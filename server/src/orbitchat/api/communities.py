@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Body, Query, Response, status
 from sqlalchemy import select
 
 from orbitchat.api.dependencies import (
@@ -15,6 +15,8 @@ from orbitchat.api.dependencies import (
     SessionDependency,
     SettingsDependency,
 )
+from orbitchat.audit.schemas import ServerAuditPage
+from orbitchat.audit.service import AuditFilters, ServerAuditService
 from orbitchat.communities.channel_service import ChannelService
 from orbitchat.communities.invite_service import InviteService
 from orbitchat.communities.role_service import RoleService
@@ -51,10 +53,14 @@ from orbitchat.db.models import (
     OverrideTargetType,
     Permission,
 )
+from orbitchat.moderation.bans import BanListService
 from orbitchat.moderation.schemas import (
     MemberBanRequest,
     MemberKickRequest,
+    MemberTimeoutRemoveRequest,
     MemberTimeoutRequest,
+    MemberUnbanRequest,
+    ServerBanPage,
 )
 from orbitchat.moderation.service import ModerationService
 from orbitchat.permissions.service import channel_permissions, evaluate_permissions
@@ -163,8 +169,46 @@ async def server_capabilities(
         kick_members=permissions.has(Permission.KICK_MEMBERS),
         ban_members=permissions.has(Permission.BAN_MEMBERS),
         moderate_members=permissions.has(Permission.MODERATE_MEMBERS),
+        view_audit_log=permissions.has(Permission.VIEW_AUDIT_LOG),
         timeout_until=permissions.timeout_until,
         server_time=datetime.now(UTC),
+    )
+
+
+@router.get(
+    "/servers/{server_id}/audit-logs",
+    response_model=ServerAuditPage,
+    tags=["moderation"],
+    responses={400: {"model": ErrorEnvelope, "description": "Invalid cursor"}, **ERRORS},
+    operation_id="serverAuditList",
+)
+async def list_server_audit(
+    server_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
+    action: Annotated[str | None, Query(max_length=100, pattern=r"^[a-z][a-z0-9_.]*$")] = None,
+    actor_id: UUID | None = None,
+    target_type: Annotated[str | None, Query(max_length=50, pattern=r"^[a-z_]+$")] = None,
+    target_id: UUID | None = None,
+    after: datetime | None = None,
+    before: datetime | None = None,
+) -> ServerAuditPage:
+    return await ServerAuditService(session, settings).list(
+        context.user.id,
+        server_id,
+        limit=limit,
+        cursor=cursor,
+        filters=AuditFilters(
+            action=action,
+            actor_id=actor_id,
+            target_type=target_type,
+            target_id=target_id,
+            after=after,
+            before=before,
+        ),
     )
 
 
@@ -309,6 +353,46 @@ async def ban_server_member(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get(
+    "/servers/{server_id}/bans",
+    response_model=ServerBanPage,
+    tags=["moderation"],
+    responses={400: {"model": ErrorEnvelope, "description": "Invalid cursor"}, **ERRORS},
+    operation_id="moderationBansList",
+)
+async def list_server_bans(
+    server_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    search: Annotated[str | None, Query(max_length=64)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
+) -> ServerBanPage:
+    return await BanListService(session, settings).list(
+        context.user.id, server_id, search=search, limit=limit, cursor=cursor
+    )
+
+
+@router.post(
+    "/servers/{server_id}/bans/{user_id}/unban",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationUnban",
+)
+async def unban_server_user(
+    server_id: UUID,
+    user_id: UUID,
+    payload: MemberUnbanRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await ModerationService(session).unban(context, server_id, user_id, payload.reason, request_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.put(
     "/servers/{server_id}/members/{member_id}/timeout",
     response_model=ServerMemberResponse,
@@ -348,9 +432,10 @@ async def remove_server_member_timeout(
     context: AuthDependency,
     session: SessionDependency,
     request_id: RequestIdDependency,
+    payload: Annotated[MemberTimeoutRemoveRequest | None, Body()] = None,
 ) -> ServerMemberResponse:
     return await ModerationService(session).remove_timeout(
-        context, server_id, member_id, request_id
+        context, server_id, member_id, payload.reason if payload else None, request_id
     )
 
 

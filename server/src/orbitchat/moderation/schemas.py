@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import unicodedata
+from datetime import datetime
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -26,14 +28,14 @@ def validated_reason(value: str | None) -> str | None:
     """Normalize an optional moderator reason, rejecting invisible or control characters."""
     if value is None:
         return None
+    if any(
+        character in _BIDI_CONTROLS or unicodedata.category(character) in {"Cc", "Co", "Cs"}
+        for character in value
+    ):
+        raise ValueError("reason contains unsupported control characters")
     normalized = " ".join(value.split())
     if not normalized:
         return None
-    if any(
-        character in _BIDI_CONTROLS or unicodedata.category(character) in {"Cc", "Co", "Cs"}
-        for character in normalized
-    ):
-        raise ValueError("reason contains unsupported control characters")
     if len(normalized) > REASON_MAX_LENGTH:
         raise ValueError(f"reason must be at most {REASON_MAX_LENGTH} characters")
     return normalized
@@ -64,6 +66,30 @@ class MemberBanRequest(_ReasonPayload):
     pass
 
 
+class MemberUnbanRequest(_ReasonPayload):
+    pass
+
+
+class BanIdentity(BaseModel):
+    id: UUID
+    username: str
+    display_name: str
+
+
+class ServerBanResponse(BaseModel):
+    id: UUID
+    server_id: UUID
+    user: BanIdentity
+    moderator: BanIdentity | None
+    reason: str | None
+    created_at: datetime
+
+
+class ServerBanPage(BaseModel):
+    items: list[ServerBanResponse]
+    next_cursor: str | None
+
+
 class MemberTimeoutRequest(_ReasonPayload):
     duration_seconds: int = Field(
         ge=TIMEOUT_MIN_SECONDS,
@@ -71,6 +97,10 @@ class MemberTimeoutRequest(_ReasonPayload):
         description="Timeout length; expiry is computed from server time",
         examples=[3600],
     )
+
+
+class MemberTimeoutRemoveRequest(_ReasonPayload):
+    pass
 
 
 class ModeratorMessageDeleteRequest(_ReasonPayload):

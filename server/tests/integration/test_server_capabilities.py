@@ -32,6 +32,7 @@ def test_capabilities_match_enforced_permissions(api_client: TestClient) -> None
         "kick_members": True,
         "ban_members": True,
         "moderate_members": True,
+        "view_audit_log": True,
         "timeout_until": None,
     }
     invite = api_client.post(base + "/invites", headers=owner_headers, json={}).json()
@@ -50,6 +51,7 @@ def test_capabilities_match_enforced_permissions(api_client: TestClient) -> None
         "kick_members": False,
         "ban_members": False,
         "moderate_members": False,
+        "view_audit_log": False,
         "timeout_until": None,
     }
     for kind in ("text", "voice"):

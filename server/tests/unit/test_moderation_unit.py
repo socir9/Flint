@@ -37,11 +37,18 @@ from orbitchat.resources import ApplicationResources
 
 def test_reason_is_normalized_and_rejects_hidden_characters() -> None:
     assert validated_reason(None) is None
-    assert validated_reason(" \n\t ") is None
-    assert validated_reason("  spam\n\nand\tflood ") == "spam and flood"
+    assert validated_reason("   ") is None
+    assert validated_reason("  spam   and  flood ") == "spam and flood"
     assert validated_reason("team 👩\u200d💻 raid") == "team 👩\u200d💻 raid"
     assert validated_reason("x" * REASON_MAX_LENGTH) == "x" * REASON_MAX_LENGTH
-    for invalid in ("null\u0000byte", "bell\u0007", "rtl\u202eoverride", "iso\u2066late"):
+    for invalid in (
+        "null\u0000byte",
+        "bell\u0007",
+        "rtl\u202eoverride",
+        "iso\u2066late",
+        "spam\nreason",
+        "spam\treason",
+    ):
         with pytest.raises(ValueError, match="control characters"):
             validated_reason(invalid)
     with pytest.raises(ValueError, match="at most"):

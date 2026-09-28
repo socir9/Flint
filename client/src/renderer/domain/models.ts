@@ -56,6 +56,7 @@ export interface Channel {
   name: string;
   kind: ChannelKind;
   topic?: string;
+  slowmodeSeconds?: number;
   unreadCount: number;
   muted: boolean;
   permissions: PermissionSet;

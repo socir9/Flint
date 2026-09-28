@@ -723,6 +723,57 @@ export interface paths {
         readonly patch: operations["serversUpdate"];
         readonly trace?: never;
     };
+    readonly "/servers/{server_id}/audit-logs": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Server Audit */
+        readonly get: operations["serverAuditList"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/servers/{server_id}/bans": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Server Bans */
+        readonly get: operations["moderationBansList"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/servers/{server_id}/bans/{user_id}/unban": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Unban Server User */
+        readonly post: operations["moderationUnban"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/servers/{server_id}/capabilities": {
         readonly parameters: {
             readonly query?: never;
@@ -1056,6 +1107,18 @@ export interface components {
              */
             readonly token_type: "Bearer";
         };
+        /** BanIdentity */
+        readonly BanIdentity: {
+            /** Display Name */
+            readonly display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            /** Username */
+            readonly username: string;
+        };
         /** BlockResponse */
         readonly BlockResponse: {
             /**
@@ -1097,6 +1160,11 @@ export interface components {
             readonly name: string;
             /** Position */
             readonly position?: number | null;
+            /**
+             * Slowmode Seconds
+             * @default 0
+             */
+            readonly slowmode_seconds: number;
             /** Topic */
             readonly topic?: string | null;
             readonly type: components["schemas"]["ChannelType"];
@@ -1147,6 +1215,8 @@ export interface components {
              * Format: uuid
              */
             readonly server_id: string;
+            /** Slowmode Seconds */
+            readonly slowmode_seconds: number;
             /** Topic */
             readonly topic: string | null;
             readonly type: components["schemas"]["ChannelType"];
@@ -1177,6 +1247,10 @@ export interface components {
             readonly name?: string | null;
             /** Position */
             readonly position?: number | null;
+            /** Reason */
+            readonly reason?: string | null;
+            /** Slowmode Seconds */
+            readonly slowmode_seconds?: number | null;
             /** Topic */
             readonly topic?: string | null;
         };
@@ -1513,6 +1587,15 @@ export interface components {
          * @enum {string}
          */
         readonly MembershipState: "active" | "left" | "banned";
+        /** MemberTimeoutRemoveRequest */
+        readonly MemberTimeoutRemoveRequest: {
+            /**
+             * Reason
+             * @description Optional moderator note; whitespace is collapsed and control characters are rejected. Stored for moderators, never delivered to the target.
+             * @example Repeated spam after a warning
+             */
+            readonly reason?: string | null;
+        };
         /** MemberTimeoutRequest */
         readonly MemberTimeoutRequest: {
             /**
@@ -1521,6 +1604,15 @@ export interface components {
              * @example 3600
              */
             readonly duration_seconds: number;
+            /**
+             * Reason
+             * @description Optional moderator note; whitespace is collapsed and control characters are rejected. Stored for moderators, never delivered to the target.
+             * @example Repeated spam after a warning
+             */
+            readonly reason?: string | null;
+        };
+        /** MemberUnbanRequest */
+        readonly MemberUnbanRequest: {
             /**
              * Reason
              * @description Optional moderator note; whitespace is collapsed and control characters are rejected. Stored for moderators, never delivered to the target.
@@ -1905,6 +1997,74 @@ export interface components {
             /** Position */
             readonly position?: number | null;
         };
+        /** ServerAuditEntry */
+        readonly ServerAuditEntry: {
+            /** Action */
+            readonly action: string;
+            /** Actor Id */
+            readonly actor_id: string | null;
+            /** Actor Username */
+            readonly actor_username: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            /** Metadata Safe */
+            readonly metadata_safe: {
+                readonly [key: string]: unknown;
+            };
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            readonly occurred_at: string;
+            /**
+             * Server Id
+             * Format: uuid
+             */
+            readonly server_id: string;
+            /** Target Id */
+            readonly target_id: string | null;
+            /** Target Type */
+            readonly target_type: string | null;
+        };
+        /** ServerAuditPage */
+        readonly ServerAuditPage: {
+            /** Items */
+            readonly items: readonly components["schemas"]["ServerAuditEntry"][];
+            /** Next Cursor */
+            readonly next_cursor: string | null;
+        };
+        /** ServerBanPage */
+        readonly ServerBanPage: {
+            /** Items */
+            readonly items: readonly components["schemas"]["ServerBanResponse"][];
+            /** Next Cursor */
+            readonly next_cursor: string | null;
+        };
+        /** ServerBanResponse */
+        readonly ServerBanResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            readonly moderator: components["schemas"]["BanIdentity"] | null;
+            /** Reason */
+            readonly reason: string | null;
+            /**
+             * Server Id
+             * Format: uuid
+             */
+            readonly server_id: string;
+            readonly user: components["schemas"]["BanIdentity"];
+        };
         /** ServerCapabilities */
         readonly ServerCapabilities: {
             /** Ban Members */
@@ -1937,6 +2097,8 @@ export interface components {
              * @description Server-time expiry of the caller's active timeout
              */
             readonly timeout_until: string | null;
+            /** View Audit Log */
+            readonly view_audit_log: boolean;
         };
         /** ServerCreate */
         readonly ServerCreate: {
@@ -3626,6 +3788,7 @@ export interface operations {
                      *       "position": 1,
                      *       "is_private": false,
                      *       "media_settings": {},
+                     *       "slowmode_seconds": 1,
                      *       "created_at": "2026-07-13T10:00:00Z",
                      *       "updated_at": "2026-07-13T10:00:00Z"
                      *     }
@@ -3868,6 +4031,7 @@ export interface operations {
                      *       "position": 1,
                      *       "is_private": false,
                      *       "media_settings": {},
+                     *       "slowmode_seconds": 1,
                      *       "created_at": "2026-07-13T10:00:00Z",
                      *       "updated_at": "2026-07-13T10:00:00Z"
                      *     }
@@ -4400,6 +4564,24 @@ export interface operations {
                      *       "error": {
                      *         "code": "validation_failed",
                      *         "message": "Input validation failed",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Channel slowmode wait; Retry-After in seconds */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "Channel slowmode wait; Retry-After in seconds",
                      *         "request_id": "019f5b20-0000-7000-8000-000000000001"
                      *       }
                      *     }
@@ -5802,6 +5984,24 @@ export interface operations {
                      *       "error": {
                      *         "code": "validation_failed",
                      *         "message": "Input validation failed",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Channel slowmode wait; Retry-After in seconds */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "Channel slowmode wait; Retry-After in seconds",
                      *         "request_id": "019f5b20-0000-7000-8000-000000000001"
                      *       }
                      *     }
@@ -10210,6 +10410,454 @@ export interface operations {
             };
         };
     };
+    readonly serverAuditList: {
+        readonly parameters: {
+            readonly query?: {
+                readonly action?: string | null;
+                readonly actor_id?: string | null;
+                readonly after?: string | null;
+                readonly before?: string | null;
+                readonly cursor?: string | null;
+                readonly limit?: number;
+                readonly target_id?: string | null;
+                readonly target_type?: string | null;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly server_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "server_id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "actor_id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "actor_username": "example",
+                     *           "action": "example",
+                     *           "target_type": "example",
+                     *           "target_id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "occurred_at": "2026-07-13T10:00:00Z",
+                     *           "metadata_safe": {}
+                     *         }
+                     *       ],
+                     *       "next_cursor": "example"
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ServerAuditPage"];
+                };
+            };
+            /** @description Invalid cursor */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "Invalid cursor",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_required",
+                     *         "message": "Authentication required",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Permission denied */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "permission_denied",
+                     *         "message": "Permission denied",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "Resource not found",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Resource state conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "resource_conflict",
+                     *         "message": "Resource state conflict",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Input validation failed */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "validation_failed",
+                     *         "message": "Input validation failed",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    readonly moderationBansList: {
+        readonly parameters: {
+            readonly query?: {
+                readonly cursor?: string | null;
+                readonly limit?: number;
+                readonly search?: string | null;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly server_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "server_id": "019f5b20-0000-7000-8000-000000000001",
+                     *           "user": {
+                     *             "id": "019f5b20-0000-7000-8000-000000000001",
+                     *             "username": "ada.lovelace",
+                     *             "display_name": "Ada Lovelace"
+                     *           },
+                     *           "moderator": {
+                     *             "id": "019f5b20-0000-7000-8000-000000000001",
+                     *             "username": "ada.lovelace",
+                     *             "display_name": "Ada Lovelace"
+                     *           },
+                     *           "reason": "example",
+                     *           "created_at": "2026-07-13T10:00:00Z"
+                     *         }
+                     *       ],
+                     *       "next_cursor": "example"
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ServerBanPage"];
+                };
+            };
+            /** @description Invalid cursor */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "Invalid cursor",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_required",
+                     *         "message": "Authentication required",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Permission denied */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "permission_denied",
+                     *         "message": "Permission denied",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "Resource not found",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Resource state conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "resource_conflict",
+                     *         "message": "Resource state conflict",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Input validation failed */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "validation_failed",
+                     *         "message": "Input validation failed",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    readonly moderationUnban: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly server_id: string;
+                readonly user_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                /** @example {} */
+                readonly "application/json": components["schemas"]["MemberUnbanRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_required",
+                     *         "message": "Authentication required",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Permission denied */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "permission_denied",
+                     *         "message": "Permission denied",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "Resource not found",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Resource state conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "resource_conflict",
+                     *         "message": "Resource state conflict",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body exceeds the configured global limit */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "request_too_large",
+                     *         "message": "Request body is too large",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Input validation failed */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "validation_failed",
+                     *         "message": "Input validation failed",
+                     *         "request_id": "019f5b20-0000-7000-8000-000000000001"
+                     *       }
+                     *     }
+                     */
+                    readonly "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     readonly serversCapabilities: {
         readonly parameters: {
             readonly query?: never;
@@ -10239,6 +10887,7 @@ export interface operations {
                      *       "kick_members": false,
                      *       "ban_members": false,
                      *       "moderate_members": false,
+                     *       "view_audit_log": false,
                      *       "timeout_until": "2026-07-13T10:00:00Z",
                      *       "server_time": "2026-07-13T10:00:00Z"
                      *     }
@@ -10368,6 +11017,7 @@ export interface operations {
                      *           "position": 1,
                      *           "is_private": false,
                      *           "media_settings": {},
+                     *           "slowmode_seconds": 1,
                      *           "created_at": "2026-07-13T10:00:00Z",
                      *           "updated_at": "2026-07-13T10:00:00Z"
                      *         }
@@ -10484,7 +11134,8 @@ export interface operations {
                  * @example {
                  *       "type": "text",
                  *       "name": "Orbital Station",
-                 *       "is_private": false
+                 *       "is_private": false,
+                 *       "slowmode_seconds": 0
                  *     }
                  */
                 readonly "application/json": components["schemas"]["ChannelCreate"];
@@ -10508,6 +11159,7 @@ export interface operations {
                      *       "position": 1,
                      *       "is_private": false,
                      *       "media_settings": {},
+                     *       "slowmode_seconds": 1,
                      *       "created_at": "2026-07-13T10:00:00Z",
                      *       "updated_at": "2026-07-13T10:00:00Z"
                      *     }
@@ -12023,7 +12675,12 @@ export interface operations {
             };
             readonly cookie?: never;
         };
-        readonly requestBody?: never;
+        readonly requestBody?: {
+            readonly content: {
+                /** @example {} */
+                readonly "application/json": components["schemas"]["MemberTimeoutRemoveRequest"] | null;
+            };
+        };
         readonly responses: {
             /** @description Successful Response */
             readonly 200: {

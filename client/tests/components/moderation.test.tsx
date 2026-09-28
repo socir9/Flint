@@ -79,6 +79,7 @@ function community(overrides: Partial<CommunityServer> = {}): CommunityServer {
       kick_members: true,
       ban_members: true,
       moderate_members: true,
+      view_audit_log: true,
       timeout_until: null,
       server_time: "2026-09-28T10:00:00.000Z",
     },
@@ -225,10 +226,14 @@ describe("member moderation controls", () => {
       within(await openProfile(user, "Bob")).getByRole("button", { name: "Remove timeout" }),
     );
     const removal = screen.getByRole("dialog", { name: "Remove timeout for Bob" });
-    expect(within(removal).queryByLabelText(/Reason/u)).toBeNull();
+    await user.type(within(removal).getByLabelText(/Reason/u), "Appeal accepted");
     await user.click(within(removal).getByRole("button", { name: "Remove timeout" }));
     await waitFor(() =>
-      expect(serversService.removeMemberTimeout).toHaveBeenCalledWith("server", "m-bob"),
+      expect(serversService.removeMemberTimeout).toHaveBeenCalledWith(
+        "server",
+        "m-bob",
+        "Appeal accepted",
+      ),
     );
   });
 });

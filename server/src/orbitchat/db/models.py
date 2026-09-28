@@ -121,6 +121,7 @@ class Permission(IntFlag):
     KICK_MEMBERS = 1 << 10
     BAN_MEMBERS = 1 << 11
     MODERATE_MEMBERS = 1 << 12
+    VIEW_AUDIT_LOG = 1 << 13
     ADMINISTRATOR = 1 << 30
 
 
@@ -146,6 +147,7 @@ ALL_PERMISSIONS = int(
     | Permission.KICK_MEMBERS
     | Permission.BAN_MEMBERS
     | Permission.MODERATE_MEMBERS
+    | Permission.VIEW_AUDIT_LOG
     | Permission.ADMINISTRATOR
 )
 # A timed-out member keeps read access only; every interactive or moderation bit is removed.
@@ -412,6 +414,7 @@ class ServerBan(UUIDPrimaryKeyMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     reason: Mapped[str | None] = mapped_column(String(512))
+    target_role_position: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_by_id: Mapped[UUID | None] = mapped_column(
@@ -421,6 +424,10 @@ class ServerBan(UUIDPrimaryKeyMixin, Base):
     __table_args__ = (
         CheckConstraint(
             "reason IS NULL OR char_length(reason) BETWEEN 1 AND 512", name="reason_length"
+        ),
+        CheckConstraint(
+            "target_role_position IS NULL OR target_role_position >= 0",
+            name="nonnegative_target_role_position",
         ),
         CheckConstraint(
             "revoked_at IS NULL OR revoked_at >= created_at", name="revocation_after_creation"
@@ -433,6 +440,13 @@ class ServerBan(UUIDPrimaryKeyMixin, Base):
             postgresql_where=text("revoked_at IS NULL"),
         ),
         Index("ix_server_bans_server_created", "server_id", "created_at"),
+        Index(
+            "ix_server_bans_active_cursor",
+            "server_id",
+            "created_at",
+            "id",
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
     )
 
 
@@ -486,11 +500,13 @@ class Channel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_private: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     media_settings: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    slowmode_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     __table_args__ = (
         UniqueConstraint("server_id", "position", name="uq_channels_server_position"),
         CheckConstraint("position >= 0", name="nonnegative_position"),
         CheckConstraint("char_length(name) BETWEEN 1 AND 100", name="name_length"),
+        CheckConstraint("slowmode_seconds BETWEEN 0 AND 21600", name="slowmode_range"),
         Index("ix_channels_server_type", "server_id", "type", "position"),
     )
 
@@ -583,6 +599,7 @@ class Message(UUIDPrimaryKeyMixin, Base):
             "author_id", "scope_key", "idempotency_key", name="uq_messages_author_scope_idempotency"
         ),
         Index("ix_messages_channel_cursor", "channel_id", "created_at", "id"),
+        Index("ix_messages_channel_author_created", "channel_id", "author_id", "created_at", "id"),
         Index("ix_messages_direct_cursor", "direct_conversation_id", "created_at", "id"),
         Index("ix_messages_scope_created", "scope_key", "created_at", "id"),
         Index("ix_messages_author_created", "author_id", "created_at", "id"),
@@ -869,6 +886,9 @@ class MediaEviction(UUIDPrimaryKeyMixin, Base):
 class AuditLog(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "audit_logs"
 
+    server_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("community_servers.id", ondelete="SET NULL")
+    )
     actor_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -883,6 +903,17 @@ class AuditLog(UUIDPrimaryKeyMixin, Base):
     metadata_safe: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
     __table_args__ = (
+        Index("ix_audit_logs_server_time", "server_id", "occurred_at", "id"),
+        Index("ix_audit_logs_server_action_time", "server_id", "action", "occurred_at", "id"),
+        Index("ix_audit_logs_server_actor_time", "server_id", "actor_id", "occurred_at", "id"),
+        Index(
+            "ix_audit_logs_server_target_time",
+            "server_id",
+            "target_type",
+            "target_id",
+            "occurred_at",
+            "id",
+        ),
         Index("ix_audit_logs_actor_time", "actor_id", "occurred_at"),
         Index("ix_audit_logs_target", "target_type", "target_id", "occurred_at"),
     )

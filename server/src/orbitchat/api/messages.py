@@ -52,6 +52,7 @@ PageLimit = Annotated[int, Query(ge=1, le=100)]
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
     **ERRORS,
     200: {"model": MessageResponse, "description": "Exact idempotent replay"},
+    429: {"model": ErrorEnvelope, "description": "Channel slowmode wait; Retry-After in seconds"},
 }
 
 

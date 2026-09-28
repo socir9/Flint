@@ -207,6 +207,173 @@ DENIED = (
 ALLOWED = (("mod", "low"), ("mod", "normal"), ("admin", "mod"), ("owner", "admin"))
 
 
+def test_server_audit_log_scopes_filters_and_permission(api_client: TestClient) -> None:
+    community = _community(api_client)
+    outsider_token, _ = _account(api_client, "auditoutsider")
+    path = f"/api/v1/servers/{community.server_id}/audit-logs"
+    for target in ("low", "peer"):
+        removed = api_client.post(
+            community.member_path(target, "/kick"),
+            headers=community.headers("owner"),
+            json={"reason": " Policy incident "},
+        )
+        assert removed.status_code == 204
+
+    for actor, status in (("owner", 200), ("admin", 200), ("mod", 403), ("normal", 403)):
+        response = api_client.get(path, headers=community.headers(actor))
+        assert response.status_code == status, (actor, response.text)
+    assert api_client.get(path, headers=authorization(outsider_token)).status_code == 404
+
+    granted = api_client.patch(
+        f"/api/v1/roles/{community.roles['Mod']}",
+        headers=community.headers("owner"),
+        json={"permissions": MODERATOR_PERMISSIONS | int(Permission.VIEW_AUDIT_LOG)},
+    )
+    assert granted.status_code == 200
+    first = api_client.get(
+        path,
+        headers=community.headers("mod"),
+        params={"action": "member.kicked", "limit": 1},
+    )
+    assert first.status_code == 200
+    assert len(first.json()["items"]) == 1
+    assert first.json()["next_cursor"]
+    entry = first.json()["items"][0]
+    assert entry["actor_id"] == community.users["owner"]
+    assert entry["server_id"] == community.server_id
+    assert entry["metadata_safe"]["reason"] == "Policy incident"
+    second = api_client.get(
+        path,
+        headers=community.headers("mod"),
+        params={"action": "member.kicked", "limit": 1, "cursor": first.json()["next_cursor"]},
+    )
+    assert second.status_code == 200
+    assert len(second.json()["items"]) == 1
+    assert second.json()["next_cursor"] is None
+    assert second.json()["items"][0]["id"] != entry["id"]
+    mismatched = api_client.get(
+        path,
+        headers=community.headers("mod"),
+        params={"action": "member.banned", "limit": 1, "cursor": first.json()["next_cursor"]},
+    )
+    assert mismatched.status_code == 400
+    assert mismatched.json()["error"]["code"] == "invalid_cursor"
+    assert (
+        api_client.get(
+            path,
+            headers=community.headers("mod"),
+            params={"action": "member.kicked", "cursor": "tampered"},
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.get(
+            path,
+            headers=community.headers("normal"),
+            params={"cursor": "tampered"},
+        ).status_code
+        == 403
+    )
+
+    other = api_client.post(
+        "/api/v1/servers", headers=community.headers("owner"), json={"name": "Other server"}
+    )
+    assert other.status_code == 201
+    foreign_cursor = api_client.get(
+        f"/api/v1/servers/{other.json()['id']}/audit-logs",
+        headers=community.headers("owner"),
+        params={"action": "member.kicked", "limit": 1, "cursor": first.json()["next_cursor"]},
+    )
+    assert foreign_cursor.status_code == 400
+    filtered = api_client.get(
+        path,
+        headers=community.headers("owner"),
+        params={"action": "member.kicked", "target_id": community.members["low"]},
+    )
+    assert filtered.status_code == 200
+    assert [row["target_id"] for row in filtered.json()["items"]] == [community.members["low"]]
+
+
+def test_server_audit_includes_invites_without_exposing_codes(api_client: TestClient) -> None:
+    community = _community(api_client, names=())
+    created = api_client.post(
+        f"/api/v1/servers/{community.server_id}/invites",
+        headers=community.headers("owner"),
+        json={},
+    )
+    assert created.status_code == 201
+    invitation = created.json()
+    revoked = api_client.delete(
+        f"/api/v1/invites/{invitation['id']}", headers=community.headers("owner")
+    )
+    assert revoked.status_code == 204
+
+    for action, target_id in (
+        ("invite.created", invitation["id"]),
+        ("invite.joined", None),
+        ("invite.revoked", invitation["id"]),
+    ):
+        response = api_client.get(
+            f"/api/v1/servers/{community.server_id}/audit-logs",
+            headers=community.headers("owner"),
+            params={"action": action},
+        )
+        assert response.status_code == 200
+        entries = response.json()["items"]
+        assert entries, action
+        if target_id:
+            assert any(entry["target_id"] == target_id for entry in entries)
+        assert all("code" not in entry["metadata_safe"] for entry in entries)
+
+
+async def test_channel_slowmode_change_audits_reason_and_broadcasts_setting(
+    realtime_client: TestClient, integration_settings: Settings
+) -> None:
+    community = _community(realtime_client, names=())
+    path = f"/api/v1/channels/{community.channel_id}"
+    denied = realtime_client.patch(
+        path, headers=community.headers("normal"), json={"slowmode_seconds": 30}
+    )
+    assert denied.status_code == 403
+    invalid = realtime_client.patch(
+        path,
+        headers=community.headers("owner"),
+        json={"slowmode_seconds": 30, "reason": "bad\nreason"},
+    )
+    assert invalid.status_code == 422
+
+    manager = realtime_client.websocket_connect(
+        "/api/v1/realtime", headers=community.headers("normal")
+    )
+    watcher = manager.__enter__()
+    try:
+        _receive_type(watcher, "connection.ready")
+        changed = realtime_client.patch(
+            path,
+            headers=community.headers("owner"),
+            json={"slowmode_seconds": 30, "reason": "  Raid   mitigation  "},
+        )
+        assert changed.status_code == 200 and changed.json()["slowmode_seconds"] == 30
+        event = _receive_type(watcher, "channel.updated")
+        assert event["data"]["slowmode_seconds"] == 30
+        assert "reason" not in event["data"]
+    finally:
+        manager.__exit__(None, None, None)
+
+    audit = [
+        row
+        for row in await _audit(integration_settings, "channel.updated")
+        if str(row.target_id) == community.channel_id
+    ]
+    assert len(audit) == 1
+    assert audit[0].metadata_safe == {
+        "fields": ["slowmode_seconds"],
+        "slowmode_seconds": 30,
+        "previous_slowmode_seconds": 0,
+        "reason": "Raid mitigation",
+    }
+
+
 @pytest.mark.parametrize("operation", ["timeout", "delete", "kick", "ban"])
 def test_moderation_permission_and_hierarchy_matrix(api_client: TestClient, operation: str) -> None:
     community = _community(api_client)
@@ -295,7 +462,7 @@ async def test_kick_revokes_access_realtime_state_and_records_reason(
         kicked = realtime_client.post(
             community.member_path("normal", "/kick"),
             headers=community.headers("mod"),
-            json={"reason": "  Repeated\n\tspam  "},
+            json={"reason": "  Repeated   spam  "},
         )
         assert kicked.status_code == 204, kicked.text
         for websocket in (moderator_ws, target_ws):
@@ -361,6 +528,143 @@ async def test_kick_revokes_access_realtime_state_and_records_reason(
         "target_user_id": community.users["normal"],
         "reason": "Repeated spam",
     }
+
+
+def test_ban_list_unban_preserves_invite_rules_and_audits_reason(api_client: TestClient) -> None:
+    community = _community(api_client, names=("mod", "low", "peer"))
+    outsider_token, _ = _account(api_client, "banoutsider")
+    path = f"/api/v1/servers/{community.server_id}/bans"
+    banned = api_client.post(
+        community.member_path("low", "/ban"),
+        headers=community.headers("mod"),
+        json={"reason": "Repeated spam"},
+    )
+    assert banned.status_code == 204
+    assert community.join("low").status_code == 403
+    assert api_client.get(path, headers=community.headers("normal")).status_code == 403
+    assert api_client.get(path, headers=authorization(outsider_token)).status_code == 404
+    assert api_client.get(path, headers=community.headers("mod")).status_code == 200
+
+    other_ban = api_client.post(
+        community.member_path("peer", "/ban"), headers=community.headers("owner"), json={}
+    )
+    assert other_ban.status_code == 204
+    first = api_client.get(path, headers=community.headers("owner"), params={"limit": 1})
+    assert first.status_code == 200
+    assert first.json()["next_cursor"]
+    second = api_client.get(
+        path,
+        headers=community.headers("owner"),
+        params={"limit": 1, "cursor": first.json()["next_cursor"]},
+    )
+    assert second.status_code == 200 and second.json()["next_cursor"] is None
+    assert first.json()["items"][0]["id"] != second.json()["items"][0]["id"]
+    assert (
+        api_client.get(
+            path,
+            headers=community.headers("owner"),
+            params={"search": "low", "limit": 1, "cursor": first.json()["next_cursor"]},
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.get(
+            path, headers=community.headers("owner"), params={"cursor": "tampered"}
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.get(
+            path, headers=authorization(outsider_token), params={"cursor": "tampered"}
+        ).status_code
+        == 404
+    )
+
+    other_server = api_client.post(
+        "/api/v1/servers", headers=community.headers("owner"), json={"name": "Other ban list"}
+    )
+    assert other_server.status_code == 201
+    foreign_bans = f"/api/v1/servers/{other_server.json()['id']}/bans"
+    assert (
+        api_client.get(
+            foreign_bans,
+            headers=community.headers("owner"),
+            params={"limit": 1, "cursor": first.json()["next_cursor"]},
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            f"{foreign_bans}/{community.users['low']}/unban",
+            headers=community.headers("owner"),
+            json={},
+        ).status_code
+        == 404
+    )
+    assert (
+        api_client.get(path, headers=community.headers("owner"), params={"search": "%"}).json()[
+            "items"
+        ]
+        == []
+    )
+    found = api_client.get(path, headers=community.headers("mod"), params={"search": "low"})
+    assert found.status_code == 200
+    assert len(found.json()["items"]) == 1
+    assert found.json()["items"][0]["user"]["username"] == "low"
+    assert found.json()["items"][0]["moderator"]["username"] == "mod"
+    assert found.json()["items"][0]["reason"] == "Repeated spam"
+
+    unban = f"{path}/{community.users['low']}/unban"
+    assert (
+        api_client.post(
+            f"{path}/{community.users['peer']}/unban",
+            headers=community.headers("mod"),
+            json={},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.post(
+            unban, headers=community.headers("mod"), json={"reason": "bad\treason"}
+        ).status_code
+        == 422
+    )
+    assert api_client.post(unban, headers=community.headers("normal"), json={}).status_code == 403
+    assert api_client.post(unban, headers=authorization(outsider_token), json={}).status_code == 404
+    assert (
+        api_client.post(
+            f"{path}/{uuid7()}/unban", headers=community.headers("mod"), json={}
+        ).status_code
+        == 404
+    )
+    released = api_client.post(
+        unban, headers=community.headers("mod"), json={"reason": "Appeal accepted"}
+    )
+    assert released.status_code == 204, released.text
+    assert (
+        api_client.get(
+            f"/api/v1/servers/{community.server_id}", headers=community.headers("low")
+        ).status_code
+        == 404
+    )
+    assert community.join("low").status_code == 200
+    assert (
+        api_client.get(path, headers=community.headers("mod"), params={"search": "low"}).json()[
+            "items"
+        ]
+        == []
+    )
+    audit = api_client.get(
+        f"/api/v1/servers/{community.server_id}/audit-logs",
+        headers=community.headers("owner"),
+        params={"action": "member.unbanned"},
+    )
+    assert audit.status_code == 200
+    assert any(
+        entry["actor_id"] == community.users["mod"]
+        and entry["metadata_safe"].get("reason") == "Appeal accepted"
+        for entry in audit.json()["items"]
+    )
 
 
 async def test_ban_is_persisted_blocks_rejoin_and_survives_races(
@@ -686,6 +990,38 @@ async def test_timeout_restricts_actions_until_server_time_expiry(
     assert [row.metadata_safe.get("reason") for row in audit] == ["Cool down", None, None]
     assert audit[0].metadata_safe["duration_seconds"] == "600"
     assert len(await _audit(integration_settings, "member.timeout_removed")) == 2
+
+
+async def test_timeout_removal_validates_and_records_optional_reason(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    community = _community(api_client, names=("mod",))
+    path = community.member_path("normal", "/timeout")
+    applied = api_client.put(path, headers=community.headers("mod"), json={"duration_seconds": 600})
+    assert applied.status_code == 200
+
+    invalid = api_client.request(
+        "DELETE", path, headers=community.headers("mod"), json={"reason": "bad\nreason"}
+    )
+    assert invalid.status_code == 422
+    forged = api_client.request(
+        "DELETE",
+        path,
+        headers=community.headers("mod"),
+        json={"reason": "Reviewed appeal", "actor_id": community.users["owner"]},
+    )
+    assert forged.status_code == 422
+    removed = api_client.request(
+        "DELETE", path, headers=community.headers("mod"), json={"reason": "  Appeal accepted  "}
+    )
+    assert removed.status_code == 200 and removed.json()["timeout_until"] is None
+    audit = await _audit(integration_settings, "member.timeout_removed")
+    assert len(audit) == 1
+    assert audit[0].actor_id == UUID(community.users["mod"])
+    assert audit[0].metadata_safe["reason"] == "Appeal accepted"
+
+    assert api_client.delete(path, headers=community.headers("mod")).status_code == 200
+    assert len(await _audit(integration_settings, "member.timeout_removed")) == 1
 
 
 async def test_moderator_message_deletion_is_realtime_scoped_and_audit_safe(

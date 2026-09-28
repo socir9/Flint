@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage, Session, WorkspaceSnapshot } from "../../src/renderer/domain/models";
 import { createOptimisticMessage } from "../../src/renderer/features/messages/optimistic";
 import { ServiceProvider, createMockServices } from "../../src/renderer/services/context";
+import { ApiClientError } from "../../src/renderer/services/api/ApiClient";
 import { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
 import {
   createFixtureSnapshot,
@@ -336,6 +337,87 @@ describe("workspace reducer", () => {
 });
 
 describe("workspace provider orchestration", () => {
+  it("returns a server-relative slowmode wait without leaving a failed optimistic message", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      expect(await result.current.login({ identifier: "ada", password: "orbit-demo" })).toBe(true);
+    });
+    vi.spyOn(mock, "sendMessage").mockRejectedValueOnce(
+      new ApiClientError(
+        "Wait before sending another message",
+        429,
+        "channel_slowmode",
+        {},
+        {
+          retry_at: "2099-01-01T00:00:30Z",
+          server_time: "2099-01-01T00:00:00Z",
+          retry_after_seconds: 30,
+        },
+      ),
+    );
+    const started = performance.now();
+    let resultStatus: unknown;
+    await act(async () => {
+      resultStatus = await result.current.sendMessage("channel-lobby", "Keep this draft");
+    });
+    expect(resultStatus).toBe("slowmode");
+    expect(result.current.state.snapshot.messagesByScope["channel-lobby"]).not.toContainEqual(
+      expect.objectContaining({ content: "Keep this draft" }),
+    );
+    const deadline = result.current.state.slowmodeWaits["channel-lobby"]?.deadline;
+    expect(deadline).toBeGreaterThanOrEqual(started + 29_000);
+    expect(deadline).toBeLessThan(performance.now() + 30_000);
+  });
+
+  it("drops a failed retry rejected by slowmode and starts the same cooldown", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      expect(await result.current.login({ identifier: "ada", password: "orbit-demo" })).toBe(true);
+    });
+    vi.spyOn(mock, "sendMessage")
+      .mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockRejectedValueOnce(
+        new ApiClientError(
+          "Wait before sending",
+          429,
+          "channel_slowmode",
+          {},
+          {
+            retry_at: "2099-01-01T00:00:30Z",
+            server_time: "2099-01-01T00:00:00Z",
+          },
+        ),
+      );
+    await act(async () => {
+      expect(await result.current.sendMessage("channel-lobby", "Retry me")).toBe("failed");
+    });
+    const failed = result.current.state.snapshot.messagesByScope["channel-lobby"]?.at(-1);
+    expect(failed?.delivery).toBe("failed");
+    await act(async () => result.current.retryMessage(failed!));
+    expect(result.current.state.snapshot.messagesByScope["channel-lobby"]).not.toContainEqual(
+      expect.objectContaining({ clientNonce: failed?.clientNonce }),
+    );
+    expect(result.current.state.slowmodeWaits["channel-lobby"]?.deadline).toBeGreaterThan(
+      performance.now() + 29_000,
+    );
+  });
+
   it("orchestrates auth, relationships, communities, messages, uploads, and logout", async () => {
     const mock = new DeterministicMockClient({ latencyMs: 0 });
     const services = createMockServices(mock);
@@ -1176,6 +1258,7 @@ describe("moderation state synchronization", () => {
               kick_members: false,
               ban_members: false,
               moderate_members: false,
+              view_audit_log: false,
               // A client clock far ahead of the server must not strand the refresh.
               timeout_until: "2000-01-01T00:00:00.000Z",
               server_time: "1999-12-31T23:59:59.900Z",
