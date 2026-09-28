@@ -5383,6 +5383,7 @@ paths:
                   idempotency_key: 019f5b20-message-send-1
                   client_nonce: optimistic-message-1
                   reactions_revision: 0
+                  is_pinned: false
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
@@ -5517,6 +5518,7 @@ paths:
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
                 reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5621,6 +5623,7 @@ paths:
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
                 reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5716,6 +5719,7 @@ paths:
                   idempotency_key: 019f5b20-message-send-1
                   client_nonce: optimistic-message-1
                   reactions_revision: 0
+                  is_pinned: false
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
@@ -5850,6 +5854,7 @@ paths:
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
                 reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5954,6 +5959,7 @@ paths:
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
                 reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -6002,7 +6008,8 @@ paths:
       summary: Search Messages
       description: Search non-deleted messages in every channel and direct conversation the caller can
         currently view. Filters combine with AND. `after` is inclusive and `before` exclusive; both must
-        carry an explicit UTC offset. Results are newest first.
+        carry an explicit UTC offset. `has_attachments` restricts results to messages with one or more
+        attachments. Results are newest first.
       operationId: messagesSearch
       security:
       - bearerAuth: []
@@ -6045,6 +6052,15 @@ paths:
             format: uuid
           - type: 'null'
           title: Conversation Id
+      - name: has_attachments
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: Only messages containing one or more attachments
+          default: false
+          title: Has Attachments
+        description: Only messages containing one or more attachments
       - name: after
         in: query
         required: false
@@ -6172,6 +6188,435 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /channels/{channel_id}/pins:
+    get:
+      tags:
+      - messages
+      summary: List Channel Pins
+      operationId: channelMessagePinsList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinnedMessagesResponse'
+              example:
+                items:
+                - message_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_kind: channel
+                  scope_name: example
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  server_name: example
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  author:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+                  content: example
+                  deleted_at: '2026-07-13T10:00:00Z'
+                  pinned_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/pins:
+    get:
+      tags:
+      - messages
+      summary: List Direct Pins
+      operationId: directMessagePinsList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinnedMessagesResponse'
+              example:
+                items:
+                - message_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_kind: channel
+                  scope_name: example
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  server_name: example
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  author:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+                  content: example
+                  deleted_at: '2026-07-13T10:00:00Z'
+                  pinned_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/pin:
+    put:
+      tags:
+      - messages
+      summary: Pin Message
+      description: Pin a message. Channel pins require MANAGE_MESSAGES; direct-conversation participants
+        may pin unless interaction is blocked. Pin changes are delivered through realtime.
+      operationId: messagesPin
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePinResponse'
+              example:
+                message_id: 019f5b20-0000-7000-8000-000000000001
+                is_pinned: false
+                pinned_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - messages
+      summary: Unpin Message
+      operationId: messagesUnpin
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}:
     get:
       tags:
@@ -6208,6 +6653,7 @@ paths:
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
                 reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -6336,6 +6782,7 @@ paths:
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
                 reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -9347,6 +9794,27 @@ components:
       additionalProperties: false
       type: object
       title: MessageCreate
+    MessagePinResponse:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        is_pinned:
+          type: boolean
+          title: Is Pinned
+        pinned_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Pinned At
+      type: object
+      required:
+      - message_id
+      - is_pinned
+      - pinned_at
+      title: MessagePinResponse
     MessageResponse:
       properties:
         id:
@@ -9414,6 +9882,10 @@ components:
           type: integer
           title: Reactions Revision
           default: 0
+        is_pinned:
+          type: boolean
+          title: Is Pinned
+          default: false
         reactions:
           items:
             $ref: '#/components/schemas/ReactionResponse'
@@ -9440,6 +9912,24 @@ components:
       - reactions
       - attachments
       title: MessageResponse
+    MessageSearchAttachmentSummary:
+      properties:
+        filename:
+          type: string
+          title: Filename
+        kind:
+          type: string
+          enum:
+          - image
+          - audio
+          - video
+          - file
+          title: Kind
+      type: object
+      required:
+      - filename
+      - kind
+      title: MessageSearchAttachmentSummary
     MessageSearchResponse:
       properties:
         items:
@@ -9520,6 +10010,11 @@ components:
           type: integer
           title: Attachment Count
           default: 0
+        attachment_summaries:
+          items:
+            $ref: '#/components/schemas/MessageSearchAttachmentSummary'
+          type: array
+          title: Attachment Summaries
       type: object
       required:
       - message_id
@@ -9631,6 +10126,96 @@ components:
       - allow_permissions
       - deny_permissions
       title: PermissionOverrideResponse
+    PinnedMessageResult:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        scope_id:
+          type: string
+          format: uuid
+          title: Scope Id
+        scope_kind:
+          type: string
+          enum:
+          - channel
+          - conversation
+          title: Scope Kind
+        scope_name:
+          type: string
+          title: Scope Name
+        server_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Server Id
+        server_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Server Name
+        author_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+        author:
+          anyOf:
+          - $ref: '#/components/schemas/UserResponse'
+          - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        content:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Content
+        deleted_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Deleted At
+        pinned_at:
+          type: string
+          format: date-time
+          title: Pinned At
+      type: object
+      required:
+      - message_id
+      - scope_id
+      - scope_kind
+      - scope_name
+      - server_id
+      - server_name
+      - author_id
+      - author
+      - created_at
+      - content
+      - deleted_at
+      - pinned_at
+      title: PinnedMessageResult
+    PinnedMessagesResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/PinnedMessageResult'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      title: PinnedMessagesResponse
     PresencePreference:
       type: string
       enum:

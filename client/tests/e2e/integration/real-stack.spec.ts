@@ -112,6 +112,474 @@ async function registerAlice(page: Page, username: string) {
   await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
 }
 
+async function loginPage(page: Page, username: string) {
+  await page.goto("/#/auth");
+  await page.getByLabel("Email or username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.locator(".auth-submit").click();
+  await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
+}
+
+test("real reply reveals an older message beyond the initial history page", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const suffix = Date.now().toString().slice(-8);
+  const aliceUsername = `deep_a_${suffix}`;
+  const bobUsername = `deep_b_${suffix}`;
+  const alice = await registerApi(request, aliceUsername, `Alice Deep ${suffix}`);
+  const bob = await registerApi(request, bobUsername, `Bob Deep ${suffix}`);
+  const bobHeaders = { Authorization: `Bearer ${bob.access_token}` };
+  const aliceHeaders = { Authorization: `Bearer ${alice.access_token}` };
+
+  const createdServer = await request.post(`${apiBase}servers`, {
+    headers: bobHeaders,
+    data: { name: `Deep History ${suffix}` },
+  });
+  expect(createdServer.status(), await createdServer.text()).toBe(201);
+  const serverId = ((await createdServer.json()) as { id: string }).id;
+  const createdChannel = await request.post(`${apiBase}servers/${serverId}/channels`, {
+    headers: bobHeaders,
+    data: { type: "text", name: "deep-history" },
+  });
+  expect(createdChannel.status(), await createdChannel.text()).toBe(201);
+  const channelId = ((await createdChannel.json()) as { id: string }).id;
+
+  let targetId = "";
+  let firstFollowingId = "";
+  let newestId = "";
+  const targetContent = `Deep history target ${suffix}`;
+  for (let index = 0; index < 56; index += 1) {
+    const nonce = `deep-${suffix}-${index}`;
+    const content = index === 0 ? targetContent : `Deep history filler ${index} ${suffix}`;
+    const created = await request.post(`${apiBase}channels/${channelId}/messages`, {
+      headers: { ...bobHeaders, "Idempotency-Key": nonce },
+      data: {
+        content,
+        client_nonce: nonce,
+        reply_to_id: null,
+        attachment_ids: [],
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const messageId = ((await created.json()) as { id: string }).id;
+    if (index === 0) targetId = messageId;
+    if (index === 1) firstFollowingId = messageId;
+    newestId = messageId;
+  }
+  const replyNonce = `deep-reply-${suffix}`;
+  const createdReply = await request.post(`${apiBase}channels/${channelId}/messages`, {
+    headers: { ...bobHeaders, "Idempotency-Key": replyNonce },
+    data: {
+      content: `Reply to original ${suffix}`,
+      client_nonce: replyNonce,
+      reply_to_id: targetId,
+      attachment_ids: [],
+    },
+  });
+  expect(createdReply.status(), await createdReply.text()).toBe(201);
+  newestId = ((await createdReply.json()) as { id: string }).id;
+
+  const invitation = await request.post(`${apiBase}servers/${serverId}/invites`, {
+    headers: bobHeaders,
+    data: { expires_in_seconds: 3600 },
+  });
+  expect(invitation.status(), await invitation.text()).toBe(201);
+  const inviteCode = ((await invitation.json()) as { code: string }).code;
+  const joined = await request.post(`${apiBase}invites/${inviteCode}/join`, {
+    headers: aliceHeaders,
+  });
+  expect(joined.status(), await joined.text()).toBe(200);
+
+  const markedRead = await request.put(`${apiBase}channels/${channelId}/read-state`, {
+    headers: aliceHeaders,
+    data: { last_read_message_id: newestId },
+  });
+  expect(markedRead.ok(), await markedRead.text()).toBeTruthy();
+  const unreadStateResponse = await request.get(`${apiBase}channels/${channelId}/read-state`, {
+    headers: aliceHeaders,
+  });
+  expect(unreadStateResponse.ok(), await unreadStateResponse.text()).toBeTruthy();
+  expect(await unreadStateResponse.json()).toEqual({
+    unread_count: 0,
+    last_read_message_id: newestId,
+  });
+  const firstHistoryPage = await request.get(`${apiBase}channels/${channelId}/messages?limit=50`, {
+    headers: aliceHeaders,
+  });
+  expect(firstHistoryPage.ok(), await firstHistoryPage.text()).toBeTruthy();
+  const firstPage = (await firstHistoryPage.json()) as {
+    items: { id: string }[];
+    next_cursor: string | null;
+  };
+  const firstPageIds = firstPage.items.map((message) => message.id);
+  expect(firstPageIds).toHaveLength(50);
+  expect(firstPageIds).not.toContain(targetId);
+  expect(firstPage.next_cursor).toBeTruthy();
+
+  const historyRequests: string[] = [];
+  const olderHistoryRequests: string[] = [];
+  const firstClientHistoryResponse = page.waitForResponse((response) =>
+    response.url().includes(`/channels/${channelId}/messages?limit=50`),
+  );
+  page.on("request", (outgoing) => {
+    if (outgoing.url().includes(`/channels/${channelId}/messages?limit=50`))
+      historyRequests.push(outgoing.url());
+    if (outgoing.url().includes(`/channels/${channelId}/messages?limit=50&cursor=`))
+      olderHistoryRequests.push(outgoing.url());
+  });
+  await loginPage(page, aliceUsername);
+  await page.goto(`/#/app/server/${serverId}/${channelId}`);
+  await expect(page.getByRole("region", { name: "Message history" })).toBeVisible();
+  const clientHistoryResponse = await firstClientHistoryResponse;
+  expect(clientHistoryResponse.ok(), await clientHistoryResponse.text()).toBeTruthy();
+  const clientHistoryIds = (
+    (await clientHistoryResponse.json()) as { items: { id: string }[] }
+  ).items.map((message) => message.id);
+  expect(
+    clientHistoryIds,
+    "The browser's first REST page must match the newest-page boundary",
+  ).not.toContain(targetId);
+  expect(
+    historyRequests,
+    `Initial message-history requests: ${JSON.stringify(historyRequests)}`,
+  ).toHaveLength(1);
+  await expect(
+    page.locator(`[data-message-id="${targetId}"]`),
+    `Initial API page must not render the older target; requests: ${JSON.stringify(historyRequests)}`,
+  ).toHaveCount(0);
+  const replyReference = page.locator(".reply-reference");
+  await expect(replyReference).toContainText(targetContent);
+  await replyReference.click();
+
+  await expect.poll(() => olderHistoryRequests.length).toBeGreaterThan(0);
+  const target = page.locator(`[data-message-id="${targetId}"]`);
+  await expect(target).toHaveClass(/message--highlighted/u);
+  await expect(target).toBeFocused();
+  const firstVisibleMessageIds = await page
+    .getByRole("region", { name: "Message history" })
+    .locator("article[data-message-id]")
+    .evaluateAll((articles) => articles.map((article) => article.getAttribute("data-message-id")));
+  const targetPosition = firstVisibleMessageIds.indexOf(targetId);
+  expect(targetPosition).toBeGreaterThanOrEqual(0);
+  expect(firstVisibleMessageIds[targetPosition + 1]).toBe(firstFollowingId);
+
+  const deleted = await request.delete(`${apiBase}messages/${targetId}`, { headers: bobHeaders });
+  expect(deleted.status(), await deleted.text()).toBe(204);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Message history" })).toBeVisible();
+  await page.getByRole("button", { name: "Jump to latest" }).click();
+  const unavailableReply = page.locator(".reply-reference");
+  await expect(unavailableReply).toContainText("Original message unavailable");
+  await expect(unavailableReply).toBeDisabled();
+  await expect(page.getByText(targetContent, { exact: true })).toHaveCount(0);
+});
+
+test("real channel pins require moderator permission and reveal for ordinary members", async ({
+  browser,
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const suffix = Date.now().toString().slice(-8);
+  const moderatorUsername = `pin_mod_${suffix}`;
+  const memberUsername = `pin_member_${suffix}`;
+  const moderatorDisplayName = `Moderator ${suffix}`;
+  const memberDisplayName = `Member ${suffix}`;
+  const moderator = await registerApi(request, moderatorUsername, moderatorDisplayName);
+  const member = await registerApi(request, memberUsername, memberDisplayName);
+  const moderatorHeaders = { Authorization: `Bearer ${moderator.access_token}` };
+  const memberHeaders = { Authorization: `Bearer ${member.access_token}` };
+
+  const createdServer = await request.post(`${apiBase}servers`, {
+    headers: moderatorHeaders,
+    data: { name: `Pinned channel ${suffix}` },
+  });
+  expect(createdServer.status(), await createdServer.text()).toBe(201);
+  const serverId = ((await createdServer.json()) as { id: string }).id;
+  const createdChannel = await request.post(`${apiBase}servers/${serverId}/channels`, {
+    headers: moderatorHeaders,
+    data: { type: "text", name: "pinned-messages" },
+  });
+  expect(createdChannel.status(), await createdChannel.text()).toBe(201);
+  const channelId = ((await createdChannel.json()) as { id: string }).id;
+  const invitation = await request.post(`${apiBase}servers/${serverId}/invites`, {
+    headers: moderatorHeaders,
+    data: { expires_in_seconds: 3600 },
+  });
+  expect(invitation.status(), await invitation.text()).toBe(201);
+  const inviteCode = ((await invitation.json()) as { code: string }).code;
+  const joined = await request.post(`${apiBase}invites/${inviteCode}/join`, {
+    headers: memberHeaders,
+  });
+  expect(joined.status(), await joined.text()).toBe(200);
+
+  const pinContent = `Member channel message ${suffix}`;
+  const nonce = `channel-pin-${suffix}`;
+  const createdMessage = await request.post(`${apiBase}channels/${channelId}/messages`, {
+    headers: { ...memberHeaders, "Idempotency-Key": nonce },
+    data: {
+      content: pinContent,
+      client_nonce: nonce,
+      reply_to_id: null,
+      attachment_ids: [],
+    },
+  });
+  expect(createdMessage.status(), await createdMessage.text()).toBe(201);
+  const messageId = ((await createdMessage.json()) as { id: string }).id;
+  const deniedPin = await request.put(`${apiBase}messages/${messageId}/pin`, {
+    headers: memberHeaders,
+  });
+  expect(deniedPin.status(), await deniedPin.text()).toBe(403);
+
+  const moderatorFrames: string[] = [];
+  page.on("websocket", (socket) => {
+    socket.on("framesent", (frame) => moderatorFrames.push(String(frame.payload)));
+    socket.on("framereceived", (frame) => moderatorFrames.push(String(frame.payload)));
+  });
+  const memberContext = await browser.newContext({ baseURL: "http://127.0.0.1:5174" });
+  try {
+    const memberPage = await memberContext.newPage();
+    const memberFrames: string[] = [];
+    memberPage.on("websocket", (socket) => {
+      socket.on("framesent", (frame) => memberFrames.push(String(frame.payload)));
+      socket.on("framereceived", (frame) => memberFrames.push(String(frame.payload)));
+    });
+    await loginPage(page, moderatorUsername);
+    await loginPage(memberPage, memberUsername);
+    await page.goto(`/#/app/server/${serverId}/${channelId}`);
+    await memberPage.goto(`/#/app/server/${serverId}/${channelId}`);
+    const historyName = "Message history";
+    await expect(page.getByRole("region", { name: historyName })).toContainText(pinContent);
+    await expect(memberPage.getByRole("region", { name: historyName })).toContainText(pinContent);
+    await expect
+      .poll(() => moderatorFrames.some((frame) => frame.includes("connection.ready")))
+      .toBe(true);
+    await expect
+      .poll(() => memberFrames.some((frame) => frame.includes("connection.ready")))
+      .toBe(true);
+
+    await memberPage.getByRole("button", { name: "Show pinned messages" }).click();
+    const memberPanel = memberPage.getByRole("region", { name: "Pinned messages" });
+    await expect(memberPanel.getByText("No pinned messages.")).toBeVisible();
+    const moderatorPinEventsBefore = moderatorFrames.filter((frame) =>
+      frame.includes("message.pin_updated"),
+    ).length;
+    const memberPinEventsBefore = memberFrames.filter((frame) =>
+      frame.includes("message.pin_updated"),
+    ).length;
+    const moderatorMessage = page.locator(`article[data-message-id="${messageId}"]`);
+    await moderatorMessage.getByRole("button", { name: /Actions for message from/u }).click();
+    await page.getByRole("menuitem", { name: "Pin message" }).click();
+    await expect
+      .poll(() => memberFrames.filter((frame) => frame.includes("message.pin_updated")).length)
+      .toBeGreaterThan(memberPinEventsBefore);
+    await expect
+      .poll(() => moderatorFrames.filter((frame) => frame.includes("message.pin_updated")).length)
+      .toBeGreaterThan(moderatorPinEventsBefore);
+    await expect(
+      memberPanel.getByRole("button", { name: `Open pinned message from ${memberDisplayName}` }),
+    ).toContainText(pinContent);
+
+    await memberPanel
+      .getByRole("button", { name: `Open pinned message from ${memberDisplayName}` })
+      .click();
+    await expect(memberPage.getByRole("region", { name: "Pinned messages" })).toHaveCount(0);
+    const memberTarget = memberPage.locator(`article[data-message-id="${messageId}"]`);
+    await expect(memberTarget).toHaveClass(/message--highlighted/u);
+    await expect(memberTarget).toBeFocused();
+
+    await memberPage.getByRole("button", { name: "Show pinned messages" }).click();
+    await expect(memberPanel.getByText(pinContent)).toBeVisible();
+    const memberUnpinEventsBefore = memberFrames.filter((frame) =>
+      frame.includes("message.pin_updated"),
+    ).length;
+    const moderatorUnpinEventsBefore = moderatorFrames.filter((frame) =>
+      frame.includes("message.pin_updated"),
+    ).length;
+    await moderatorMessage.getByRole("button", { name: /Actions for message from/u }).click();
+    await page.getByRole("menuitem", { name: "Unpin message" }).click();
+    await expect
+      .poll(() => memberFrames.filter((frame) => frame.includes("message.pin_updated")).length)
+      .toBeGreaterThan(memberUnpinEventsBefore);
+    await expect
+      .poll(() => moderatorFrames.filter((frame) => frame.includes("message.pin_updated")).length)
+      .toBeGreaterThan(moderatorUnpinEventsBefore);
+    await expect(memberPanel.getByText("No pinned messages.")).toBeVisible();
+  } finally {
+    await memberContext.close();
+  }
+});
+
+test("real pin events reach both DM participants and drafts remain account-local", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const suffix = Date.now().toString().slice(-8);
+  const aliceUsername = `pin_a_${suffix}`;
+  const bobUsername = `pin_b_${suffix}`;
+  const aliceDisplayName = `Alice Pins ${suffix}`;
+  const bobDisplayName = `Bob Pins ${suffix}`;
+  const alice = await registerApi(request, aliceUsername, aliceDisplayName);
+  const bob = await registerApi(request, bobUsername, bobDisplayName);
+  const aliceHeaders = { Authorization: `Bearer ${alice.access_token}` };
+  const bobHeaders = { Authorization: `Bearer ${bob.access_token}` };
+  const userSearch = await request.get(
+    `${apiBase}users/search?q=${encodeURIComponent(aliceUsername)}`,
+    { headers: bobHeaders },
+  );
+  expect(userSearch.ok(), await userSearch.text()).toBeTruthy();
+  const aliceId = ((await userSearch.json()) as { items: { id: string }[] }).items[0]!.id;
+  const friendRequest = await request.post(`${apiBase}friends/requests`, {
+    headers: bobHeaders,
+    data: { recipient_id: aliceId },
+  });
+  expect(friendRequest.status(), await friendRequest.text()).toBe(201);
+  const incoming = await request.get(`${apiBase}friends/requests`, { headers: aliceHeaders });
+  expect(incoming.ok(), await incoming.text()).toBeTruthy();
+  const friendRequestId = ((await incoming.json()) as { items: { id: string }[] }).items[0]!.id;
+  const accepted = await request.post(`${apiBase}friends/requests/${friendRequestId}/accept`, {
+    headers: aliceHeaders,
+  });
+  expect(accepted.ok(), await accepted.text()).toBeTruthy();
+  const createdConversation = await request.post(`${apiBase}direct-conversations`, {
+    headers: bobHeaders,
+    data: { participant_id: aliceId },
+  });
+  expect(createdConversation.status(), await createdConversation.text()).toBe(201);
+  const conversationId = ((await createdConversation.json()) as { id: string }).id;
+  const pinContent = `Cross-client pin ${suffix}`;
+  const nonce = `pin-${suffix}`;
+  const createdMessage = await request.post(
+    `${apiBase}direct-conversations/${conversationId}/messages`,
+    {
+      headers: { ...bobHeaders, "Idempotency-Key": nonce },
+      data: {
+        content: pinContent,
+        client_nonce: nonce,
+        reply_to_id: null,
+        attachment_ids: [],
+      },
+    },
+  );
+  expect(createdMessage.status(), await createdMessage.text()).toBe(201);
+  const messageId = ((await createdMessage.json()) as { id: string }).id;
+  const markedRead = await request.put(
+    `${apiBase}direct-conversations/${conversationId}/read-state`,
+    { headers: aliceHeaders, data: { last_read_message_id: messageId } },
+  );
+  expect(markedRead.ok(), await markedRead.text()).toBeTruthy();
+
+  const aliceFrames: string[] = [];
+  const aliceRequestBodies: string[] = [];
+  const aliceConsoleMessages: string[] = [];
+  page.on("websocket", (socket) => {
+    socket.on("framesent", (frame) => aliceFrames.push(String(frame.payload)));
+    socket.on("framereceived", (frame) => aliceFrames.push(String(frame.payload)));
+  });
+  page.on("request", (outgoing) => {
+    if (outgoing.postData()) aliceRequestBodies.push(outgoing.postData()!);
+  });
+  page.on("console", (message) => aliceConsoleMessages.push(message.text()));
+
+  const bobContext = await browser.newContext({ baseURL: "http://127.0.0.1:5174" });
+  try {
+    const bobPage = await bobContext.newPage();
+    const bobFrames: string[] = [];
+    bobPage.on("websocket", (socket) => {
+      socket.on("framesent", (frame) => bobFrames.push(String(frame.payload)));
+      socket.on("framereceived", (frame) => bobFrames.push(String(frame.payload)));
+    });
+    await loginPage(page, aliceUsername);
+    await loginPage(bobPage, bobUsername);
+    await page.goto(`/#/app/dm/${conversationId}`);
+    await bobPage.goto(`/#/app/dm/${conversationId}`);
+    await expect(page.getByRole("region", { name: "Message history" })).toContainText(pinContent);
+    await expect(bobPage.getByRole("region", { name: "Message history" })).toContainText(
+      pinContent,
+    );
+    await expect
+      .poll(() => aliceFrames.some((frame) => frame.includes("connection.ready")))
+      .toBe(true);
+    await expect
+      .poll(() => bobFrames.some((frame) => frame.includes("connection.ready")))
+      .toBe(true);
+
+    await bobPage.getByRole("button", { name: "Show pinned messages" }).click();
+    const bobPanel = bobPage.getByRole("region", { name: "Pinned messages" });
+    await expect(bobPanel.getByText("No pinned messages.")).toBeVisible();
+    const pinEventsBefore = bobFrames.filter((frame) =>
+      frame.includes("message.pin_updated"),
+    ).length;
+    const aliceMessage = page.locator(`article[data-message-id="${messageId}"]`);
+    await aliceMessage.getByRole("button", { name: /Actions for message from/u }).click();
+    await page.getByRole("menuitem", { name: "Pin message" }).click();
+    await expect
+      .poll(() => bobFrames.filter((frame) => frame.includes("message.pin_updated")).length)
+      .toBeGreaterThan(pinEventsBefore);
+    await expect
+      .poll(() => aliceFrames.some((frame) => frame.includes("message.pin_updated")))
+      .toBe(true);
+    await expect(
+      bobPanel.getByRole("button", { name: `Open pinned message from ${bobDisplayName}` }),
+    ).toContainText(pinContent);
+
+    const unpinEventsBefore = bobFrames.filter((frame) =>
+      frame.includes("message.pin_updated"),
+    ).length;
+    await aliceMessage.getByRole("button", { name: /Actions for message from/u }).click();
+    await page.getByRole("menuitem", { name: "Unpin message" }).click();
+    await expect
+      .poll(() => bobFrames.filter((frame) => frame.includes("message.pin_updated")).length)
+      .toBeGreaterThan(unpinEventsBefore);
+    await expect(bobPanel.getByText("No pinned messages.")).toBeVisible();
+
+    const outsider = await registerApi(request, `pin_x_${suffix}`, `Outsider ${suffix}`);
+    const deniedPin = await request.put(`${apiBase}messages/${messageId}/pin`, {
+      headers: { Authorization: `Bearer ${outsider.access_token}` },
+    });
+    expect(deniedPin.status(), await deniedPin.text()).toBe(404);
+
+    const privateDraft = `ORBIT_PRIVATE_DRAFT_NOT_SENT_${suffix}`;
+    const aliceComposer = page.getByRole("textbox", { name: `Message ${bobDisplayName}` });
+    await aliceComposer.fill(privateDraft);
+    await expect(aliceComposer).toHaveValue(privateDraft);
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: `Message ${bobDisplayName}` })).toHaveValue(
+      privateDraft,
+    );
+
+    await page.getByRole("button", { name: `${aliceDisplayName} Online` }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign in to your space" })).toBeVisible();
+    await loginPage(page, bobUsername);
+    await page.goto(`/#/app/dm/${conversationId}`);
+    const bobComposerOnAliceContext = page.getByRole("textbox", {
+      name: `Message ${aliceDisplayName}`,
+    });
+    await expect(bobComposerOnAliceContext).toBeVisible();
+    await expect(bobComposerOnAliceContext).toHaveValue("");
+
+    await page.getByRole("button", { name: `${bobDisplayName} Online` }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign in to your space" })).toBeVisible();
+    await loginPage(page, aliceUsername);
+    await page.goto(`/#/app/dm/${conversationId}`);
+    await expect(page.getByRole("textbox", { name: `Message ${bobDisplayName}` })).toHaveValue(
+      privateDraft,
+    );
+    expect(
+      [...aliceRequestBodies, ...aliceFrames, ...aliceConsoleMessages].some((entry) =>
+        entry.includes(privateDraft),
+      ),
+    ).toBe(false);
+  } finally {
+    await bobContext.close();
+  }
+});
+
 test("real renderer completes HTTP, WebSocket, messaging, reconnect, upload, and logout", async ({
   context,
   page,
@@ -207,6 +675,21 @@ test("real renderer completes HTTP, WebSocket, messaging, reconnect, upload, and
       return await uploadedHistory.text();
     })
     .toContain("orbit.png");
+
+  const attachmentSearchRequests: string[] = [];
+  page.on("request", (outgoing) => {
+    if (outgoing.url().includes("/messages/search?")) attachmentSearchRequests.push(outgoing.url());
+  });
+  await page.getByRole("button", { name: "Search messages" }).click();
+  const searchPanel = page.getByRole("region", { name: "Message search" });
+  await searchPanel.getByRole("combobox", { name: "In" }).selectOption("all");
+  await searchPanel.getByRole("checkbox", { name: "Only messages with attachments" }).check();
+  await searchPanel.getByRole("button", { name: "Search", exact: true }).click();
+  const attachmentResult = searchPanel.getByRole("button", { name: /orbit\.png/u });
+  await expect(attachmentResult).toContainText("orbit.png · image");
+  await expect
+    .poll(() => attachmentSearchRequests)
+    .toContainEqual(expect.stringMatching(/messages\/search\?limit=25&has_attachments=true$/u));
 
   // A persisted invitation reaches the real renderer through the existing outbox/WebSocket.
   for (const action of ["decline", "end"] as const) {

@@ -1112,6 +1112,90 @@
   background: var(--bg-surface-raised);
   box-shadow: var(--shadow);
 }
+.pinned-messages {
+  position: absolute;
+  z-index: 18;
+  top: calc(3.65rem + var(--space-2));
+  right: var(--space-4);
+  display: grid;
+  width: min(34rem, calc(100% - 2rem));
+  max-height: calc(100% - 5rem);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-raised);
+  box-shadow: var(--shadow);
+}
+.pinned-messages__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.pinned-messages__header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 1rem;
+}
+.pinned-messages__status,
+.pinned-messages__error {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.pinned-messages__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--status-danger);
+}
+.pinned-messages__list {
+  display: grid;
+  max-height: 20rem;
+  margin: 0;
+  padding: 0;
+  gap: var(--space-1);
+  overflow: auto;
+  list-style: none;
+}
+.pinned-messages__list button {
+  display: grid;
+  width: 100%;
+  gap: 0.25rem;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+}
+.pinned-messages__list button:hover,
+.pinned-messages__list button:focus-visible {
+  background: var(--bg-hover);
+}
+.pinned-messages__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.pinned-messages__meta strong {
+  color: var(--text-primary);
+}
+.pinned-messages__content {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.pinned-messages__list small {
+  color: var(--text-secondary);
+}
 .message-search .search-box {
   margin: 0;
 }
@@ -1205,6 +1289,19 @@
   display: grid;
   gap: 0.2rem;
 }
+.message-search__attachment-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.message-search__attachment-filter input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .message-search__actions {
   display: flex;
   justify-content: flex-end;
@@ -1256,6 +1353,12 @@
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.message-search__attachment-summaries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  color: var(--text-secondary);
 }
 .target-status {
   margin: 0;

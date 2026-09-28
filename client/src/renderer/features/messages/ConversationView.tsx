@@ -1,15 +1,17 @@
-import { AtSign, Hash, Phone, Search, Users } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { AtSign, Bookmark, Hash, Phone, Search, Users } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { Avatar } from "../../components/Avatar";
 import type { Channel } from "../../domain/models";
 import { unreadMentions } from "../../domain/notifications";
+import { ApiClientError } from "../../services/api/ApiClient";
 import { useWorkspace } from "../../state/workspace";
 import { MessageSearchPanel } from "../search/MessageSearchPanel";
 import { MemberPanel } from "../servers/MemberPanel";
 import { MessageComposer } from "./MessageComposer";
 import { MessageTimeline } from "./MessageTimeline";
+import { PinnedMessagesPanel } from "./PinnedMessagesPanel";
 
 const CallView = lazy(() =>
   import("../calls/CallView").then(({ CallView: view }) => ({ default: view })),
@@ -19,9 +21,15 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const { scopeId = "", serverId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { endDirectCall, loadEarlier, markRead, startDirectCall, state } = useWorkspace();
+  const loadEarlierRef = useRef(loadEarlier);
+  useEffect(() => {
+    loadEarlierRef.current = loadEarlier;
+  }, [loadEarlier]);
   const [membersOpen, setMembersOpen] = useState(kind === "server");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [pinnedOpen, setPinnedOpen] = useState(false);
   const [missingTarget, setMissingTarget] = useState<string | null>(null);
+  const [failedTarget, setFailedTarget] = useState<string | null>(null);
   const [focused, setFocused] = useState(() => document.hasFocus());
   useEffect(() => {
     const update = () => setFocused(document.hasFocus() && document.visibilityState === "visible");
@@ -54,21 +62,32 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const targetId = searchParams.get("message");
   const targetKey = targetId ? `${scopeId}:${targetId}:${searchParams.get("at") ?? ""}` : "";
   const targetLoaded = Boolean(targetId && messages.some((message) => message.id === targetId));
+  const requestMessageReveal = (messageId: string) =>
+    setSearchParams({ message: messageId, at: globalThis.crypto.randomUUID() });
   useEffect(() => {
     if (!targetKey || targetLoaded) return;
     let cancelled = false;
     void (async () => {
-      // Bounded walk back through history for a search result outside the loaded window.
-      for (let page = 0; page < 20 && !cancelled; page += 1) {
-        const more = await loadEarlier(scopeId).catch(() => false);
-        if (!more) break;
+      try {
+        let hasEarlier = true;
+        while (hasEarlier && !cancelled) {
+          const result = await loadEarlierRef.current(scopeId, targetId ?? undefined);
+          if (result.targetFound) return;
+          hasEarlier = result.hasMore;
+        }
+        if (!cancelled) setMissingTarget(targetKey);
+      } catch (error) {
+        if (!cancelled) {
+          if (error instanceof ApiClientError && (error.status === 403 || error.status === 404))
+            setMissingTarget(targetKey);
+          else setFailedTarget(targetKey);
+        }
       }
-      if (!cancelled) setMissingTarget(targetKey);
     })();
     return () => {
       cancelled = true;
     };
-  }, [loadEarlier, scopeId, targetKey, targetLoaded]);
+  }, [scopeId, targetId, targetKey, targetLoaded]);
   const permissions = channel?.permissions ?? {
     viewChannel: true,
     sendMessages: true,
@@ -78,6 +97,9 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
     shareVideo: true,
     shareScreen: true,
   };
+  const canPinMessages = Boolean(
+    conversation || server?.capabilities?.manage_messages_channel_ids.includes(scopeId),
+  );
   const directCallChannel: Channel | null = conversation
     ? {
         id: conversation.id,
@@ -93,7 +115,13 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
   const members =
     server?.members ?? (conversation ? [state.session!.user, conversation.participant] : []);
   const targetMessage =
-    targetKey && !targetLoaded ? (missingTarget === targetKey ? "missing" : "loading") : null;
+    targetKey && !targetLoaded
+      ? missingTarget === targetKey
+        ? "missing"
+        : failedTarget === targetKey
+          ? "failed"
+          : "loading"
+      : null;
   const timeoutUntil = server?.capabilities?.timeout_until;
 
   if (kind === "server" && !channel)
@@ -163,9 +191,7 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
               aria-label="Jump to first unread mention"
               title="Jump to first unread mention"
               type="button"
-              onClick={() =>
-                setSearchParams({ message: firstMention.id, at: globalThis.crypto.randomUUID() })
-              }
+              onClick={() => requestMessageReveal(firstMention.id)}
             >
               <AtSign size={18} />
             </button>
@@ -190,6 +216,15 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
             <Search size={18} />
           </button>
           <button
+            aria-expanded={pinnedOpen}
+            className="icon-button"
+            aria-label="Show pinned messages"
+            onClick={() => setPinnedOpen((open) => !open)}
+            type="button"
+          >
+            <Bookmark size={18} />
+          </button>
+          <button
             className="icon-button"
             aria-label={membersOpen ? "Hide member panel" : "Show member panel"}
             aria-pressed={membersOpen}
@@ -212,6 +247,17 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           onClose={() => setSearchOpen(false)}
         />
       )}
+      {pinnedOpen && (
+        <PinnedMessagesPanel
+          onClose={() => setPinnedOpen(false)}
+          onRevealMessage={requestMessageReveal}
+          scope={
+            conversation
+              ? { kind: "conversation", id: conversation.id }
+              : { kind: "channel", id: scopeId }
+          }
+        />
+      )}
       {targetMessage === "loading" && (
         <p className="target-status" role="status">
           Loading the selected message…
@@ -222,12 +268,22 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
           The selected message is no longer available.
         </p>
       )}
+      {targetMessage === "failed" && (
+        <p className="target-status" role="alert">
+          The selected message could not be loaded.{" "}
+          <button onClick={() => targetId && requestMessageReveal(targetId)} type="button">
+            Retry
+          </button>
+        </p>
+      )}
       <div className="conversation-layout">
         <div className="conversation-center">
           {messages.length > 0 ? (
             <MessageTimeline
               messages={messages}
               scopeId={scopeId}
+              canPinMessages={canPinMessages}
+              onRevealMessage={requestMessageReveal}
               {...(targetId && targetLoaded
                 ? { target: { messageId: targetId, key: targetKey } }
                 : {})}
@@ -245,6 +301,7 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
             </div>
           )}
           <MessageComposer
+            key={JSON.stringify([state.session?.user.id ?? "", scopeId])}
             canAttach={permissions.attachFiles}
             canSend={permissions.sendMessages && !timeoutUntil}
             {...(channel?.slowmodeSeconds === undefined

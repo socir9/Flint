@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -120,6 +120,7 @@ class MessageResponse(BaseModel):
     client_nonce: str | None
     reply: ReplyPreview | None = None
     reactions_revision: int = 0
+    is_pinned: bool = False
     reactions: list[ReactionResponse]
     attachments: list[MessageAttachmentResponse]
 
@@ -127,6 +128,37 @@ class MessageResponse(BaseModel):
 class MessagesResponse(BaseModel):
     items: list[MessageResponse]
     next_cursor: str | None
+
+
+class MessagePinResponse(BaseModel):
+    message_id: UUID
+    is_pinned: bool
+    pinned_at: datetime | None
+
+
+class PinnedMessageResult(BaseModel):
+    message_id: UUID
+    scope_id: UUID
+    scope_kind: Literal["channel", "conversation"]
+    scope_name: str
+    server_id: UUID | None
+    server_name: str | None
+    author_id: UUID | None
+    author: UserResponse | None
+    created_at: datetime
+    content: str | None
+    deleted_at: datetime | None
+    pinned_at: datetime
+
+
+class PinnedMessagesResponse(BaseModel):
+    items: list[PinnedMessageResult]
+    next_cursor: str | None = None
+
+
+class MessageSearchAttachmentSummary(BaseModel):
+    filename: str
+    kind: Literal["image", "audio", "video", "file"]
 
 
 class MessageSearchResult(BaseModel):
@@ -142,6 +174,9 @@ class MessageSearchResult(BaseModel):
     edited_at: datetime | None
     excerpt: str = Field(description="Plain-text window around the first match, max 200 chars")
     attachment_count: int = 0
+    attachment_summaries: list[MessageSearchAttachmentSummary] = Field(
+        default_factory=list[MessageSearchAttachmentSummary]
+    )
 
 
 class MessageSearchResponse(BaseModel):

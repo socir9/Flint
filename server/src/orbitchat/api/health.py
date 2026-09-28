@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from orbitchat.config import Settings
 from orbitchat.resources import ApplicationResources
 
-EXPECTED_MIGRATION_REVISION = "20260928_0011"
+EXPECTED_MIGRATION_REVISION = "20260928_0012"
 
 
 class ComponentHealth(BaseModel):

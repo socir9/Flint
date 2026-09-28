@@ -138,6 +138,7 @@ export interface MessageSearchInput {
   query?: string;
   authorId?: string;
   scope?: SearchScope;
+  hasAttachments?: boolean;
   /** Inclusive lower bound, ISO 8601 with an explicit offset. */
   after?: string;
   /** Exclusive upper bound, ISO 8601 with an explicit offset. */
@@ -156,6 +157,7 @@ export interface MessageSearchResult {
   createdAt: string;
   excerpt: string;
   attachmentCount: number;
+  attachmentSummaries?: Array<{ filename: string; kind: "image" | "audio" | "video" | "file" }>;
 }
 
 export interface MessageSearchPage {
@@ -163,8 +165,30 @@ export interface MessageSearchPage {
   nextCursor?: string;
 }
 
+export interface PinnedMessageResult {
+  messageId: string;
+  scope: SearchScope;
+  scopeName: string;
+  serverId?: string;
+  serverName?: string;
+  authorId: string | null;
+  author: UserProfile | null;
+  createdAt: string;
+  content: string | null;
+  deletedAt: string | null;
+  pinnedAt: string;
+}
+
+export interface PinnedMessagesPage {
+  items: PinnedMessageResult[];
+  nextCursor?: string;
+}
+
 export interface MessagesService {
   searchMessages: (input: MessageSearchInput) => Promise<MessageSearchPage>;
+  listPinnedMessages: (scope: SearchScope, cursor?: string) => Promise<PinnedMessagesPage>;
+  pinMessage: (messageId: string) => Promise<void>;
+  unpinMessage: (messageId: string) => Promise<void>;
   listReactionUsers: (
     messageId: string,
     emoji: string,

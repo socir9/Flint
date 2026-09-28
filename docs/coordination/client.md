@@ -365,3 +365,15 @@ Two installed clients now use native input and passive isolated observations; pr
 
 Server moderation (kick, ban, timeout, moderator message deletion) extends the permission
 evaluator, membership and message paths; see [the task evidence report](issues-68-71.md) and CR-013.
+
+## 2026-09-28 — Issues #42, #47, #76, #77
+
+Reply references and pinned-message results share a history-reveal path that loads older pages and
+focuses/highlights available targets. Message search supports attachment-only queries with bounded
+filename/kind summaries. The client exposes channel and DM pinned-message panels and pin actions
+against the new scope-authorized API and `message.pin_updated` realtime contract. Drafts are
+persistent, device-local, account/scope keyed `localStorage` data, limited to 4,000 characters,
+100 scopes per account and 8 accounts; plaintext-at-rest is an explicit MVP decision. No draft is
+server-synced, logged, telemetered, or sent as typing payload. See the [acceptance and structured
+Test Evidence](../../client/docs/verification/issues-42-47-76-77.md) for local platform results,
+corrected failures, and remaining CI/device limitations.

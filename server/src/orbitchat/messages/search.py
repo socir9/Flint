@@ -4,6 +4,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -28,16 +29,22 @@ from orbitchat.db.models import (
     UserBlock,
     UserProfile,
 )
-from orbitchat.messages.schemas import MessageSearchResponse, MessageSearchResult
+from orbitchat.messages.schemas import (
+    MessageSearchAttachmentSummary,
+    MessageSearchResponse,
+    MessageSearchResult,
+)
 from orbitchat.messages.service import message_scope_key
 from orbitchat.permissions.service import (
     PermissionContext,
     channel_permissions,
     evaluate_permissions,
 )
+from orbitchat.uploads.validation import sanitize_filename
 from orbitchat.users.schemas import UserResponse
 
 EXCERPT_LENGTH = 200
+MAX_SEARCH_ATTACHMENT_SUMMARIES = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +53,7 @@ class SearchFilters:
     author_id: UUID | None = None
     channel_id: UUID | None = None
     conversation_id: UUID | None = None
+    has_attachments: bool = False
     after: datetime | None = None
     before: datetime | None = None
 
@@ -55,6 +63,7 @@ class SearchFilters:
             str(self.author_id or ""),
             str(self.channel_id or ""),
             str(self.conversation_id or ""),
+            "1" if self.has_attachments else "0",
             self.after.isoformat() if self.after else "",
             self.before.isoformat() if self.before else "",
         ]
@@ -85,6 +94,16 @@ def excerpt(content: str | None, query: str | None) -> str:
     end = min(len(content), start + EXCERPT_LENGTH - 2)
     start = max(0, end - (EXCERPT_LENGTH - 2))
     return ("…" if start else "") + content[start:end] + ("…" if end < len(content) else "")
+
+
+def _attachment_kind(content_type: str) -> Literal["image", "audio", "video", "file"]:
+    if content_type.startswith("image/"):
+        return "image"
+    if content_type.startswith("audio/"):
+        return "audio"
+    if content_type.startswith("video/"):
+        return "video"
+    return "file"
 
 
 class MessageSearchService:
@@ -219,6 +238,7 @@ class MessageSearchService:
                 filters.author_id,
                 filters.channel_id,
                 filters.conversation_id,
+                filters.has_attachments,
                 filters.after,
                 filters.before,
             )
@@ -247,6 +267,8 @@ class MessageSearchService:
             )
         if filters.author_id is not None:
             statement = statement.where(Message.author_id == filters.author_id)
+        if filters.has_attachments:
+            statement = statement.where(exists().where(MessageAttachment.message_id == Message.id))
         if filters.after is not None:
             statement = statement.where(Message.created_at >= filters.after)
         if filters.before is not None:
@@ -324,6 +346,26 @@ class MessageSearchService:
                 )
             ).all()
         }
+        attachment_summaries: dict[UUID, list[MessageSearchAttachmentSummary]] = {}
+        attachment_rows = (
+            await self.session.execute(
+                select(
+                    MessageAttachment.message_id,
+                    MessageAttachment.file_name,
+                    MessageAttachment.content_type,
+                )
+                .where(MessageAttachment.message_id.in_([item.id for item in messages]))
+                .order_by(MessageAttachment.message_id, MessageAttachment.position)
+            )
+        ).all()
+        for message_id, filename, content_type in attachment_rows:
+            summaries = attachment_summaries.setdefault(message_id, [])
+            if len(summaries) < MAX_SEARCH_ATTACHMENT_SUMMARIES:
+                summaries.append(
+                    MessageSearchAttachmentSummary(
+                        filename=sanitize_filename(filename), kind=_attachment_kind(content_type)
+                    )
+                )
         results: list[MessageSearchResult] = []
         for message in messages:
             scope = scopes[message.scope_key]
@@ -341,6 +383,7 @@ class MessageSearchService:
                     edited_at=message.edited_at,
                     excerpt=excerpt(message.content, query),
                     attachment_count=attachment_counts.get(message.id, 0),
+                    attachment_summaries=attachment_summaries.get(message.id, []),
                 )
             )
         return results

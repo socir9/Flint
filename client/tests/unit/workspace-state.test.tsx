@@ -337,6 +337,54 @@ describe("workspace reducer", () => {
 });
 
 describe("workspace provider orchestration", () => {
+  it("keeps older history chronological when the API page is newest-first", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const originalListMessages = mock.listMessages.bind(mock);
+    const originalOldest = createFixtureSnapshot().messagesByScope["dm-niko"]![0]!;
+    const newerOlderMessage = {
+      ...originalOldest,
+      id: "older-page-newer",
+      content: "Newer message in older page",
+      createdAt: new Date(Date.parse(originalOldest.createdAt) - 60_000).toISOString(),
+    };
+    const oldestMessage = {
+      ...originalOldest,
+      id: "older-page-oldest",
+      content: "Oldest message in older page",
+      createdAt: new Date(Date.parse(originalOldest.createdAt) - 120_000).toISOString(),
+    };
+    vi.spyOn(mock, "listMessages").mockImplementation(async (scopeId, cursor) => {
+      if (scopeId === "dm-niko" && cursor === "older")
+        return { items: [newerOlderMessage, oldestMessage], nextCursor: "older-again" };
+      return originalListMessages(scopeId, cursor);
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+    const initialIds = result.current.state.snapshot.messagesByScope["dm-niko"]!.map(
+      (message) => message.id,
+    );
+
+    await act(async () => {
+      expect(await result.current.loadEarlier("dm-niko")).toEqual({
+        hasMore: true,
+        targetFound: false,
+      });
+    });
+
+    expect(
+      result.current.state.snapshot.messagesByScope["dm-niko"]?.map((message) => message.id),
+    ).toEqual(["older-page-oldest", "older-page-newer", ...initialIds]);
+  });
+
   it("returns a server-relative slowmode wait without leaving a failed optimistic message", async () => {
     const mock = new DeterministicMockClient({ latencyMs: 0 });
     const services = createMockServices(mock);

@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../src/renderer/App";
+import { ApiClientError } from "../../src/renderer/services/api/ApiClient";
 import { createMockServices } from "../../src/renderer/services/context";
 
 async function openSearch(services = createMockServices()) {
@@ -110,6 +111,20 @@ describe("message search", () => {
     expect(within(panel).getByRole("combobox", { name: "From" })).toHaveValue("");
   });
 
+  it("allows attachment-only searches without text or another filter", async () => {
+    const { user, services, panel } = await openSearch();
+    const search = vi.spyOn(services.messages, "searchMessages");
+    await user.selectOptions(within(panel).getByLabelText("In"), "all");
+    const submit = within(panel).getByRole("button", { name: "Search" });
+    expect(submit).toBeDisabled();
+    await user.click(
+      within(panel).getByRole("checkbox", { name: "Only messages with attachments" }),
+    );
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(search).toHaveBeenCalledWith({ hasAttachments: true }));
+  });
+
   it("reports failures and navigates to a result, highlighting the message", async () => {
     const { user, services, panel } = await openSearch();
     services.scenario?.failNext("messages.search");
@@ -156,35 +171,34 @@ describe("message search", () => {
     expect(screen.queryByRole("region", { name: "Message search" })).not.toBeInTheDocument();
   });
 
-  it("loads older history for an unloaded result and reports unavailable messages", async () => {
+  it("loads older history beyond twenty pages and reports unavailable messages", async () => {
     const { services, user } = await openSearch();
     await user.keyboard("{Escape}");
     const original = services.messages.listMessages.bind(services.messages);
+    const firstMessage = (await original("dm-niko")).items[0]!;
+    let loadedPages = 0;
     const older = vi
       .spyOn(services.messages, "listMessages")
       .mockImplementation(async (scopeId, cursor) => {
         if (cursor !== "older") return original(scopeId, cursor);
-        return {
-          items: [
-            {
-              id: "msg-n-0",
-              scopeId: "dm-niko",
-              author: (await original("dm-niko")).items[0]!.author,
-              content: "An older archived note",
-              createdAt: "2026-07-12T08:00:00.000Z",
-              reactions: [],
-              attachments: [],
-              delivery: "confirmed",
-            },
-          ],
+        loadedPages += 1;
+        const archivedMessage = {
+          ...firstMessage,
+          id: `msg-n-${loadedPages === 21 ? 0 : loadedPages}`,
+          content: "An older archived note",
+          createdAt: new Date(Date.UTC(2026, 0, 1) - loadedPages * 60_000).toISOString(),
         };
+        return { items: [archivedMessage], nextCursor: "older" };
       });
     window.location.hash = "#/app/dm/dm-niko?message=msg-n-0&at=1";
-    await waitFor(() =>
-      expect(document.querySelector('[data-message-id="msg-n-0"]')).toHaveClass(
-        "message--highlighted",
-      ),
+    await waitFor(
+      () =>
+        expect(document.querySelector('[data-message-id="msg-n-0"]')).toHaveClass(
+          "message--highlighted",
+        ),
+      { timeout: 5_000 },
     );
+    expect(loadedPages).toBe(21);
     expect(older).toHaveBeenCalledWith("dm-niko", "older");
     older.mockImplementation(async (scopeId, cursor) =>
       cursor === "older" ? { items: [] } : original(scopeId, cursor),
@@ -193,5 +207,66 @@ describe("message search", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The selected message is no longer available.",
     );
+  });
+
+  it("keeps history failures retryable but treats non-disclosing 403/404 as unavailable", async () => {
+    const { services, user } = await openSearch();
+    await user.keyboard("{Escape}");
+    const original = services.messages.listMessages.bind(services.messages);
+    let unavailable = false;
+    const older = vi
+      .spyOn(services.messages, "listMessages")
+      .mockImplementation(async (scopeId, cursor) => {
+        if (cursor === "older") {
+          if (!unavailable)
+            throw new ApiClientError("Temporary service failure", 503, "service_unavailable");
+          throw new ApiClientError("Not found", 404, "not_found");
+        }
+        return original(scopeId, cursor);
+      });
+    window.location.hash = "#/app/dm/dm-niko?message=missing-target&at=retry-1";
+
+    const retryError = await screen.findByRole("alert");
+    expect(retryError).toHaveTextContent("could not be loaded");
+    expect(retryError).not.toHaveTextContent("no longer available");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+
+    unavailable = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The selected message is no longer available.",
+    );
+    expect(older).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not focus a stale target after its history request finishes in another scope", async () => {
+    const { services, user } = await openSearch();
+    await user.keyboard("{Escape}");
+    const original = services.messages.listMessages.bind(services.messages);
+    let resolveOlder!: (page: Awaited<ReturnType<typeof services.messages.listMessages>>) => void;
+    const pendingPage = new Promise<Awaited<ReturnType<typeof services.messages.listMessages>>>(
+      (resolve) => {
+        resolveOlder = resolve;
+      },
+    );
+    const older = vi
+      .spyOn(services.messages, "listMessages")
+      .mockImplementation((scopeId, cursor) => {
+        if (scopeId === "dm-niko" && cursor === "older") return pendingPage;
+        return original(scopeId, cursor);
+      });
+    window.location.hash = "#/app/dm/dm-niko?message=late-target&at=scope-a";
+    await waitFor(() => expect(older).toHaveBeenCalledWith("dm-niko", "older"));
+
+    window.location.hash = "#/app/server/server-drift/channel-lobby";
+    await screen.findByRole("region", { name: "Message history" });
+    const first = (await original("dm-niko")).items[0]!;
+    await act(async () => {
+      resolveOlder({ items: [{ ...first, id: "late-target" }] });
+    });
+
+    expect(window.location.hash).toContain("/app/server/server-drift/channel-lobby");
+    expect(document.querySelector('[data-message-id="late-target"]')).toBeNull();
+    expect(document.activeElement).not.toHaveAttribute("data-message-id", "late-target");
   });
 });

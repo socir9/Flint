@@ -613,6 +613,20 @@ class Message(UUIDPrimaryKeyMixin, Base):
     )
 
 
+class MessagePin(Base):
+    __tablename__ = "message_pins"
+
+    message_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    pinned_by_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    pinned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_message_pins_pinned_at", "pinned_at", "message_id"),)
+
+
 class MessageReaction(Base):
     __tablename__ = "message_reactions"
 
