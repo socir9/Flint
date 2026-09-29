@@ -695,8 +695,6 @@ jobs:
   windows-installer:
     name: Windows NSIS install startup and uninstall
     runs-on: windows-2022
-    needs:
-    - windows-package
     timeout-minutes: 20
     defaults:
       run:
@@ -707,10 +705,14 @@ jobs:
       with:
         node-version: 22.23.1
     - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: windows-x64-package-${{ github.sha }}
-        path: dist/windows
+    - name: Build opt-in packaged startup-smoke installer
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-installer-package.json -- cmd /d /s /c npm run dist:win
+      env:
+        ORBITCHAT_EVIDENCE_SUITE: build-opt-in-startup-smoke-package
+        ORBITCHAT_PACKAGE_STARTUP_SMOKE: '1'
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        WIN_CSC_LINK: ''
+        WIN_CSC_KEY_PASSWORD: ''
     - name: Exercise silent per-user install and uninstall
       shell: pwsh
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-installer.json -- pwsh -NoProfile -File
@@ -737,8 +739,6 @@ jobs:
   linux-package-smoke:
     name: Linux AppImage and deb installed startup
     runs-on: ubuntu-24.04
-    needs:
-    - linux-package
     timeout-minutes: 20
     defaults:
       run:
@@ -750,10 +750,11 @@ jobs:
         node-version: 22.23.1
     - run: npm ci --no-audit --no-fund && npm run contracts:install
     - run: sudo apt-get update && sudo apt-get install --yes xvfb dbus-x11 libnss3 libgtk-3-0 libasound2t64
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: linux-x64-package-${{ github.sha }}
-        path: dist/linux
+    - name: Build opt-in packaged startup-smoke AppImage and deb
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-package-smoke-build.json -- npm run dist:linux
+      env:
+        ORBITCHAT_EVIDENCE_SUITE: build-opt-in-startup-smoke-packages
+        ORBITCHAT_PACKAGE_STARTUP_SMOKE: '1'
     - name: Install launch and remove Linux packages
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-installed.json -- sh scripts/linux-package-smoke.sh
       env:

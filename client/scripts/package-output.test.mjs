@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,6 +11,10 @@ import {
   stagePackageOutput,
   verifyPackageOutput,
 } from "./package-output.mjs";
+import afterPack from "./after-pack.mjs";
+
+const startupSmokeMarker = "orbitchat-package-startup-smoke";
+const startupSmokeMarkerContent = (buildId) => `OrbitChat package startup smoke v1\n${buildId}\n`;
 
 async function temporaryOutput(t) {
   const output = await mkdtemp(path.join(tmpdir(), "orbitchat-packages-"));
@@ -85,6 +90,85 @@ test("verification requires both non-empty Linux package formats", async (t) => 
     ".AppImage",
     ".deb",
   ]);
+});
+
+test("ordinary Windows, Linux, and Arch afterPack outputs omit the startup smoke marker", async (t) => {
+  for (const [label, platform] of [
+    ["Windows", "win32"],
+    ["Linux", "linux"],
+    ["Arch", "linux"],
+  ]) {
+    const output = await temporaryOutput(t);
+    const appOutDir = path.join(output, label);
+    const resources = path.join(appOutDir, "resources");
+    await mkdir(resources, { recursive: true });
+    if (platform === "linux") await writeNonEmpty(path.join(appOutDir, "chrome-sandbox"));
+
+    await afterPack({ appOutDir, electronPlatformName: platform }, {});
+
+    await assert.rejects(lstat(path.join(resources, startupSmokeMarker)), { code: "ENOENT" });
+  }
+});
+
+test("only an explicit smoke build creates one expected marker in packaged resources", async (t) => {
+  for (const platform of ["win32", "linux"]) {
+    const output = await temporaryOutput(t);
+    const appOutDir = path.join(output, platform);
+    const resources = path.join(appOutDir, "resources");
+    const buildId = randomUUID();
+    await mkdir(resources, { recursive: true });
+    if (platform === "linux") await writeNonEmpty(path.join(appOutDir, "chrome-sandbox"));
+
+    await afterPack(
+      { appOutDir, electronPlatformName: platform },
+      {
+        ORBITCHAT_PACKAGE_STARTUP_SMOKE: "1",
+      },
+      buildId,
+    );
+    await afterPack(
+      { appOutDir, electronPlatformName: platform },
+      {
+        ORBITCHAT_PACKAGE_STARTUP_SMOKE: "1",
+      },
+      buildId,
+    );
+
+    assert.equal(
+      await readFile(path.join(resources, startupSmokeMarker), "utf8"),
+      startupSmokeMarkerContent(buildId),
+    );
+    assert.deepEqual(await readdir(resources), [startupSmokeMarker]);
+  }
+});
+
+test("release verification rejects smoke packages and opt-in verification requires the marker", async (t) => {
+  const output = await temporaryOutput(t);
+  const paths = await preparePackageOutput("windows", output);
+  const buildId = randomUUID();
+  await writeNonEmpty(path.join(paths.artifactDirectory, "OrbitChat-Setup-0.1.0.exe"));
+  await writeUnpackedApplication(paths);
+  await writeFile(paths.startupSmokeMarker, startupSmokeMarkerContent(buildId));
+
+  await assert.rejects(() => verifyPackageOutput("windows", output), /forbidden in release/);
+  assert.equal(
+    (
+      await verifyPackageOutput("windows", output, {
+        allowStartupSmoke: true,
+        expectedStartupSmokeBuildId: buildId,
+      })
+    ).length,
+    1,
+  );
+  await rm(paths.startupSmokeMarker);
+  await assert.rejects(
+    () =>
+      verifyPackageOutput("windows", output, {
+        allowStartupSmoke: true,
+        expectedStartupSmokeBuildId: buildId,
+      }),
+    /missing its expected marker/,
+  );
 });
 
 test("verification rejects an empty package", async (t) => {

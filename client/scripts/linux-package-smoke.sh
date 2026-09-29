@@ -13,6 +13,7 @@ cleanup() {
 chmod +x "$appimage"
 "$appimage" --appimage-extract >/dev/null
 test -f squashfs-root/resources/app.asar
+test -f squashfs-root/resources/orbitchat-package-startup-smoke
 # Extraction as the unprivileged runner cannot preserve the root-owned SUID
 # helper required when the host restricts unprivileged user namespaces.
 # Configure only this disposable extracted package; never disable the sandbox.
@@ -26,6 +27,7 @@ trap cleanup EXIT
 sudo apt-get install --yes "$deb"
 test -x /usr/bin/orbitchat
 test -s /usr/share/applications/OrbitChat.desktop
+test -f /opt/OrbitChat/resources/orbitchat-package-startup-smoke
 if grep -Fq -- '--no-sandbox' /usr/share/applications/OrbitChat.desktop; then
   echo 'Unconditional Chromium sandbox bypass in desktop entry' >&2
   exit 1
