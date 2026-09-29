@@ -101,6 +101,7 @@ await writeFile(
       ORBITCHAT_E2E_RUN_ID: ${runId}
       ORBITCHAT_E2E_SUITE: ${integration ? "integration" : "visual"}
       ORBITCHAT_AUDIO_E2E: ${audioE2E ? "1" : "0"}
+      ORBITCHAT_TEST_TRAY: "${process.env.ORBITCHAT_TEST_TRAY === "1" ? "1" : "0"}"
       ORBITCHAT_RENDER_PROFILE: ${renderProfile}
       ORBITCHAT_GPU_DEVICE: "${gpuDevice ?? ""}"
       ${wslGpu ? "GALLIUM_DRIVER: d3d12\n      LD_LIBRARY_PATH: /usr/lib/wsl/lib" : ""}

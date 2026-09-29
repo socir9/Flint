@@ -92,6 +92,10 @@ describe("desktop tray menu", () => {
     options[0]?.click?.();
     expect(dispatch).toHaveBeenCalledWith({ type: "set-presence", status: "online" });
     expect(menu.map((item) => item.label)).toContain("Mute microphone");
+    menu
+      .find((item) => item.label === "Mute microphone")
+      ?.click?.(undefined as never, undefined, undefined as never);
+    expect(dispatch).toHaveBeenCalledWith({ type: "toggle-microphone" });
     expect(menu.at(-1)?.label).toBe("Quit OrbitChat");
     menu[0]?.click?.(undefined as never, undefined, undefined as never);
     menu.at(-1)?.click?.(undefined as never, undefined, undefined as never);
@@ -107,6 +111,44 @@ describe("desktop tray menu", () => {
 
     expect(menu.find((item) => item.label === "Presence")?.enabled).toBe(false);
     expect(menu.find((item) => item.label === "Unmute microphone")?.enabled).toBe(false);
+  });
+
+  it("shows an enabled unmute action only for an authenticated active call", () => {
+    const dispatch = vi.fn<(action: DesktopTrayAction) => void>();
+    const menu = createDesktopTrayMenu(
+      { ...state, microphoneEnabled: false, deafened: false },
+      { dispatch, open: vi.fn(), quit: vi.fn() },
+    );
+    const unmute = menu.find((item) => item.label === "Unmute microphone");
+
+    expect(unmute?.enabled).toBe(true);
+    unmute?.click?.(undefined as never, undefined, undefined as never);
+    expect(dispatch).toHaveBeenCalledWith({ type: "toggle-microphone" });
+
+    const endedCallMenu = createDesktopTrayMenu(
+      { ...state, callActive: false, microphoneEnabled: false, deafened: false },
+      { dispatch: vi.fn(), open: vi.fn(), quit: vi.fn() },
+    );
+    expect(endedCallMenu.find((item) => item.label === "Unmute microphone")?.enabled).toBe(false);
+  });
+
+  it.each([
+    { presence: "online", label: "Online" },
+    { presence: "idle", label: "Idle" },
+    { presence: "dnd", label: "Do not disturb" },
+    { presence: "invisible", label: "Invisible" },
+  ] as const)("checks only the current $label presence", ({ presence, label }) => {
+    const menu = createDesktopTrayMenu(
+      { ...state, presence },
+      { dispatch: vi.fn(), open: vi.fn(), quit: vi.fn() },
+    );
+    const options = menu.find((item) => item.label === "Presence")?.submenu as Array<{
+      checked?: boolean;
+      label?: string;
+    }>;
+
+    expect(options.filter((item) => item.checked)).toHaveLength(1);
+    expect(options.find((item) => item.checked)?.label).toBe(label);
   });
 
   it("does not offer to unmute while deafened", () => {

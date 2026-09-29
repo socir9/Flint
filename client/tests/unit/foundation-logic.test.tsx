@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { OrbitChatPlatformApi } from "../../src/shared/ipc";
-import { isElectronTestMode } from "../../src/main/environment";
+import { isElectronTestMode, isTestTrayEnabled } from "../../src/main/environment";
 import { assertTrustedIpcSender, isAllowedExternalUrl } from "../../src/main/security";
 import {
   ServiceProvider,
@@ -94,8 +94,23 @@ describe("M0 portable foundation logic", () => {
   });
 
   it("validates test-mode and IPC sender branches", () => {
-    expect(isElectronTestMode({ ELECTRON_TEST_MODE: "1" })).toBe(true);
-    expect(isElectronTestMode({ ELECTRON_TEST_MODE: "0" })).toBe(false);
+    expect(isElectronTestMode(false, { ELECTRON_TEST_MODE: "1" })).toBe(true);
+    expect(isElectronTestMode(false, { ELECTRON_TEST_MODE: "0" })).toBe(false);
+    expect(isElectronTestMode(true, { ELECTRON_TEST_MODE: "1" })).toBe(false);
+    expect(
+      isTestTrayEnabled(false, {
+        ELECTRON_TEST_MODE: "1",
+        CI: "1",
+        ORBITCHAT_TEST_TRAY: "1",
+      }),
+    ).toBe(true);
+    expect(
+      isTestTrayEnabled(true, {
+        ELECTRON_TEST_MODE: "1",
+        CI: "1",
+        ORBITCHAT_TEST_TRAY: "1",
+      }),
+    ).toBe(false);
     const trusted = new Set(["file:///app/index.html"]);
     const trustedEvent = { senderFrame: { url: "file:///app/index.html#/home" } };
     expect(() => assertTrustedIpcSender(trustedEvent as never, trusted)).not.toThrow();
