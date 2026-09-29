@@ -2486,6 +2486,15 @@
   margin: var(--space-1) 0 0;
   color: var(--text-secondary);
 }
+.notification-mute-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.notification-mute-status {
+  margin: 0;
+  color: var(--text-secondary);
+}
 .account-card {
   overflow: hidden;
   margin-bottom: var(--space-5);

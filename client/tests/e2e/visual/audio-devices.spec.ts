@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -14,7 +16,18 @@ const root = path.resolve(import.meta.dirname, "../../..");
 const password = "Orbit synthetic account password";
 type Client = { app: ElectronApplication; page: Page };
 
-async function launch(label: string, outputPath: (name: string) => string): Promise<Client> {
+async function launch(
+  label: string,
+  outputPath: (name: string) => string,
+  showForFocusedInput = false,
+): Promise<Client> {
+  if (
+    showForFocusedInput &&
+    (process.platform !== "linux" ||
+      process.env.ORBITCHAT_TEST_DISPLAY !== "isolated-x11" ||
+      !existsSync("/run/orbitchat-isolated-display"))
+  )
+    throw new Error("Focused audio E2E windows require the isolated Xvfb session");
   const app = await electron.launch({
     cwd: root,
     chromiumSandbox: true,
@@ -35,10 +48,18 @@ async function launch(label: string, outputPath: (name: string) => string): Prom
     },
   });
   const page = await app.firstWindow();
-  await app.evaluate(({ BrowserWindow }) => {
-    if (BrowserWindow.getAllWindows()[0]?.isVisible())
-      throw new Error("Audio E2E must remain hidden");
-  });
+  const isVisible = await app.evaluate(({ BrowserWindow }, show) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (show) {
+      window?.show();
+      window?.focus();
+    }
+    return window?.isVisible() ?? false;
+  }, showForFocusedInput);
+  if (isVisible !== showForFocusedInput)
+    throw new Error(
+      showForFocusedInput ? "Isolated audio window did not show" : "Audio E2E must remain hidden",
+    );
   await page.waitForLoadState("domcontentloaded");
   await observeAudio(page);
   return { app, page };
@@ -971,6 +992,224 @@ test("real PulseAudio A/B microphones and receiver outputs switch during one Liv
         (key, value: unknown) =>
           ["id", "deviceId", "sinkId", "aId", "defaultId"].includes(key) &&
           typeof value === "string"
+            ? `sha256:${createHash("sha256").update(value).digest("hex").slice(0, 16)}`
+            : value,
+        2,
+      ),
+    );
+    for (const client of clients.reverse()) await client.app.close();
+  }
+});
+
+test("push-to-talk sends the synthetic microphone tone only while held", async ({
+  browserName,
+}, info) => {
+  expect(browserName).toBe("chromium");
+  if (process.env.ORBITCHAT_AUDIO_E2E !== "1")
+    test.skip(true, "Private PulseAudio fixture required");
+  test.setTimeout(360_000);
+  const clients: Client[] = [];
+  const evidence: Record<string, unknown> = {
+    result: "FAIL",
+    platform: process.platform,
+    display: process.env.ORBITCHAT_TEST_DISPLAY ?? "unavailable",
+    referencePCM: JSON.parse(process.env.ORBITCHAT_AUDIO_REFERENCE ?? "null"),
+  };
+  try {
+    const alice = await launch("ptt-alice", (name) => info.outputPath(name), true);
+    clients.push(alice);
+    const bob = await launch("ptt-bob", (name) => info.outputPath(name), true);
+    clients.push(bob);
+    const suffix = process.env.ORBITCHAT_E2E_RUN_ID!;
+    await register(alice.page, `pa_${suffix}`, "Audio Alice");
+    await register(bob.page, `pb_${suffix}`, "Audio Bob");
+
+    await alice.page.getByRole("link", { name: "Settings", exact: true }).click();
+    await alice.page.getByRole("link", { name: "Voice & audio" }).click();
+    const pushToTalk = alice.page.getByRole("checkbox", { name: "Enable push to talk" });
+    await expect(pushToTalk).not.toBeChecked();
+    await pushToTalk.check();
+    await expect(pushToTalk).toBeChecked();
+    await alice.page.getByRole("link", { name: "Home and direct messages" }).click();
+
+    await alice.page.getByRole("button", { name: "Add a community", exact: true }).click();
+    await alice.page.getByRole("button", { name: /Create a community/ }).click();
+    await alice.page.getByLabel("Community name").fill("PTT Lab");
+    await alice.page.getByRole("button", { name: "Create community", exact: true }).click();
+    await alice.page.getByRole("button", { name: "Create channel", exact: true }).click();
+    await alice.page.getByLabel("Channel name").fill("ptt-room");
+    await alice.page.getByLabel("Channel type").selectOption("voice");
+    await alice.page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(alice.page.getByText("Channel created.")).toBeVisible();
+    await alice.page.keyboard.press("Escape");
+    await alice.page.getByRole("button", { name: "Invitations", exact: true }).click();
+    await alice.page.getByLabel("Invitation expiry").selectOption("never");
+    await alice.page.getByRole("button", { name: "Create invitation", exact: true }).click();
+    const code = await alice.page.getByLabel("Invitation code").inputValue();
+    await alice.page.keyboard.press("Escape");
+    await bob.page.getByRole("button", { name: "Add a community", exact: true }).click();
+    await bob.page.getByRole("button", { name: /Join with an invitation/ }).click();
+    await bob.page.getByLabel("Invitation code").fill(code);
+    await bob.page.getByRole("button", { name: "Join community", exact: true }).click();
+    await alice.page.getByRole("link", { name: "ptt-room", exact: true }).click();
+    await bob.page.getByRole("link", { name: "ptt-room", exact: true }).click();
+    await expect(bob.page).toHaveURL(alice.page.url());
+    await alice.page.getByRole("button", { name: "Join room", exact: true }).click();
+    await bob.page.getByRole("button", { name: "Join room", exact: true }).click();
+    await bob.page.getByRole("button", { name: "Mute", exact: true }).click();
+    await expect(bob.page.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
+    await expect(alice.page.getByText("2 in room", { exact: true })).toBeAttached({
+      timeout: 30_000,
+    });
+    const pttOutputDevices = await outputs(bob.page);
+    expect(pttOutputDevices.supported).toBe(true);
+    const pttOutput = pttOutputDevices.devices.find((device) =>
+      device.label.toLowerCase().includes("probeother"),
+    );
+    expect(pttOutput?.id).toBeTruthy();
+    await bob.page.getByRole("button", { name: "Call device settings" }).click();
+    const receiverDevices = bob.page.getByRole("dialog", { name: "Call devices" });
+    const receiverOutput = receiverDevices.getByRole("combobox", { name: "Output" });
+    await expect(receiverOutput).toBeEnabled();
+    await receiverOutput.selectOption(pttOutput!.id);
+    await expect(receiverOutput).toHaveValue(pttOutput!.id);
+    await receiverDevices.getByRole("button", { name: "Done" }).click();
+    await alice.page.bringToFront();
+    await expect.poll(() => alice.page.evaluate(() => document.hasFocus())).toBe(true);
+    await expect(alice.page.getByText("Hold V", { exact: true })).toBeVisible();
+
+    const closedBefore = {
+      sender: await senderState(alice.page),
+      remoteRms: await remoteInputRms(bob.page),
+      output: await captureOutputs(),
+    };
+    expect(closedBefore.sender.liveAudioSenders).toBe(0);
+    expect(closedBefore.remoteRms).toBeLessThan(0.005);
+    expectSilence(closedBefore.output.other);
+
+    await alice.page.keyboard.down("v");
+    await expect(alice.page.getByText("Transmitting", { exact: true })).toBeVisible();
+    const activeFlow = await requireAudioFlow(bob.page);
+    const heldTone = await measure(bob.page, "remote", 440);
+    expectTone(heldTone, 440);
+    const heldOutput = await captureOutputs();
+    evidence.heldToneCheck = { remote: heldTone, output: heldOutput };
+    expectOutputTone(heldOutput.other, 440);
+
+    await alice.page.keyboard.up("v");
+    await expect(alice.page.getByText("Hold V", { exact: true })).toBeVisible();
+    await expect.poll(() => remoteInputRms(bob.page)).toBeLessThan(0.005);
+    const keyUpOutput = await captureOutputs();
+    expectSilence(keyUpOutput.other);
+
+    await alice.page.keyboard.down("v");
+    await expect(alice.page.getByText("Transmitting", { exact: true })).toBeVisible();
+    await requireAudioFlow(bob.page);
+    const beforeMuteTone = await measure(bob.page, "remote", 440);
+    expectTone(beforeMuteTone, 440);
+    await alice.page.getByRole("button", { name: "Mute", exact: true }).click();
+    await expect(alice.page.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
+    await expect.poll(() => remoteInputRms(bob.page)).toBeLessThan(0.005);
+    const mutedOutput = await captureOutputs();
+    expectSilence(mutedOutput.other);
+    await alice.page.keyboard.up("v");
+    await alice.page.getByRole("button", { name: "Unmute", exact: true }).click();
+    await expect(alice.page.getByText("Hold V", { exact: true })).toBeVisible();
+
+    await alice.page.keyboard.down("v");
+    await expect(alice.page.getByText("Transmitting", { exact: true })).toBeVisible();
+    await requireAudioFlow(bob.page);
+    const afterUnmuteTone = await measure(bob.page, "remote", 440);
+    expectTone(afterUnmuteTone, 440);
+    await alice.page.keyboard.up("v");
+    await expect(alice.page.getByText("Hold V", { exact: true })).toBeVisible();
+    await expect.poll(() => remoteInputRms(bob.page)).toBeLessThan(0.005);
+
+    await alice.page.keyboard.down("v");
+    await expect(alice.page.getByText("Transmitting", { exact: true })).toBeVisible();
+    await requireAudioFlow(bob.page);
+    const beforeBlurTone = await measure(bob.page, "remote", 440);
+    expectTone(beforeBlurTone, 440);
+    const bobWindowId = await bob.app.evaluate(({ BrowserWindow }) => {
+      const nativeWindowHandle = BrowserWindow.getAllWindows()[0]?.getNativeWindowHandle();
+      return nativeWindowHandle?.readUInt32LE(0);
+    });
+    if (bobWindowId === undefined) throw new Error("Bob Electron window has no native window ID");
+    execFileSync("xdotool", ["windowactivate", "--sync", String(bobWindowId)], {
+      stdio: "ignore",
+      timeout: 5_000,
+    });
+    const activeWindowId = execFileSync("xdotool", ["getactivewindow"], {
+      encoding: "utf8",
+      timeout: 5_000,
+    }).trim();
+    evidence.focusHandoff = {
+      bobWindowId,
+      activeWindowId,
+      activeWindowPid: execFileSync("xdotool", ["getwindowpid", activeWindowId], {
+        encoding: "utf8",
+        timeout: 5_000,
+      }).trim(),
+      activeWindowName: execFileSync("xdotool", ["getwindowname", activeWindowId], {
+        encoding: "utf8",
+        timeout: 5_000,
+      }).trim(),
+      aliceFocused: await alice.app.evaluate(
+        ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFocused() ?? false,
+      ),
+      bobFocused: await bob.app.evaluate(
+        ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFocused() ?? false,
+      ),
+      aliceDocumentHasFocus: await alice.page.evaluate(() => document.hasFocus()),
+    };
+    console.log(`PTT focus handoff: ${JSON.stringify(evidence.focusHandoff)}`);
+    await expect
+      .poll(() =>
+        alice.app.evaluate(
+          ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFocused() ?? false,
+        ),
+      )
+      .toBe(false);
+    await expect(alice.page.getByText("Hold V", { exact: true })).toBeVisible();
+    await expect.poll(() => remoteInputRms(bob.page)).toBeLessThan(0.005);
+    const blurOutput = await captureOutputs();
+    expectSilence(blurOutput.other);
+
+    await alice.page.getByRole("button", { name: "Leave", exact: true }).click();
+    await bob.page.getByRole("button", { name: "Leave", exact: true }).click();
+    const stoppedOutput = await captureOutputs();
+    expectSilence(stoppedOutput.other);
+    evidence.result = "PASS";
+    evidence.ptt = {
+      shortcut: "KeyV",
+      closedBefore,
+      held: { activeFlow, tone: heldTone, output: heldOutput.other },
+      keyUp: { remoteRms: await remoteInputRms(bob.page), output: keyUpOutput.other },
+      mute: { precedingTone: beforeMuteTone, output: mutedOutput.other },
+      unmuteTone: afterUnmuteTone,
+      blur: { precedingTone: beforeBlurTone, output: blurOutput.other },
+      stopped: stoppedOutput.other,
+    };
+  } finally {
+    const sourceSha256: Record<string, string> = {};
+    for (const file of [
+      "src/renderer/features/calls/CallView.tsx",
+      "src/renderer/features/calls/push-to-talk.ts",
+      "src/renderer/services/livekit/LiveKitCallAdapter.ts",
+      "tests/e2e/visual/audio-devices.spec.ts",
+      "testinfra/virtual-devices/audio-fixture.mjs",
+      "scripts/run-audio-e2e.mjs",
+    ])
+      sourceSha256[file] = createHash("sha256")
+        .update(await readFile(path.join(root, file)))
+        .digest("hex");
+    evidence.sourceSha256 = sourceSha256;
+    await writeFile(
+      info.outputPath("ptt-e2e-evidence.json"),
+      JSON.stringify(
+        evidence,
+        (key, value: unknown) =>
+          key === "deviceId" && typeof value === "string"
             ? `sha256:${createHash("sha256").update(value).digest("hex").slice(0, 16)}`
             : value,
         2,

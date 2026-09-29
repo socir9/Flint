@@ -1,5 +1,24 @@
 # Client coordination
 
+## 2026-09-29 - desktop lifecycle issues #52-#54 and push-to-talk #63
+
+The existing desktop work now has regression coverage for close-to-tray lifecycle
+gating, acknowledged microphone release before hiding, explicit quit cleanup,
+persistent safe preferences, and state-aware tray actions. PTT remains fail
+closed and releases idempotently on key-up, document/native blur, mute, and
+cleanup; native Electron blur crosses only the validated empty-payload preload
+subscription. The audio visual test now selects its receiver sink explicitly,
+so it is independent of the prior device-removal test's PulseAudio default. No
+backend contract changed. See the
+[acceptance and structured Test Evidence](../../client/docs/verification/issues-52-54-63.md)
+for local results, failed-run diagnosis, artifacts, and Windows/Linux/CI limits.
+Follow-up evidence verifies notification mute/mode restoration across two clean
+Electron processes, production Windows/Linux Tray/Menu adapter wiring and
+fallback, and packaged tray-icon resources in Windows/Linux outputs. Native OS
+tray display, keyboard traversal, screen-reader interaction, physical-device
+acceptance, and Actions execution for the updated report commit remain NOT RUN.
+Issue #63 behavior and its checklist are unchanged.
+
 ## 2026-09-28 - moderation issues #72-#75
 
 Added per-text-channel slowmode settings and server-relative send countdowns,

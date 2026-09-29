@@ -4,6 +4,7 @@ import {
   REALTIME_TOKEN_PROTOCOL_PREFIX,
   type RealtimeCommand,
   type RealtimeEnvelope,
+  type RealtimePresenceStatus,
 } from "../../generated/realtime";
 import { realtimeEnvelopeSchema, realtimeErrorSchema } from "../../generated/realtime-runtime";
 import type { RealtimeEvent } from "../ports";
@@ -157,6 +158,12 @@ export class RealtimeClient {
     this.unsubscribeConnectivity = undefined;
     this.setState("idle");
     return Promise.resolve();
+  }
+
+  public async setPresence(status: Exclude<RealtimePresenceStatus, "offline">): Promise<boolean> {
+    if (this.socket?.readyState !== 1) return false;
+    this.sendCommand({ op: "presence.update", status });
+    return true;
   }
 
   public sendTyping(scopeId: string, typing: boolean): Promise<void> {

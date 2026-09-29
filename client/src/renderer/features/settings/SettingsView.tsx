@@ -16,7 +16,7 @@ import {
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
-import type { AppInfo } from "../../../shared/ipc";
+import type { AppInfo, DesktopPreferencesSnapshot } from "../../../shared/ipc";
 import { Avatar } from "../../components/Avatar";
 import type { MediaDevice, MicrophoneProcessingPreferences } from "../../domain/models";
 import { useServices } from "../../services/context";
@@ -24,12 +24,17 @@ import type { MediaTestSession } from "../../services/ports";
 import { usePreferences, type Accent } from "../../state/preferences";
 import { useWorkspace } from "../../state/workspace";
 import { useNotifications } from "../../state/notifications";
-import { defaultNotificationPolicy, type NotificationMode } from "../../domain/notifications";
+import {
+  defaultNotificationPolicy,
+  formatNotificationMuteStatus,
+  type NotificationMode,
+} from "../../domain/notifications";
 import {
   defaultMicrophoneProcessing,
   MicrophoneGate,
   type MicrophoneProcessingSupport,
 } from "../../services/livekit/microphone-processing";
+import { formatPushToTalkShortcut, pushToTalkShortcutFromEvent } from "../calls/push-to-talk";
 
 function SettingsSection({
   title,
@@ -404,6 +409,7 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   const [testing, setTesting] = useState(false);
   const [testPending, setTestPending] = useState(false);
   const [processingPending, setProcessingPending] = useState(false);
+  const [capturingPushToTalk, setCapturingPushToTalk] = useState(false);
   const [inputLevel, setInputLevel] = useState(0);
   const [gateActive, setGateActive] = useState(false);
   const [testApplied, setTestApplied] = useState<MicrophoneProcessingSupport | null>(null);
@@ -462,6 +468,24 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
   useEffect(() => {
     processingRef.current = processing;
   }, [processing]);
+  useEffect(() => {
+    if (!capturingPushToTalk) return;
+    const capture = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.code === "Escape") {
+        setCapturingPushToTalk(false);
+        return;
+      }
+      const shortcut = pushToTalkShortcutFromEvent(event);
+      if (!shortcut) return;
+      void services.calls.setMicrophoneProcessing?.({ pushToTalkShortcut: shortcut });
+      setCapturingPushToTalk(false);
+    };
+    window.addEventListener("keydown", capture, true);
+    return () => window.removeEventListener("keydown", capture, true);
+  }, [capturingPushToTalk, services.calls]);
   const inCall = snapshot.status === "connected" || snapshot.status === "reconnecting";
   const support = inCall ? snapshot.processingSupport : testSupport;
   const level = inCall ? (snapshot.inputLevel ?? 0) : inputLevel;
@@ -809,6 +833,36 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
           </p>
         </SettingsSection>
         <SettingsSection
+          title="Push to talk"
+          description="Transmit only while the shortcut is held in a focused OrbitChat call."
+        >
+          <Toggle
+            checked={processing.pushToTalkEnabled}
+            disabled={processingPending}
+            description="Temporarily replace voice-activated transmission with a held key."
+            label="Enable push to talk"
+            onChange={(pushToTalkEnabled) => void updateProcessing({ pushToTalkEnabled })}
+          />
+          <div className="settings-action-row">
+            <span>
+              <strong>Shortcut</strong>
+              <small>{formatPushToTalkShortcut(processing.pushToTalkShortcut)}</small>
+            </span>
+            <button
+              aria-pressed={capturingPushToTalk}
+              className="button button--quiet button--compact"
+              onClick={() => setCapturingPushToTalk(true)}
+              type="button"
+            >
+              <KeyRound size={16} />
+              {capturingPushToTalk ? "Press a key" : "Change shortcut"}
+            </button>
+          </div>
+          {capturingPushToTalk && (
+            <p role="status">Press a letter, number, function key, or Space. Escape cancels.</p>
+          )}
+        </SettingsSection>
+        <SettingsSection
           title="Output device"
           description="Output selection is applied where Chromium and the operating system support it."
         >
@@ -950,11 +1004,20 @@ function NotificationSettings() {
   const services = useServices();
   const { applicationSounds, setApplicationSounds } = usePreferences();
   const { state } = useWorkspace();
-  const { policies, updatePolicy, setOverride, storageError } = useNotifications();
+  const { policies, updatePolicy, setOverride, setMute, storageError } = useNotifications();
   const userId = state.session!.user.id;
   const policy = policies[userId] ?? defaultNotificationPolicy;
   const [scope, setScope] = useState("global");
   const [testMode, setTestMode] = useState(true);
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNow(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const muteStatus =
+    scope === "global" || now === null
+      ? undefined
+      : formatNotificationMuteStatus(policy.mutes[scope], now);
   useEffect(() => {
     void services.platform.getAppInfo().then((info) => setTestMode(info.testMode));
   }, [services]);
@@ -1015,6 +1078,48 @@ function NotificationSettings() {
             <option value="none">Nothing (muted)</option>
           </select>
         </label>
+        <div className="form-field">
+          <span>Mute notifications</span>
+          <div className="notification-mute-controls" role="group" aria-label="Mute notifications">
+            <button
+              className="button button--quiet button--compact"
+              disabled={scope === "global"}
+              onClick={() => setMute(userId, scope, "one-hour")}
+              type="button"
+            >
+              Mute for 1 hour
+            </button>
+            <button
+              className="button button--quiet button--compact"
+              disabled={scope === "global"}
+              onClick={() => setMute(userId, scope, "eight-hours")}
+              type="button"
+            >
+              Mute for 8 hours
+            </button>
+            <button
+              className="button button--quiet button--compact"
+              disabled={scope === "global"}
+              onClick={() => setMute(userId, scope, "permanent")}
+              type="button"
+            >
+              Mute until manually unmuted
+            </button>
+            <button
+              className="button button--quiet button--compact"
+              disabled={scope === "global" || !muteStatus}
+              onClick={() => setMute(userId, scope, null)}
+              type="button"
+            >
+              Unmute
+            </button>
+          </div>
+          {muteStatus && (
+            <p className="notification-mute-status" role="status" aria-live="polite">
+              {muteStatus}
+            </p>
+          )}
+        </div>
         {storageError && <p role="alert">Settings could not be saved on this device.</p>}
       </SettingsSection>
       <SettingsSection
@@ -1034,6 +1139,55 @@ function NotificationSettings() {
         />
       </SettingsSection>
     </>
+  );
+}
+
+function DesktopSettings() {
+  const services = useServices();
+  const [preferences, setPreferences] = useState<DesktopPreferencesSnapshot | null>(null);
+  const [storageError, setStorageError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void services.platform
+      .getDesktopPreferences()
+      .then((value) => {
+        if (active) setPreferences(value);
+      })
+      .catch(() => {
+        if (active) setStorageError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [services.platform]);
+
+  async function setCloseToTray(enabled: boolean) {
+    setStorageError(false);
+    try {
+      setPreferences(await services.platform.setCloseToTray(enabled));
+    } catch {
+      setStorageError(true);
+    }
+  }
+
+  return (
+    <SettingsSection
+      title="Window behavior"
+      description="Choose what happens when you close the OrbitChat window."
+    >
+      <Toggle
+        checked={preferences?.closeToTray ?? false}
+        description="Keep OrbitChat running in the system tray instead of quitting."
+        disabled={!preferences?.trayAvailable}
+        label="Minimize to system tray on close"
+        onChange={(enabled) => void setCloseToTray(enabled)}
+      />
+      {preferences && !preferences.trayAvailable && (
+        <p role="status">System tray support is unavailable; closing the window quits OrbitChat.</p>
+      )}
+      {storageError && <p role="alert">Desktop settings could not be saved on this device.</p>}
+    </SettingsSection>
   );
 }
 
@@ -1092,6 +1246,7 @@ export function SettingsView() {
     audio: "Voice & audio",
     video: "Video",
     notifications: "Notifications",
+    desktop: "Desktop",
     about: "About",
   };
   let content: ReactNode;
@@ -1099,6 +1254,7 @@ export function SettingsView() {
   else if (section === "accessibility") content = <AccessibilitySettings />;
   else if (section === "audio" || section === "video") content = <DeviceSettings kind={section} />;
   else if (section === "notifications") content = <NotificationSettings />;
+  else if (section === "desktop") content = <DesktopSettings />;
   else if (section === "about") content = <AboutSettings />;
   else content = <AccountSettings />;
   return (

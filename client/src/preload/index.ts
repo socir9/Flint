@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 import {
+  desktopActionSchema,
+  desktopPreferencesSnapshotSchema,
+  desktopSetCloseToTraySchema,
+  desktopPushToTalkReleasedSchema,
+  desktopStateSchema,
+  emptyPayloadSchema,
   externalOpenRequestSchema,
   filePickerRequestSchema,
   ipcChannels,
@@ -14,6 +20,8 @@ import {
   screenSelectionRequestSchema,
   screenSourceRequestSchema,
   type AppInfo,
+  type DesktopAction,
+  type DesktopStateSnapshot,
   type ExternalOpenRequest,
   type FilePickerRequest,
   type NotificationRequest,
@@ -45,6 +53,42 @@ const api: OrbitChatPlatformApi = Object.freeze({
       ipcRenderer.removeListener(ipcChannels.notificationClicked, handler);
     };
   },
+  getDesktopPreferences: async () =>
+    desktopPreferencesSnapshotSchema.parse(
+      await ipcRenderer.invoke(ipcChannels.desktopPreferences, {}),
+    ),
+  setCloseToTray: async (closeToTray: boolean) =>
+    desktopPreferencesSnapshotSchema.parse(
+      await ipcRenderer.invoke(
+        ipcChannels.desktopSetCloseToTray,
+        parsePayload(desktopSetCloseToTraySchema, { closeToTray }),
+      ),
+    ),
+  setDesktopState: (state: DesktopStateSnapshot) =>
+    ipcRenderer.invoke(
+      ipcChannels.desktopSetState,
+      parsePayload(desktopStateSchema, state),
+    ) as Promise<void>,
+  onDesktopAction: (listener: (action: DesktopAction) => void) => {
+    const handler = (_event: unknown, payload: unknown) => {
+      const parsed = desktopActionSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(ipcChannels.desktopAction, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.desktopAction, handler);
+  },
+  onWindowBlur: (listener: () => void) => {
+    const handler = (_event: unknown, payload: unknown) => {
+      if (emptyPayloadSchema.safeParse(payload).success) listener();
+    };
+    ipcRenderer.on(ipcChannels.desktopWindowBlur, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.desktopWindowBlur, handler);
+  },
+  acknowledgePushToTalkRelease: (requestId: string) =>
+    ipcRenderer.invoke(
+      ipcChannels.desktopPushToTalkReleased,
+      parsePayload(desktopPushToTalkReleasedSchema, { requestId }),
+    ) as Promise<boolean>,
   getGpuDiagnostics: async () =>
     gpuDiagnosticsSchema.parse(await ipcRenderer.invoke(ipcChannels.gpuDiagnostics, {})),
   getAppInfo: () => ipcRenderer.invoke(ipcChannels.appInfo, {}) as Promise<AppInfo>,

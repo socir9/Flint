@@ -3,6 +3,22 @@ import type { MicrophoneProcessingPreferences } from "../../domain/models";
 import { validDeviceId } from "./device-selection";
 
 const storageKey = "orbitchat.microphone-processing.v1";
+export const defaultPushToTalkShortcut = {
+  code: "KeyV",
+  control: false,
+  shift: false,
+  alt: false,
+  meta: false,
+} as const;
+export const pushToTalkShortcutSchema = z
+  .object({
+    code: z.string().regex(/^(Key[A-Z]|Digit[0-9]|Space|F([1-9]|1[0-2]))$/),
+    control: z.boolean(),
+    shift: z.boolean(),
+    alt: z.boolean(),
+    meta: z.boolean(),
+  })
+  .strict();
 
 const schema = z
   .object({
@@ -10,6 +26,8 @@ const schema = z
     echoCancellation: z.boolean(),
     sensitivityMode: z.enum(["automatic", "manual"]),
     threshold: z.number().finite().min(0.01).max(0.5),
+    pushToTalkEnabled: z.boolean().default(false),
+    pushToTalkShortcut: pushToTalkShortcutSchema.default(defaultPushToTalkShortcut),
   })
   .strict();
 
@@ -18,6 +36,8 @@ export const defaultMicrophoneProcessing: MicrophoneProcessingPreferences = {
   echoCancellation: true,
   sensitivityMode: "automatic",
   threshold: 0.1,
+  pushToTalkEnabled: false,
+  pushToTalkShortcut: { ...defaultPushToTalkShortcut },
 };
 
 export type MicrophoneProcessingSupport = {

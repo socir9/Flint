@@ -11,6 +11,12 @@ export const ipcChannels = {
   notificationShow: "notification:show",
   notificationClicked: "notification:clicked",
   unreadBadge: "notification:badge",
+  desktopPreferences: "desktop:get-preferences",
+  desktopSetCloseToTray: "desktop:set-close-to-tray",
+  desktopSetState: "desktop:set-state",
+  desktopAction: "desktop:action",
+  desktopWindowBlur: "desktop:window-blur",
+  desktopPushToTalkReleased: "desktop:push-to-talk-released",
   screenListSources: "screen:list-sources",
   screenSelectSource: "screen:select-source",
   externalOpen: "external:open",
@@ -64,6 +70,26 @@ export const notificationTargetSchema = z
 export const unreadBadgeSchema = z
   .object({ count: z.number().int().min(0).max(2_147_483_647) })
   .strict();
+export const desktopPresenceSchema = z.enum(["online", "idle", "dnd", "invisible"]);
+export const desktopPreferencesSnapshotSchema = z
+  .object({ closeToTray: z.boolean(), trayAvailable: z.boolean() })
+  .strict();
+export const desktopSetCloseToTraySchema = z.object({ closeToTray: z.boolean() }).strict();
+export const desktopStateSchema = z
+  .object({
+    authenticated: z.boolean(),
+    presence: desktopPresenceSchema,
+    callActive: z.boolean(),
+    microphoneEnabled: z.boolean(),
+    deafened: z.boolean(),
+  })
+  .strict();
+export const desktopActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("set-presence"), status: desktopPresenceSchema }).strict(),
+  z.object({ type: z.literal("toggle-microphone") }).strict(),
+  z.object({ type: z.literal("release-push-to-talk"), requestId: z.string().uuid() }).strict(),
+]);
+export const desktopPushToTalkReleasedSchema = z.object({ requestId: z.string().uuid() }).strict();
 export type NotificationTarget = z.infer<typeof notificationTargetSchema>;
 
 export const notificationRequestSchema = z
@@ -99,6 +125,10 @@ export type FilePickerRequest = z.infer<typeof filePickerRequestSchema>;
 export type ReadFileChunkRequest = z.infer<typeof readFileChunkRequestSchema>;
 export type SaveFileRequest = z.infer<typeof saveFileRequestSchema>;
 export type NotificationRequest = z.infer<typeof notificationRequestSchema>;
+export type DesktopPresence = z.infer<typeof desktopPresenceSchema>;
+export type DesktopPreferencesSnapshot = z.infer<typeof desktopPreferencesSnapshotSchema>;
+export type DesktopStateSnapshot = z.infer<typeof desktopStateSchema>;
+export type DesktopAction = z.infer<typeof desktopActionSchema>;
 export type ScreenSourceRequest = z.infer<typeof screenSourceRequestSchema>;
 export type ScreenSelectionRequest = z.infer<typeof screenSelectionRequestSchema>;
 export type ExternalOpenRequest = z.infer<typeof externalOpenRequestSchema>;
@@ -148,6 +178,12 @@ export interface OrbitChatPlatformApi {
   showNotification(request: NotificationRequest): Promise<boolean>;
   setUnreadBadge?(count: number): Promise<boolean>;
   onNotificationClick?(listener: (target: NotificationTarget) => void): () => void;
+  getDesktopPreferences(): Promise<DesktopPreferencesSnapshot>;
+  setCloseToTray(closeToTray: boolean): Promise<DesktopPreferencesSnapshot>;
+  setDesktopState(state: DesktopStateSnapshot): Promise<void>;
+  onDesktopAction(listener: (action: DesktopAction) => void): () => void;
+  onWindowBlur?(listener: () => void): () => void;
+  acknowledgePushToTalkRelease?(requestId: string): Promise<boolean>;
   listScreenSources(request: ScreenSourceRequest): Promise<ScreenSourceSummary[]>;
   selectScreenSource(request: ScreenSelectionRequest): Promise<boolean>;
   openExternal(request: ExternalOpenRequest): Promise<boolean>;

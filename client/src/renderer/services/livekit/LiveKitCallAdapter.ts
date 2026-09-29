@@ -35,6 +35,8 @@ function initialSnapshot(): CallSnapshot {
     inputLevel: 0,
     inputAvailable: false,
     gateActive: false,
+    pushToTalkSupported: false,
+    pushToTalkActive: false,
     microphoneProcessing: { ...defaultMicrophoneProcessing },
     deafened: false,
     cameraEnabled: false,
@@ -128,6 +130,7 @@ export class LiveKitCallAdapter implements CallService {
   private gateDesired = false;
   private inputSwitching = false;
   private microphoneWanted = false;
+  private pushToTalkHeld = false;
   private deafenWanted = false;
   private stopMicrophoneMonitor: (() => void) | null = null;
   private gateQueue: Promise<void> = Promise.resolve();
@@ -162,6 +165,7 @@ export class LiveKitCallAdapter implements CallService {
     this.gateDesired = false;
     this.processingChange = false;
     this.microphoneWanted = false;
+    this.pushToTalkHeld = false;
     this.deafenWanted = false;
     this.cameraWanted = false;
     if (this.driver)
@@ -181,6 +185,8 @@ export class LiveKitCallAdapter implements CallService {
       inputLevel: 0,
       inputAvailable: false,
       gateActive: false,
+      pushToTalkSupported: false,
+      pushToTalkActive: false,
     });
     void this.refreshDevices();
   }
@@ -210,6 +216,7 @@ export class LiveKitCallAdapter implements CallService {
   ): Promise<void> {
     this.inputSwitching = true;
     this.gateDesired = false;
+    this.pushToTalkHeld = false;
     let gateClosed = false;
     try {
       await this.gateQueue;
@@ -217,7 +224,7 @@ export class LiveKitCallAdapter implements CallService {
       await driver.setMicrophoneGate?.(false);
       gateClosed = true;
       if (driver !== this.driver || generation !== this.generation) return;
-      this.publish({ gateActive: false, inputLevel: 0 });
+      this.publish({ gateActive: false, pushToTalkActive: false, inputLevel: 0 });
       await switchDevice();
     } finally {
       this.inputSwitching = false;
@@ -354,23 +361,31 @@ export class LiveKitCallAdapter implements CallService {
       this.stopMicrophoneMonitor = null;
       this.gate.reset();
       this.gateDesired = false;
+      this.pushToTalkHeld = false;
       this.publish({
+        pushToTalkActive: false,
         inputAvailable: false,
         inputLevel: 0,
         gateActive: false,
         processingSupport: { noiseSuppression: false, echoCancellation: false },
         processingApplied: { noiseSuppression: false, echoCancellation: false },
       });
+      if (this.processing.get().pushToTalkEnabled)
+        void this.setPushToTalk(false).catch(() => undefined);
       return;
     }
-    const result = this.gate.sample(level, this.processing.get());
+    const preferences = this.processing.get();
+    const result = preferences.pushToTalkEnabled
+      ? { active: false }
+      : this.gate.sample(level, preferences);
     const wanted =
       this.snapshot.status === "connected" &&
       this.microphoneWanted &&
+      this.snapshot.microphoneEnabled &&
       !this.snapshot.deafened &&
       !this.processingChange &&
       !this.inputSwitching &&
-      result.active;
+      (preferences.pushToTalkEnabled ? this.pushToTalkHeld : result.active);
     this.gateDesired = wanted;
     const rounded = Math.round(level * 100) / 100;
     if (rounded !== this.snapshot.inputLevel) this.publish({ inputLevel: rounded });
@@ -380,15 +395,17 @@ export class LiveKitCallAdapter implements CallService {
       const active =
         this.snapshot.status === "connected" &&
         this.microphoneWanted &&
+        this.snapshot.microphoneEnabled &&
         !this.snapshot.deafened &&
         !this.processingChange &&
         !this.inputSwitching &&
-        this.gateDesired;
+        (this.processing.get().pushToTalkEnabled ? this.pushToTalkHeld : this.gateDesired);
       if (active === this.snapshot.gateActive) return;
       await driver.setMicrophoneGate?.(active);
       if (driver === this.driver && generation === this.generation)
         this.publish({
-          gateActive: active && this.snapshot.status === "connected" && this.gateDesired,
+          gateActive: active,
+          pushToTalkActive: active && this.processing.get().pushToTalkEnabled,
         });
     });
     this.gateQueue = pending.catch(() => {
@@ -408,6 +425,7 @@ export class LiveKitCallAdapter implements CallService {
       inputAvailable: this.stopMicrophoneMonitor !== null,
       inputLevel: 0,
       gateActive: false,
+      pushToTalkActive: false,
     });
   }
 
@@ -422,9 +440,11 @@ export class LiveKitCallAdapter implements CallService {
         generation !== this.generation ||
         this.snapshot.status !== "connected" ||
         !this.microphoneWanted ||
+        !this.snapshot.microphoneEnabled ||
         this.deafenWanted
       )
         return;
+      if (this.processing.get().pushToTalkEnabled && !this.pushToTalkHeld) return;
       await driver.setMicrophoneGate?.(true);
       if (
         driver === this.driver &&
@@ -455,6 +475,14 @@ export class LiveKitCallAdapter implements CallService {
   ): Promise<void> {
     const before = this.processing.get();
     if (!this.processing.update(patch)) return;
+    const after = this.processing.get();
+    if (
+      ("pushToTalkEnabled" in patch && before.pushToTalkEnabled !== after.pushToTalkEnabled) ||
+      "pushToTalkShortcut" in patch
+    ) {
+      this.pushToTalkHeld = false;
+      this.publish({ pushToTalkActive: false });
+    }
     const driver = this.driver;
     const generation = this.generation;
     const changesDsp = "noiseSuppression" in patch || "echoCancellation" in patch;
@@ -498,13 +526,129 @@ export class LiveKitCallAdapter implements CallService {
     ) {
       await this.gateQueue;
       if (driver !== this.driver || generation !== this.generation) return;
-      await driver.setMicrophoneGate(false);
+      try {
+        await driver.setMicrophoneGate(false);
+      } catch (error) {
+        if (!before.pushToTalkEnabled && !after.pushToTalkEnabled) throw error;
+        this.microphoneWanted = false;
+        this.pushToTalkHeld = false;
+        this.gateDesired = false;
+        try {
+          const microphoneEnabled = await driver.setMicrophoneEnabled(
+            false,
+            undefined,
+            this.processing.get(),
+          );
+          if (driver !== this.driver || generation !== this.generation) return;
+          const microphoneDisabled = !microphoneEnabled;
+          if (microphoneDisabled) this.gate.reset();
+          this.publish({
+            microphoneProcessing: this.processing.get(),
+            microphoneEnabled,
+            ...(microphoneDisabled ? { gateActive: false } : {}),
+            pushToTalkActive: false,
+            networkWarning: microphoneDisabled
+              ? "Push-to-talk gate failed; the microphone was muted."
+              : "Push-to-talk gate and microphone could not be closed. Leave the call to stop transmission.",
+          });
+          this.refreshParticipants();
+        } catch {
+          if (driver !== this.driver || generation !== this.generation) return;
+          this.publish({
+            microphoneProcessing: this.processing.get(),
+            pushToTalkActive: false,
+            networkWarning:
+              "Push-to-talk gate and microphone could not be closed. Leave the call to stop transmission.",
+          });
+        }
+        return;
+      }
     }
     if (driver === this.driver && generation === this.generation) {
       this.publish({ microphoneProcessing: this.processing.get(), gateActive: false });
       if (driver?.monitorMicrophone && this.microphoneWanted)
         await this.restoreUnmonitoredInput(driver, generation);
     }
+  }
+
+  public async setPushToTalk(active: boolean): Promise<void> {
+    const preferences = this.processing.get();
+    if (!preferences.pushToTalkEnabled) {
+      this.pushToTalkHeld = false;
+      return;
+    }
+    const driver = this.driver;
+    const generation = this.generation;
+    if (!driver?.setMicrophoneGate) {
+      this.pushToTalkHeld = false;
+      this.publish({ pushToTalkActive: false });
+      return;
+    }
+    const eligible =
+      this.snapshot.status === "connected" &&
+      this.microphoneWanted &&
+      this.snapshot.microphoneEnabled &&
+      this.snapshot.inputAvailable === true &&
+      !this.deafenWanted &&
+      !this.snapshot.deafened &&
+      !this.processingChange &&
+      !this.inputSwitching;
+    this.pushToTalkHeld = active && eligible;
+    this.gateDesired = this.pushToTalkHeld;
+    const pending = this.gateQueue.then(async () => {
+      if (driver !== this.driver || generation !== this.generation) return;
+      const transmit =
+        this.processing.get().pushToTalkEnabled &&
+        this.pushToTalkHeld &&
+        this.snapshot.status === "connected" &&
+        this.microphoneWanted &&
+        this.snapshot.microphoneEnabled &&
+        this.snapshot.inputAvailable === true &&
+        !this.deafenWanted &&
+        !this.snapshot.deafened &&
+        !this.processingChange &&
+        !this.inputSwitching;
+      if (!transmit || transmit !== this.snapshot.gateActive)
+        await driver.setMicrophoneGate?.(transmit);
+      if (driver === this.driver && generation === this.generation)
+        this.publish({
+          gateActive: transmit,
+          pushToTalkActive: transmit,
+          networkWarning: undefined,
+        });
+    });
+    this.gateQueue = pending.catch(async () => {
+      this.pushToTalkHeld = false;
+      this.gateDesired = false;
+      if (driver === this.driver && generation === this.generation) {
+        this.microphoneWanted = false;
+        try {
+          const microphoneEnabled = await driver.setMicrophoneEnabled(
+            false,
+            undefined,
+            this.processing.get(),
+          );
+          if (driver !== this.driver || generation !== this.generation) return;
+          this.publish({
+            microphoneEnabled,
+            gateActive: microphoneEnabled,
+            pushToTalkActive: false,
+            networkWarning: microphoneEnabled
+              ? "Push-to-talk gate and microphone could not be closed. Leave the call to stop transmission."
+              : "Push-to-talk gate failed; the microphone was muted.",
+          });
+          this.refreshParticipants();
+        } catch {
+          if (driver !== this.driver || generation !== this.generation) return;
+          this.publish({
+            gateActive: true,
+            pushToTalkActive: false,
+            networkWarning: "Push-to-talk gate failed; leave the call to stop transmission.",
+          });
+        }
+      }
+    });
+    await pending;
   }
 
   private handleDriverEvent(
@@ -515,11 +659,15 @@ export class LiveKitCallAdapter implements CallService {
     if (event === "reconnecting") {
       this.gateDesired = false;
       this.gate.reset();
+      this.pushToTalkHeld = false;
+      if (this.processing.get().pushToTalkEnabled && this.driver?.setMicrophoneGate)
+        void this.setPushToTalk(false).catch(() => undefined);
       this.stopMicrophoneMonitor?.();
       this.stopMicrophoneMonitor = null;
       this.publish({
         status: "reconnecting",
         gateActive: false,
+        pushToTalkActive: false,
         inputLevel: 0,
         inputAvailable: false,
         networkWarning: "Media connection interrupted.",
@@ -529,6 +677,7 @@ export class LiveKitCallAdapter implements CallService {
     if (event === "reconnected") {
       this.gateDesired = false;
       this.gate.reset();
+      this.pushToTalkHeld = false;
       this.publish({ status: "connected", gateActive: false });
       if (this.driver?.monitorMicrophone && this.microphoneWanted) {
         this.monitorInput(this.driver, this.generation);
@@ -539,8 +688,17 @@ export class LiveKitCallAdapter implements CallService {
       return;
     }
     if (event === "disconnected") {
+      this.gateDesired = false;
+      this.pushToTalkHeld = false;
+      if (this.processing.get().pushToTalkEnabled && this.driver?.setMicrophoneGate)
+        void this.setPushToTalk(false).catch(() => undefined);
       if (!this.leaving)
-        this.publish({ status: "failed", networkWarning: "The media room disconnected." });
+        this.publish({
+          status: "failed",
+          gateActive: false,
+          pushToTalkActive: false,
+          networkWarning: "The media room disconnected.",
+        });
       return;
     }
     this.refreshParticipants();
@@ -661,9 +819,12 @@ export class LiveKitCallAdapter implements CallService {
       this.publish({
         status: "connected",
         microphoneEnabled,
+        pushToTalkSupported: typeof driver.setMicrophoneGate === "function",
+        pushToTalkActive: false,
         ...(networkWarning ? { networkWarning } : {}),
       });
       this.microphoneWanted = microphoneEnabled;
+      this.pushToTalkHeld = false;
       this.gate.reset();
       this.gateDesired = false;
       if (microphoneEnabled && driver.monitorMicrophone && driver.setMicrophoneGate) {
@@ -709,6 +870,7 @@ export class LiveKitCallAdapter implements CallService {
     this.gateDesired = false;
     this.processingChange = false;
     this.microphoneWanted = false;
+    this.pushToTalkHeld = false;
     this.deafenWanted = false;
     this.cameraWanted = false;
     this.leaving = true;
@@ -751,13 +913,23 @@ export class LiveKitCallAdapter implements CallService {
     const isCurrent = () =>
       driver === this.driver && accountId === this.accountId && generation === this.generation;
     if (enabled && (this.deafenWanted || this.snapshot.deafened)) return;
+    if (!enabled) {
+      this.pushToTalkHeld = false;
+      this.gateDesired = false;
+    }
     const previous = this.microphoneWanted;
     this.microphoneWanted = enabled;
+    let gateCloseFailed = false;
     try {
       if ((!enabled || !previous) && driver.setMicrophoneGate) {
-        await this.gateQueue;
-        if (!isCurrent()) return;
-        await driver.setMicrophoneGate(false);
+        try {
+          await this.gateQueue;
+          if (!isCurrent()) return;
+          await driver.setMicrophoneGate(false);
+        } catch (error) {
+          if (enabled) throw error;
+          gateCloseFailed = true;
+        }
       }
       const active = await driver.setMicrophoneEnabled(enabled, deviceId, this.processing.get());
       if (!isCurrent()) return;
@@ -768,8 +940,22 @@ export class LiveKitCallAdapter implements CallService {
         if (driver.monitorMicrophone && !this.stopMicrophoneMonitor)
           this.monitorInput(driver, generation);
       }
-      if (!enabled) this.publish({ gateActive: false, inputLevel: 0 });
-      this.publish({ microphoneEnabled: active, networkWarning: undefined });
+      if (!enabled)
+        this.publish({
+          gateActive: gateCloseFailed && active,
+          inputLevel: 0,
+          pushToTalkActive: false,
+        });
+      this.publish({
+        microphoneEnabled: active,
+        networkWarning: gateCloseFailed
+          ? active
+            ? "Push-to-talk gate and microphone could not be closed. Leave the call to stop transmission."
+            : "Push-to-talk gate could not close; the microphone was muted."
+          : !enabled && active
+            ? "The microphone could not be muted."
+            : undefined,
+      });
       this.refreshParticipants();
       if (enabled && driver.monitorMicrophone)
         await this.restoreUnmonitoredInput(driver, generation);
@@ -791,7 +977,17 @@ export class LiveKitCallAdapter implements CallService {
         }
       }
       this.microphoneWanted = previous;
-      this.publish({ networkWarning: "The microphone change did not complete." });
+      this.publish(
+        !enabled
+          ? {
+              ...(gateCloseFailed ? { gateActive: true } : {}),
+              pushToTalkActive: false,
+              networkWarning: gateCloseFailed
+                ? "Push-to-talk gate and microphone could not be closed. Leave the call to stop transmission."
+                : "The microphone could not be muted.",
+            }
+          : { networkWarning: "The microphone change did not complete." },
+      );
     }
   }
 

@@ -1,5 +1,19 @@
-export function isElectronTestMode(environment: NodeJS.ProcessEnv = process.env): boolean {
-  return environment.ELECTRON_TEST_MODE === "1";
+export function isElectronTestMode(
+  isPackaged: boolean,
+  environment: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return !isPackaged && environment.ELECTRON_TEST_MODE === "1";
+}
+
+export function isTestTrayEnabled(
+  isPackaged: boolean,
+  environment: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    isElectronTestMode(isPackaged, environment) &&
+    environment.CI === "1" &&
+    environment.ORBITCHAT_TEST_TRAY === "1"
+  );
 }
 
 export function rendererDevelopmentUrl(

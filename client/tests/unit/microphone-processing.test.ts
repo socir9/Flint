@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  defaultPushToTalkShortcut,
   defaultMicrophoneProcessing,
   MicrophoneGate,
   MicrophoneProcessingStore,
@@ -48,6 +49,14 @@ describe("microphone processing", () => {
         echoCancellation: false,
         sensitivityMode: "manual",
         threshold: 0.12,
+        pushToTalkEnabled: true,
+        pushToTalkShortcut: {
+          code: "Digit2",
+          control: false,
+          shift: true,
+          alt: false,
+          meta: false,
+        },
       }),
     ).toBe(true);
     expect(store.update({ threshold: Number.NaN })).toBe(false);
@@ -55,12 +64,37 @@ describe("microphone processing", () => {
     expect(store.get()).toEqual(defaultMicrophoneProcessing);
     store.setAccount("account-a");
     expect(store.get().threshold).toBe(0.12);
+    expect(store.get().pushToTalkEnabled).toBe(true);
+    expect(store.get().pushToTalkShortcut.code).toBe("Digit2");
     localStorage.setItem(
       key,
       JSON.stringify({ "account-a": { ...defaultMicrophoneProcessing, threshold: -1 } }),
     );
     store.setAccount("account-a");
     expect(store.get()).toEqual(defaultMicrophoneProcessing);
+    localStorage.removeItem(key);
+  });
+
+  it("loads legacy account preferences with push-to-talk disabled and its default shortcut", () => {
+    const key = "orbitchat.microphone-processing.v1";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        "account-legacy": {
+          noiseSuppression: true,
+          echoCancellation: true,
+          sensitivityMode: "automatic",
+          threshold: 0.1,
+        },
+      }),
+    );
+    const store = new MicrophoneProcessingStore();
+
+    store.setAccount("account-legacy");
+
+    expect(store.get()).toEqual(defaultMicrophoneProcessing);
+    expect(store.get().pushToTalkEnabled).toBe(false);
+    expect(store.get().pushToTalkShortcut).toEqual(defaultPushToTalkShortcut);
     localStorage.removeItem(key);
   });
 

@@ -16,8 +16,14 @@ import type { ScreenSourceSummary } from "../../../shared/ipc";
 import { Avatar } from "../../components/Avatar";
 import { Dialog } from "../../components/Dialog";
 import { MediaDiagnosticsPanel } from "../settings/MediaDiagnosticsPanel";
-import type { CallResourceType, CallSnapshot, Channel } from "../../domain/models";
+import type {
+  CallResourceType,
+  CallSnapshot,
+  Channel,
+  PushToTalkShortcut,
+} from "../../domain/models";
 import { useServices } from "../../services/context";
+import { attachPushToTalkListeners, formatPushToTalkShortcut } from "./push-to-talk";
 import { defaultMicrophoneProcessing } from "../../services/livekit/microphone-processing";
 
 function SourcePreview({ source }: { source: ScreenSourceSummary }) {
@@ -468,6 +474,39 @@ export function CallView({
   );
 
   useEffect(() => services.calls.subscribe(setSnapshot), [services]);
+  const microphoneProcessing = snapshot.microphoneProcessing ?? defaultMicrophoneProcessing;
+  const { code, control, shift, alt, meta } = microphoneProcessing.pushToTalkShortcut;
+  const pushToTalkShortcut: PushToTalkShortcut = { code, control, shift, alt, meta };
+  useEffect(() => {
+    if (!microphoneProcessing.pushToTalkEnabled || snapshot.status !== "connected") return;
+    return attachPushToTalkListeners(
+      { code, control, shift, alt, meta },
+      () => ({
+        enabled: microphoneProcessing.pushToTalkEnabled,
+        callActive: snapshot.status === "connected",
+        microphoneEnabled: snapshot.microphoneEnabled,
+        mediaAvailable: snapshot.inputAvailable === true,
+        deafened: snapshot.deafened,
+      }),
+      (active) => services.calls.setPushToTalk(active),
+      window,
+      document,
+      (listener) => services.platform.onWindowBlur?.(listener) ?? (() => undefined),
+    );
+  }, [
+    microphoneProcessing.pushToTalkEnabled,
+    code,
+    control,
+    shift,
+    alt,
+    meta,
+    services.calls,
+    services.platform,
+    snapshot.deafened,
+    snapshot.inputAvailable,
+    snapshot.microphoneEnabled,
+    snapshot.status,
+  ]);
   useEffect(() => {
     onLeaveRef.current = onLeave;
   }, [onLeave]);
@@ -661,6 +700,24 @@ export function CallView({
         </div>
       </section>
       <footer className="call-toolbar" aria-label="Call controls">
+        {microphoneProcessing.pushToTalkEnabled && (
+          <output
+            aria-live="polite"
+            className={
+              snapshot.pushToTalkActive ? "call-toolbar__ptt is-active" : "call-toolbar__ptt"
+            }
+          >
+            {!snapshot.pushToTalkSupported
+              ? "Push-to-talk unavailable"
+              : snapshot.deafened
+                ? "Deafened"
+                : !snapshot.microphoneEnabled
+                  ? "Microphone muted"
+                  : snapshot.pushToTalkActive
+                    ? "Transmitting"
+                    : `Hold ${formatPushToTalkShortcut(pushToTalkShortcut)}`}
+          </output>
+        )}
         <button
           aria-pressed={!snapshot.microphoneEnabled}
           className={!snapshot.microphoneEnabled ? "is-off" : ""}

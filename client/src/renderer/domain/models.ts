@@ -186,6 +186,16 @@ export interface MicrophoneProcessingPreferences {
   echoCancellation: boolean;
   sensitivityMode: "automatic" | "manual";
   threshold: number;
+  pushToTalkEnabled: boolean;
+  pushToTalkShortcut: PushToTalkShortcut;
+}
+
+export interface PushToTalkShortcut {
+  code: string;
+  control: boolean;
+  shift: boolean;
+  alt: boolean;
+  meta: boolean;
 }
 
 export interface IncomingCall {
@@ -202,6 +212,8 @@ export interface CallSnapshot {
   inputLevel?: number;
   inputAvailable?: boolean;
   gateActive?: boolean;
+  pushToTalkSupported: boolean;
+  pushToTalkActive: boolean;
   processingSupport?: { noiseSuppression: boolean; echoCancellation: boolean };
   processingApplied?: { noiseSuppression: boolean; echoCancellation: boolean };
   microphoneProcessing?: MicrophoneProcessingPreferences;

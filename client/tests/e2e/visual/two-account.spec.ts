@@ -19,7 +19,19 @@ interface Client {
   page: Page;
   logs: string[];
 }
-async function launch(label: string, info: TestInfo): Promise<Client> {
+interface TrayMenuItemSnapshot {
+  label?: string;
+  type?: string;
+  enabled: boolean;
+  checked?: boolean;
+  submenu?: TrayMenuItemSnapshot[];
+}
+interface TestTrayAdapter {
+  getMenu(): TrayMenuItemSnapshot[];
+  activate(label: string): boolean;
+}
+
+async function launch(label: string, info: TestInfo, enableTestTray = false): Promise<Client> {
   const userData = info.outputPath(`${label}-user-data`);
   await mkdir(userData, { recursive: true });
   const syntheticVideo = info.outputPath(`${label}-camera.y4m`);
@@ -55,6 +67,7 @@ async function launch(label: string, info: TestInfo): Promise<Client> {
       CI: "1",
       ELECTRON_TEST_MODE: "1",
       PLAYWRIGHT_HTML_OPEN: "never",
+      ORBITCHAT_TEST_TRAY: enableTestTray ? "1" : "0",
       ORBITCHAT_TEST_USER_DATA: userData,
       ORBITCHAT_RENDERER_URL: "http://127.0.0.1:5174",
     },
@@ -141,6 +154,36 @@ async function launch(label: string, info: TestInfo): Promise<Client> {
   await observeAudio(page);
   return { label, app, page, logs };
 }
+
+async function getTrayMenu(client: Client): Promise<TrayMenuItemSnapshot[]> {
+  return client.app.evaluate(({ app }) => {
+    const adapter = (app as typeof app & { __orbitChatTestTray?: TestTrayAdapter })
+      .__orbitChatTestTray;
+    if (!adapter) throw new Error("The gated test tray adapter is unavailable");
+    return adapter.getMenu();
+  });
+}
+
+async function activateTrayItem(client: Client, label: string): Promise<boolean> {
+  return client.app.evaluate(({ app }, itemLabel) => {
+    const adapter = (app as typeof app & { __orbitChatTestTray?: TestTrayAdapter })
+      .__orbitChatTestTray;
+    if (!adapter) throw new Error("The gated test tray adapter is unavailable");
+    return adapter.activate(itemLabel);
+  }, label);
+}
+
+async function getDesktopWindowState(client: Client) {
+  return client.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    return {
+      visible: window?.isVisible() ?? false,
+      destroyed: window?.isDestroyed() ?? true,
+      webContentsDestroyed: window?.webContents.isDestroyed() ?? true,
+    };
+  });
+}
+
 async function register(client: Client, username: string, name: string) {
   const page = client.page;
   await page.getByRole("button", { name: "Create account", exact: true }).click();
@@ -258,6 +301,7 @@ test("two isolated production Electron clients exchange profiles, messages, invi
 }, info) => {
   void browserName;
   const clients: Client[] = [];
+  const appProcesses = new Map<Client, ReturnType<ElectronApplication["process"]>>();
   const suffix = `${process.env.ORBITCHAT_E2E_RUN_ID}_${info.project.name.replace(/-/g, "").slice(0, 5)}`;
   const usernames = [`va_${suffix}`, `vb_${suffix}`];
   await writeFile(
@@ -267,8 +311,10 @@ test("two isolated production Electron clients exchange profiles, messages, invi
   try {
     const a = await launch("client-A", info);
     clients.push(a);
-    const b = await launch("client-B", info);
+    appProcesses.set(a, a.app.process());
+    const b = await launch("client-B", info, true);
     clients.push(b);
+    appProcesses.set(b, b.app.process());
     await register(a, usernames[0]!, "Visual Alice");
     await register(b, usernames[1]!, "Visual Bob");
     await chooseTheme(a.page, String(info.project.metadata.theme));
@@ -356,14 +402,73 @@ test("two isolated production Electron clients exchange profiles, messages, invi
       location.hash = "#/app/friends/all";
     });
     await a.page.getByRole("button", { name: "Message Visual Bob", exact: true }).click();
-    const composer = a.page.getByRole("textbox", { name: "Message Visual Bob", exact: true });
-    await composer.fill("A message through the real backend");
-    await composer.press("Enter");
     await b.page.getByRole("link", { name: /Visual Alice/ }).click();
+
+    const trayPreferences = await b.page.evaluate(() => window.orbitChat!.setCloseToTray(true));
+    expect(trayPreferences).toEqual({ closeToTray: true, trayAvailable: true });
+    await expect
+      .poll(async () => (await getTrayMenu(b)).find((item) => item.label === "Presence")?.enabled)
+      .toBe(true);
+    const presenceMenu = (await getTrayMenu(b)).find((item) => item.label === "Presence");
+    expect(presenceMenu?.submenu?.map((item) => item.label)).toEqual([
+      "Online",
+      "Idle",
+      "Do not disturb",
+      "Invisible",
+    ]);
+    expect(presenceMenu?.submenu?.filter((item) => item.checked)).toHaveLength(1);
+    expect(await activateTrayItem(b, "Do not disturb")).toBe(true);
+    await expect
+      .poll(async () => {
+        const items = (await getTrayMenu(b)).find((item) => item.label === "Presence")?.submenu;
+        return items?.find((item) => item.checked)?.label;
+      })
+      .toBe("Do not disturb");
+
+    await b.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close());
+    await expect
+      .poll(() => getDesktopWindowState(b))
+      .toMatchObject({ visible: false, destroyed: false, webContentsDestroyed: false });
+    const hiddenWindowState = await getDesktopWindowState(b);
+    const hiddenRendererState = await b.page.evaluate(() => ({
+      visibility: document.visibilityState,
+      hasFocus: document.hasFocus(),
+    }));
+    const aliceComposer = a.page.getByRole("textbox", {
+      name: "Message Visual Bob",
+      exact: true,
+    });
+    await aliceComposer.fill("A message through the real backend");
+    await aliceComposer.press("Enter");
+    await expect(
+      b.page.getByText("A message through the real backend", { exact: true }),
+    ).toBeAttached({
+      timeout: 30_000,
+    });
+    expect(await activateTrayItem(b, "Open OrbitChat")).toBe(true);
+    await expect.poll(() => getDesktopWindowState(b)).toMatchObject({ visible: true });
     await expect(
       b.page.getByText("A message through the real backend", { exact: true }),
     ).toBeVisible();
     await checkpoint(b, "private-chat", usernames);
+    await writeFile(
+      info.outputPath("tray-lifecycle-evidence.json"),
+      JSON.stringify(
+        {
+          result: "PASS",
+          adapter: "in-memory test-only adapter; no native Tray or host GUI",
+          closeToTray: trayPreferences,
+          hiddenWindowState,
+          hiddenRendererState,
+          realtimeMessageReceivedWhileHidden: true,
+          reopenedThroughMenu: true,
+          presenceAfterMenuAction: "Do not disturb",
+        },
+        null,
+        2,
+      ),
+    );
+
     await a.page.locator(".user-dock__identity").click();
     await expect(
       a.page
@@ -548,6 +653,22 @@ test("two isolated production Electron clients exchange profiles, messages, invi
     await a.page.getByRole("button", { name: "Mute", exact: true }).click();
     await b.page.getByRole("button", { name: "Mute", exact: true }).click();
     await expect(a.page.locator(".participant-tile.is-speaking")).toHaveCount(0);
+    expect(await activateTrayItem(b, "Unmute microphone")).toBe(true);
+    await expect(b.page.getByRole("button", { name: "Mute", exact: true })).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await getTrayMenu(b)).find((item) => item.label?.includes("microphone"))?.label,
+      )
+      .toBe("Mute microphone");
+    expect(await activateTrayItem(b, "Mute microphone")).toBe(true);
+    await expect(b.page.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await getTrayMenu(b)).find((item) => item.label?.includes("microphone"))?.label,
+      )
+      .toBe("Unmute microphone");
     await checkpoint(a, "synthetic-call", usernames);
     const gpu = await a.page.evaluate(() => window.orbitChat!.getGpuDiagnostics!());
     await a.page.getByRole("button", { name: "Call device settings" }).click();
@@ -591,6 +712,12 @@ test("two isolated production Electron clients exchange profiles, messages, invi
     }
     await a.page.getByRole("button", { name: "Hang up", exact: true }).click();
     await expect(b.page.getByRole("button", { name: "Hang up", exact: true })).not.toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await getTrayMenu(b)).find((item) => item.label?.includes("microphone"))?.enabled,
+      )
+      .toBe(false);
     await b.app.context().setOffline(true);
     // Electron network emulation does not emit the OS connectivity event.
     await b.page.evaluate(() => window.dispatchEvent(new Event("offline")));
@@ -620,6 +747,16 @@ test("two isolated production Electron clients exchange profiles, messages, invi
     await expect(
       b.page.getByRole("textbox", { name: "Message Visual Alice", exact: true }),
     ).toBeVisible();
+    await b.page.locator(".user-dock__identity").click();
+    await b.page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(b.page.getByLabel("Email or username")).toBeVisible();
+    const signedOutMenu = await getTrayMenu(b);
+    expect(signedOutMenu.find((item) => item.label === "Presence")?.enabled).toBe(false);
+    const signedOutMicrophone = signedOutMenu.find((item) => item.label?.includes("microphone"));
+    expect(signedOutMicrophone?.enabled).toBe(false);
+    const bobProcess = appProcesses.get(b)!;
+    expect(await activateTrayItem(b, "Quit OrbitChat")).toBe(true);
+    await expect.poll(() => bobProcess.exitCode, { timeout: 10_000 }).toBe(0);
   } finally {
     for (const client of clients) {
       const gpu = await client.page
@@ -653,6 +790,7 @@ test("two isolated production Electron clients exchange profiles, messages, invi
         .catch(() => undefined);
       await writeFile(info.outputPath(`${client.label}-console.log`), client.logs.join("\n"));
     }
-    for (const client of clients) await client.app.close();
+    for (const client of clients)
+      if (appProcesses.get(client)?.exitCode === null) await client.app.close();
   }
 });

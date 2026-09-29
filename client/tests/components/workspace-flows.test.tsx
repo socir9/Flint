@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../src/renderer/App";
+import type { DesktopAction } from "../../src/shared/ipc";
 import { createMockServices } from "../../src/renderer/services/context";
 import { LiveKitCallAdapter } from "../../src/renderer/services/livekit/LiveKitCallAdapter";
+import { defaultMicrophoneProcessing } from "../../src/renderer/services/livekit/microphone-processing";
 import { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
 import {
   createFixtureSnapshot,
@@ -52,6 +54,242 @@ describe("authenticated workspace components", () => {
     act(() => useNotifications.setState({ storageError: true }));
     expect(screen.getByRole("alert")).toHaveTextContent("Settings could not be saved");
     useNotifications.setState({ policies: {}, storageError: false });
+  });
+
+  it("mutes and unmutes the selected notification source without changing its mode", async () => {
+    useNotifications.setState({ policies: {}, storageError: false });
+    const { user } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Notifications" }));
+    await user.selectOptions(screen.getByLabelText("Notification source"), "dm:dm-niko");
+
+    await user.click(screen.getByRole("button", { name: "Mute for 1 hour" }));
+    let policy = readNotificationPolicies()[currentUser.id]!;
+    expect(policy.mode).toBe("all");
+    expect(policy.overrides["dm:dm-niko"]).toBeUndefined();
+    expect(policy.mutes["dm:dm-niko"]?.until).toBeGreaterThan(Date.now());
+    expect(screen.getByText(/^Muted until \d{2}:\d{2}$/u)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Unmute" }));
+    policy = readNotificationPolicies()[currentUser.id]!;
+    expect(policy.mutes["dm:dm-niko"]).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "Mute until manually unmuted" }));
+    expect(readNotificationPolicies()[currentUser.id]?.mutes["dm:dm-niko"]).toEqual({
+      until: null,
+    });
+    expect(screen.getByText("Muted until manually unmuted")).toBeInTheDocument();
+    useNotifications.setState({ policies: {}, storageError: false });
+  });
+
+  it("disables close-to-tray when the platform has no tray support", async () => {
+    const { user } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Desktop" }));
+
+    expect(
+      await screen.findByRole("checkbox", { name: "Minimize to system tray on close" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("System tray support is unavailable; closing the window quits OrbitChat."),
+    ).toBeInTheDocument();
+  });
+
+  it("persists the close-to-tray choice through Desktop settings", async () => {
+    const services = createMockServices();
+    let closeToTray = false;
+    const getDesktopPreferences = vi.fn(async () => ({ closeToTray, trayAvailable: true }));
+    const setCloseToTray = vi.fn(async (enabled: boolean) => {
+      closeToTray = enabled;
+      return { closeToTray, trayAvailable: true };
+    });
+    services.platform = {
+      ...services.platform,
+      getDesktopPreferences,
+      setCloseToTray,
+    };
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Desktop" }));
+    const closeToTrayToggle = await screen.findByRole("checkbox", {
+      name: "Minimize to system tray on close",
+    });
+    expect(closeToTrayToggle).not.toBeChecked();
+
+    await user.click(closeToTrayToggle);
+
+    await waitFor(() => expect(closeToTrayToggle).toBeChecked());
+    expect(getDesktopPreferences).toHaveBeenCalledOnce();
+    expect(setCloseToTray).toHaveBeenCalledWith(true);
+  });
+
+  it("enables and disables push to talk and captures only supported non-repeated shortcuts", async () => {
+    const { user, services } = await renderAndLogin();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+
+    const enabled = await screen.findByRole("checkbox", { name: "Enable push to talk" });
+    expect(enabled).not.toBeChecked();
+    expect(screen.getByText("V")).toBeInTheDocument();
+
+    await user.click(enabled);
+    await waitFor(() => expect(enabled).toBeChecked());
+    await waitFor(() =>
+      expect(services.calls.getSnapshot().microphoneProcessing?.pushToTalkEnabled).toBe(true),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Change shortcut" }));
+    const capturePrompt = "Press a letter, number, function key, or Space. Escape cancels.";
+    expect(screen.getByText(capturePrompt)).toBeInTheDocument();
+    fireEvent.keyDown(window, { code: "ControlLeft", ctrlKey: true });
+    fireEvent.keyDown(window, { code: "KeyB", repeat: true });
+    expect(screen.getByText(capturePrompt)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { code: "Digit4", ctrlKey: true });
+    await waitFor(() => expect(screen.queryByText(capturePrompt)).not.toBeInTheDocument());
+    expect(screen.getByText("Ctrl + 4")).toBeInTheDocument();
+    expect(services.calls.getSnapshot().microphoneProcessing?.pushToTalkShortcut).toEqual({
+      code: "Digit4",
+      control: true,
+      shift: false,
+      alt: false,
+      meta: false,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Change shortcut" }));
+    fireEvent.keyDown(window, { code: "Escape" });
+    await waitFor(() => expect(screen.queryByText(capturePrompt)).not.toBeInTheDocument());
+    expect(screen.getByText("Ctrl + 4")).toBeInTheDocument();
+
+    await user.click(enabled);
+    await waitFor(() => expect(enabled).not.toBeChecked());
+    await waitFor(() =>
+      expect(services.calls.getSnapshot().microphoneProcessing?.pushToTalkEnabled).toBe(false),
+    );
+  });
+
+  it("restores the signed-in account's persisted push-to-talk preference", async () => {
+    const key = "orbitchat.microphone-processing.v1";
+    const shortcut = { code: "F8", control: false, shift: true, alt: false, meta: false };
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        [currentUser.id]: {
+          ...defaultMicrophoneProcessing,
+          pushToTalkEnabled: true,
+          pushToTalkShortcut: shortcut,
+        },
+      }),
+    );
+    const services = createMockServices();
+    services.calls = new LiveKitCallAdapter(
+      services.mediaTokens,
+      services.platform,
+      undefined,
+      undefined,
+      services.mediaDevices,
+    );
+    try {
+      const { user } = await renderAndLogin(services);
+      await waitFor(() =>
+        expect(services.calls.getSnapshot().microphoneProcessing).toMatchObject({
+          pushToTalkEnabled: true,
+          pushToTalkShortcut: shortcut,
+        }),
+      );
+      await user.click(screen.getByRole("link", { name: "Settings" }));
+      await user.click(await screen.findByRole("link", { name: "Voice & audio" }));
+      expect(await screen.findByRole("checkbox", { name: "Enable push to talk" })).toBeChecked();
+      expect(screen.getByText("Shift + F8")).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("closes held PTT on tray mute and close-to-tray without losing the active call", async () => {
+    const services = createMockServices();
+    const actions = new Set<(action: DesktopAction) => void>();
+    const setDesktopState = vi.fn(async () => undefined);
+    const acknowledgePushToTalkRelease = vi.fn(async () => true);
+    services.platform = {
+      ...services.platform,
+      setDesktopState,
+      acknowledgePushToTalkRelease,
+      onDesktopAction: (listener) => {
+        actions.add(listener);
+        return () => actions.delete(listener);
+      },
+    };
+    const emit = (action: DesktopAction) => {
+      actions.forEach((listener) => listener(action));
+    };
+    const { unmount } = await renderAndLogin(services);
+    expect(actions.size).toBe(1);
+    await act(async () => {
+      await services.calls.join("tray-voice");
+      await services.calls.setMicrophoneProcessing?.({ pushToTalkEnabled: true });
+      await services.calls.setPushToTalk(true);
+    });
+    expect(services.calls.getSnapshot()).toMatchObject({
+      status: "connected",
+      microphoneEnabled: true,
+      gateActive: true,
+      pushToTalkActive: true,
+    });
+
+    act(() => emit({ type: "toggle-microphone" }));
+    await waitFor(() =>
+      expect(services.calls.getSnapshot()).toMatchObject({
+        microphoneEnabled: false,
+        gateActive: false,
+        pushToTalkActive: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(setDesktopState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ callActive: true, microphoneEnabled: false }),
+      ),
+    );
+
+    act(() => emit({ type: "toggle-microphone" }));
+    await waitFor(() =>
+      expect(services.calls.getSnapshot()).toMatchObject({
+        microphoneEnabled: true,
+        gateActive: false,
+        pushToTalkActive: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(setDesktopState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ callActive: true, microphoneEnabled: true }),
+      ),
+    );
+    await act(async () => services.calls.setPushToTalk(true));
+    expect(services.calls.getSnapshot().gateActive).toBe(true);
+
+    act(() =>
+      emit({
+        type: "release-push-to-talk",
+        requestId: "10000000-0000-4000-8000-000000000001",
+      }),
+    );
+    await waitFor(() =>
+      expect(services.calls.getSnapshot()).toMatchObject({
+        status: "connected",
+        gateActive: false,
+        pushToTalkActive: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(acknowledgePushToTalkRelease).toHaveBeenCalledWith(
+        "10000000-0000-4000-8000-000000000001",
+      ),
+    );
+    expect(setDesktopState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ callActive: true, microphoneEnabled: true }),
+    );
+    unmount();
+    expect(actions.size).toBe(0);
   });
 
   it("shows generic login failure and supports valid registration", async () => {

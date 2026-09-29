@@ -7,6 +7,7 @@ import {
   Hash,
   Home,
   LogOut,
+  Laptop,
   Mic,
   PanelLeft,
   PhoneIncoming,
@@ -56,6 +57,7 @@ const settingsLinks = [
   { id: "audio", label: "Voice & audio", icon: Mic },
   { id: "video", label: "Video", icon: Volume2 },
   { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "desktop", label: "Desktop", icon: Laptop },
   { id: "about", label: "About", icon: Compass },
 ] as const;
 
