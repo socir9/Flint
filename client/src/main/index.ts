@@ -29,6 +29,7 @@ import { NativeServices } from "./native-services.js";
 import { DesktopLifecycleController } from "./desktop-lifecycle.js";
 import { DesktopPreferencesStore } from "./desktop-preferences.js";
 import { createDesktopTrayMenu, type DesktopTrayAction } from "./desktop-tray-menu.js";
+import { initializeNativeTray } from "./desktop-tray-runtime.js";
 import { ipcChannels, type DesktopStateSnapshot } from "../shared/ipc.js";
 import { supplementalOzonePlatform, usesWaylandPortal } from "./linux-display.js";
 import { observePackageInput } from "./package-input-probe.js";
@@ -244,25 +245,26 @@ function initializeTray(): void {
     if (testTrayEnabled) refreshTrayMenu();
     return;
   }
-  let candidate: Tray | null = null;
-  try {
-    const iconPath = app.isPackaged
-      ? path.join(process.resourcesPath, "tray-icon.png")
-      : path.join(app.getAppPath(), "build", "icons", "16x16.png");
-    const icon = nativeImage.createFromPath(iconPath);
-    if (icon.isEmpty()) return;
-    candidate = new Tray(icon);
-    tray = candidate;
-    candidate.setToolTip("OrbitChat");
-    candidate.on("click", openOrCreateWindow);
-    candidate.on("double-click", openOrCreateWindow);
-    refreshTrayMenu();
-  } catch (error) {
-    candidate?.destroy();
-    tray = null;
-    const summary = error instanceof Error ? error.message : "Unknown tray initialization failure";
-    console.warn(`[main] System tray is unavailable: ${summary}`);
-  }
+  tray = initializeNativeTray({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    createImage: (iconPath) => nativeImage.createFromPath(iconPath),
+    createTray: (icon) => new Tray(icon),
+    buildContextMenu: () => Menu.buildFromTemplate(trayMenuTemplate()),
+    openWindow: openOrCreateWindow,
+    setToolTip: (nativeTray, toolTip) => nativeTray.setToolTip(toolTip),
+    setOpenHandlers: (nativeTray, openWindow) => {
+      nativeTray.on("click", openWindow);
+      nativeTray.on("double-click", openWindow);
+    },
+    setContextMenu: (nativeTray, menu) => nativeTray.setContextMenu(menu),
+    destroyTray: (nativeTray) => nativeTray.destroy(),
+    onUnavailable: (error) => {
+      console.warn(`[main] System tray is unavailable: ${error.message}`);
+    },
+  });
 }
 
 function currentDesktopPlatform(): "win32" | "linux" | "darwin" | "unknown" {
