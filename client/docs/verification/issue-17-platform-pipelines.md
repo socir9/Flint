@@ -216,27 +216,27 @@ All local results are self-reported process results; they are not GitHub Actions
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
-      "command": "GitHub Actions Client workflow for the final PR commit",
-      "environment": "GitHub-hosted platform jobs; run/artifact identity to be checked after push",
+      "command": "GitHub Actions Client pull_request run 36630823615, Windows required and Windows machine evidence jobs",
+      "environment": "GitHub-hosted PR run for fb89b74de628f8e224cf076bc29a49b89100dbd9; inspected once after push",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none at local evidence cutoff",
-      "reason": "This report is created before the PR push; prior integration workflow attempt created jobs but executed zero steps due the Actions budget/quota. The final PR run will be inspected once and not rerun if zero-step quota-blocked"
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36630823615; no platform artifacts",
+      "reason": "GitHub CI: NOT RUN — GitHub Actions budget/quota prevented jobs from starting. Windows validation and machine-evidence jobs each executed zero steps; not rerun"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "GitHub Actions Client workflow for the final PR commit",
-      "environment": "GitHub-hosted platform jobs; run/artifact identity to be checked after push",
+      "command": "GitHub Actions Client pull_request run 36630823615, Linux required and Linux machine evidence jobs",
+      "environment": "GitHub-hosted PR run for fb89b74de628f8e224cf076bc29a49b89100dbd9; inspected once after push",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none at local evidence cutoff",
-      "reason": "This report is created before the PR push; prior integration workflow attempt created jobs but executed zero steps due the Actions budget/quota. The final PR run will be inspected once and not rerun if zero-step quota-blocked"
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36630823615; no platform artifacts",
+      "reason": "GitHub CI: NOT RUN — GitHub Actions budget/quota prevented jobs from starting. Linux validation and machine-evidence jobs each executed zero steps; not rerun"
     }
   ],
   "limitations": [
-    "GitHub Actions evidence and required-status enforcement remain unverified for the final PR until the single post-push inspection.",
+    "The PR run's platform jobs executed zero steps due the Actions budget/quota; no CI rerun was requested. The separate GitGuardian Security Checks completed successfully.",
     "actionlint is not installed; workflow YAML parsing and dependency/artifact/status contracts passed through js-yaml-based tests.",
     "Local Linux startup logs contain expected D-Bus/FUSE warnings in containers without host system services or /dev/fuse; readiness and clean shutdown passed without connecting host devices.",
     "No production Authenticode credentials were used; Windows smoke app and NSIS installer were NotSigned.",
