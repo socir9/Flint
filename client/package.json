@@ -73,7 +73,7 @@
     "@vitejs/plugin-react": "6.0.3",
     "@vitest/coverage-v8": "4.1.10",
     "axe-core": "4.12.1",
-    "electron": "43.1.0",
+    "electron": "43.5.0",
     "electron-builder": "26.15.3",
     "eslint": "9.39.5",
     "eslint-plugin-jsx-a11y": "6.10.2",
