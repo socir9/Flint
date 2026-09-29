@@ -1,8 +1,10 @@
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const defaultOutputRoot = fileURLToPath(new URL("../../dist/", import.meta.url));
+const startupSmokeMarker = "orbitchat-package-startup-smoke";
+const startupSmokeMarkerPrefix = "OrbitChat package startup smoke v1\n";
 
 const targets = {
   linux: {
@@ -37,6 +39,7 @@ export function packagePaths(target, outputRoot = defaultOutputRoot) {
     artifactDirectory,
     unpackedDirectory,
     applicationArchive: path.join(unpackedDirectory, "resources", "app.asar"),
+    startupSmokeMarker: path.join(unpackedDirectory, "resources", startupSmokeMarker),
     proprietaryLicense: path.join(unpackedDirectory, "resources", "LICENSE"),
     thirdPartyNotices: path.join(unpackedDirectory, "resources", "THIRD_PARTY_NOTICES.md"),
     executablePath: path.join(unpackedDirectory, configuration.executable),
@@ -97,7 +100,11 @@ async function requireNonEmptyFile(filePath, description) {
   }
 }
 
-export async function verifyPackageOutput(target, outputRoot = defaultOutputRoot) {
+export async function verifyPackageOutput(
+  target,
+  outputRoot = defaultOutputRoot,
+  { allowStartupSmoke = false, expectedStartupSmokeBuildId } = {},
+) {
   const paths = packagePaths(target, outputRoot);
   const entries = await readdir(paths.artifactDirectory, { withFileTypes: true });
   const artifacts = [];
@@ -118,5 +125,21 @@ export async function verifyPackageOutput(target, outputRoot = defaultOutputRoot
   await requireNonEmptyFile(paths.applicationArchive, "packaged application ASAR");
   await requireNonEmptyFile(paths.proprietaryLicense, "packaged proprietary LICENSE");
   await requireNonEmptyFile(paths.thirdPartyNotices, "packaged third-party notices");
+  let markerContent;
+  try {
+    const marker = await lstat(paths.startupSmokeMarker);
+    if (!marker.isFile() || marker.isSymbolicLink())
+      throw new Error("Package startup smoke marker is not a regular file");
+    markerContent = await readFile(paths.startupSmokeMarker, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const expectedMarkerContent = expectedStartupSmokeBuildId
+    ? `${startupSmokeMarkerPrefix}${expectedStartupSmokeBuildId}\n`
+    : undefined;
+  if (allowStartupSmoke && markerContent !== expectedMarkerContent)
+    throw new Error("Opt-in startup smoke package is missing its expected marker");
+  if (!allowStartupSmoke && markerContent !== undefined)
+    throw new Error("Startup smoke marker is forbidden in release package output");
   return artifacts;
 }

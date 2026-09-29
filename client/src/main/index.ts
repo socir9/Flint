@@ -1,4 +1,5 @@
 import { createGpuDiagnosticsReader } from "./gpu-diagnostics.js";
+import { packageStartupSmokeBuildId } from "./package-startup-smoke-build.generated.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -18,10 +19,16 @@ import {
 } from "electron";
 
 import {
+  hasPackageStartupSmokeArgument,
   hasRemoteDebuggingArgument,
+  getFreshPackageStartupSmokeProfileIdentity,
   isElectronTestMode,
   isIsolatedDisplayTest,
+  isPackageStartupSmokeMode,
+  isPackageStartupSmokeProfileIdentityUnchanged,
   isTestTrayEnabled,
+  PACKAGE_STARTUP_SMOKE_MARKER,
+  PACKAGE_STARTUP_SMOKE_PROFILE_ENV,
   rendererDevelopmentUrl,
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
@@ -43,7 +50,30 @@ import {
 import { ProtectedTokenVault } from "./token-vault.js";
 import { FileVaultPersistence } from "./vault-persistence.js";
 
-const testMode = isElectronTestMode(app.isPackaged);
+const packageStartupSmokeRequested = hasPackageStartupSmokeArgument(process.argv);
+const fullElectronTestMode = isElectronTestMode(app.isPackaged);
+const productionUserDataPath = app.getPath("userData");
+const packageStartupSmokeCandidate = isPackageStartupSmokeMode(
+  app.isPackaged,
+  process.resourcesPath,
+  productionUserDataPath,
+  process.argv,
+  packageStartupSmokeBuildId,
+);
+const packageStartupSmokeProfileIdentity = packageStartupSmokeCandidate
+  ? getFreshPackageStartupSmokeProfileIdentity(
+      process.env[PACKAGE_STARTUP_SMOKE_PROFILE_ENV] ?? "",
+      productionUserDataPath,
+    )
+  : null;
+const packageStartupSmokeMode =
+  packageStartupSmokeCandidate && packageStartupSmokeProfileIdentity !== null;
+const runtimeMode = fullElectronTestMode
+  ? "test"
+  : packageStartupSmokeMode
+    ? "packaged-startup-smoke"
+    : "production";
+const testMode = runtimeMode === "test";
 const testTrayEnabled = isTestTrayEnabled(app.isPackaged);
 const supplementalPlatform = supplementalOzonePlatform(
   process.platform,
@@ -51,6 +81,17 @@ const supplementalPlatform = supplementalOzonePlatform(
   app.commandLine.hasSwitch("ozone-platform"),
 );
 if (supplementalPlatform) app.commandLine.appendSwitch("ozone-platform", supplementalPlatform);
+if (packageStartupSmokeMode) {
+  app.setPath("userData", process.env[PACKAGE_STARTUP_SMOKE_PROFILE_ENV]!);
+  if (
+    !isPackageStartupSmokeProfileIdentityUnchanged(
+      app.getPath("userData"),
+      productionUserDataPath,
+      packageStartupSmokeProfileIdentity,
+    )
+  )
+    throw new Error("Packaged startup smoke profile changed before Electron path setup");
+}
 if (testMode && process.env.CI === "1" && process.env.ORBITCHAT_TEST_USER_DATA) {
   app.setPath("userData", path.resolve(process.env.ORBITCHAT_TEST_USER_DATA));
 }
@@ -241,7 +282,7 @@ function updateDesktopState(state: DesktopStateSnapshot): void {
 }
 
 function initializeTray(): void {
-  if (testMode) {
+  if (runtimeMode !== "production") {
     if (testTrayEnabled) refreshTrayMenu();
     return;
   }
@@ -351,7 +392,7 @@ async function createWindowInternal(): Promise<BrowserWindow> {
   // A hidden native Wayland surface may not receive the initial frame callback
   // needed for ready-to-show. Map after loading instead of waiting indefinitely.
   if (
-    !testMode ||
+    runtimeMode === "production" ||
     (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1")
   )
     window.show();
@@ -422,6 +463,62 @@ async function createWindowInternal(): Promise<BrowserWindow> {
           nodeIntegration: preferences.nodeIntegration,
           version: app.getVersion(),
           ...(rendering ? { rendering } : {}),
+        }),
+    );
+  }
+  if (packageStartupSmokeMode) {
+    const preferences = (
+      window.webContents as typeof window.webContents & {
+        getLastWebPreferences(): {
+          sandbox?: boolean;
+          contextIsolation?: boolean;
+          nodeIntegration?: boolean;
+          webSecurity?: boolean;
+        };
+      }
+    ).getLastWebPreferences();
+    console.info(
+      "ORBITCHAT_PACKAGE_STARTUP_SMOKE_READY " +
+        JSON.stringify({
+          packaged: app.isPackaged,
+          platform: process.platform,
+          hidden: !window.isVisible(),
+          sandbox: preferences.sandbox,
+          contextIsolation: preferences.contextIsolation,
+          nodeIntegration: preferences.nodeIntegration,
+          webSecurity: preferences.webSecurity,
+          rendererLoaded: isTrustedRendererUrl(window.webContents.getURL(), trustedEntries),
+          resourcesResolved:
+            existsSync(packagedRenderer) &&
+            existsSync(path.join(process.resourcesPath, PACKAGE_STARTUP_SMOKE_MARKER)) &&
+            packageStartupSmokeBuildId !== null,
+          version: app.getVersion(),
+        }),
+    );
+    setTimeout(() => app.quit(), 1_000);
+  }
+  if (isolatedDisplay && app.isPackaged && process.env.ORBITCHAT_PACKAGE_INPUT === "1") {
+    const preferences = (
+      window.webContents as typeof window.webContents & {
+        getLastWebPreferences(): {
+          sandbox?: boolean;
+          contextIsolation?: boolean;
+          nodeIntegration?: boolean;
+          webSecurity?: boolean;
+        };
+      }
+    ).getLastWebPreferences();
+    console.info(
+      "ORBITCHAT_PACKAGE_INPUT_READY " +
+        JSON.stringify({
+          packaged: app.isPackaged,
+          hidden: !window.isVisible(),
+          sandbox: preferences.sandbox,
+          contextIsolation: preferences.contextIsolation,
+          nodeIntegration: preferences.nodeIntegration,
+          webSecurity: preferences.webSecurity,
+          testMode,
+          rendererLoaded: isTrustedRendererUrl(window.webContents.getURL(), trustedEntries),
         }),
     );
   }
@@ -506,6 +603,7 @@ app.on("web-contents-created", (_event, contents) => {
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => desktopLifecycle.beforeQuit());
 app.on("activate", () => {
+  if (packageStartupSmokeMode) return;
   const window = BrowserWindow.getAllWindows()[0];
   if (window) desktopLifecycle.openWindow(window);
   else void createWindow();
@@ -513,7 +611,20 @@ app.on("activate", () => {
 
 void app
   .whenReady()
-  .then(start)
+  .then(() => {
+    if (app.isPackaged && packageStartupSmokeRequested && !packageStartupSmokeMode)
+      throw new Error("Packaged startup smoke request rejected by runtime guards");
+    if (
+      packageStartupSmokeMode &&
+      !isPackageStartupSmokeProfileIdentityUnchanged(
+        app.getPath("userData"),
+        productionUserDataPath,
+        packageStartupSmokeProfileIdentity,
+      )
+    )
+      throw new Error("Packaged startup smoke profile changed before app startup");
+    return start();
+  })
   .catch((error: unknown) => {
     const summary =
       error instanceof Error ? `${error.name}: ${error.message}` : "Unknown startup failure";

@@ -1,8 +1,22 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import type { OrbitChatPlatformApi } from "../../src/shared/ipc";
-import { isElectronTestMode, isTestTrayEnabled } from "../../src/main/environment";
+import {
+  getFreshPackageStartupSmokeProfileIdentity,
+  isElectronTestMode,
+  isPackageStartupSmokeMode,
+  isPackageStartupSmokeProfileIdentityUnchanged,
+  isTestTrayEnabled,
+  PACKAGE_STARTUP_SMOKE_ARGUMENT,
+  PACKAGE_STARTUP_SMOKE_MARKER,
+  PACKAGE_STARTUP_SMOKE_PROFILE_ENV,
+  packageStartupSmokeMarkerContent,
+} from "../../src/main/environment";
 import { assertTrustedIpcSender, isAllowedExternalUrl } from "../../src/main/security";
 import {
   ServiceProvider,
@@ -26,6 +40,29 @@ afterEach(() => {
   });
   useUiStore.setState({ announcement: "" });
 });
+
+function createStartupSmokeFixture() {
+  const root = mkdtempSync(path.join(tmpdir(), "orbitchat-smoke-fixture-"));
+  const resources = path.join(root, "resources");
+  const profile = mkdtempSync(path.join(tmpdir(), "orbitchat-package-startup-smoke-"));
+  const buildId = randomUUID();
+  mkdirSync(resources);
+  writeFileSync(
+    path.join(resources, PACKAGE_STARTUP_SMOKE_MARKER),
+    packageStartupSmokeMarkerContent(buildId),
+  );
+  return {
+    buildId,
+    root,
+    profile,
+    resources,
+    productionUserData: path.join(root, "production-profile"),
+    cleanup: () => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(profile, { recursive: true, force: true });
+    },
+  };
+}
 
 describe("M0 portable foundation logic", () => {
   it("provides a deterministic browser platform fallback", async () => {
@@ -118,6 +155,206 @@ describe("M0 portable foundation logic", () => {
     expect(() =>
       assertTrustedIpcSender({ senderFrame: { url: "file:///app/other.html" } } as never, trusted),
     ).toThrow("Untrusted");
+  });
+
+  it("keeps packaged startup smoke separate and requires every runtime guard", () => {
+    const fixture = createStartupSmokeFixture();
+    try {
+      const environment = { [PACKAGE_STARTUP_SMOKE_PROFILE_ENV]: fixture.profile };
+      const requested = [PACKAGE_STARTUP_SMOKE_ARGUMENT];
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          environment,
+        ),
+      ).toBe(true);
+      expect(
+        isPackageStartupSmokeMode(
+          false,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          environment,
+        ),
+      ).toBe(false);
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          { ...environment, ELECTRON_TEST_MODE: "1" },
+        ),
+      ).toBe(false);
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          path.join(fixture.root, "missing-resources"),
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          environment,
+        ),
+      ).toBe(false);
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          [],
+          fixture.buildId,
+          { ...environment, ORBITCHAT_PACKAGE_STARTUP_SMOKE: "1" },
+        ),
+      ).toBe(false);
+      writeFileSync(
+        path.join(fixture.resources, PACKAGE_STARTUP_SMOKE_MARKER),
+        packageStartupSmokeMarkerContent(randomUUID()),
+      );
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          { ...environment, ORBITCHAT_PACKAGE_STARTUP_SMOKE: "1" },
+        ),
+      ).toBe(false);
+      writeFileSync(
+        path.join(fixture.resources, PACKAGE_STARTUP_SMOKE_MARKER),
+        packageStartupSmokeMarkerContent(fixture.buildId),
+      );
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          { ...environment, ORBITCHAT_PACKAGE_STARTUP_SMOKE: "1" },
+        ),
+      ).toBe(true);
+      expect(lstatSync(fixture.profile).isSymbolicLink()).toBe(false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("rejects startup smoke for symlinked, reused, and production user data paths", () => {
+    const fixture = createStartupSmokeFixture();
+    const realProfile = mkdtempSync(path.join(tmpdir(), "orbitchat-real-profile-"));
+    const symlinkedProfile = path.join(tmpdir(), "orbitchat-package-startup-smoke-" + randomUUID());
+    try {
+      symlinkSync(realProfile, symlinkedProfile, process.platform === "win32" ? "junction" : "dir");
+      const requested = [PACKAGE_STARTUP_SMOKE_ARGUMENT];
+      const check = (profile: string) =>
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          { [PACKAGE_STARTUP_SMOKE_PROFILE_ENV]: profile },
+        );
+
+      expect(check(symlinkedProfile)).toBe(false);
+      writeFileSync(path.join(fixture.profile, "reused"), "data");
+      expect(check(fixture.profile)).toBe(false);
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.profile,
+          requested,
+          fixture.buildId,
+          { [PACKAGE_STARTUP_SMOKE_PROFILE_ENV]: fixture.profile },
+        ),
+      ).toBe(false);
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          requested,
+          fixture.buildId,
+          { ORBITCHAT_PACKAGE_STARTUP_SMOKE: "1" },
+        ),
+      ).toBe(false);
+    } finally {
+      rmSync(symlinkedProfile, { force: true, recursive: true });
+      rmSync(realProfile, { force: true, recursive: true });
+      fixture.cleanup();
+    }
+  });
+
+  it("rejects a marker lookup redirected through a symlink or junction", () => {
+    const fixture = createStartupSmokeFixture();
+    const markerPath = path.join(fixture.resources, PACKAGE_STARTUP_SMOKE_MARKER);
+    const redirectedResources = path.join(fixture.root, "redirected-resources");
+    try {
+      rmSync(markerPath);
+      mkdirSync(redirectedResources);
+      writeFileSync(
+        path.join(redirectedResources, PACKAGE_STARTUP_SMOKE_MARKER),
+        packageStartupSmokeMarkerContent(fixture.buildId),
+      );
+      symlinkSync(
+        redirectedResources,
+        markerPath,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+
+      expect(
+        isPackageStartupSmokeMode(
+          true,
+          fixture.resources,
+          fixture.productionUserData,
+          [PACKAGE_STARTUP_SMOKE_ARGUMENT],
+          fixture.buildId,
+          { [PACKAGE_STARTUP_SMOKE_PROFILE_ENV]: fixture.profile },
+        ),
+      ).toBe(false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("detects a profile path replaced after its initial validation", () => {
+    const fixture = createStartupSmokeFixture();
+    const replacement = mkdtempSync(path.join(tmpdir(), "orbitchat-replacement-profile-"));
+    try {
+      const identity = getFreshPackageStartupSmokeProfileIdentity(
+        fixture.profile,
+        fixture.productionUserData,
+      );
+      expect(identity).not.toBeNull();
+      expect(
+        isPackageStartupSmokeProfileIdentityUnchanged(
+          fixture.profile,
+          fixture.productionUserData,
+          identity,
+        ),
+      ).toBe(true);
+
+      rmSync(fixture.profile, { recursive: true });
+      symlinkSync(replacement, fixture.profile, process.platform === "win32" ? "junction" : "dir");
+      expect(
+        isPackageStartupSmokeProfileIdentityUnchanged(
+          fixture.profile,
+          fixture.productionUserData,
+          identity,
+        ),
+      ).toBe(false);
+    } finally {
+      rmSync(replacement, { recursive: true, force: true });
+      fixture.cleanup();
+    }
   });
 
   it("rejects credential-bearing external URLs and exercises root validation errors", () => {

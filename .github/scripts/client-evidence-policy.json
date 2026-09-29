@@ -78,9 +78,13 @@
       "id": "windows-installer",
       "name": "Windows NSIS install startup and uninstall",
       "suites": [
+        "build-opt-in-startup-smoke-package",
         "exercise-silent-per-user-install-and-uninstall"
       ],
       "commands": {
+        "build-opt-in-startup-smoke-package": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win\"]"
+        ],
         "exercise-silent-per-user-install-and-uninstall": [
           "[\"pwsh\",\"-NoProfile\",\"-File\",\"scripts/windows-installer-smoke.ps1\"]"
         ]
@@ -214,9 +218,13 @@
       "id": "linux-package-smoke",
       "name": "Linux AppImage and deb installed startup",
       "suites": [
+        "build-opt-in-startup-smoke-packages",
         "install-launch-and-remove-linux-packages"
       ],
       "commands": {
+        "build-opt-in-startup-smoke-packages": [
+          "[\"npm\",\"run\",\"dist:linux\"]"
+        ],
         "install-launch-and-remove-linux-packages": [
           "[\"sh\",\"scripts/linux-package-smoke.sh\"]"
         ]

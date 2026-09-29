@@ -112,6 +112,23 @@ function verify(w, p) {
 }
 test("independent platform commands manifests artifacts and API gates match reviewed policy", () =>
   verify(workflow, policy));
+test("platform required checks have stable names and release readiness requires both", () => {
+  const windowsRequired = workflow.jobs["windows-required"];
+  const linuxRequired = workflow.jobs["linux-required"];
+  assert.equal(windowsRequired.name, "Windows required");
+  assert.equal(linuxRequired.name, "Linux required");
+
+  for (const job of [windowsRequired, linuxRequired]) {
+    assert.equal(job.if, expression("always()"));
+    assert.equal(job["continue-on-error"], undefined);
+    assert.match(job.steps[0].run, /job\.result\s*!==\s*["']success["']/);
+  }
+
+  const readiness = workflow.jobs["release-ready"];
+  assert.ok(readiness.needs.includes("windows-required"));
+  assert.ok(readiness.needs.includes("linux-required"));
+  assert.match(readiness.steps[0].run, /WINDOWS.*= success.*&&.*LINUX.*= success/);
+});
 for (const [name, mutate] of [
   [
     "cross-platform cancellation",
@@ -169,10 +186,68 @@ test("GPU job requires explicit render device and cannot be silently skipped on 
   assert.match(workflow.jobs["release-ready"].steps[0].run, /GPU.*success/);
   assert.match(read("client/scripts/package-graphical-smoke.mjs"), /assertRenderProfile\(profile,/);
 });
-test("installer jobs consume platform packages and exercise existing production startup", () => {
-  assert.deepEqual(workflow.jobs["windows-installer"].needs, ["windows-package"]);
-  assert.deepEqual(workflow.jobs["linux-package-smoke"].needs, ["linux-package"]);
-  assert.match(read("client/scripts/windows-installer-smoke.ps1"), /package-startup-smoke.mjs/);
+test("only isolated installer jobs build opt-in smoke packages and never upload them as releases", () => {
+  const windowsInstaller = workflow.jobs["windows-installer"];
+  const linuxSmoke = workflow.jobs["linux-package-smoke"];
+  const windowsBuild = windowsInstaller.steps.find((step) =>
+    step.name?.includes("opt-in packaged startup-smoke"),
+  );
+  const linuxBuild = linuxSmoke.steps.find((step) =>
+    step.name?.includes("opt-in packaged startup-smoke"),
+  );
+  assert.equal(windowsInstaller.needs, undefined);
+  assert.equal(linuxSmoke.needs, undefined);
+  assert.equal(windowsBuild.env.ORBITCHAT_PACKAGE_STARTUP_SMOKE, "1");
+  assert.equal(linuxBuild.env.ORBITCHAT_PACKAGE_STARTUP_SMOKE, "1");
+  assert.match(windowsBuild.run, /npm run dist:win/);
+  assert.match(linuxBuild.run, /npm run dist:linux/);
+  assert.ok(
+    !windowsInstaller.steps.some((step) => step.uses?.startsWith("actions/download-artifact@")),
+  );
+  assert.ok(!linuxSmoke.steps.some((step) => step.uses?.startsWith("actions/download-artifact@")));
+  for (const [job, artifactName] of [
+    [windowsInstaller, "windows-x64-installer-"],
+    [linuxSmoke, "linux-x64-installed-"],
+  ]) {
+    const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    assert.match(upload.with.name, new RegExp(artifactName));
+    assert.doesNotMatch(upload.with.path, /dist\/(?:windows|linux)/);
+  }
+  for (const job of [
+    workflow.jobs["windows-package"],
+    workflow.jobs["linux-package"],
+    workflow.jobs["arch-package"],
+  ]) {
+    assert.equal(job.env?.ORBITCHAT_PACKAGE_STARTUP_SMOKE, undefined);
+    assert.ok(job.steps.every((step) => step.env?.ORBITCHAT_PACKAGE_STARTUP_SMOKE === undefined));
+  }
+  const signingText = read(".github/workflows/windows-release-signing.yml");
+  const signing = yaml.load(signingText);
+  assert.doesNotMatch(signingText, /ORBITCHAT_PACKAGE_STARTUP_SMOKE/);
+  const releaseSteps = signing.jobs["build-unsigned"].steps;
+  const buildIndex = releaseSteps.findIndex(
+    (step) => step.name === "Build unpacked application without signing credentials",
+  );
+  const guardIndex = releaseSteps.findIndex(
+    (step) => step.name === "Reject startup-smoke-only release inputs",
+  );
+  const provenanceIndex = releaseSteps.findIndex(
+    (step) => step.name === "Record payload origin and integrity",
+  );
+  assert.ok(buildIndex >= 0 && buildIndex < guardIndex && guardIndex < provenanceIndex);
+  const releaseGuard = releaseSteps[guardIndex].run;
+  assert.match(releaseGuard, /packageStartupSmokeBuildId = null/);
+  assert.match(releaseGuard, /dist\/win-unpacked\/resources\/orbitchat-package-startup-smoke/);
+  const windowsSmoke = read("client/scripts/windows-installer-smoke.ps1");
+  assert.match(windowsSmoke, /package-startup-smoke\.mjs/);
+  assert.match(windowsSmoke, /finally\s*\{/);
+  assert.match(windowsSmoke, /Remove-Item -LiteralPath \$actualRoot -Recurse -Force/);
+  assert.match(windowsSmoke, /FileAttributes\]::ReparsePoint/);
+  assert.match(
+    windowsSmoke,
+    /currentUninstaller\.Attributes -band \[IO\.FileAttributes\]::ReparsePoint/,
+  );
+  assert.match(windowsSmoke, /GetDirectoryName\(\$uninstallerPath\)/);
   const smoke = read("client/scripts/linux-package-smoke.sh");
   assert.ok(!smoke.includes("\r"), "Linux lifecycle shell script must use LF endings");
   for (const fragment of [
@@ -181,11 +256,24 @@ test("installer jobs consume platform packages and exercise existing production 
     "sudo apt-get remove",
     "trap cleanup EXIT",
     "package-startup-smoke.mjs",
+    "orbitchat-package-startup-smoke",
   ])
     assert.ok(smoke.includes(fragment));
   const pkg = JSON.parse(read("client/package.json"));
   assert.ok(pkg.scripts["dist:win"].includes("--win"));
   assert.ok(pkg.scripts["dist:linux"].includes("--linux"));
+  assert.deepEqual(
+    policy.win32.find((entry) => entry.id === "windows-installer").commands[
+      "build-opt-in-startup-smoke-package"
+    ],
+    [JSON.stringify(["cmd", "/d", "/s", "/c", "npm", "run", "dist:win"])],
+  );
+  assert.deepEqual(
+    policy.linux.find((entry) => entry.id === "linux-package-smoke").commands[
+      "build-opt-in-startup-smoke-packages"
+    ],
+    [JSON.stringify(["npm", "run", "dist:linux"])],
+  );
 });
 
 test("Windows visual and media use native real services on the standard runner", () => {

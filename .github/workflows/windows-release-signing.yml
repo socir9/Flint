@@ -46,6 +46,13 @@ jobs:
           WIN_CSC_LINK: ""
           WIN_CSC_KEY_PASSWORD: ""
         run: npm run pack -- --win --x64
+      - name: Reject startup-smoke-only release inputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildIdentity = Get-Content dist/electron/main/package-startup-smoke-build.generated.js -Raw
+          if ($buildIdentity -notmatch 'packageStartupSmokeBuildId = null') { throw 'Release build contains an opt-in startup-smoke identity' }
+          if (Test-Path dist/win-unpacked/resources/orbitchat-package-startup-smoke) { throw 'Packaged startup smoke marker is forbidden in release signing input' }
       - name: Record payload origin and integrity
         shell: pwsh
         working-directory: .

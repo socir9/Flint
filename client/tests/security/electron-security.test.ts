@@ -11,6 +11,18 @@ import {
 } from "../../src/main/security";
 
 describe("Electron security baseline", () => {
+  it("keeps packaged startup smoke on production renderer and IPC capabilities", () => {
+    const main = readFileSync(path.join(process.cwd(), "src/main/index.ts"), "utf8");
+    const preload = readFileSync(path.join(process.cwd(), "src/preload/index.ts"), "utf8");
+    expect(main).toContain('const testMode = runtimeMode === "test"');
+    expect(main).toContain("const syntheticMedia =");
+    expect(main).toContain('if (runtimeMode !== "production")');
+    expect(main).toContain("isAllowedRendererPermission({");
+    expect(main).not.toMatch(/ipcMain\.(?:handle|on)\([^\n]*startupSmoke/iu);
+    expect(preload).not.toMatch(/startupSmoke|ORBITCHAT_PACKAGE_STARTUP_SMOKE/iu);
+    expect(preload).not.toMatch(/exposeInMainWorld\([^)]*(?:fs|shell|child_process)/iu);
+  });
+
   it("configures a sandboxed, isolated renderer without Node access", () => {
     const source = readFileSync(path.join(process.cwd(), "src/main/index.ts"), "utf8");
     expect(source).toContain("contextIsolation: true");

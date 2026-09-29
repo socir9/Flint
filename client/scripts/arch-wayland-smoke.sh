@@ -73,7 +73,7 @@ fi
 WAYLAND_DEBUG=client orbitchat > "$XDG_RUNTIME_DIR/application.log" 2>&1 &
 app_pid=$!
 for ((i=0;i<300;i++)); do
-  if grep -q 'ORBITCHAT_TEST_READY ' "$XDG_RUNTIME_DIR/application.log" && grep -q '"formReady":true' "$XDG_RUNTIME_DIR/application.log"; then break; fi
+  if grep -q 'ORBITCHAT_PACKAGE_INPUT_READY ' "$XDG_RUNTIME_DIR/application.log" && grep -q '"formReady":true' "$XDG_RUNTIME_DIR/application.log"; then break; fi
   kill -0 "$app_pid"
   sleep .1
 done
