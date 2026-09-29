@@ -1,5 +1,5 @@
 import path from "node:path";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 
@@ -48,6 +48,8 @@ test("starts a hidden secure window with deterministic native adapters", async (
   const mainLog: string[] = [];
   const launchEnvironment = { ...process.env };
   delete launchEnvironment.ELECTRON_RUN_AS_NODE;
+  const userDataPath = testInfo.outputPath("user-data");
+  await mkdir(userDataPath, { recursive: true });
   const application = await electron.launch({
     chromiumSandbox: true,
     args: ["."],
@@ -57,6 +59,7 @@ test("starts a hidden secure window with deterministic native adapters", async (
       CI: "1",
       ELECTRON_TEST_MODE: "1",
       PLAYWRIGHT_HTML_OPEN: "never",
+      ORBITCHAT_TEST_USER_DATA: userDataPath,
     },
   });
   const electronProcess = application.process();
@@ -126,20 +129,32 @@ test("starts a hidden secure window with deterministic native adapters", async (
           title: "Test",
           body: "Hidden",
         }),
+        desktopPreferences: await window.orbitChat.getDesktopPreferences(),
+        trayPreference: await window.orbitChat.setCloseToTray(true),
+        normalClosePreference: await window.orbitChat.setCloseToTray(false),
+        unrequestedPushToTalkRelease: await window.orbitChat.acknowledgePushToTalkRelease?.(
+          "10000000-0000-4000-8000-000000000001",
+        ),
       };
     });
     expect(platform.keys).toEqual([
+      "acknowledgePushToTalkRelease",
       "clearSession",
       "getAppInfo",
+      "getDesktopPreferences",
       "getGpuDiagnostics",
       "getSessionStatus",
       "listScreenSources",
+      "onDesktopAction",
       "onNotificationClick",
+      "onWindowBlur",
       "openExternal",
       "pickFiles",
       "readFileChunk",
       "saveFile",
       "selectScreenSource",
+      "setCloseToTray",
+      "setDesktopState",
       "setUnreadBadge",
       "showNotification",
     ]);
@@ -149,6 +164,10 @@ test("starts a hidden secure window with deterministic native adapters", async (
     expect(new TextDecoder().decode(new Uint8Array(platform.chunk))).toContain("OrbitChat");
     expect(platform.saved).toEqual({ status: "saved" });
     expect(platform.notificationShown).toBe(false);
+    expect(platform.desktopPreferences).toEqual({ closeToTray: false, trayAvailable: false });
+    expect(platform.trayPreference).toEqual({ closeToTray: true, trayAvailable: false });
+    expect(platform.normalClosePreference).toEqual({ closeToTray: false, trayAvailable: false });
+    expect(platform.unrequestedPushToTalkRelease).toBe(false);
 
     await page.evaluate(() => {
       window.location.hash = "#/auth";

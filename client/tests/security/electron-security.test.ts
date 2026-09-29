@@ -26,6 +26,24 @@ describe("Electron security baseline", () => {
     expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/u);
     expect(source).not.toContain("sendSync");
     expect(source).not.toContain('exposeInMainWorld("ipcRenderer"');
+    expect(source).toContain("desktopPushToTalkReleasedSchema");
+    expect(source).toContain("removeListener(ipcChannels.desktopAction, handler)");
+    expect(source).toContain("emptyPayloadSchema.safeParse(payload)");
+    expect(source).toContain("removeListener(ipcChannels.desktopWindowBlur, handler)");
+    expect(source).not.toMatch(/exposeInMainWorld\([^)]*(?:fs|require|execute)/u);
+  });
+
+  it("validates the PTT release acknowledgement after trusted-sender enforcement", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/main/ipc.ts"), "utf8");
+    const handler = source.indexOf("handle(ipcChannels.desktopPushToTalkReleased");
+    const trustedSenderGuard = source.indexOf(
+      "assertTrustedIpcSender(event, options.trustedEntries)",
+    );
+    expect(handler).toBeGreaterThanOrEqual(0);
+    expect(trustedSenderGuard).toBeGreaterThanOrEqual(0);
+    expect(
+      source.indexOf("parsePayload(desktopPushToTalkReleasedSchema, payload)", handler),
+    ).toBeGreaterThan(handler);
   });
 
   it("ships a restrictive renderer CSP", () => {

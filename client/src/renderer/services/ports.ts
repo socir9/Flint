@@ -1,6 +1,6 @@
 import type { MediaDiagnostics } from "./livekit/media-capabilities";
 import type { components } from "../generated/openapi";
-import type { RealtimeEventType } from "../generated/realtime";
+import type { RealtimeEventType, RealtimePresenceStatus } from "../generated/realtime";
 import type {
   Attachment,
   CallResourceType,
@@ -257,6 +257,7 @@ export interface CallService {
   leave: () => Promise<void>;
   setMicrophone: (enabled: boolean) => Promise<void>;
   setDeafened: (deafened: boolean) => Promise<void>;
+  setPushToTalk: (active: boolean) => Promise<void>;
   setCamera: (enabled: boolean) => Promise<void>;
   selectDevice: (kind: MediaDevice["kind"], deviceId: string) => Promise<void>;
   startScreenShare: (input: {
@@ -286,6 +287,7 @@ export interface RealtimeService {
   getState: () => RealtimeConnectionState;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
+  setPresence: (status: Exclude<RealtimePresenceStatus, "offline">) => Promise<boolean>;
   sendTyping: (scopeId: string, typing: boolean) => Promise<void>;
   subscribe: (listener: (event: RealtimeEvent) => void) => () => void;
   subscribeState: (listener: (state: RealtimeConnectionState) => void) => () => void;

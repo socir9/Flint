@@ -159,6 +159,31 @@ function resyncEnvelope(currentSequence: number) {
 }
 
 describe("typed realtime client", () => {
+  it("sends supported presence changes only while connected", async () => {
+    const socket = new FakeSocket();
+    const client = new RealtimeClient({
+      url: "wss://chat.example/realtime",
+      token: async () => "scoped-access-token",
+      socketFactory: () => socket,
+      scheduler: new ManualScheduler(),
+      connectivity: new FakeConnectivity(),
+      requestId: () => "presence-request",
+    });
+
+    await client.connect();
+    await expect(client.setPresence("online")).resolves.toBe(false);
+    socket.emit("open");
+    socket.emit("message", readyEnvelope());
+
+    await expect(client.setPresence("dnd")).resolves.toBe(true);
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({
+      op: "presence.update",
+      status: "dnd",
+      request_id: "presence-request",
+    });
+    await client.disconnect();
+  });
+
   it("authenticates, heartbeats, validates, sequences, acknowledges, and resynchronizes", async () => {
     const sockets: FakeSocket[] = [];
     const scheduler = new ManualScheduler();

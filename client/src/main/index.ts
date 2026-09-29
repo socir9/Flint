@@ -1,12 +1,16 @@
 import { createGpuDiagnosticsReader } from "./gpu-diagnostics.js";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import {
   BrowserWindow,
+  Menu,
+  Tray,
   app,
   ipcMain,
+  nativeImage,
   safeStorage,
   session,
   webContents,
@@ -21,6 +25,10 @@ import {
 } from "./environment.js";
 import { registerIpcHandlers } from "./ipc.js";
 import { NativeServices } from "./native-services.js";
+import { DesktopLifecycleController } from "./desktop-lifecycle.js";
+import { DesktopPreferencesStore } from "./desktop-preferences.js";
+import { createDesktopTrayMenu } from "./desktop-tray-menu.js";
+import { ipcChannels, type DesktopStateSnapshot } from "../shared/ipc.js";
 import { supplementalOzonePlatform, usesWaylandPortal } from "./linux-display.js";
 import { observePackageInput } from "./package-input-probe.js";
 import { observePackagedShare, shouldObservePackagedShare } from "./package-share-probe.js";
@@ -71,6 +79,9 @@ const tokenVault = new ProtectedTokenVault(
   protectedStorage,
   new FileVaultPersistence(path.join(app.getPath("userData"), "session", "refresh-token.bin")),
 );
+const desktopPreferences = new DesktopPreferencesStore(
+  path.join(app.getPath("userData"), "desktop-preferences.json"),
+);
 const nativeServices = new NativeServices(
   testMode,
   isolatedDisplay,
@@ -80,6 +91,112 @@ const nativeServices = new NativeServices(
     app.commandLine.getSwitchValue("ozone-platform"),
   ),
 );
+let tray: Tray | null = null;
+let desktopState: DesktopStateSnapshot = {
+  authenticated: false,
+  presence: "online",
+  callActive: false,
+  microphoneEnabled: false,
+  deafened: false,
+};
+const pushToTalkReleaseWaiters = new Map<
+  string,
+  { senderId: number; resolve: (released: boolean) => void; timer: NodeJS.Timeout }
+>();
+const desktopLifecycle = new DesktopLifecycleController({
+  closeToTrayEnabled: () => desktopPreferences.getCloseToTray(),
+  trayAvailable: () => tray !== null,
+  beforeHide: () => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!window || window.webContents.isDestroyed()) return Promise.resolve(false);
+    const requestId = randomUUID();
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        pushToTalkReleaseWaiters.delete(requestId);
+        resolve(false);
+      }, 2_000);
+      pushToTalkReleaseWaiters.set(requestId, {
+        senderId: window.webContents.id,
+        resolve,
+        timer,
+      });
+      window.webContents.send(ipcChannels.desktopAction, {
+        type: "release-push-to-talk",
+        requestId,
+      });
+    });
+  },
+  cleanup: () => {
+    for (const waiter of pushToTalkReleaseWaiters.values()) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(false);
+    }
+    pushToTalkReleaseWaiters.clear();
+    tray?.destroy();
+    tray = null;
+  },
+  quitApp: () => app.quit(),
+});
+
+function acknowledgePushToTalkRelease(senderId: number, requestId: string): boolean {
+  const waiter = pushToTalkReleaseWaiters.get(requestId);
+  if (!waiter || waiter.senderId !== senderId) return false;
+  clearTimeout(waiter.timer);
+  pushToTalkReleaseWaiters.delete(requestId);
+  waiter.resolve(true);
+  return true;
+}
+
+function openOrCreateWindow(): void {
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window) desktopLifecycle.openWindow(window);
+  else void createWindow();
+}
+
+function refreshTrayMenu(): void {
+  if (!tray) return;
+  tray.setContextMenu(
+    Menu.buildFromTemplate(
+      createDesktopTrayMenu(desktopState, {
+        open: openOrCreateWindow,
+        dispatch: (action) => {
+          const window = BrowserWindow.getAllWindows()[0];
+          if (window && !window.webContents.isDestroyed())
+            window.webContents.send(ipcChannels.desktopAction, action);
+        },
+        quit: () => desktopLifecycle.quit(),
+      }),
+    ),
+  );
+}
+
+function updateDesktopState(state: DesktopStateSnapshot): void {
+  desktopState = state;
+  refreshTrayMenu();
+}
+
+function initializeTray(): void {
+  if (testMode) return;
+  let candidate: Tray | null = null;
+  try {
+    const iconPath = app.isPackaged
+      ? path.join(process.resourcesPath, "tray-icon.png")
+      : path.join(app.getAppPath(), "build", "icons", "16x16.png");
+    const icon = nativeImage.createFromPath(iconPath);
+    if (icon.isEmpty()) return;
+    candidate = new Tray(icon);
+    tray = candidate;
+    candidate.setToolTip("OrbitChat");
+    candidate.on("click", openOrCreateWindow);
+    candidate.on("double-click", openOrCreateWindow);
+    refreshTrayMenu();
+  } catch (error) {
+    candidate?.destroy();
+    tray = null;
+    const summary = error instanceof Error ? error.message : "Unknown tray initialization failure";
+    console.warn(`[main] System tray is unavailable: ${summary}`);
+  }
+}
 
 function currentDesktopPlatform(): "win32" | "linux" | "darwin" | "unknown" {
   return process.platform === "win32" ||
@@ -114,8 +231,34 @@ export function secureWindowOptions(): BrowserWindowConstructorOptions {
   };
 }
 
-export async function createWindow(): Promise<BrowserWindow> {
+let creatingWindow: Promise<BrowserWindow> | undefined;
+
+export function createWindow(): Promise<BrowserWindow> {
+  const existing = BrowserWindow.getAllWindows()[0];
+  if (existing) return Promise.resolve(existing);
+  if (creatingWindow) return creatingWindow;
+  const pending = createWindowInternal();
+  creatingWindow = pending;
+  void pending.then(
+    () => {
+      if (creatingWindow === pending) creatingWindow = undefined;
+    },
+    () => {
+      if (creatingWindow === pending) creatingWindow = undefined;
+    },
+  );
+  return pending;
+}
+
+async function createWindowInternal(): Promise<BrowserWindow> {
   const window = new BrowserWindow(secureWindowOptions());
+  window.on("close", (event) => {
+    void desktopLifecycle.handleWindowClose(event, window);
+  });
+  window.on("blur", () => {
+    if (!window.webContents.isDestroyed())
+      window.webContents.send(ipcChannels.desktopWindowBlur, {});
+  });
   if (testMode && !(isolatedDisplay && process.env.ORBITCHAT_AUDIO_E2E === "1"))
     window.webContents.setAudioMuted(true);
 
@@ -218,6 +361,8 @@ export async function createWindow(): Promise<BrowserWindow> {
 
 async function start(): Promise<void> {
   app.setAppUserModelId("com.orbitchat.desktop");
+  await desktopPreferences.load();
+  initializeTray();
   session.defaultSession.setPermissionRequestHandler(
     (webContents, permission, callback, details) => {
       callback(
@@ -272,6 +417,10 @@ async function start(): Promise<void> {
     trustedEntries,
     nativeServices,
     tokenVault,
+    desktopPreferences,
+    isTrayAvailable: () => tray !== null,
+    updateDesktopState,
+    acknowledgePushToTalkRelease,
     appInfo: {
       name: app.getName(),
       version: app.getVersion(),
@@ -286,8 +435,11 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-attach-webview", (event) => event.preventDefault());
 });
 app.on("window-all-closed", () => app.quit());
+app.on("before-quit", () => desktopLifecycle.beforeQuit());
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window) desktopLifecycle.openWindow(window);
+  else void createWindow();
 });
 
 void app

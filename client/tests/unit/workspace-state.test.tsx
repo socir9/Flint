@@ -717,6 +717,7 @@ describe("workspace provider orchestration", () => {
       getState: () => connection,
       connect: async () => undefined,
       disconnect: async () => publish("idle"),
+      setPresence: async () => true,
       sendTyping: async () => undefined,
       subscribe: () => () => undefined,
       subscribeState: (listener) => {
@@ -1150,6 +1151,58 @@ describe("workspace provider orchestration", () => {
     );
     useNotifications.setState({ policies: {} });
     focused.mockRestore();
+  });
+
+  it("restores incoming-message notifications when a temporary mute expires", async () => {
+    const mock = new DeterministicMockClient({ latencyMs: 0 });
+    const services = createMockServices(mock);
+    const showNotification = vi.fn(async () => true);
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    services.platform = { ...services.platform, showNotification };
+    useNotifications.getState().updatePolicy(currentUser.id, { enabled: true, mode: "all" });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ServiceProvider value={services}>
+        <WorkspaceProvider>{children}</WorkspaceProvider>
+      </ServiceProvider>
+    );
+    const { result, unmount } = renderHook(() => useWorkspace(), { wrapper });
+    await waitFor(() => expect(result.current.state.authStatus).toBe("anonymous"));
+    await act(async () => {
+      await result.current.login({ identifier: "ada", password: "orbit-demo" });
+    });
+
+    vi.useFakeTimers();
+    const now = Date.now();
+    useNotifications.getState().setMute(currentUser.id, "dm:dm-niko", "one-hour", now);
+    const original = createFixtureSnapshot().messagesByScope["dm-niko"]![0]!;
+    const emit = (id: string, sequence: number) => {
+      act(() => {
+        mock.emitDuplicate({
+          id: `event-${id}`,
+          sequence,
+          type: "message.created",
+          data: {
+            message: { ...original, id: `message-${id}`, content: "Hello from Niko" },
+          },
+        });
+      });
+    };
+
+    try {
+      emit("muted", 8000);
+      expect(showNotification).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      emit("unmuted", 8001);
+      expect(showNotification).toHaveBeenCalledOnce();
+      expect(showNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ body: "New message" }),
+      );
+    } finally {
+      unmount();
+      focused.mockRestore();
+      vi.useRealTimers();
+      useNotifications.setState({ policies: {}, storageError: false });
+    }
   });
 
   it("suppresses duplicate incoming-message notifications", async () => {

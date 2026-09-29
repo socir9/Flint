@@ -159,6 +159,10 @@ function platform(selectScreenSource = vi.fn(async () => true)): OrbitChatPlatfo
       protectedStorageAvailable: false,
     }),
     clearSession: async () => undefined,
+    getDesktopPreferences: async () => ({ closeToTray: false, trayAvailable: false }),
+    setCloseToTray: async () => ({ closeToTray: false, trayAvailable: false }),
+    setDesktopState: async () => undefined,
+    onDesktopAction: () => () => undefined,
     pickFiles: async () => [],
     readFileChunk: async () => new Uint8Array(),
     saveFile: async () => ({ status: "saved" }),
@@ -179,6 +183,441 @@ const tokens: MediaTokensService = {
 };
 
 describe("LiveKit call adapter", () => {
+  it("uses push-to-talk to gate upstream without reacquiring the microphone", async () => {
+    const gate = vi.fn<(active: boolean) => Promise<void>>(async () => undefined);
+    const captureTrack = { id: "stable-capture-track" };
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => vi.fn(),
+      microphoneTrack: () => captureTrack,
+      setMicrophoneGate: gate,
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("ptt-account");
+    await adapter.join("voice");
+    expect(adapter.getSnapshot().pushToTalkSupported).toBe(true);
+    const acquisitions = driver.microphoneCalls.length;
+
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, pushToTalkActive: false });
+    await adapter.setPushToTalk(true);
+    expect(gate).toHaveBeenLastCalledWith(true);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: true, pushToTalkActive: true });
+    await adapter.setPushToTalk(false);
+    expect(gate).toHaveBeenLastCalledWith(false);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, pushToTalkActive: false });
+    await adapter.setPushToTalk(true);
+    await adapter.setPushToTalk(false);
+    expect(gate.mock.calls.slice(-4).map(([active]) => active)).toEqual([true, false, true, false]);
+    expect(driver.microphoneCalls).toHaveLength(acquisitions);
+    expect(driver.microphoneTrack()).toBe(captureTrack);
+
+    await adapter.setPushToTalk(true);
+    await adapter.setMicrophone(false);
+    await adapter.setPushToTalk(true);
+    expect(adapter.getSnapshot()).toMatchObject({
+      microphoneEnabled: false,
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+    await adapter.setMicrophone(true);
+
+    await adapter.setDeafened(true);
+    await adapter.setPushToTalk(true);
+    expect(adapter.getSnapshot()).toMatchObject({
+      microphoneEnabled: false,
+      deafened: true,
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+    expect(driver.microphoneCalls).toHaveLength(acquisitions + 3);
+    await adapter.leave();
+  });
+
+  it("requires a fresh press after input replacement, shortcut change, or disabling PTT", async () => {
+    const gate = vi.fn(async () => undefined);
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: vi.fn(() => vi.fn()),
+      setMicrophoneGate: gate,
+    });
+    const mediaDevices: MediaDevicesService = {
+      ...availableMediaDevices,
+      listDevices: async () => [
+        ...(await availableMediaDevices.listDevices()),
+        { id: "microphone-2", label: "Second microphone", kind: "audioinput" },
+      ],
+    };
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      mediaDevices,
+    );
+    adapter.setAccount("ptt-replacement");
+    await adapter.join("voice");
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+    await adapter.setPushToTalk(true);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: true, pushToTalkActive: true });
+
+    await adapter.selectDevice("audioinput", "microphone-2");
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, pushToTalkActive: false });
+    await adapter.setPushToTalk(true);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: true, pushToTalkActive: true });
+
+    await adapter.setMicrophoneProcessing({
+      pushToTalkShortcut: {
+        code: "KeyB",
+        control: false,
+        shift: false,
+        alt: false,
+        meta: false,
+      },
+    });
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, pushToTalkActive: false });
+    await adapter.setPushToTalk(true);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: true, pushToTalkActive: true });
+
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: false });
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, pushToTalkActive: false });
+    await adapter.setPushToTalk(true);
+    expect(adapter.getSnapshot()).toMatchObject({ gateActive: false, pushToTalkActive: false });
+    expect(driver.microphoneCalls).toHaveLength(1);
+    expect(driver.switchCalls).toContainEqual(["audioinput", "microphone-2"]);
+    await adapter.leave();
+  });
+
+  it("closes the physical upstream gate when the microphone monitor is lost", async () => {
+    let onLevel: ((level: number | null) => void) | undefined;
+    let transmitting = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: (listener: (level: number | null) => void) => {
+        onLevel = listener;
+        return vi.fn();
+      },
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        transmitting = active;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("ptt-monitor-loss");
+    await adapter.join("voice");
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+    await adapter.setPushToTalk(true);
+    expect(transmitting).toBe(true);
+
+    onLevel?.(null);
+    await vi.waitFor(() => expect(transmitting).toBe(false));
+    expect(adapter.getSnapshot()).toMatchObject({
+      inputAvailable: false,
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+    await adapter.leave();
+  });
+
+  it("mutes the microphone if the upstream gate cannot close", async () => {
+    let failClose = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => vi.fn(),
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (!active && failClose) throw new Error("sender pause failed");
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("ptt-gate-failure");
+    await adapter.join("voice");
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+    await adapter.setPushToTalk(true);
+    failClose = true;
+
+    await expect(adapter.setPushToTalk(false)).rejects.toThrow("sender pause failed");
+    await vi.waitFor(() => expect(driver.microphoneCalls.at(-1)?.[0]).toBe(false));
+    expect(adapter.getSnapshot()).toMatchObject({
+      microphoneEnabled: false,
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+    expect(adapter.getSnapshot().networkWarning).toContain("microphone was muted");
+    await adapter.leave();
+  });
+
+  it("does not report muted when the microphone remains enabled after a gate failure", async () => {
+    let failClose = false;
+    let failDisable = false;
+    const room = new FakeMediaRoom();
+    const setMicrophoneEnabled = room.setMicrophoneEnabled.bind(room);
+    const driver = Object.assign(room, {
+      monitorMicrophone: () => vi.fn(),
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (!active && failClose) throw new Error("sender pause failed");
+      }),
+      setMicrophoneEnabled: vi.fn(async (enabled: boolean, deviceId?: string) => {
+        if (!enabled && failDisable) return true;
+        return setMicrophoneEnabled(enabled, deviceId);
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("ptt-track-remains-enabled");
+      await adapter.join("voice");
+      await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+      await adapter.setPushToTalk(true);
+      failClose = true;
+      failDisable = true;
+
+      await expect(adapter.setPushToTalk(false)).rejects.toThrow("sender pause failed");
+
+      expect(driver.getParticipants()[0]).toMatchObject({ microphoneEnabled: true });
+      expect(adapter.getSnapshot()).toMatchObject({
+        microphoneEnabled: true,
+        gateActive: true,
+        pushToTalkActive: false,
+      });
+      expect(adapter.getSnapshot().networkWarning).toContain("Leave the call");
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("forces manual microphone mute when the upstream PTT gate refuses to close", async () => {
+    let failClose = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => vi.fn(),
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (!active && failClose) throw new Error("sender pause failed");
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("manual-mute-gate-failure");
+      await adapter.join("voice");
+      await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+      await adapter.setPushToTalk(true);
+      failClose = true;
+
+      await adapter.setMicrophone(false);
+
+      expect(driver.microphoneCalls.at(-1)?.[0]).toBe(false);
+      expect(adapter.getSnapshot()).toMatchObject({
+        microphoneEnabled: false,
+        gateActive: false,
+        pushToTalkActive: false,
+      });
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it.each(["reports-enabled", "throws"])(
+    "warns when manual mute cannot close either the gate or microphone (%s)",
+    async (disableMode) => {
+      let failClose = false;
+      let failDisable = false;
+      const room = new FakeMediaRoom();
+      const setMicrophoneEnabled = room.setMicrophoneEnabled.bind(room);
+      const driver = Object.assign(room, {
+        monitorMicrophone: () => vi.fn(),
+        setMicrophoneGate: vi.fn(async (active: boolean) => {
+          if (!active && failClose) throw new Error("sender pause failed");
+        }),
+        setMicrophoneEnabled: vi.fn(async (enabled: boolean, deviceId?: string) => {
+          if (!enabled && failDisable) {
+            if (disableMode === "throws") throw new Error("microphone disable failed");
+            return true;
+          }
+          return setMicrophoneEnabled(enabled, deviceId);
+        }),
+      });
+      const adapter = new LiveKitCallAdapter(
+        tokens,
+        platform(),
+        async () => driver,
+        undefined,
+        availableMediaDevices,
+      );
+      try {
+        adapter.setAccount("manual-mute-remains-enabled");
+        await adapter.join("voice");
+        await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+        await adapter.setPushToTalk(true);
+        failClose = true;
+        failDisable = true;
+
+        await adapter.setMicrophone(false);
+
+        expect(driver.getParticipants()[0]).toMatchObject({ microphoneEnabled: true });
+        expect(adapter.getSnapshot()).toMatchObject({
+          microphoneEnabled: true,
+          gateActive: true,
+          pushToTalkActive: false,
+        });
+        expect(adapter.getSnapshot().networkWarning).toContain("Leave the call");
+      } finally {
+        await adapter.leave();
+      }
+    },
+  );
+
+  it("mutes the microphone if disabling PTT cannot close the upstream gate", async () => {
+    let failClose = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => vi.fn(),
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (!active && failClose) throw new Error("sender pause failed");
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("disable-ptt-gate-failure");
+      await adapter.join("voice");
+      await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+      await adapter.setPushToTalk(true);
+      failClose = true;
+
+      await expect(adapter.setMicrophoneProcessing({ pushToTalkEnabled: false })).resolves.toBe(
+        undefined,
+      );
+
+      expect(driver.microphoneCalls.at(-1)?.[0]).toBe(false);
+      expect(adapter.getSnapshot()).toMatchObject({
+        microphoneEnabled: false,
+        gateActive: false,
+        pushToTalkActive: false,
+      });
+      expect(adapter.getSnapshot().networkWarning).toContain("microphone was muted");
+    } finally {
+      await adapter.leave();
+    }
+  });
+
+  it("keeps PTT closed through reconnect and disconnect and closes on call leave", async () => {
+    let transmitting = false;
+    const gate = vi.fn(async (active: boolean) => {
+      transmitting = active;
+    });
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => vi.fn(),
+      setMicrophoneGate: gate,
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("ptt-reconnect");
+    await adapter.join("voice");
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+    await adapter.setPushToTalk(true);
+    expect(transmitting).toBe(true);
+
+    driver.emit("reconnecting");
+    await vi.waitFor(() => expect(transmitting).toBe(false));
+    expect(adapter.getSnapshot()).toMatchObject({
+      status: "reconnecting",
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+    driver.emit("reconnected");
+    expect(transmitting).toBe(false);
+    expect(adapter.getSnapshot()).toMatchObject({
+      status: "connected",
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+
+    await adapter.setPushToTalk(true);
+    expect(transmitting).toBe(true);
+    driver.emit("disconnected");
+    await vi.waitFor(() => expect(transmitting).toBe(false));
+    expect(adapter.getSnapshot()).toMatchObject({
+      status: "failed",
+      gateActive: false,
+      pushToTalkActive: false,
+    });
+    await adapter.leave();
+    expect(transmitting).toBe(false);
+  });
+
+  it("closes an in-flight PTT gate after reconnect changes the call state", async () => {
+    let finishOpen: (() => void) | undefined;
+    const opening = new Promise<void>((resolve) => {
+      finishOpen = resolve;
+    });
+    let transmitting = false;
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => vi.fn(),
+      setMicrophoneGate: vi.fn(async (active: boolean) => {
+        if (active) await opening;
+        transmitting = active;
+      }),
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    try {
+      adapter.setAccount("ptt-reconnect-gate-race");
+      await adapter.join("voice");
+      await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+      const press = adapter.setPushToTalk(true);
+      await vi.waitFor(() => expect(driver.setMicrophoneGate).toHaveBeenCalledWith(true));
+
+      driver.emit("reconnecting");
+      finishOpen?.();
+      await press;
+      await vi.waitFor(() => expect(transmitting).toBe(false));
+      expect(adapter.getSnapshot()).toMatchObject({
+        status: "reconnecting",
+        gateActive: false,
+        pushToTalkActive: false,
+      });
+    } finally {
+      finishOpen?.();
+      await adapter.leave();
+    }
+  });
+
   it("gates transmission from measured input without bypassing mute, deafen or leave", async () => {
     let onLevel: ((level: number) => void) | undefined;
     const stop = vi.fn();
@@ -254,6 +693,39 @@ describe("LiveKit call adapter", () => {
     expect(transmitting).toBe(true);
     await adapter.setMicrophoneProcessing({ sensitivityMode: "manual", threshold: 0.5 });
     expect(transmitting).toBe(true);
+    await adapter.leave();
+  });
+
+  it("keeps push-to-talk closed when microphone monitoring is unavailable", async () => {
+    let transmitting = false;
+    const gate = vi.fn(async (active: boolean) => {
+      transmitting = active;
+    });
+    const driver = Object.assign(new FakeMediaRoom(), {
+      monitorMicrophone: () => null,
+      setMicrophoneGate: gate,
+    });
+    const adapter = new LiveKitCallAdapter(
+      tokens,
+      platform(),
+      async () => driver,
+      undefined,
+      availableMediaDevices,
+    );
+    adapter.setAccount("ptt-monitor-unavailable");
+    await adapter.join("voice");
+    await adapter.setMicrophoneProcessing({ pushToTalkEnabled: true });
+    const gateCallsBeforePress = gate.mock.calls.length;
+
+    await adapter.setPushToTalk(true);
+
+    expect(gate.mock.calls.slice(gateCallsBeforePress)).not.toContainEqual([true]);
+    expect(transmitting).toBe(false);
+    expect(adapter.getSnapshot()).toMatchObject({
+      inputAvailable: false,
+      gateActive: false,
+      pushToTalkActive: false,
+    });
     await adapter.leave();
   });
 
@@ -2537,6 +3009,8 @@ describe("browser media device adapter", () => {
         echoCancellation: false,
         sensitivityMode: "manual",
         threshold: 0.2,
+        pushToTalkEnabled: false,
+        pushToTalkShortcut: { code: "KeyV", control: false, shift: false, alt: false, meta: false },
       });
       expect(getUserMedia).toHaveBeenLastCalledWith({
         audio: {

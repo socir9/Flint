@@ -1043,6 +1043,11 @@ export class DeterministicMockClient
     this.setConnectionState("idle");
   }
 
+  public async setPresence(): Promise<boolean> {
+    await this.pause("realtime.presence", 0.05);
+    return this.connectionState === "connected";
+  }
+
   public async sendTyping(scopeId: string, typing: boolean): Promise<void> {
     await this.pause("realtime.typing", 0.05);
     this.sequence += 1;

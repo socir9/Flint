@@ -2,11 +2,40 @@ import type { ChatMessage, WorkspaceSnapshot } from "./models";
 
 export type NotificationMode = "all" | "mentions" | "none";
 
+export interface NotificationMute {
+  until: number | null;
+}
+
+export type NotificationMuteDuration = "one-hour" | "eight-hours" | "permanent";
+
+export function createNotificationMute(
+  duration: NotificationMuteDuration,
+  now: number,
+): NotificationMute {
+  if (duration === "permanent") return { until: null };
+  return { until: now + (duration === "one-hour" ? 60 : 480) * 60_000 };
+}
+
+export function formatNotificationMuteStatus(
+  mute: NotificationMute | undefined,
+  now: number,
+): string | undefined {
+  if (!mute || (mute.until !== null && mute.until <= now)) return undefined;
+  if (mute.until === null) return "Muted until manually unmuted";
+  const time = new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    hourCycle: "h23",
+    minute: "2-digit",
+  }).format(mute.until);
+  return `Muted until ${time}`;
+}
+
 export interface NotificationPolicy {
   enabled: boolean;
   preview: boolean;
   mode: NotificationMode;
   overrides: Record<string, NotificationMode>;
+  mutes: Record<string, NotificationMute>;
 }
 
 export const defaultNotificationPolicy: NotificationPolicy = {
@@ -14,19 +43,32 @@ export const defaultNotificationPolicy: NotificationPolicy = {
   preview: false,
   mode: "all",
   overrides: {},
+  mutes: {},
 };
 
 export function resolveNotificationMode(
   policy: NotificationPolicy,
   scope: { id: string; serverId?: string | undefined; muted: boolean },
+  now = Date.now(),
 ): NotificationMode {
   if (!policy.enabled || scope.muted) return "none";
-  if (!scope.serverId) return policy.overrides[`dm:${scope.id}`] ?? policy.mode;
-  return (
-    policy.overrides[`channel:${scope.id}`] ??
-    policy.overrides[`server:${scope.serverId}`] ??
-    policy.mode
-  );
+  if (!scope.serverId) {
+    if (isMuteActive(policy, `dm:${scope.id}`, now)) return "none";
+    return policy.overrides[`dm:${scope.id}`] ?? policy.mode;
+  }
+
+  const channelKey = `channel:${scope.id}`;
+  if (isMuteActive(policy, channelKey, now)) return "none";
+  if (Object.hasOwn(policy.overrides, channelKey)) return policy.overrides[channelKey]!;
+
+  const serverKey = `server:${scope.serverId}`;
+  if (isMuteActive(policy, serverKey, now)) return "none";
+  return policy.overrides[serverKey] ?? policy.mode;
+}
+
+function isMuteActive(policy: NotificationPolicy, key: string, now: number): boolean {
+  const mute = policy.mutes[key];
+  return mute !== undefined && (mute.until === null || mute.until > now);
 }
 
 export function isDirectMention(content: string, username: string): boolean {

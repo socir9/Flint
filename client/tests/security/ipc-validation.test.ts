@@ -3,6 +3,8 @@ import type { z } from "zod";
 
 import {
   externalOpenRequestSchema,
+  desktopActionSchema,
+  desktopPushToTalkReleasedSchema,
   filePickerRequestSchema,
   readFileChunkRequestSchema,
   saveFileRequestSchema,
@@ -33,6 +35,20 @@ describe("IPC payload validation", () => {
     [saveFileRequestSchema, { suggestedName: "../unsafe", bytes: new Uint8Array() }],
     [screenSelectionRequestSchema, { sourceId: "", systemAudioRequested: true }],
     [screenSelectionRequestSchema, { sourceId: "screen:1", systemAudioRequested: "yes" }],
+    [desktopActionSchema, { type: "release-push-to-talk", requestId: "not-a-uuid" }],
+    [
+      desktopActionSchema,
+      {
+        type: "release-push-to-talk",
+        requestId: "10000000-0000-4000-8000-000000000001",
+        extra: true,
+      },
+    ],
+    [desktopPushToTalkReleasedSchema, { requestId: "not-a-uuid" }],
+    [
+      desktopPushToTalkReleasedSchema,
+      { requestId: "10000000-0000-4000-8000-000000000001", senderId: 1 },
+    ],
   ] as const)("rejects malformed payloads", (schema: z.ZodType, payload: unknown) => {
     expect(() => parsePayload(schema, payload)).toThrow(ValidationError);
   });

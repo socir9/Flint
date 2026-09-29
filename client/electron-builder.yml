@@ -16,6 +16,8 @@ files:
 extraMetadata:
   main: dist/electron/main/index.js
 extraResources:
+  - from: build/icons/16x16.png
+    to: tray-icon.png
   - from: ../LICENSE
     to: LICENSE
   - from: ../THIRD_PARTY_NOTICES.md

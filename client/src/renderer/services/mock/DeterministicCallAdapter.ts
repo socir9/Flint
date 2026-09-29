@@ -1,5 +1,11 @@
-import type { CallResourceType, CallSnapshot, MediaDevice } from "../../domain/models";
+import type {
+  CallResourceType,
+  CallSnapshot,
+  MediaDevice,
+  MicrophoneProcessingPreferences,
+} from "../../domain/models";
 import type { CallService } from "../ports";
+import { defaultMicrophoneProcessing } from "../livekit/microphone-processing";
 import { currentUser, people } from "./fixtures";
 
 const initialSnapshot: CallSnapshot = {
@@ -8,6 +14,9 @@ const initialSnapshot: CallSnapshot = {
   resourceId: null,
   participants: [],
   microphoneEnabled: false,
+  pushToTalkSupported: true,
+  pushToTalkActive: false,
+  microphoneProcessing: { ...defaultMicrophoneProcessing },
   deafened: false,
   cameraEnabled: false,
   screenShare: {
@@ -27,6 +36,8 @@ const initialSnapshot: CallSnapshot = {
 export class DeterministicCallAdapter implements CallService {
   private snapshot: CallSnapshot = structuredClone(initialSnapshot);
   private readonly listeners = new Set<(snapshot: CallSnapshot) => void>();
+  private accountId: string | null = null;
+  private readonly processingByAccount = new Map<string, MicrophoneProcessingPreferences>();
 
   public constructor(private readonly latencyMs = 0) {}
 
@@ -38,6 +49,23 @@ export class DeterministicCallAdapter implements CallService {
     this.snapshot = { ...this.snapshot, ...patch };
     const copy = this.getSnapshot();
     this.listeners.forEach((listener) => listener(copy));
+  }
+
+  public setAccount(accountId: string | null): void {
+    this.accountId = accountId;
+    const microphoneProcessing = accountId
+      ? (this.processingByAccount.get(accountId) ?? { ...defaultMicrophoneProcessing })
+      : { ...defaultMicrophoneProcessing };
+    this.publish({ microphoneProcessing, pushToTalkActive: false });
+  }
+
+  public async setMicrophoneProcessing(
+    patch: Partial<MicrophoneProcessingPreferences>,
+  ): Promise<void> {
+    const current = this.snapshot.microphoneProcessing ?? defaultMicrophoneProcessing;
+    const microphoneProcessing = { ...current, ...patch };
+    this.processingByAccount.set(this.accountId ?? "", microphoneProcessing);
+    this.publish({ microphoneProcessing });
   }
 
   public getSnapshot(): CallSnapshot {
@@ -89,6 +117,11 @@ export class DeterministicCallAdapter implements CallService {
     this.publish({
       status: "connected",
       microphoneEnabled: true,
+      pushToTalkSupported: true,
+      pushToTalkActive: false,
+      microphoneProcessing: this.snapshot.microphoneProcessing ?? {
+        ...defaultMicrophoneProcessing,
+      },
       participants: resourceType === "direct_call" ? [local, niko] : [local, niko, luma],
     });
   }
@@ -103,6 +136,7 @@ export class DeterministicCallAdapter implements CallService {
     await this.pause();
     this.publish({
       microphoneEnabled: enabled,
+      ...(!enabled ? { gateActive: false, pushToTalkActive: false } : {}),
       participants: this.snapshot.participants.map((participant) =>
         participant.isLocal
           ? { ...participant, microphone: enabled ? "on" : "muted" }
@@ -114,6 +148,18 @@ export class DeterministicCallAdapter implements CallService {
   public async setDeafened(deafened: boolean): Promise<void> {
     await this.pause();
     this.publish({ deafened, ...(deafened ? { microphoneEnabled: false } : {}) });
+  }
+
+  public async setPushToTalk(active: boolean): Promise<void> {
+    await this.pause();
+    const preferences = this.snapshot.microphoneProcessing ?? defaultMicrophoneProcessing;
+    const transmitting =
+      active &&
+      preferences.pushToTalkEnabled &&
+      this.snapshot.status === "connected" &&
+      this.snapshot.microphoneEnabled &&
+      !this.snapshot.deafened;
+    this.publish({ gateActive: transmitting, pushToTalkActive: transmitting });
   }
 
   public async setCamera(enabled: boolean): Promise<void> {
