@@ -180,7 +180,7 @@ def build_contract() -> dict[str, Any]:
     generated = cast(dict[str, Any], create_app(Settings(environment="test")).openapi())
     generated["info"] = {
         **cast(dict[str, Any], generated["info"]),
-        "version": "0.7.0",
+        "version": "0.8.0",
         "description": "Versioned REST contract for the OrbitChat desktop MVP.",
     }
     generated["servers"] = [{"url": "/api/v1", "description": "Same-origin API"}]

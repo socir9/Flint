@@ -106,6 +106,8 @@ export function ConversationView({ kind }: { kind: "dm" | "server" }) {
         serverId: "direct",
         name: conversation.participant.displayName,
         kind: "voice",
+        categoryId: null,
+        position: 0,
         topic: `Private call with ${conversation.participant.displayName}`,
         unreadCount: 0,
         muted: false,

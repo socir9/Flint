@@ -12,6 +12,7 @@ import type {
   MediaToken,
   MessagePage,
   Session,
+  ServerRole,
   UserProfile,
 } from "../../domain/models";
 import type { OrbitChatPlatformApi } from "../../../shared/ipc";
@@ -20,6 +21,7 @@ import type {
   Invitation,
   InvitationInput,
   ChannelInput,
+  ChannelUpdateInput,
   DirectCall,
   DirectCallCommand,
   ChannelsService,
@@ -32,6 +34,8 @@ import type {
   MessagesService,
   PinnedMessagesPage,
   RegistrationInput,
+  RolesService,
+  RoleUpdateInput,
   SearchScope,
   SendMessageInput,
   ServerAuditFilters,
@@ -52,6 +56,7 @@ type DirectConversationResponse = Schemas["DirectConversationResponse"];
 type ServerResponse = Schemas["ServerResponse"];
 type ServerMemberResponse = Schemas["ServerMemberResponse"];
 type ChannelResponse = Schemas["ChannelResponse"];
+type RoleResponse = Schemas["RoleResponse"];
 type MessageResponse = Schemas["MessageResponse"];
 type UploadResponse = Schemas["UploadResponse"];
 type UploadPrepareResponse = Schemas["UploadPrepareResponse"];
@@ -112,12 +117,25 @@ function channelFromResponse(channel: ChannelResponse): Channel {
     id: channel.id,
     serverId: channel.server_id,
     name: channel.name,
-    kind: channel.type === "voice" ? "voice" : "text",
+    kind: channel.type,
+    categoryId: channel.category_id,
+    position: channel.position,
     ...(channel.topic ? { topic: channel.topic } : {}),
     slowmodeSeconds: channel.slowmode_seconds,
     unreadCount: 0,
     muted: false,
     permissions: defaultPermissions(),
+  };
+}
+
+function roleFromResponse(role: RoleResponse): ServerRole {
+  return {
+    id: role.id,
+    serverId: role.server_id,
+    name: role.name,
+    position: role.position,
+    permissions: role.permissions,
+    managed: role.managed,
   };
 }
 
@@ -153,6 +171,7 @@ export class ApiClient
     FriendsService,
     ConversationsService,
     ServersService,
+    RolesService,
     ChannelsService,
     MessagesService,
     UploadsService,
@@ -446,6 +465,24 @@ export class ApiClient
     return mapConcurrent(response.items, (item) => this.serverFromResponse(item));
   }
 
+  public async listRoles(serverId: string): Promise<ServerRole[]> {
+    const response = await this.request<{ items: RoleResponse[] }>(
+      `servers/${encodeURIComponent(serverId)}/roles`,
+    );
+    return response.items.map(roleFromResponse);
+  }
+
+  public async updateRole(roleId: string, input: RoleUpdateInput): Promise<ServerRole> {
+    const response = await this.request<RoleResponse>(`roles/${encodeURIComponent(roleId)}`, {
+      method: "PATCH",
+      body: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.permissions !== undefined ? { permissions: input.permissions } : {}),
+      },
+    });
+    return roleFromResponse(response);
+  }
+
   public async createServer(name: string): Promise<CommunityServer> {
     return this.serverFromResponse(
       await this.request<ServerResponse>("servers", { method: "POST", body: { name } }),
@@ -481,10 +518,41 @@ export class ApiClient
   public async createChannel(serverId: string, input: ChannelInput): Promise<Channel> {
     const response = await this.request<ChannelResponse>(
       `servers/${encodeURIComponent(serverId)}/channels`,
-      { method: "POST", body: input },
+      {
+        method: "POST",
+        body: {
+          type: input.kind,
+          name: input.name,
+          ...(input.categoryId !== undefined ? { category_id: input.categoryId } : {}),
+          ...(input.position !== undefined ? { position: input.position } : {}),
+        },
+      },
     );
     this.channelIds.add(response.id);
     return channelFromResponse(response);
+  }
+
+  public async updateChannel(channelId: string, input: ChannelUpdateInput): Promise<Channel> {
+    const body = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(Object.prototype.hasOwnProperty.call(input, "categoryId")
+        ? { category_id: input.categoryId }
+        : {}),
+      ...(input.position !== undefined ? { position: input.position } : {}),
+      ...(input.slowmodeSeconds !== undefined ? { slowmode_seconds: input.slowmodeSeconds } : {}),
+      ...(input.reason !== undefined ? { reason: input.reason } : {}),
+    };
+    const response = await this.request<ChannelResponse>(
+      `channels/${encodeURIComponent(channelId)}`,
+      { method: "PATCH", body },
+    );
+    this.channelIds.add(response.id);
+    return channelFromResponse(response);
+  }
+
+  public async deleteChannel(channelId: string): Promise<void> {
+    await this.request<void>(`channels/${encodeURIComponent(channelId)}`, { method: "DELETE" });
+    this.channelIds.delete(channelId);
   }
 
   public async updateSlowmode(
@@ -591,21 +659,18 @@ export class ApiClient
     const response = await this.request<{ items: ChannelResponse[] }>(
       `servers/${encodeURIComponent(serverId)}/channels`,
     );
-    return mapConcurrent(
-      response.items.filter((item) => item.type !== "category"),
-      async (item) => {
-        this.channelIds.add(item.id);
-        const channel = channelFromResponse(item);
-        if (item.type === "text")
-          channel.unreadCount =
-            (
-              await this.request<Schemas["UnreadStateResponse"]>(
-                `channels/${encodeURIComponent(item.id)}/read-state`,
-              )
-            )?.unread_count ?? 0;
-        return channel;
-      },
-    );
+    return mapConcurrent(response.items, async (item) => {
+      this.channelIds.add(item.id);
+      const channel = channelFromResponse(item);
+      if (item.type === "text")
+        channel.unreadCount =
+          (
+            await this.request<Schemas["UnreadStateResponse"]>(
+              `channels/${encodeURIComponent(item.id)}/read-state`,
+            )
+          )?.unread_count ?? 0;
+      return channel;
+    });
   }
 
   public async listMessages(scopeId: string, cursor?: string): Promise<MessagePage> {
@@ -929,6 +994,7 @@ export class ApiClient
     const memberships = memberItems.map((item) => ({
       memberId: item.id,
       userId: item.user.id,
+      roleIds: [...item.role_ids],
       ...(item.timeout_until ? { timeoutUntil: item.timeout_until } : {}),
     }));
     // Remaining time is measured on the server clock, so local clock skew cannot strand it.

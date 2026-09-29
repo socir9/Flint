@@ -2,12 +2,15 @@ import type { OrbitChatPlatformApi, GpuDiagnostics } from "../../../shared/ipc";
 import type { MicrophoneProcessingPreferences } from "../../domain/models";
 import { microphoneSupport, type MicrophoneProcessingSupport } from "./microphone-processing";
 import {
+  emptyRtcConnectionDiagnostics,
   readVideoCapabilities,
   selectVideoCodec,
   readNegotiatedVideo,
   type MediaDiagnostics,
   type CodecSelection,
+  type RtcStatsBaseline,
 } from "./media-capabilities";
+import { mapRtcStatsReports } from "./rtc-stats";
 import type {
   ConnectionQuality,
   LocalAudioTrack,
@@ -48,6 +51,8 @@ function connectionQuality(
 export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   private readonly room: Room;
   private diagnosticRead: Promise<MediaDiagnostics> | null = null;
+  private diagnosticSamples = new Map<string, RtcStatsBaseline>();
+  private connected = false;
   private stopMonitor: (() => void) | null = null;
   private monitorCallback: ((level: number | null) => void) | null = null;
   private monitoredTrack: MediaStreamTrack | null = null;
@@ -152,6 +157,7 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
   }
 
   public getDiagnostics(): Promise<MediaDiagnostics> {
+    if (!this.connected) return Promise.resolve(this.emptyDiagnostics());
     if (this.diagnosticRead) return this.diagnosticRead;
     this.diagnosticRead = this.collectDiagnostics().finally(() => {
       this.diagnosticRead = null;
@@ -159,23 +165,63 @@ export class BrowserLiveKitRoomDriver implements MediaRoomDriver {
     return this.diagnosticRead;
   }
 
+  private emptyDiagnostics(): MediaDiagnostics {
+    return {
+      ...this.selection,
+      ...emptyRtcConnectionDiagnostics(),
+      gpu: this.gpu,
+      negotiated: [],
+      hardwareEncoding: "unknown",
+    };
+  }
+
   private async collectDiagnostics(): Promise<MediaDiagnostics> {
     const negotiated: MediaDiagnostics["negotiated"] = [];
-    for (const publication of [...this.room.localParticipant.videoTrackPublications.values()].slice(
-      0,
-      2,
-    )) {
-      const report = await publication.track?.getRTCStatsReport();
-      if (report) negotiated.push(...readNegotiatedVideo(report, String(publication.source)));
+    const localVideoPublications = [
+      ...this.room.localParticipant.videoTrackPublications.values(),
+    ].slice(0, 2);
+    const localVideoSources = new Set(
+      localVideoPublications.map((publication) => String(publication.source)),
+    );
+    const publications = [
+      ...this.room.localParticipant.trackPublications.values(),
+      ...[...this.room.remoteParticipants.values()].flatMap((participant) => [
+        ...participant.trackPublications.values(),
+      ]),
+    ].filter((publication) => Boolean(publication.track));
+    const reports: RTCStatsReport[] = [];
+    for (const publication of publications.slice(0, 16)) {
+      if (!this.connected) return this.emptyDiagnostics();
+      try {
+        const report = await publication.track?.getRTCStatsReport();
+        if (!report) continue;
+        reports.push(report);
+        if (localVideoSources.has(String(publication.source)))
+          negotiated.push(...readNegotiatedVideo(report, String(publication.source)));
+      } catch {
+        continue;
+      }
     }
-    return { ...this.selection, gpu: this.gpu, negotiated, hardwareEncoding: "unknown" };
+    if (!this.connected) return this.emptyDiagnostics();
+    const mapped = mapRtcStatsReports(reports, this.diagnosticSamples);
+    this.diagnosticSamples = mapped.samples;
+    return {
+      ...this.selection,
+      ...mapped.diagnostics,
+      gpu: this.gpu,
+      negotiated,
+      hardwareEncoding: "unknown",
+    };
   }
 
   public async connect(url: string, token: string): Promise<void> {
     await this.room.connect(url, token, { autoSubscribe: true });
+    this.connected = true;
   }
 
   public async disconnect(): Promise<void> {
+    this.connected = false;
+    this.diagnosticSamples.clear();
     this.monitorCallback = null;
     this.stopMonitor?.();
     this.stopMonitor = null;

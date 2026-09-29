@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.7.0
+  version: 0.8.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
 paths:
   /health/live:
@@ -2366,6 +2366,7 @@ paths:
               example:
                 create_invites: false
                 manage_channels: false
+                manage_roles: false
                 manage_invites: false
                 manage_messages: false
                 manage_messages_channel_ids:
@@ -10633,6 +10634,9 @@ components:
         manage_channels:
           type: boolean
           title: Manage Channels
+        manage_roles:
+          type: boolean
+          title: Manage Roles
         manage_invites:
           type: boolean
           title: Manage Invites
@@ -10674,6 +10678,7 @@ components:
       required:
       - create_invites
       - manage_channels
+      - manage_roles
       - manage_invites
       - manage_messages
       - manage_messages_channel_ids

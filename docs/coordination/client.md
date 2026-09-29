@@ -1,5 +1,21 @@
 # Client coordination
 
+## 2026-09-29 - Issues #64-#67
+
+The existing LiveKit diagnostics subsystem now maps synthetic RTCStats into the canonical
+`MediaDiagnostics` model, polls only while the active-call panel is mounted, and renders unknown
+values as unavailable. Channel domain mapping carries `kind`, nullable `categoryId`, and global
+`position`; grouped sidebar state is device-local, while mutations and realtime reconciliation use
+the existing channel API/events. Keyboard controls complement native drag/drop and failed moves do
+not leave optimistic order behind.
+
+Role editing uses generated `ROLE_PERMISSION_REGISTRY` bits from the shared
+`contracts/permissions.json` contract, list/update role APIs, membership role IDs, and the new
+`manage_roles` capability projection in OpenAPI `0.8.0`. Drafts save explicitly;
+managed/hierarchy roles are read-only, high-impact permission warnings are textual,
+and `role.updated` reloads canonical state. No `ATTACH_FILES` bit was added. See
+[the #64-#67 acceptance and Test Evidence report](../../client/docs/verification/issues-64-67.md).
+
 ## 2026-09-29 - desktop lifecycle issues #52-#54 and push-to-talk #63
 
 The existing desktop work now has regression coverage for close-to-tray lifecycle

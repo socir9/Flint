@@ -10,6 +10,7 @@ import type {
   MediaToken,
   MessagePage,
   RealtimeConnectionState,
+  ServerRole,
   Session,
   UploadItem,
   UserProfile,
@@ -20,6 +21,7 @@ import type {
   Invitation,
   InvitationInput,
   ChannelInput,
+  ChannelUpdateInput,
   DirectCall,
   DirectCallCommand,
   ChannelsService,
@@ -34,6 +36,8 @@ import type {
   PinnedMessagesPage,
   RealtimeEvent,
   RealtimeService,
+  RolesService,
+  RoleUpdateInput,
   RegistrationInput,
   ScenarioControls,
   SearchScope,
@@ -74,6 +78,7 @@ export class DeterministicMockClient
     FriendsService,
     ConversationsService,
     ServersService,
+    RolesService,
     ChannelsService,
     MessagesService,
     UploadsService,
@@ -92,6 +97,7 @@ export class DeterministicMockClient
   private readonly uploadItems: UploadItem[] = [];
   private readonly bans = new Map<string, ServerBanPage["items"][number][]>();
   private readonly audit = new Map<string, ServerAuditPage["items"][number][]>();
+  private readonly rolesByServer = new Map<string, ServerRole[]>();
   private readonly messagePinDates = new Map<string, string>();
   private idCounter = 100;
   private sequence = 80;
@@ -407,6 +413,7 @@ export class DeterministicMockClient
       capabilities: {
         create_invites: true,
         manage_channels: true,
+        manage_roles: true,
         manage_invites: true,
         manage_messages: true,
         manage_messages_channel_ids: [channelId],
@@ -426,6 +433,8 @@ export class DeterministicMockClient
           serverId: id,
           name: "welcome",
           kind: "text",
+          categoryId: null,
+          position: 0,
           slowmodeSeconds: 0,
           unreadCount: 0,
           muted: false,
@@ -443,7 +452,55 @@ export class DeterministicMockClient
     };
     this.workspace.servers.push(server);
     this.workspace.messagesByScope[channelId] = [];
+    this.rolesByServer.set(id, [
+      {
+        id: this.nextId("role"),
+        serverId: id,
+        name: "@everyone",
+        position: 0,
+        permissions: 0,
+        managed: true,
+      },
+      {
+        id: this.nextId("role"),
+        serverId: id,
+        name: "Community member",
+        position: 1,
+        permissions: 0,
+        managed: false,
+      },
+    ]);
     return structuredClone(server);
+  }
+
+  public async listRoles(serverId: string): Promise<ServerRole[]> {
+    await this.pause("roles.list");
+    const server = this.workspace.servers.find((item) => item.id === serverId);
+    if (!server) throw new MockServiceError("server_not_found", "Server not found");
+    if (!server.capabilities?.manage_roles)
+      throw new MockServiceError("permission_denied", "Role management denied");
+    return structuredClone(this.rolesByServer.get(serverId) ?? []);
+  }
+
+  public async updateRole(roleId: string, input: RoleUpdateInput): Promise<ServerRole> {
+    await this.pause("roles.update");
+    const roles = [...this.rolesByServer.values()].find((items) =>
+      items.some((role) => role.id === roleId),
+    );
+    const role = roles?.find((item) => item.id === roleId);
+    if (!role) throw new MockServiceError("role_not_found", "Role not found");
+    const server = this.workspace.servers.find((item) => item.id === role.serverId);
+    if (!server?.capabilities?.manage_roles)
+      throw new MockServiceError("permission_denied", "Role management denied");
+    if (role.managed)
+      throw new MockServiceError("managed_role", "Managed roles cannot be modified");
+    if (input.name !== undefined) role.name = input.name;
+    if (input.permissions !== undefined) role.permissions = input.permissions;
+    this.auditAction(server.id, "role.updated", role.id, {
+      fields: Object.keys(input),
+    });
+    this.emit("role.updated", { server_id: server.id, role_id: role.id, action: "role.updated" });
+    return structuredClone(role);
   }
 
   public async joinInvitation(code: string): Promise<CommunityServer> {
@@ -647,11 +704,21 @@ export class DeterministicMockClient
     const server = this.workspace.servers.find((item) => item.id === serverId);
     if (!server?.capabilities?.manage_channels)
       throw new MockServiceError("permission_denied", "You do not have permission for this action");
+    if (input.kind === "category" && input.categoryId) {
+      throw new MockServiceError("invalid_category", "Category channels cannot be nested");
+    }
+    const category = input.categoryId
+      ? server.channels.find((item) => item.id === input.categoryId)
+      : undefined;
+    if (input.categoryId && category?.kind !== "category")
+      throw new MockServiceError("invalid_category", "Category must belong to this server");
     const channel: Channel = {
       id: this.nextId("channel"),
       serverId,
       name: input.name,
-      kind: input.type,
+      kind: input.kind,
+      categoryId: input.categoryId ?? null,
+      position: server.channels.length,
       slowmodeSeconds: 0,
       unreadCount: 0,
       muted: false,
@@ -666,8 +733,80 @@ export class DeterministicMockClient
       },
     };
     server.channels.push(channel);
-    this.workspace.messagesByScope[channel.id] = [];
+    if (channel.kind !== "category") this.workspace.messagesByScope[channel.id] = [];
+    if (input.position !== undefined) {
+      const ordered = server.channels.filter((item) => item.id !== channel.id);
+      ordered.splice(Math.max(0, Math.min(input.position, ordered.length)), 0, channel);
+      ordered.forEach((item, position) => {
+        item.position = position;
+      });
+    }
+    this.emit("channel.created", { server_id: serverId, channel_id: channel.id });
     return structuredClone(channel);
+  }
+
+  public async updateChannel(channelId: string, input: ChannelUpdateInput): Promise<Channel> {
+    await this.pause("channels.update");
+    const server = this.workspace.servers.find((item) =>
+      item.channels.some((channel) => channel.id === channelId),
+    );
+    if (!server?.capabilities?.manage_channels)
+      throw new MockServiceError("permission_denied", "Channel management denied");
+    const channel = server.channels.find((item) => item.id === channelId);
+    if (!channel) throw new MockServiceError("channel_not_found", "Channel not found");
+    const changesCategory = Object.prototype.hasOwnProperty.call(input, "categoryId");
+    const categoryId = changesCategory ? (input.categoryId ?? null) : channel.categoryId;
+    if (channel.kind === "category" && categoryId !== null)
+      throw new MockServiceError("invalid_category", "Category channels cannot be nested");
+    const category = categoryId
+      ? server.channels.find((item) => item.id === categoryId)
+      : undefined;
+    if (categoryId && category?.kind !== "category")
+      throw new MockServiceError("invalid_category", "Category must belong to this server");
+
+    if (input.name !== undefined) channel.name = input.name;
+    if (changesCategory) channel.categoryId = categoryId;
+    if (input.slowmodeSeconds !== undefined) channel.slowmodeSeconds = input.slowmodeSeconds;
+    if (input.position !== undefined) {
+      const ordered = [...server.channels].sort((left, right) => left.position - right.position);
+      const currentIndex = ordered.findIndex((item) => item.id === channelId);
+      ordered.splice(currentIndex, 1);
+      ordered.splice(Math.max(0, Math.min(input.position, ordered.length)), 0, channel);
+      ordered.forEach((item, position) => {
+        item.position = position;
+      });
+    }
+    this.emit("channel.updated", {
+      server_id: server.id,
+      channel_id: channelId,
+      ...(changesCategory ? { category_id: channel.categoryId } : {}),
+      ...(input.position !== undefined ? { position: channel.position } : {}),
+    });
+    return structuredClone(channel);
+  }
+
+  public async deleteChannel(channelId: string): Promise<void> {
+    await this.pause("channels.delete");
+    const server = this.workspace.servers.find((item) =>
+      item.channels.some((channel) => channel.id === channelId),
+    );
+    if (!server?.capabilities?.manage_channels)
+      throw new MockServiceError("permission_denied", "Channel management denied");
+    const channel = server.channels.find((item) => item.id === channelId);
+    if (!channel) throw new MockServiceError("channel_not_found", "Channel not found");
+    if (channel.kind === "category") {
+      server.channels.forEach((child) => {
+        if (child.categoryId === channelId) child.categoryId = null;
+      });
+    }
+    server.channels = server.channels.filter((item) => item.id !== channelId);
+    server.channels
+      .sort((left, right) => left.position - right.position)
+      .forEach((item, position) => {
+        item.position = position;
+      });
+    delete this.workspace.messagesByScope[channelId];
+    this.emit("channel.deleted", { server_id: server.id, channel_id: channelId });
   }
 
   public async listChannels(serverId: string): Promise<Channel[]> {

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import prettier from "prettier";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const clientDirectory = resolve(scriptDirectory, "..");
@@ -90,6 +91,23 @@ export interface RealtimeError {
 `;
 }
 
+function generatePermissions() {
+  const permissionContract = stableJson(join(contractDirectory, "permissions.json"));
+  const definitions = permissionContract.permissions;
+  const mask = definitions.reduce((result, permission) => result | permission.bit, 0);
+  return `/**
+ * Generated from contracts/permissions.json by scripts/generate-contracts.mjs.
+ * Do not edit directly.
+ */
+
+export const ROLE_PERMISSION_REGISTRY = ${JSON.stringify(definitions, null, 2)} as const;
+export type RolePermissionDefinition = (typeof ROLE_PERMISSION_REGISTRY)[number];
+export type RolePermissionKey = RolePermissionDefinition["key"];
+export type RolePermissionGroup = RolePermissionDefinition["group"];
+export const ROLE_PERMISSION_MASK = ${mask};
+`;
+}
+
 function generateOpenApi(output) {
   const input = join(contractDirectory, "openapi.yaml");
   const cli = join(
@@ -124,6 +142,16 @@ try {
   generateOpenApi(openApiOutput);
   if (check) assertOrWrite("openapi.ts", readFileSync(openApiOutput, "utf8"));
   assertOrWrite("realtime.ts", generateRealtime());
+  const permissionOutput = join(generatedDirectory, "role-permissions.ts");
+  const permissionFormat = await prettier.resolveConfig(permissionOutput);
+  assertOrWrite(
+    "role-permissions.ts",
+    await prettier.format(generatePermissions(), {
+      ...permissionFormat,
+      filepath: permissionOutput,
+      parser: "typescript",
+    }),
+  );
   process.stdout.write(
     check ? "Generated contracts are current.\n" : "Generated contracts updated.\n",
   );

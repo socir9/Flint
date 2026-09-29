@@ -6,9 +6,11 @@ import type {
   CallResourceType,
   CallSnapshot,
   Channel,
+  ChannelKind,
   ChatMessage,
   CommunityServer,
   ConversationSummary,
+  EntityId,
   FriendRequest,
   MediaDevice,
   MicrophoneProcessingPreferences,
@@ -16,6 +18,7 @@ import type {
   MessagePage,
   RealtimeConnectionState,
   Session,
+  ServerRole,
   UploadItem,
   UserProfile,
   WorkspaceSnapshot,
@@ -72,9 +75,19 @@ export interface ConversationsService {
 
 export type Invitation = components["schemas"]["InviteResponse"];
 export type InvitationInput = components["schemas"]["InviteCreate"];
-export type ChannelInput = Pick<components["schemas"]["ChannelCreate"], "name"> & {
-  type: "text" | "voice";
-};
+export interface ChannelInput {
+  name: string;
+  kind: ChannelKind;
+  categoryId?: EntityId | null;
+  position?: number;
+}
+export interface ChannelUpdateInput {
+  name?: string;
+  categoryId?: EntityId | null;
+  position?: number;
+  slowmodeSeconds?: number;
+  reason?: string;
+}
 export type ServerAuditPage = components["schemas"]["ServerAuditPage"];
 export type ServerBanPage = components["schemas"]["ServerBanPage"];
 
@@ -85,6 +98,16 @@ export interface ServerAuditFilters {
   targetId?: string;
   after?: string;
   before?: string;
+}
+
+export interface RoleUpdateInput {
+  name?: string;
+  permissions?: number;
+}
+
+export interface RolesService {
+  listRoles: (serverId: string) => Promise<ServerRole[]>;
+  updateRole: (roleId: string, input: RoleUpdateInput) => Promise<ServerRole>;
 }
 
 export interface ServersService {
@@ -115,6 +138,8 @@ export interface ServersService {
 
 export interface ChannelsService {
   createChannel: (serverId: string, input: ChannelInput) => Promise<Channel>;
+  updateChannel: (channelId: string, input: ChannelUpdateInput) => Promise<Channel>;
+  deleteChannel: (channelId: string) => Promise<void>;
   listChannels: (serverId: string) => Promise<Channel[]>;
   updateSlowmode: (channelId: string, seconds: number, reason?: string) => Promise<Channel>;
 }

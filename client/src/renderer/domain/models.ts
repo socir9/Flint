@@ -2,7 +2,7 @@ import type { components } from "../generated/openapi";
 export type EntityId = string;
 export type Presence = "online" | "idle" | "busy" | "offline";
 export type FriendRequestDirection = "incoming" | "outgoing";
-export type ChannelKind = "text" | "voice";
+export type ChannelKind = "text" | "voice" | "category";
 export type DeliveryState = "pending" | "confirmed" | "failed";
 
 export interface UserProfile {
@@ -55,6 +55,8 @@ export interface Channel {
   serverId: EntityId;
   name: string;
   kind: ChannelKind;
+  categoryId: EntityId | null;
+  position: number;
   topic?: string;
   slowmodeSeconds?: number;
   unreadCount: number;
@@ -67,8 +69,18 @@ export type ServerCapabilities = components["schemas"]["ServerCapabilities"];
 export interface ServerMembership {
   memberId: EntityId;
   userId: EntityId;
+  roleIds?: EntityId[];
   /** Server-time expiry of an active timeout; enforcement is always server-side. */
   timeoutUntil?: string;
+}
+
+export interface ServerRole {
+  id: EntityId;
+  serverId: EntityId;
+  name: string;
+  position: number;
+  permissions: number;
+  managed: boolean;
 }
 
 export interface CommunityServer {

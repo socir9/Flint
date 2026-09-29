@@ -1,10 +1,9 @@
-import { totalUnread, unreadMentions } from "../domain/notifications";
+import { totalUnread } from "../domain/notifications";
 import { Overlay } from "../components/Overlay";
 import {
   Bell,
   CircleUserRound,
   Compass,
-  Hash,
   Home,
   LogOut,
   Laptop,
@@ -25,6 +24,8 @@ import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { ServerManagement } from "../features/servers/ServerManagement";
+import { ChannelNavigation } from "../features/servers/ChannelNavigation";
+import { MentionCount } from "../features/messages/MentionCount";
 import { Avatar } from "../components/Avatar";
 import { Dialog } from "../components/Dialog";
 import type { CommunityServer } from "../domain/models";
@@ -183,7 +184,7 @@ function PrimaryRail({ onAdd }: { onAdd: () => void }) {
               `rail-server rail-server--${server.accent} ${isActive ? "is-active" : ""}`
             }
             key={server.id}
-            to={`/app/server/${server.id}/${server.channels[0]?.id ?? ""}`}
+            to={`/app/server/${server.id}/${server.channels.find((channel) => channel.kind !== "category")?.id ?? ""}`}
           >
             {server.initials}
             {server.channels.some((channel) => channel.unreadCount > 0) && (
@@ -209,19 +210,6 @@ function PrimaryRail({ onAdd }: { onAdd: () => void }) {
       </NavLink>
     </nav>
   );
-}
-
-function MentionCount({ scopeId, unreadCount }: { scopeId: string; unreadCount: number }) {
-  const { state } = useWorkspace();
-  const count = state.session
-    ? unreadMentions(state.snapshot.messagesByScope[scopeId] ?? [], unreadCount, state.session.user)
-        .length
-    : 0;
-  return count > 0 ? (
-    <span className="nav-count mention-count" aria-label={`${count} unread mentions`}>
-      @{count}
-    </span>
-  ) : null;
 }
 
 function HomeSidebar() {
@@ -280,35 +268,8 @@ function ServerSidebar({ server }: { server: CommunityServer }) {
       <header className="sidebar-title">
         <span>{server.name}</span>
       </header>
-      <ServerManagement key={server.id} server={server} />
-      <div className="sidebar-section-heading">
-        <span>Text channels</span>
-      </div>
-      <nav className="channel-nav" aria-label={`${server.name} channels`}>
-        {server.channels
-          .filter((channel) => channel.kind === "text")
-          .map((channel) => (
-            <NavLink key={channel.id} to={`/app/server/${server.id}/${channel.id}`}>
-              <Hash size={18} />
-              <span>{channel.name}</span>
-              {channel.unreadCount > 0 && <span className="nav-count">{channel.unreadCount}</span>}
-              <MentionCount scopeId={channel.id} unreadCount={channel.unreadCount} />
-            </NavLink>
-          ))}
-      </nav>
-      <div className="sidebar-section-heading">
-        <span>Voice rooms</span>
-      </div>
-      <nav className="channel-nav" aria-label={`${server.name} voice rooms`}>
-        {server.channels
-          .filter((channel) => channel.kind === "voice")
-          .map((channel) => (
-            <NavLink key={channel.id} to={`/app/server/${server.id}/${channel.id}`}>
-              <Volume2 size={18} />
-              <span>{channel.name}</span>
-            </NavLink>
-          ))}
-      </nav>
+      <ServerManagement key={`management-${server.id}`} server={server} />
+      <ChannelNavigation key={`channels-${server.id}`} server={server} />
     </>
   );
 }

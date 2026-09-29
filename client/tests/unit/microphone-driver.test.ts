@@ -166,6 +166,96 @@ describe("LiveKit microphone capture", () => {
     unsubscribe();
   });
 
+  it("collects synthetic local and remote RTCStats only while the room is connected", async () => {
+    const { driver, participant, room } = fixture(true);
+    const localReport = new Map<string, unknown>([
+      ["codec", { id: "codec", type: "codec", mimeType: "video/VP9" }],
+      [
+        "outbound",
+        {
+          id: "outbound",
+          type: "outbound-rtp",
+          kind: "video",
+          codecId: "codec",
+          bytesSent: 1000,
+          timestamp: 1000,
+          frameWidth: 1920,
+          frameHeight: 1080,
+          framesPerSecond: 30,
+        },
+      ],
+      ["transport", { id: "transport", type: "transport", selectedCandidatePairId: "pair" }],
+      [
+        "pair",
+        {
+          id: "pair",
+          type: "candidate-pair",
+          currentRoundTripTime: 0.045,
+          localCandidateId: "local-candidate",
+          remoteCandidateId: "remote-candidate",
+        },
+      ],
+      [
+        "local-candidate",
+        { id: "local-candidate", type: "local-candidate", candidateType: "host", protocol: "udp" },
+      ],
+      [
+        "remote-candidate",
+        {
+          id: "remote-candidate",
+          type: "remote-candidate",
+          candidateType: "srflx",
+          protocol: "udp",
+        },
+      ],
+    ]);
+    const remoteReport = new Map<string, unknown>([
+      ["inbound", { id: "inbound", type: "inbound-rtp", kind: "audio", jitter: 0.003 }],
+    ]);
+    const localVideo = {
+      source: "camera",
+      track: { getRTCStatsReport: vi.fn(async () => localReport) },
+    };
+    const localAudio = {
+      source: "microphone",
+      track: { getRTCStatsReport: vi.fn(async () => new Map<string, unknown>()) },
+    };
+    const remoteAudio = { track: { getRTCStatsReport: vi.fn(async () => remoteReport) } };
+    Object.assign(participant, {
+      trackPublications: new Map([
+        ["video", localVideo],
+        ["audio", localAudio],
+      ]),
+      videoTrackPublications: new Map([["video", localVideo]]),
+    });
+    Object.assign(room, {
+      connect: vi.fn(async () => undefined),
+      remoteParticipants: new Map([
+        ["remote", { trackPublications: new Map([["audio", remoteAudio]]) }],
+      ]),
+    });
+
+    expect((await driver.getDiagnostics()).network.rttMs).toBeNull();
+    await driver.connect("wss://media.invalid", "synthetic-token");
+    const diagnostics = await driver.getDiagnostics();
+    expect(diagnostics.network).toMatchObject({
+      rttMs: 45,
+      transport: { protocol: "udp", route: "direct" },
+    });
+    expect(diagnostics.video.sending).toMatchObject({
+      codec: "video/VP9",
+      width: 1920,
+      height: 1080,
+      fps: 30,
+    });
+    expect(diagnostics.audio.receiving.jitterMs).toBe(3);
+    expect(remoteAudio.track.getRTCStatsReport).toHaveBeenCalledOnce();
+
+    await driver.disconnect();
+    await driver.getDiagnostics();
+    expect(remoteAudio.track.getRTCStatsReport).toHaveBeenCalledOnce();
+  });
+
   it("applies ON and OFF to the captured track and pauses the published sender", async () => {
     const { driver, track, participant } = fixture(true);
     await driver.setMicrophoneEnabled(true, "mic-a", defaultMicrophoneProcessing);

@@ -89,6 +89,7 @@ test("two real accounts restore unread mentions and persistent notification sett
   }
 });
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { ROLE_PERMISSION_REGISTRY } from "../../../src/renderer/features/servers/role-permissions";
 
 const apiBase = process.env.ORBITCHAT_INTEGRATION_API ?? "http://127.0.0.1:18000/api/v1/";
 const password = "correct horse battery staple";
@@ -118,6 +119,42 @@ async function loginPage(page: Page, username: string) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.locator(".auth-submit").click();
   await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
+}
+
+function permissionBit(key: string): number {
+  const permission = ROLE_PERMISSION_REGISTRY.find((candidate) => candidate.key === key);
+  if (!permission) throw new Error(`Unknown permission ${key}`);
+  return permission.bit;
+}
+
+async function categoryNames(page: Page, serverName: string): Promise<string[]> {
+  return page
+    .getByRole("navigation", { name: `${serverName} channels` })
+    .locator(".channel-nav__group:not(:last-child) .channel-nav__toggle span")
+    .allTextContents();
+}
+
+async function channelsInCategory(
+  page: Page,
+  serverName: string,
+  categoryName: string,
+): Promise<string[]> {
+  const navigation = page.getByRole("navigation", { name: `${serverName} channels` });
+  const group = navigation
+    .locator(".channel-nav__group")
+    .filter({ has: page.getByRole("button", { name: `Collapse category ${categoryName}` }) });
+  return group
+    .locator(".channel-nav__row > a > span:not(.nav-count):not(.mention-count)")
+    .allTextContents();
+}
+
+async function uncategorizedChannels(page: Page, serverName: string): Promise<string[]> {
+  return page
+    .getByRole("navigation", { name: `${serverName} channels` })
+    .locator(".channel-nav__group")
+    .last()
+    .locator(".channel-nav__row > a > span:not(.nav-count):not(.mention-count)")
+    .allTextContents();
 }
 
 test("real reply reveals an older message beyond the initial history page", async ({
@@ -779,4 +816,272 @@ test("real renderer completes HTTP, WebSocket, messaging, reconnect, upload, and
   await page.getByRole("button", { name: "Alice Integration Online" }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in to your space" })).toBeVisible();
+});
+
+test("two real clients synchronize channel categories, order, and role permission authority", async ({
+  browser,
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const suffix = Date.now().toString().slice(-8);
+  const ownerUsername = `org_owner_${suffix}`;
+  const memberUsername = `org_member_${suffix}`;
+  const owner = await registerApi(request, ownerUsername, `Owner ${suffix}`);
+  const member = await registerApi(request, memberUsername, `Member ${suffix}`);
+  const ownerHeaders = { Authorization: `Bearer ${owner.access_token}` };
+  const memberHeaders = { Authorization: `Bearer ${member.access_token}` };
+  const serverName = `Workspace ${suffix}`;
+  const createdServer = await request.post(`${apiBase}servers`, {
+    headers: ownerHeaders,
+    data: { name: serverName },
+  });
+  expect(createdServer.status(), await createdServer.text()).toBe(201);
+  const serverId = ((await createdServer.json()) as { id: string }).id;
+  const [ownerProfileResponse, serverResponse, capabilitiesResponse] = await Promise.all([
+    request.get(`${apiBase}users/me`, { headers: ownerHeaders }),
+    request.get(`${apiBase}servers/${serverId}`, { headers: ownerHeaders }),
+    request.get(`${apiBase}servers/${serverId}/capabilities`, { headers: ownerHeaders }),
+  ]);
+  const ownerProfile = (await ownerProfileResponse.json()) as { id: string };
+  const server = (await serverResponse.json()) as { owner_id: string };
+  const ownerCapabilities = (await capabilitiesResponse.json()) as { manage_roles: boolean };
+  expect(server.owner_id).toBe(ownerProfile.id);
+  expect(ownerCapabilities.manage_roles).toBe(true);
+  const editorResponse = await request.post(`${apiBase}servers/${serverId}/roles`, {
+    headers: ownerHeaders,
+    data: { name: "Editor", permissions: permissionBit("VIEW_CHANNEL") },
+  });
+  const managerResponse = await request.post(`${apiBase}servers/${serverId}/roles`, {
+    headers: ownerHeaders,
+    data: {
+      name: "Manager",
+      permissions:
+        permissionBit("VIEW_CHANNEL") |
+        permissionBit("SEND_MESSAGES") |
+        permissionBit("MANAGE_ROLES"),
+    },
+  });
+  expect(editorResponse.status(), await editorResponse.text()).toBe(201);
+  expect(managerResponse.status(), await managerResponse.text()).toBe(201);
+  const editorRole = (await editorResponse.json()) as {
+    id: string;
+    name: string;
+    position: number;
+    permissions: number;
+    managed: boolean;
+  };
+  const editorRoleId = editorRole.id;
+  expect(editorRole).toMatchObject({
+    name: "Editor",
+    permissions: permissionBit("VIEW_CHANNEL"),
+    managed: false,
+  });
+  const managerRoleId = ((await managerResponse.json()) as { id: string }).id;
+  const invite = await request.post(`${apiBase}servers/${serverId}/invites`, {
+    headers: ownerHeaders,
+    data: { expires_in_seconds: 3600 },
+  });
+  expect(invite.status(), await invite.text()).toBe(201);
+  const inviteCode = ((await invite.json()) as { code: string }).code;
+  const joined = await request.post(`${apiBase}invites/${inviteCode}/join`, {
+    headers: memberHeaders,
+  });
+  expect(joined.status(), await joined.text()).toBe(200);
+  const memberId = ((await joined.json()) as { member: { id: string } }).member.id;
+  const assigned = await request.put(
+    `${apiBase}servers/${serverId}/members/${memberId}/roles/${managerRoleId}`,
+    { headers: ownerHeaders },
+  );
+  expect(assigned.status(), await assigned.text()).toBe(204);
+
+  const memberContext = await browser.newContext();
+  try {
+    const memberPage = await memberContext.newPage();
+    await Promise.all([loginPage(page, ownerUsername), loginPage(memberPage, memberUsername)]);
+    await Promise.all([
+      page.getByRole("link", { name: serverName }).click(),
+      memberPage.getByRole("link", { name: serverName }).click(),
+    ]);
+
+    await page.getByRole("button", { name: "Manage categories" }).click();
+    await page.getByLabel("New category name").fill("Voice");
+    await page.getByRole("button", { name: "Create category" }).click();
+    await expect(page.getByText("Category created.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Collapse category Voice" })).toBeVisible();
+    await expect(memberPage.getByRole("button", { name: "Collapse category Voice" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Manage categories" }).click();
+    await page.getByLabel("New category name").fill("Text");
+    await page.getByRole("button", { name: "Create category" }).click();
+    await expect(page.getByText("Category created.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Collapse category Text" })).toBeVisible();
+    await expect(memberPage.getByRole("button", { name: "Collapse category Text" })).toBeVisible();
+    await expect(memberPage.getByRole("link", { name: serverName })).toHaveAttribute(
+      "href",
+      `#/app/server/${serverId}/`,
+    );
+
+    async function createVoiceChannel(name: string, category: string): Promise<void> {
+      await page.getByRole("button", { name: "Create channel", exact: true }).click();
+      await page.getByLabel("Channel name").fill(name);
+      await page.getByLabel("Channel type").selectOption("voice");
+      await page.locator('select[name="categoryId"]').selectOption({ label: category });
+      await page.getByRole("button", { name: "Create", exact: true }).click();
+      await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
+
+    await createVoiceChannel("voice-a", "Voice");
+    await createVoiceChannel("voice-b", "Voice");
+    await expect
+      .poll(() => channelsInCategory(memberPage, serverName, "Voice"))
+      .toEqual(["voice-a", "voice-b"]);
+
+    await page.getByRole("button", { name: "Move voice-a down" }).click();
+    await expect
+      .poll(() => channelsInCategory(page, serverName, "Voice"))
+      .toEqual(["voice-b", "voice-a"]);
+    await expect
+      .poll(() => channelsInCategory(memberPage, serverName, "Voice"))
+      .toEqual(["voice-b", "voice-a"]);
+
+    const channelsResponse = await request.get(`${apiBase}servers/${serverId}/channels`, {
+      headers: ownerHeaders,
+    });
+    const channels = (await channelsResponse.json()) as {
+      items: Array<{ id: string; name: string; type: string }>;
+    };
+    const textCategoryId = channels.items.find(
+      (channel) => channel.name === "Text" && channel.type === "category",
+    )!.id;
+    await page
+      .getByRole("combobox", { name: "Move voice-a to category" })
+      .selectOption(textCategoryId);
+    await expect
+      .poll(() => channelsInCategory(memberPage, serverName, "Text"))
+      .toEqual(["voice-a"]);
+
+    await page.getByRole("button", { name: "Move category Text up" }).click();
+    await expect.poll(() => categoryNames(memberPage, serverName)).toEqual(["Text", "Voice"]);
+
+    await page.getByRole("button", { name: "Manage categories" }).click();
+    const textCategoryRow = page
+      .locator(".category-management__item")
+      .filter({ has: page.getByRole("textbox", { name: "Name for Text" }) });
+    await textCategoryRow.getByRole("textbox", { name: "Name for Text" }).fill("Operations");
+    await textCategoryRow.getByRole("button", { name: "Save category" }).click();
+    await expect(page.getByText("Category renamed.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      memberPage.getByRole("button", { name: "Collapse category Operations" }),
+    ).toBeVisible();
+    await createVoiceChannel("voice-c", "Operations");
+    await expect
+      .poll(() => channelsInCategory(memberPage, serverName, "Operations"))
+      .toEqual(["voice-a", "voice-c"]);
+
+    await page.getByRole("button", { name: "Manage categories" }).click();
+    const operationsRow = page
+      .locator(".category-management__item")
+      .filter({ has: page.getByRole("textbox", { name: "Name for Operations" }) });
+    await operationsRow.getByRole("button", { name: "Delete category" }).click();
+    await expect(
+      page.getByText("Category deleted. Its channels are now uncategorized."),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() => uncategorizedChannels(memberPage, serverName))
+      .toEqual(["voice-a", "voice-c"]);
+    await expect(
+      memberPage.getByRole("button", { name: "Collapse category Operations" }),
+    ).toHaveCount(0);
+
+    const orderBeforeDeniedMove = await uncategorizedChannels(memberPage, serverName);
+    const ownerChannelsResponse = await request.get(`${apiBase}servers/${serverId}/channels`, {
+      headers: ownerHeaders,
+    });
+    const ownerChannels = (await ownerChannelsResponse.json()) as {
+      items: Array<{ id: string; name: string; category_id: string | null; position: number }>;
+    };
+    const deniedChannel = ownerChannels.items.find((channel) => channel.name === "voice-a")!;
+    const deniedMove = await request.patch(`${apiBase}channels/${deniedChannel.id}`, {
+      headers: memberHeaders,
+      data: { category_id: null, position: 0 },
+    });
+    expect(deniedMove.status()).toBe(403);
+    expect(await uncategorizedChannels(memberPage, serverName)).toEqual(orderBeforeDeniedMove);
+    const ownerChannelsAfter = (await (
+      await request.get(`${apiBase}servers/${serverId}/channels`, { headers: ownerHeaders })
+    ).json()) as typeof ownerChannels;
+    expect(ownerChannelsAfter.items.find((channel) => channel.id === deniedChannel.id)).toEqual(
+      deniedChannel,
+    );
+
+    await page.getByRole("button", { name: "Roles & permissions" }).click();
+    await memberPage.getByRole("button", { name: "Roles & permissions" }).click();
+    const ownerDialog = page.getByRole("dialog", { name: "Roles & permissions" });
+    const memberDialog = memberPage.getByRole("dialog", { name: "Roles & permissions" });
+    await ownerDialog.getByRole("button", { name: "Editor" }).click();
+    await memberDialog.getByRole("button", { name: "Editor" }).click();
+    const ownerSend = ownerDialog.getByRole("checkbox", {
+      name: /Send messages and attachments/u,
+    });
+    const memberSend = memberDialog.getByRole("checkbox", {
+      name: /Send messages and attachments/u,
+    });
+    await expect(ownerSend).not.toBeChecked();
+    await expect(memberSend).not.toBeChecked();
+    await expect(ownerSend).toBeEnabled();
+    const ownerCheckboxState = await ownerSend.evaluate((element) => {
+      const checkbox = element as HTMLInputElement;
+      return {
+        disabled: checkbox.disabled,
+        ariaDisabled: checkbox.getAttribute("aria-disabled"),
+        checked: checkbox.checked,
+        roleName: checkbox.closest(".role-editor__permissions")?.querySelector("h4")?.textContent,
+      };
+    });
+    expect(ownerCheckboxState).toEqual({
+      disabled: false,
+      ariaDisabled: null,
+      checked: false,
+      roleName: "Editor",
+    });
+    await ownerSend.check();
+    await ownerDialog.getByRole("button", { name: "Save permissions" }).click();
+    await expect(ownerDialog.getByText("Saved permissions for Editor.")).toBeVisible();
+    await expect(memberSend).toBeChecked();
+
+    await ownerDialog.getByRole("button", { name: "Manager" }).click();
+    await ownerDialog.getByRole("checkbox", { name: /Manage roles/u }).uncheck();
+    await ownerDialog.getByRole("button", { name: "Save permissions" }).click();
+    await expect(ownerDialog.getByText("Saved permissions for Manager.")).toBeVisible();
+    await expect(memberDialog.getByRole("alert")).toHaveText(
+      "Your permission to manage roles has changed. Role editing is unavailable.",
+    );
+    await memberDialog.getByRole("button", { name: "Close Roles & permissions" }).click();
+    await expect(
+      memberPage.getByRole("button", { name: "Roles & permissions", exact: true }),
+    ).toHaveCount(0);
+
+    const prohibited = await request.patch(`${apiBase}roles/${editorRoleId}`, {
+      headers: memberHeaders,
+      data: {
+        permissions:
+          permissionBit("VIEW_CHANNEL") |
+          permissionBit("SEND_MESSAGES") |
+          permissionBit("BAN_MEMBERS"),
+      },
+    });
+    expect(prohibited.status()).toBe(403);
+    expect(((await prohibited.json()) as { error: { code: string } }).error.code).toBe(
+      "permission_denied",
+    );
+    expect(managerRoleId).toBeTruthy();
+  } finally {
+    await memberContext.close();
+  }
 });

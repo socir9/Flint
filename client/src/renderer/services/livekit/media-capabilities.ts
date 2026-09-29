@@ -6,7 +6,52 @@ export interface CodecSelection {
   backup: "vp8" | "h264" | null;
   fallbackReason: string;
 }
-export interface MediaDiagnostics extends CodecSelection {
+
+export interface MediaFlowDiagnostics {
+  codec: string | null;
+  bitrateKbps: number | null;
+  packetLossPercent: number | null;
+  jitterMs: number | null;
+}
+
+export interface VideoFlowDiagnostics extends MediaFlowDiagnostics {
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+}
+
+export interface RtcTransportDiagnostics {
+  protocol: "udp" | "tcp" | null;
+  route: "direct" | "relay" | null;
+}
+
+export interface RtcConnectionDiagnostics {
+  network: {
+    rttMs: number | null;
+    packetLossPercent: number | null;
+    transport: RtcTransportDiagnostics | null;
+  };
+  audio: {
+    sending: MediaFlowDiagnostics;
+    receiving: MediaFlowDiagnostics;
+  };
+  video: {
+    sending: VideoFlowDiagnostics;
+    receiving: VideoFlowDiagnostics;
+  };
+}
+
+export interface RtcStatsBaseline {
+  timestampMs: number;
+  bytes: number;
+}
+
+export interface RtcStatsMapping {
+  diagnostics: RtcConnectionDiagnostics;
+  samples: Map<string, RtcStatsBaseline>;
+}
+
+export interface MediaDiagnostics extends CodecSelection, RtcConnectionDiagnostics {
   gpu: GpuDiagnostics | null;
   negotiated: Array<{
     source: string;
@@ -15,6 +60,26 @@ export interface MediaDiagnostics extends CodecSelection {
     powerEfficient: boolean | null;
   }>;
   hardwareEncoding: "unknown";
+}
+
+export function emptyRtcConnectionDiagnostics(): RtcConnectionDiagnostics {
+  const emptyFlow = (): MediaFlowDiagnostics => ({
+    codec: null,
+    bitrateKbps: null,
+    packetLossPercent: null,
+    jitterMs: null,
+  });
+  const emptyVideoFlow = (): VideoFlowDiagnostics => ({
+    ...emptyFlow(),
+    width: null,
+    height: null,
+    fps: null,
+  });
+  return {
+    network: { rttMs: null, packetLossPercent: null, transport: null },
+    audio: { sending: emptyFlow(), receiving: emptyFlow() },
+    video: { sending: emptyVideoFlow(), receiving: emptyVideoFlow() },
+  };
 }
 
 export function selectVideoCodec(

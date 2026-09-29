@@ -154,6 +154,7 @@ async def server_capabilities(
     return ServerCapabilities(
         create_invites=permissions.has(Permission.CREATE_INVITES),
         manage_channels=permissions.has(Permission.MANAGE_CHANNELS),
+        manage_roles=permissions.has(Permission.MANAGE_ROLES),
         manage_invites=permissions.has(Permission.MANAGE_SERVER),
         manage_messages=permissions.has(Permission.MANAGE_MESSAGES),
         manage_messages_channel_ids=sorted(

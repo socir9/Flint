@@ -26,6 +26,7 @@ def test_capabilities_match_enforced_permissions(api_client: TestClient) -> None
     assert _capabilities(api_client, base, owner_headers) == {
         "create_invites": True,
         "manage_channels": True,
+        "manage_roles": True,
         "manage_invites": True,
         "manage_messages": True,
         "manage_messages_channel_ids": [],
@@ -45,6 +46,7 @@ def test_capabilities_match_enforced_permissions(api_client: TestClient) -> None
     assert _capabilities(api_client, base, member_headers) == {
         "create_invites": True,
         "manage_channels": False,
+        "manage_roles": False,
         "manage_invites": False,
         "manage_messages": False,
         "manage_messages_channel_ids": [],

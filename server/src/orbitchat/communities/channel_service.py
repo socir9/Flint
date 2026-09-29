@@ -41,11 +41,16 @@ class ChannelService:
     async def _channel(self, channel_id: UUID, *, lock: bool = False) -> Channel:
         statement = select(Channel).where(Channel.id == channel_id)
         if lock:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         channel = await self.session.scalar(statement)
         if channel is None:
             raise ApiError(404, "channel_not_found", "Channel not found")
         return channel
+
+    async def _lock_server_order(self, server_id: UUID) -> None:
+        await self.session.scalar(
+            select(CommunityServer.id).where(CommunityServer.id == server_id).with_for_update()
+        )
 
     async def _validate_category(
         self, server_id: UUID, channel_type: ChannelType, category_id: UUID | None
@@ -119,9 +124,7 @@ class ChannelService:
             user_id=context.user.id,
             permission=Permission.MANAGE_CHANNELS,
         )
-        await self.session.scalar(
-            select(CommunityServer).where(CommunityServer.id == server_id).with_for_update()
-        )
+        await self._lock_server_order(server_id)
         await self._validate_category(server_id, payload.type, payload.category_id)
         if payload.slowmode_seconds and payload.type is not ChannelType.TEXT:
             raise ApiError(422, "invalid_slowmode", "Slowmode requires a text channel")
@@ -211,6 +214,10 @@ class ChannelService:
         payload: ChannelUpdate,
         request_id: str,
     ) -> ChannelResponse:
+        fields = payload.model_fields_set - {"reason"}
+        if fields & {"category_id", "position"}:
+            candidate = await self._channel(channel_id)
+            await self._lock_server_order(candidate.server_id)
         channel = await self._channel(channel_id, lock=True)
         await require_permission(
             self.session,
@@ -219,7 +226,6 @@ class ChannelService:
             permission=Permission.MANAGE_CHANNELS,
             channel=channel,
         )
-        fields = payload.model_fields_set - {"reason"}
         previous_slowmode_seconds = (
             channel.slowmode_seconds if "slowmode_seconds" in fields else None
         )
@@ -268,6 +274,8 @@ class ChannelService:
         return channel_response(channel)
 
     async def delete(self, context: AuthContext, channel_id: UUID, request_id: str) -> None:
+        candidate = await self._channel(channel_id)
+        await self._lock_server_order(candidate.server_id)
         channel = await self._channel(channel_id, lock=True)
         await require_permission(
             self.session,
