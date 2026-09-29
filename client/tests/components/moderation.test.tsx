@@ -51,6 +51,8 @@ function community(overrides: Partial<CommunityServer> = {}): CommunityServer {
         serverId: "server",
         name: "chat",
         kind: "text",
+        categoryId: null,
+        position: 0,
         unreadCount: 0,
         muted: false,
         permissions: {
@@ -73,6 +75,7 @@ function community(overrides: Partial<CommunityServer> = {}): CommunityServer {
     capabilities: {
       create_invites: true,
       manage_channels: false,
+      manage_roles: false,
       manage_invites: false,
       manage_messages: true,
       manage_messages_channel_ids: ["channel"],

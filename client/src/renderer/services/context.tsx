@@ -19,6 +19,7 @@ import type {
   MediaTokensService,
   MessagesService,
   RealtimeService,
+  RolesService,
   ScenarioControls,
   ServersService,
   UploadsService,
@@ -32,6 +33,7 @@ export interface AppServices {
   friends: FriendsService;
   conversations: ConversationsService;
   servers: ServersService;
+  roles: RolesService;
   channels: ChannelsService;
   messages: MessagesService;
   uploads: UploadsService;
@@ -74,6 +76,7 @@ export function createDefaultServices(): AppServices {
     friends: api,
     conversations: api,
     servers: api,
+    roles: api,
     channels: api,
     messages: api,
     uploads: api,
@@ -95,6 +98,7 @@ export function createMockServices(
     friends: mock,
     conversations: mock,
     servers: mock,
+    roles: mock,
     channels: mock,
     messages: mock,
     uploads: mock,

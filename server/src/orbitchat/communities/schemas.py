@@ -19,6 +19,7 @@ from orbitchat.users.schemas import UserResponse
 class ServerCapabilities(BaseModel):
     create_invites: bool
     manage_channels: bool
+    manage_roles: bool
     manage_invites: bool
     manage_messages: bool
     manage_messages_channel_ids: list[UUID] = Field(

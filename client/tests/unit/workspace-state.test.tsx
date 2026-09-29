@@ -1353,6 +1353,7 @@ describe("moderation state synchronization", () => {
             capabilities: {
               create_invites: false,
               manage_channels: false,
+              manage_roles: false,
               manage_invites: false,
               manage_messages: false,
               manage_messages_channel_ids: [],

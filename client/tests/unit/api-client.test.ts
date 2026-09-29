@@ -216,7 +216,7 @@ describe("server management API", () => {
       if (method === "DELETE") return json(null, 204);
       return json(method === "GET" ? { items: [invite] } : invite);
     });
-    expect((await client.createChannel(server.id, { type: "voice", name: "voice" })).kind).toBe(
+    expect((await client.createChannel(server.id, { kind: "voice", name: "voice" })).kind).toBe(
       "voice",
     );
     expect(client.realtimeTargetKind(channel.id)).toBe("channel");
@@ -232,6 +232,97 @@ describe("server management API", () => {
       ["DELETE", null],
     ]);
   });
+
+  it("maps category channels and sends category plus position in one PATCH", async () => {
+    const category = { ...channel, id: "category-id", type: "category", name: "Voice" };
+    const child = {
+      ...channel,
+      id: "voice-id",
+      type: "voice",
+      name: "briefing",
+      category_id: category.id,
+      position: 1,
+    };
+    const requests: Array<{ path: string; method: string; body: unknown }> = [];
+    const client = api((url, method, init) => {
+      requests.push({
+        path: url.pathname,
+        method,
+        body: typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+      });
+      if (url.pathname.endsWith("/channels") && method === "POST")
+        return json({ ...category, position: 0 }, 201);
+      if (url.pathname.endsWith("/channels") && method === "GET")
+        return json({ items: [category, child] });
+      if (method === "PATCH") return json({ ...child, category_id: null, position: 0 });
+      if (method === "DELETE") return json(null, 204);
+      return json({});
+    });
+
+    const created = await client.createChannel(server.id, {
+      name: "Voice",
+      kind: "category",
+      position: 0,
+    });
+    expect(created).toMatchObject({ kind: "category", categoryId: null, position: 0 });
+    const channels = await client.listChannels(server.id);
+    expect(channels.map((item) => [item.kind, item.categoryId, item.position])).toEqual([
+      ["category", null, 0],
+      ["voice", "category-id", 1],
+    ]);
+
+    await client.updateChannel("voice-id", { categoryId: null, position: 0 });
+    await client.deleteChannel("category-id");
+    expect(requests.find((request) => request.method === "PATCH")).toMatchObject({
+      path: "/api/v1/channels/voice-id",
+      body: { category_id: null, position: 0 },
+    });
+    expect(requests.find((request) => request.method === "DELETE")).toMatchObject({
+      path: "/api/v1/channels/category-id",
+      body: null,
+    });
+  });
+
+  it("maps role responses and sends an exact permission bitmask to the role endpoint", async () => {
+    const role = {
+      id: "role-id",
+      server_id: server.id,
+      name: "Operator",
+      position: 2,
+      permissions: 34,
+      managed: false,
+      created_at: "2026-07-13T10:00:00Z",
+      updated_at: "2026-07-13T10:00:00Z",
+    };
+    const requests: Array<{ path: string; method: string; body: unknown }> = [];
+    const client = api((url, method, init) => {
+      requests.push({
+        path: url.pathname,
+        method,
+        body: typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+      });
+      return json(method === "GET" ? { items: [role] } : role);
+    });
+    expect(await client.listRoles(server.id)).toEqual([
+      {
+        id: role.id,
+        serverId: server.id,
+        name: "Operator",
+        position: 2,
+        permissions: 34,
+        managed: false,
+      },
+    ]);
+    expect(await client.updateRole(role.id, { permissions: 34 })).toMatchObject({
+      id: role.id,
+      permissions: 34,
+    });
+    expect(requests).toEqual([
+      { path: `/api/v1/servers/${server.id}/roles`, method: "GET", body: null },
+      { path: `/api/v1/roles/${role.id}`, method: "PATCH", body: { permissions: 34 } },
+    ]);
+  });
+
   it("surfaces permission denial from the backend for manually attempted mutations", async () => {
     const client = api(() =>
       json(
@@ -245,8 +336,12 @@ describe("server management API", () => {
       ),
     );
     await expect(
-      client.createChannel(server.id, { type: "text", name: "hidden" }),
+      client.createChannel(server.id, { kind: "text", name: "hidden" }),
     ).rejects.toMatchObject({ status: 403 });
+    await expect(client.listRoles(server.id)).rejects.toMatchObject({ status: 403 });
+    await expect(client.updateRole("foreign-role", { permissions: 32 })).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(
       client.createInvitation(server.id, { expires_in_seconds: 86400 }),
     ).rejects.toMatchObject({ status: 403 });

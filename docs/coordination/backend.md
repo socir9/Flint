@@ -2,6 +2,15 @@
 
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
 
+## 2026-09-29 — Issues #64-#67
+
+- Channel category/order behavior reuses `Channel.type`, `category_id`, and the existing global `position` unique constraint; no migration was needed. Category deletion relies on `ON DELETE SET NULL` and preserves children.
+- Ordering mutations now lock the parent `CommunityServer` before row-level channel locks. Locked channel reads use `populate_existing=True` so concurrent requests do not reorder from stale ORM state. Category membership plus global position remains one transaction/PATCH.
+- `ServerCapabilities` now projects `manage_roles` from the existing `Permission.MANAGE_ROLES` evaluator. Role edit/create authorization, role hierarchy, managed-role protection, grant-subset checks, and `role.updated` outbox fanout are unchanged.
+- OpenAPI is regenerated as version `0.8.0`; client bindings include `manage_roles`, and no new role endpoint or realtime event was added.
+- `contracts/permissions.json` is the shared permission-bit registry; backend contract tests assert exact enum parity, unique bits, and `ALL_PERMISSIONS`. Attachments remain gated by `SEND_MESSAGES`; camera/voice publishing by `SPEAK`; connection by `CONNECT`; screen share by `STREAM`.
+- No realtime event name or migration changed. Docker evidence and remaining platform/CI limits are in [the #64-#67 milestone report](../../client/docs/verification/issues-64-67.md).
+
 ## 2026-07-13 — Initial backend assessment
 
 ### Understanding

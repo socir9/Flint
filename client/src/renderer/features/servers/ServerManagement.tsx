@@ -7,13 +7,14 @@ import type { Invitation } from "../../services/ports";
 import { useWorkspace } from "../../state/workspace";
 import { ServerAuditLogDialog } from "./ServerAuditLogDialog";
 import { ServerBanListDialog } from "./ServerBanListDialog";
+import { RolePermissionEditor } from "./RolePermissionEditor";
 
 export function ServerManagement({ server }: { server: CommunityServer }) {
   const services = useServices();
   const { refreshServers, state } = useWorkspace();
-  const [mode, setMode] = useState<"invites" | "channel" | "bans" | "audit" | "slowmode" | null>(
-    null,
-  );
+  const [mode, setMode] = useState<
+    "invites" | "channel" | "categories" | "roles" | "bans" | "audit" | "slowmode" | null
+  >(null);
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -22,6 +23,8 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
   const [slowmodeValue, setSlowmodeValue] = useState("0");
   const pending = useRef(false);
   const permissions = server.capabilities;
+  const categories = server.channels.filter((channel) => channel.kind === "category");
+
   useEffect(() => {
     if (mode !== "invites" || !permissions?.manage_invites) return;
     let active = true;
@@ -62,9 +65,11 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
         const nameValue = data.get("name");
         const name = typeof nameValue === "string" ? nameValue.trim() : "";
         if (!name) throw new Error("Enter a channel name.");
+        const categoryId = data.get("categoryId");
         await services.channels.createChannel(server.id, {
           name,
-          type: data.get("type") === "voice" ? "voice" : "text",
+          kind: data.get("type") === "voice" ? "voice" : "text",
+          ...(typeof categoryId === "string" && categoryId ? { categoryId } : {}),
         });
         await refreshServers();
         setMessage("Channel created.");
@@ -79,6 +84,46 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
       }
     });
   }
+
+  function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const value = data.get("categoryName");
+    const name = typeof value === "string" ? value.trim() : "";
+    if (!name) {
+      setError("Enter a category name.");
+      return;
+    }
+    void run(async () => {
+      await services.channels.createChannel(server.id, { name, kind: "category" });
+      await refreshServers();
+      setMessage("Category created.");
+      form.reset();
+    });
+  }
+
+  function renameCategory(categoryId: string, name: string) {
+    name = name.trim();
+    if (!name) {
+      setError("Enter a category name.");
+      return;
+    }
+    void run(async () => {
+      await services.channels.updateChannel(categoryId, { name });
+      await refreshServers();
+      setMessage("Category renamed.");
+    });
+  }
+
+  function deleteCategory(categoryId: string) {
+    void run(async () => {
+      await services.channels.deleteChannel(categoryId);
+      await refreshServers();
+      setMessage("Category deleted. Its channels are now uncategorized.");
+    });
+  }
+
   function saveSlowmode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -127,6 +172,32 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
           }}
         >
           Create channel
+        </button>
+      )}
+      {permissions?.manage_roles && (
+        <button
+          className="button button--quiet"
+          type="button"
+          onClick={() => {
+            setMode("roles");
+            setMessage("");
+            setError("");
+          }}
+        >
+          Roles &amp; permissions
+        </button>
+      )}
+      {permissions?.manage_channels && (
+        <button
+          className="button button--quiet"
+          type="button"
+          onClick={() => {
+            setMode("categories");
+            setMessage("");
+            setError("");
+          }}
+        >
+          Manage categories
         </button>
       )}
       {permissions?.ban_members && (
@@ -232,6 +303,17 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
                     <option value="voice">Voice</option>
                   </select>
                 </label>
+                <label className="form-field">
+                  Category
+                  <select defaultValue="" name="categoryId">
+                    <option value="">Uncategorized</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </>
             ) : (
               <label className="form-field">
@@ -297,6 +379,74 @@ export function ServerManagement({ server }: { server: CommunityServer }) {
           )}
           {error && <p role="alert">{error}</p>}
           {message && <p role="status">{message}</p>}
+        </Dialog>
+      )}
+      {mode === "categories" && (
+        <Dialog title="Channel categories" onClose={() => setMode(null)}>
+          <form className="dialog-form" onSubmit={createCategory}>
+            <label className="form-field">
+              New category name
+              <input maxLength={100} name="categoryName" required />
+            </label>
+            <button className="button button--primary" disabled={busy} type="submit">
+              Create category
+            </button>
+          </form>
+          <p>Deleting a category keeps its channels and moves them to Uncategorized.</p>
+          {categories.length > 0 ? (
+            <ul className="category-management">
+              {categories.map((category) => {
+                return (
+                  <li className="category-management__item" key={category.id}>
+                    <form
+                      className="category-management__form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const value = new FormData(event.currentTarget).get("name");
+                        if (typeof value === "string") renameCategory(category.id, value);
+                      }}
+                    >
+                      <label className="form-field">
+                        Category name
+                        <input
+                          aria-label={`Name for ${category.name}`}
+                          defaultValue={category.name}
+                          maxLength={100}
+                          name="name"
+                        />
+                      </label>
+                      <div className="category-management__actions">
+                        <button className="button button--quiet" disabled={busy} type="submit">
+                          Save category
+                        </button>
+                        <button
+                          className="button button--quiet"
+                          disabled={busy}
+                          type="button"
+                          onClick={() => deleteCategory(category.id)}
+                        >
+                          Delete category
+                        </button>
+                      </div>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>No categories.</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+        </Dialog>
+      )}
+      {mode === "roles" && (
+        <Dialog title="Roles & permissions" onClose={() => setMode(null)}>
+          <RolePermissionEditor
+            key={`role-editor-${server.id}`}
+            server={server}
+            canManage={permissions?.manage_roles ?? false}
+          />
         </Dialog>
       )}
     </>

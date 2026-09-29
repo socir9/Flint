@@ -19,6 +19,7 @@ OPENAPI_PATH = ROOT / "contracts" / "openapi.yaml"
 EVENT_SCHEMA_PATH = ROOT / "contracts" / "realtime" / "event-envelope.schema.json"
 COMMAND_SCHEMA_PATH = ROOT / "contracts" / "realtime" / "client-command.schema.json"
 REALTIME_ERROR_SCHEMA_PATH = ROOT / "contracts" / "realtime" / "error.schema.json"
+PERMISSIONS_PATH = ROOT / "contracts" / "permissions.json"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 
 
@@ -61,6 +62,17 @@ def test_operation_ids_are_unique_and_secrets_are_not_response_fields() -> None:
     serialized_schemas = json.dumps(contract["components"]["schemas"])
     assert "password_hash" not in serialized_schemas
     assert "refresh_token" not in serialized_schemas
+
+
+def test_shared_role_permission_contract_matches_backend_bits() -> None:
+    from orbitchat.db.models import ALL_PERMISSIONS, Permission
+
+    registry = json.loads(PERMISSIONS_PATH.read_text(encoding="utf-8"))["permissions"]
+    contract_bits = {permission["key"]: permission["bit"] for permission in registry}
+    backend_bits = {permission.name: int(permission) for permission in Permission}
+    assert contract_bits == backend_bits
+    assert len({permission["bit"] for permission in registry}) == len(registry)
+    assert sum(permission["bit"] for permission in registry) == ALL_PERMISSIONS
 
 
 def test_json_requests_and_responses_have_examples_and_security_schemes() -> None:

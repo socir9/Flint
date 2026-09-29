@@ -2216,6 +2216,8 @@ export interface components {
              * @description Channels where the caller may delete other members' messages
              */
             readonly manage_messages_channel_ids: readonly string[];
+            /** Manage Roles */
+            readonly manage_roles: boolean;
             /** Moderate Members */
             readonly moderate_members: boolean;
             /**
@@ -11604,6 +11606,7 @@ export interface operations {
                      * @example {
                      *       "create_invites": false,
                      *       "manage_channels": false,
+                     *       "manage_roles": false,
                      *       "manage_invites": false,
                      *       "manage_messages": false,
                      *       "manage_messages_channel_ids": [
