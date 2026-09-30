@@ -60,6 +60,7 @@ def test_production_compose_publishes_only_the_selected_static_livekit_ports() -
     services = compose["services"]
     livekit = services["livekit"]
 
+    assert {name for name, service in services.items() if "ports" in service} == {"livekit"}
     assert livekit["ports"] == ["7883:7883/tcp", "7882:7882/udp"]
     assert livekit["volumes"][0]["source"] == "./deploy/livekit.production.example.yaml"
     assert "7880:7880" not in livekit["ports"]
