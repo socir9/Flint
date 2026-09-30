@@ -4,7 +4,6 @@ import { updateBuildConfig } from "./update-build-config.generated.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 import {
   BrowserWindow,
@@ -13,6 +12,8 @@ import {
   app,
   ipcMain,
   nativeImage,
+  net,
+  protocol,
   safeStorage,
   shell,
   session,
@@ -54,6 +55,14 @@ import { FileVaultPersistence } from "./vault-persistence.js";
 import { detectUpdateDistribution } from "./updater/distribution.js";
 import { ElectronNsisUpdateBackend } from "./updater/nsis-updater.js";
 import { UpdateController } from "./updater/controller.js";
+import {
+  createPackagedRendererHandler,
+  packagedRendererScheme,
+  packagedRendererUrl as packagedRendererAppUrl,
+  registerPackagedRendererScheme,
+} from "./packaged-renderer-protocol.js";
+
+registerPackagedRendererScheme(protocol);
 
 const packageStartupSmokeRequested = hasPackageStartupSmokeArgument(process.argv);
 const fullElectronTestMode = isElectronTestMode(app.isPackaged);
@@ -113,8 +122,11 @@ const isolatedDisplay = isIsolatedDisplayTest(
 );
 const developmentUrl = rendererDevelopmentUrl();
 const packagedRenderer = path.join(app.getAppPath(), "dist", "renderer", "index.html");
-const packagedRendererUrl = pathToFileURL(packagedRenderer).href;
-const trustedEntries = new Set([packagedRendererUrl, ...(developmentUrl ? [developmentUrl] : [])]);
+const packagedRendererRoot = path.dirname(packagedRenderer);
+const trustedEntries = new Set([
+  packagedRendererAppUrl,
+  ...(developmentUrl ? [developmentUrl] : []),
+]);
 
 if (app.isPackaged && hasRemoteDebuggingArgument(process.argv)) {
   throw new Error("Remote debugging is disabled in packaged OrbitChat builds");
@@ -428,7 +440,7 @@ async function createWindowInternal(): Promise<BrowserWindow> {
     }
   });
   if (developmentUrl) await window.loadURL(developmentUrl);
-  else await window.loadFile(packagedRenderer);
+  else await window.loadURL(packagedRendererAppUrl);
   // A hidden native Wayland surface may not receive the initial frame callback
   // needed for ready-to-show. Map after loading instead of waiting indefinitely.
   if (
@@ -567,6 +579,11 @@ async function createWindowInternal(): Promise<BrowserWindow> {
 
 async function start(): Promise<void> {
   app.setAppUserModelId("com.orbitchat.desktop");
+  if (!developmentUrl)
+    protocol.handle(
+      packagedRendererScheme,
+      createPackagedRendererHandler(packagedRendererRoot, (fileUrl) => net.fetch(fileUrl)),
+    );
   await desktopPreferences.load();
   await updateController.cleanupStaleStaging();
   updateController.startAutomaticChecks();

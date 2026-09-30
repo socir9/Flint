@@ -110,10 +110,15 @@ def test_production_responses_enable_hsts_and_disable_interactive_docs() -> None
         livekit_url="https://livekit.internal",
         livekit_public_url="wss://livekit.example.test",
         livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
+        allowed_hosts=["ghostdrive.zapto.org"],
+        allowed_origins=["orbitchat://app"],
         realtime_publisher_enabled=False,
         voice_eviction_worker_enabled=False,
     )
-    with TestClient(create_app(settings)) as client:
+    with TestClient(
+        create_app(settings),
+        base_url="https://ghostdrive.zapto.org",
+    ) as client:
         response = client.get("/api/v1/health/live")
         assert response.status_code == 200
         assert response.headers["strict-transport-security"] == (

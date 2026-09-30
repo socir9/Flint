@@ -15,6 +15,7 @@
         "electron-security-tests",
         "coverage-gate",
         "production-build",
+        "production-endpoint-smoke",
         "dependency-audit",
         "evidence-and-workflow-contracts"
       ],
@@ -51,6 +52,9 @@
         ],
         "production-build": [
           "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"build\"]"
+        ],
+        "production-endpoint-smoke": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:e2e:electron:production-endpoint\"]"
         ],
         "dependency-audit": [
           "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"audit\",\"--audit-level=high\"]"
@@ -159,6 +163,7 @@
         "electron-security-tests",
         "coverage-gate",
         "production-build",
+        "production-endpoint-smoke",
         "dependency-audit",
         "evidence-and-workflow-contracts"
       ],
@@ -195,6 +200,9 @@
         ],
         "production-build": [
           "[\"npm\",\"run\",\"build\"]"
+        ],
+        "production-endpoint-smoke": [
+          "[\"npm\",\"run\",\"test:e2e:electron:production-endpoint\"]"
         ],
         "dependency-audit": [
           "[\"npm\",\"audit\",\"--audit-level=high\"]"

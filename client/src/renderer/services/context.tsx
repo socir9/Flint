@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 
+import { resolveApiBaseUrl } from "../../shared/api-endpoint";
 import type { OrbitChatPlatformApi } from "../../shared/ipc";
 import { DeterministicMockClient } from "./mock/DeterministicMockClient";
 import { DeterministicCallAdapter } from "./mock/DeterministicCallAdapter";
@@ -59,7 +60,7 @@ export function createDefaultServices(): AppServices {
   }
   const platform = platformApi();
   const api = new ApiClient({
-    baseUrl: import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1/",
+    baseUrl: resolveApiBaseUrl(import.meta.env.MODE, import.meta.env.VITE_API_BASE_URL),
     platform,
   });
   const realtime = new RealtimeClient({

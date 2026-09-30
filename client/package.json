@@ -43,6 +43,7 @@
     "test:e2e:renderer": "playwright test --config playwright.renderer.config.ts",
     "test:e2e:integration": "playwright test --config playwright.integration.config.ts",
     "test:e2e:electron": "npm run build:test && playwright test --config playwright.electron.config.ts",
+    "test:e2e:electron:production-endpoint": "playwright test --config playwright.electron.config.ts tests/e2e/electron/production-endpoint.spec.ts",
     "icons": "node scripts/generate-icons.mjs",
     "pack": "npm run icons && npm run build && electron-builder --dir --publish never",
     "dist": "npm run icons && npm run build && electron-builder --publish never",

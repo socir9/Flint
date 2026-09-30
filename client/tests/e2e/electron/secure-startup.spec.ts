@@ -1,6 +1,8 @@
 import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:http";
 
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 
@@ -93,6 +95,7 @@ test("starts a hidden secure window with deterministic native adapters", async (
     expect(readiness).toEqual({ ready: true, windowCount: 1 });
     const page = application.windows()[0] ?? (await application.firstWindow());
     await page.waitForLoadState("domcontentloaded");
+    expect(await page.evaluate(() => window.location.origin)).toBe("orbitchat://app");
     const windowState = await application.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window) throw new Error("Electron window was not created");
@@ -290,5 +293,71 @@ test("only one Electron process owns a user profile and updater staging root", a
   } finally {
     if (duplicateProcess && duplicateProcess.exitCode === null) duplicateProcess.kill();
     await application.close();
+  }
+});
+
+test("packaged renderer uses its exact custom origin for credentialed CORS", async ({
+  browserName,
+}, testInfo) => {
+  void browserName;
+  const origins: string[] = [];
+  const fixture = createServer((request, response) => {
+    origins.push(request.headers.origin ?? "missing");
+    response.setHeader("access-control-allow-origin", "orbitchat://app");
+    response.setHeader("access-control-allow-credentials", "true");
+    response.setHeader("access-control-allow-methods", "GET, OPTIONS");
+    response.setHeader("access-control-allow-headers", "authorization");
+    if (request.method === "OPTIONS") {
+      response.writeHead(204).end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ origin: request.headers.origin }));
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  const address = fixture.address();
+  if (address === null || typeof address === "string")
+    throw new Error("CORS fixture did not bind a TCP port");
+  const launchEnvironment = { ...process.env };
+  delete launchEnvironment.ELECTRON_RUN_AS_NODE;
+  const userDataPath = testInfo.outputPath("cors-user-data");
+  await mkdir(userDataPath, { recursive: true });
+  const application = await electron.launch({
+    chromiumSandbox: true,
+    args: ["."],
+    cwd: path.resolve(import.meta.dirname, "../../.."),
+    env: {
+      ...launchEnvironment,
+      CI: "1",
+      ELECTRON_TEST_MODE: "1",
+      PLAYWRIGHT_HTML_OPEN: "never",
+      ORBITCHAT_TEST_USER_DATA: userDataPath,
+    },
+  });
+
+  try {
+    const page = await application.firstWindow();
+    await page.waitForLoadState("domcontentloaded");
+    expect(await page.evaluate(() => window.location.origin)).toBe("orbitchat://app");
+    const result = await page.evaluate(async (url) => {
+      const response = await fetch(url, {
+        credentials: "include",
+        headers: { Authorization: "Bearer deterministic-test-token" },
+      });
+      return { status: response.status, body: await response.text() };
+    }, `http://127.0.0.1:${address.port}/cors-probe`);
+
+    expect(result).toEqual({
+      status: 200,
+      body: '{"origin":"orbitchat://app"}',
+    });
+    expect(origins).toEqual(["orbitchat://app", "orbitchat://app"]);
+  } finally {
+    await application.close();
+    await new Promise<void>((resolve) => {
+      fixture.close(() => resolve());
+      fixture.closeAllConnections();
+    });
   }
 });

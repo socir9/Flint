@@ -1,4 +1,5 @@
 import type { IpcMainInvokeEvent } from "electron";
+import { packagedRendererScheme } from "./packaged-renderer-protocol.js";
 
 export const allowedExternalOrigins = new Set(["https://orbitchat.example"]);
 
@@ -32,6 +33,14 @@ export function isTrustedRendererUrl(
           parsed.search === trusted.search
         );
       }
+      if (trusted.protocol === `${packagedRendererScheme}:`)
+        return (
+          parsed.protocol === trusted.protocol &&
+          parsed.host === trusted.host &&
+          !parsed.username &&
+          !parsed.password &&
+          !parsed.search
+        );
       return parsed.origin === trusted.origin;
     });
   } catch {

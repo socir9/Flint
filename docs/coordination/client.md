@@ -1,5 +1,14 @@
 # Client coordination
 
+## 2026-09-30 — DDNS production endpoints
+
+The production API remains `https://ghostdrive.zapto.org/api/v1/`, with realtime derived at
+`wss://ghostdrive.zapto.org/api/v1/realtime`. The production Electron CSP additionally allows only
+the selected LiveKit origin `wss://ghostdrive.zapto.org:9447` and S3 origin
+`https://ghostdrive.zapto.org:9443`; staging API overrides do not inherit these production
+origins. These are deployment configuration changes only; no backend contract changed. Public
+acceptance remains blocked pending manual host/router configuration and external probes.
+
 ## 2026-09-29 - Issues #64-#67
 
 The existing LiveKit diagnostics subsystem now maps synthetic RTCStats into the canonical
@@ -375,7 +384,6 @@ component/accessibility/renderer-E2E tests now type credentials explicitly. Veri
 `npm run test:component` (8/8), `npm run test:a11y` (4/4), `npm run test:security` (26/26), and
 `npm run test:e2e:renderer` (5/5) all exited 0 on 2026-07-14.
 
-
 ## 2026-09-08 — Issues #15–#18 incorporated into integration
 
 The verified desktop testing, machine-evidence and disposable Linux environment
@@ -422,3 +430,13 @@ and a per-profile single-instance lock protects active staging cleanup. Update s
 public keys are build-time settings and remain disabled by default. See the
 [issue #78 verification report](../../client/docs/verification/issue-78-updater.md) for key rotation,
 Windows/Linux local evidence, and hosted CI limitations.
+
+## 2026-09-30 — DDNS production client and deployment handoff
+
+The production renderer defaults to the DDNS HTTPS API, derives WSS realtime, keeps dev/test on
+loopback, and uses a secure `orbitchat://app` origin. A hidden production-renderer smoke verified
+the actual login URL and origin against a local fixture. The public host currently returns a Caddy
+MCP gateway response rather than OrbitChat; backend refresh-cookie/CORS and public LiveKit/storage
+endpoints remain unresolved. Automatic port/firewall management is not implemented in this
+client-owned branch; no router or host firewall was changed. See [CR-015](client-contract-requests.md)
+and the [DDNS verification report](../../client/docs/verification/ddns-production-endpoint.md).

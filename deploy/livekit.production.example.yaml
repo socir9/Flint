@@ -1,0 +1,10 @@
+port: 7880
+log_level: info
+rtc:
+  tcp_port: 7883
+  udp_port: 7882
+  use_external_ip: true
+redis:
+  address: redis:6379
+turn:
+  enabled: false

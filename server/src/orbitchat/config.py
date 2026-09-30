@@ -114,14 +114,23 @@ class Settings(BaseSettings):
             raise ValueError("production credentials must be supplied through the environment")
         if any(len(value) < 32 for value in secrets):
             raise ValueError("production secrets must contain at least 32 characters")
-        if not self.minio_secure:
-            raise ValueError("production object storage must use TLS")
+        if not self.minio_secure and self.minio_endpoint != "minio:9000":
+            raise ValueError(
+                "production object storage must use TLS unless endpoint is the private minio:9000 service"
+            )
         if not self.minio_public_secure:
             raise ValueError("production public object storage must use TLS")
         if self.malware_scanner_mode != "clamav":
             raise ValueError("production uploads require the ClamAV scanner")
-        if self.livekit_url.scheme != "https":
-            raise ValueError("production LiveKit URL must use HTTPS")
+        private_livekit_http = (
+            self.livekit_url.scheme == "http"
+            and self.livekit_url.host == "livekit"
+            and self.livekit_url.port == 7880
+        )
+        if self.livekit_url.scheme != "https" and not private_livekit_http:
+            raise ValueError(
+                "production LiveKit URL must use HTTPS or the private livekit:7880 service"
+            )
         if self.livekit_public_url.scheme not in {"wss", "https"}:
             raise ValueError("production public LiveKit URL must use TLS")
         metrics_token = self.metrics_token.get_secret_value()
@@ -131,6 +140,10 @@ class Settings(BaseSettings):
             or len(metrics_token) < 32
         ):
             raise ValueError("production metrics require a strong authentication token")
+        if self.allowed_hosts != ["ghostdrive.zapto.org"]:
+            raise ValueError("production allowed hosts must be exactly [\"ghostdrive.zapto.org\"]")
+        if self.allowed_origins != ["orbitchat://app"]:
+            raise ValueError("production allowed origins must be exactly [\"orbitchat://app\"]")
         return self
 
 

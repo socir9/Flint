@@ -225,5 +225,47 @@ including a stale `left` membership row. After unban, clients must use normal
 invitation join; no direct membership activation occurs.
 
 Migrations `20260928_0008`–`20260928_0011` and the regenerated OpenAPI/client
-types are recorded in [the acceptance report](issues-72-75.md). No further
-client contract change is pending for these issues.
+types are recorded in [the acceptance report](issues-72-75.md). At that
+2026-09-29 checkpoint no further client contract change was pending.
+
+## CR-015 — DDNS production origin and cross-site session support
+
+Requested 2026-09-30 for `feat/ddns-production-endpoint`; not implemented in
+`server/**`, root Compose, `deploy/**`, or `infra/**` because those paths belong
+to Backend/Bootstrap owners. The client production API defaults to
+`https://ghostdrive.zapto.org/api/v1/`, and the packaged renderer origin is
+`orbitchat://app`.
+
+Backend/Bootstrap must coordinate these items before the production client can
+be considered deployed:
+
+- Route `ghostdrive.zapto.org` through the existing TLS reverse proxy to the
+  OrbitChat API, and include the hostname in `ORBITCHAT_ALLOWED_HOSTS` without
+  disabling `TrustedHostMiddleware`.
+- Allow only the exact credentialed CORS origin `orbitchat://app` in production;
+  preserve the local development origin in development/test. Do not use wildcard
+  CORS.
+- Resolve refresh-session CSRF safely. The current production refresh cookie is
+  `SameSite=Strict`, while packaged Electron requests are cross-site from the
+  custom scheme. Do not simply change to `SameSite=None`; add/confirm an explicit
+  Origin or CSRF-token defense for cookie-authenticated refresh/logout first, then
+  test cookie transmission in the supported Electron/Chromium runtime.
+- Keep internal `ORBITCHAT_LIVEKIT_URL` on Docker DNS; publish a confirmed
+  externally reachable `wss:` `ORBITCHAT_LIVEKIT_PUBLIC_URL` and configure the
+  signaling/media/TURN ports to match the deployed LiveKit configuration.
+- Keep internal MinIO at `minio:9000`; configure a confirmed TLS
+  `ORBITCHAT_MINIO_PUBLIC_ENDPOINT` for presigned uploads/downloads and CORS for
+  `orbitchat://app`. Never expose the MinIO console.
+- Configure the public reverse-proxy/Compose deployment and operator secrets
+  outside this client-owned branch. Current public health/CORS probes reach a
+  Caddy gateway response (`JTF MCP gateway OK`), not the OrbitChat API.
+
+## CR-016 — Static production network plan
+
+Status: **superseded by operator decision on 2026-09-30**. Production uses fixed
+ports with manually configured UFW and router rules; OrbitChat does not discover,
+create, renew, or release network state. The selected ports and remaining
+operator actions are documented in the
+[static network guide](../../infra/network/README.md),
+[Caddy integration guide](../../infra/caddy/README.md), and
+[DDNS acceptance report](../../client/docs/verification/ddns-production-endpoint.md).
