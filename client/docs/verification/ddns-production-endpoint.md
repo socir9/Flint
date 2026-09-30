@@ -122,6 +122,18 @@ API readiness, credentialed CORS, authenticated realtime, S3 presigned upload/do
 7883/TCP plus 7882/UDP. TURN remains disabled / `TURN_TLS_BLOCKED`. Do not merge until these
 production acceptance checks pass.
 
+## Hosted CI at Code Head
+
+At code head `b8ced1f`, the required Windows/Linux, machine-evidence, Compose, integration, and
+evidence-format Actions checks concluded `failure`, but their job objects had no runner and zero
+steps. No hosted code tests ran. The GitGuardian check also concluded `failure`; it is reported
+separately and is not a test result. Recheck the exact PR head before merge:
+
+- [Windows/Linux workflow](https://github.com/socir9/OrbitChat/actions/runs/36768621663)
+- [Compose/integration workflow](https://github.com/socir9/OrbitChat/actions/runs/36768621690)
+- [Backend workflow](https://github.com/socir9/OrbitChat/actions/runs/36768621662)
+- [Evidence-format workflow](https://github.com/socir9/OrbitChat/actions/runs/36768621650)
+
 ## Removed Scope
 
 The previous router/firewall lifecycle is removed from this PR: no PCP, NAT-PMP, UPnP, lease
@@ -374,15 +386,15 @@ configuration was changed.
       "kind": "automated",
       "area": "integration",
       "command": "GitHub REST check-runs and Actions job metadata for the final PR #96 head",
-      "environment": "Query after the final task push; exact head and runner/step state to be recorded before completion",
+      "environment": "GitHub Actions metadata for PR #96 code head b8ced1f; queried 2026-09-30",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none — pending final PR-head query",
-      "reason": "Hosted checks must be inspected after the final push; report will be updated with the exact result."
+      "artifact": "Required check conclusions were failure; Actions job objects had no runner and 0 steps; GitGuardian concluded failure",
+      "reason": "Required Windows/Linux, machine-evidence, Compose, integration, and evidence-format checks concluded failure, but their Actions jobs had no runner and zero steps, so no hosted code tests ran. GitGuardian also concluded failure. Recheck the exact PR head before merge."
     }
   ],
   "limitations": [
-    "No Linux workstation run; Linux Actions jobs must be checked on the final PR head.",
+    "No Linux workstation run; final-head Linux Actions jobs concluded failure without a runner or executed steps, so there is no hosted Linux test evidence.",
     "Full backend integration had one failure in a production Host-header test; focused config/health/contract tests passed 27/27.",
     "UFW/Docker forwarding, router mappings, Caddy host configuration, and public LiveKit/storage/API acceptance remain unverified and require manual operator actions.",
     "The public API path was previously observed returning the unrelated JTF gateway response; public auth, realtime, uploads, storage identity and LiveKit connectivity remain blocked/not run.",
