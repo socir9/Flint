@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { hasRemoteDebuggingArgument, rendererDevelopmentUrl } from "../../src/main/environment";
+import {
+  createPackagedRendererHandler,
+  packagedRendererOrigin,
+  registerPackagedRendererScheme,
+} from "../../src/main/packaged-renderer-protocol";
+import { resolveRendererCspSources } from "../../src/shared/api-endpoint";
 import {
   isAllowedExternalUrl,
   isAllowedRendererPermission,
@@ -63,7 +70,12 @@ describe("Electron security baseline", () => {
     expect(html).toContain("default-src 'self'");
     expect(html).toContain("object-src 'none'");
     expect(html).toContain("frame-src 'none'");
-    expect(html).toContain("wss://media.orbitchat.example");
+    expect(html).toContain("__ORBITCHAT_CONNECT_ORIGINS__");
+    expect(html).not.toContain("127.0.0.1");
+    expect(resolveRendererCspSources("production").connect).toEqual([
+      "https://ghostdrive.zapto.org",
+      "wss://ghostdrive.zapto.org",
+    ]);
     expect(html).not.toContain("connect-src *");
     expect(html).not.toContain("'unsafe-eval'");
     expect(html).not.toContain("'unsafe-inline'");
@@ -80,14 +92,57 @@ describe("Electron security baseline", () => {
   });
 
   it("requires exact packaged entries but allows paths on a trusted dev origin", () => {
-    const entries = new Set(["file:///opt/orbitchat/index.html", "http://127.0.0.1:5173/"]);
+    const entries = new Set([
+      "file:///opt/orbitchat/index.html",
+      packagedRendererOrigin,
+      "http://127.0.0.1:5173/",
+    ]);
     expect(isTrustedRendererUrl("file:///opt/orbitchat/index.html", entries)).toBe(true);
     expect(isTrustedRendererUrl("file:///opt/orbitchat/index.html#/welcome", entries)).toBe(true);
     expect(isTrustedRendererUrl("file:///opt/orbitchat/index.html?unsafe=1", entries)).toBe(false);
     expect(isTrustedRendererUrl("file:///opt/orbitchat/evil.html", entries)).toBe(false);
+    expect(isTrustedRendererUrl("orbitchat://app/index.html", entries)).toBe(true);
+    expect(isTrustedRendererUrl("orbitchat://app/index.html#/welcome", entries)).toBe(true);
+    expect(isTrustedRendererUrl("orbitchat://app/index.html?unsafe=1", entries)).toBe(false);
+    expect(isTrustedRendererUrl("orbitchat://attacker/index.html", entries)).toBe(false);
+    expect(isTrustedRendererUrl("other://attacker/index.html", entries)).toBe(false);
     expect(isTrustedRendererUrl("http://127.0.0.1:5173/settings", entries)).toBe(true);
     expect(isTrustedRendererUrl("http://127.0.0.1:5174/", entries)).toBe(false);
     expect(isTrustedRendererUrl("broken", entries)).toBe(false);
+  });
+
+  it("registers a secure standard scheme and serves only renderer-root files", async () => {
+    let registered: unknown;
+    registerPackagedRendererScheme({
+      registerSchemesAsPrivileged: (schemes) => {
+        registered = schemes;
+      },
+    });
+    expect(registered).toEqual([
+      {
+        scheme: "orbitchat",
+        privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+      },
+    ]);
+
+    const rendererRoot = path.resolve("test-renderer-root");
+    const served: string[] = [];
+    const handler = createPackagedRendererHandler(rendererRoot, async (fileUrl) => {
+      served.push(fileUrl);
+      return new Response(fileUrl);
+    });
+    const page = await handler({ url: "orbitchat://app/", method: "GET" });
+    expect(await page.text()).toBe(pathToFileURL(path.join(rendererRoot, "index.html")).href);
+    expect(await handler({ url: "orbitchat://attacker/index.html", method: "GET" })).toMatchObject({
+      status: 403,
+    });
+    expect(
+      await handler({ url: "orbitchat://app/%2e%2e%2fsecret.txt", method: "GET" }),
+    ).toMatchObject({ status: 403 });
+    expect(await handler({ url: "orbitchat://app/index.html", method: "POST" })).toMatchObject({
+      status: 405,
+    });
+    expect(served).toHaveLength(1);
   });
 
   it("allows devtools only in unpackaged non-test development", () => {

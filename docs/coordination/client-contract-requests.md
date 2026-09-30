@@ -225,5 +225,70 @@ including a stale `left` membership row. After unban, clients must use normal
 invitation join; no direct membership activation occurs.
 
 Migrations `20260928_0008`–`20260928_0011` and the regenerated OpenAPI/client
-types are recorded in [the acceptance report](issues-72-75.md). No further
-client contract change is pending for these issues.
+types are recorded in [the acceptance report](issues-72-75.md). At that
+2026-09-29 checkpoint no further client contract change was pending.
+
+## CR-015 — DDNS production origin and cross-site session support
+
+Requested 2026-09-30 for `feat/ddns-production-endpoint`; not implemented in
+`server/**`, root Compose, `deploy/**`, or `infra/**` because those paths belong
+to Backend/Bootstrap owners. The client production API defaults to
+`https://ghostdrive.zapto.org/api/v1/`, and the packaged renderer origin is
+`orbitchat://app`.
+
+Backend/Bootstrap must coordinate these items before the production client can
+be considered deployed:
+
+- Route `ghostdrive.zapto.org` through the existing TLS reverse proxy to the
+	OrbitChat API, and include the hostname in `ORBITCHAT_ALLOWED_HOSTS` without
+	disabling `TrustedHostMiddleware`.
+- Allow only the exact credentialed CORS origin `orbitchat://app` in production;
+	preserve the local development origin in development/test. Do not use wildcard
+	CORS.
+- Resolve refresh-session CSRF safely. The current production refresh cookie is
+	`SameSite=Strict`, while packaged Electron requests are cross-site from the
+	custom scheme. Do not simply change to `SameSite=None`; add/confirm an explicit
+	Origin or CSRF-token defense for cookie-authenticated refresh/logout first, then
+	test cookie transmission in the supported Electron/Chromium runtime.
+- Keep internal `ORBITCHAT_LIVEKIT_URL` on Docker DNS; publish a confirmed
+	externally reachable `wss:` `ORBITCHAT_LIVEKIT_PUBLIC_URL` and configure the
+	signaling/media/TURN ports to match the deployed LiveKit configuration.
+- Keep internal MinIO at `minio:9000`; configure a confirmed TLS
+	`ORBITCHAT_MINIO_PUBLIC_ENDPOINT` for presigned uploads/downloads and CORS for
+	`orbitchat://app`. Never expose the MinIO console.
+- Configure the public reverse-proxy/Compose deployment and operator secrets
+	outside this client-owned branch. Current public health/CORS probes reach a
+	Caddy gateway response (`JTF MCP gateway OK`), not the OrbitChat API.
+
+## CR-016 — host-side automatic port mapping and firewall manager
+
+Requested 2026-09-30 for the DDNS deployment; owner response/implementation is
+pending Bootstrap/Backend. This is not a desktop-client feature and must remain
+outside FastAPI request handling.
+
+Required deployment design:
+
+- Add a separate host-side helper/service with typed configuration and
+	automapping disabled by default in development/tests. Production enablement
+	must be explicit and report protocol, gateway, leases, reachability, and
+	degraded/CGNAT status.
+- Derive the public port inventory only from the final reverse-proxy, LiveKit
+	signaling/media/TURN, and MinIO S3 configuration. Keep the API's internal
+	`api:8000` and service DNS (`postgres`, `redis`, `minio:9000`, `livekit:7880`)
+	separate from public listeners.
+- Support finite, idempotent leases using only a reviewed PCP, NAT-PMP, or UPnP
+	IGD implementation; prefer protocol fallback without duplicate mappings,
+	reject conflicts, renew before expiry, and release only OrbitChat-owned leases.
+- If host firewall support is added, use an installer/restricted helper and
+	uniquely named owned rules. Never flush/reset firewall state or modify rules
+	the manager did not create.
+- Deny PostgreSQL 5432, Redis 6379, ClamAV 3310, MinIO console 9001, SSH, and
+	Docker administration. No privileged container, Docker socket, host network,
+	router web UI, stored router password, or broad port range.
+- Unit tests must use a fake gateway/firewall adapter. A real router test needs
+	separate explicit opt-in and a temporary high-port lease followed by verified
+	deletion.
+
+No router mapping or host firewall rule was created in the client-owned DDNS
+branch. The current external service ports are not final because production
+LiveKit UDP/TURN and public MinIO listeners are not configured.

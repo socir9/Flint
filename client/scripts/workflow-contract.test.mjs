@@ -112,6 +112,20 @@ function verify(w, p) {
 }
 test("independent platform commands manifests artifacts and API gates match reviewed policy", () =>
   verify(workflow, policy));
+test("production endpoint smoke runs after the production build on both platforms", () => {
+  for (const platform of ["windows", "linux"]) {
+    const job = workflow.jobs[platform + "-quality"];
+    const buildIndex = job.steps.findIndex(
+      (step) => step.env?.ORBITCHAT_EVIDENCE_SUITE === "production-build",
+    );
+    const smokeIndex = job.steps.findIndex(
+      (step) => step.env?.ORBITCHAT_EVIDENCE_SUITE === "production-endpoint-smoke",
+    );
+    assert.ok(buildIndex >= 0 && smokeIndex > buildIndex);
+    assert.equal(job.steps[smokeIndex].env.ORBITCHAT_E2E_PRODUCTION_RENDERER, "1");
+    assert.match(job.steps[smokeIndex].run, /test:e2e:electron:production-endpoint/);
+  }
+});
 test("platform required checks have stable names and release readiness requires both", () => {
   const windowsRequired = workflow.jobs["windows-required"];
   const linuxRequired = workflow.jobs["linux-required"];

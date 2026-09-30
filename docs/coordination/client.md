@@ -422,3 +422,13 @@ and a per-profile single-instance lock protects active staging cleanup. Update s
 public keys are build-time settings and remain disabled by default. See the
 [issue #78 verification report](../../client/docs/verification/issue-78-updater.md) for key rotation,
 Windows/Linux local evidence, and hosted CI limitations.
+
+## 2026-09-30 — DDNS production client and deployment handoff
+
+The production renderer defaults to the DDNS HTTPS API, derives WSS realtime, keeps dev/test on
+loopback, and uses a secure `orbitchat://app` origin. A hidden production-renderer smoke verified
+the actual login URL and origin against a local fixture. The public host currently returns a Caddy
+MCP gateway response rather than OrbitChat; backend refresh-cookie/CORS and public LiveKit/storage
+endpoints remain unresolved. Automatic port/firewall management is not implemented in this
+client-owned branch; no router or host firewall was changed. See [CR-015](client-contract-requests.md)
+and the [DDNS verification report](../../client/docs/verification/ddns-production-endpoint.md).

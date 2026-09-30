@@ -22,10 +22,32 @@ be hand-edited. `contracts:check` fails if committed output is stale.
 
 ## Service configuration
 
-`VITE_API_BASE_URL` defaults to `http://127.0.0.1:8000/api/v1/`. The client derives realtime from
-that URL unless `VITE_REALTIME_URL` is supplied. Set `VITE_SERVICE_MODE=mock` only for an explicit
-non-production demo; production rejects it. A missing/unreachable real server produces a visible
-configuration/network error instead of silently loading fixtures.
+Development and test builds default `VITE_API_BASE_URL` to
+`http://127.0.0.1:8000/api/v1/`. Production builds default to
+`https://ghostdrive.zapto.org/api/v1/`; production HTTP, localhost, loopback, and credential-bearing
+URLs are rejected at build/configuration time. A production staging endpoint can be supplied with
+`VITE_API_BASE_URL`, but it must use HTTPS. The client derives realtime as `wss://` from HTTPS API
+URLs; no separate realtime URL is required.
+
+The packaged renderer origin is `orbitchat://app`. The backend must explicitly allow this exact
+origin for credentialed CORS; wildcard CORS is not supported. If deployment uses distinct public
+LiveKit or object-storage origins, add only their confirmed HTTPS/WSS origins to
+`VITE_PUBLIC_CONNECT_ORIGINS_JSON` at build time. Development/test continue to use loopback, and
+`VITE_SERVICE_MODE=mock` remains test/dev-only. An unreachable or misrouted production endpoint
+shows a visible network error rather than falling back to local fixtures.
+
+To verify the production renderer's network target without contacting the public service, build
+first and run the hidden intercepted smoke:
+
+```powershell
+npm run build
+$env:CI='1'; $env:ELECTRON_TEST_MODE='1'; $env:PLAYWRIGHT_HTML_OPEN='never'; $env:ORBITCHAT_E2E_PRODUCTION_RENDERER='1'
+npm run test:e2e:electron:production-endpoint
+```
+
+The smoke asserts the actual login URL is `https://ghostdrive.zapto.org/api/v1/auth/login` and the
+credentialed CORS origin is `orbitchat://app`; it uses a deterministic local interception, not the
+production server.
 
 The realtime browser handshake offers `orbitchat.v1` and `orbitchat.token.<access-token>`
 subprotocols, reconnects with `?after=<last-sequence>`, validates v1 frames, deduplicates event IDs,

@@ -364,6 +364,11 @@ jobs:
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-12.json -- npm run build
       env:
         ORBITCHAT_EVIDENCE_SUITE: production-build
+    - name: Hidden production-renderer DDNS endpoint smoke
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-production-endpoint.json -- npm run test:e2e:electron:production-endpoint
+      env:
+        ORBITCHAT_EVIDENCE_SUITE: production-endpoint-smoke
+        ORBITCHAT_E2E_PRODUCTION_RENDERER: '1'
     - name: Dependency audit
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-13.json -- npm audit --audit-level=high
       env:
@@ -455,6 +460,11 @@ jobs:
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-12.json -- cmd /d /s /c npm run build
       env:
         ORBITCHAT_EVIDENCE_SUITE: production-build
+    - name: Hidden production-renderer DDNS endpoint smoke
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-production-endpoint.json -- cmd /d /s /c npm run test:e2e:electron:production-endpoint
+      env:
+        ORBITCHAT_EVIDENCE_SUITE: production-endpoint-smoke
+        ORBITCHAT_E2E_PRODUCTION_RENDERER: '1'
     - name: Dependency audit
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-13.json -- cmd /d /s /c npm audit --audit-level=high
       env:
