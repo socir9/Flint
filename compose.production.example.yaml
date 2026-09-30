@@ -36,21 +36,23 @@ services:
   minio:
     image: minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e
     restart: unless-stopped
-    command: ["server", "/data", "--console-address", ":9001"]
+    command: ["server", "/data"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER from the secret manager}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD from the secret manager}
       MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-orbitchat://app}
+      MINIO_BROWSER: "off"
     volumes:
       - minio_data:/data
-    ports:
-      - "127.0.0.1:${ORBITCHAT_MINIO_S3_LOOPBACK_PORT:?generate network env}:9000"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 10s
       timeout: 3s
       retries: 12
-    networks: [backend]
+    networks:
+      backend: {}
+      orbitchat_proxy:
+        aliases: [orbitchat-minio]
     security_opt: [no-new-privileges:true]
 
   minio-init:
@@ -95,30 +97,25 @@ services:
         source: ${ORBITCHAT_LIVEKIT_CONFIG_PATH:?generate LiveKit config from the port inventory}
         target: /etc/livekit.yaml
         read_only: true
-    secrets:
-      - source: livekit_turn_cert
-        target: livekit-turn.crt
-      - source: livekit_turn_key
-        target: livekit-turn.key
     ports:
-      - "127.0.0.1:${ORBITCHAT_LIVEKIT_SIGNALING_LOOPBACK_PORT:?generate network env}:7880"
-      - "${ORBITCHAT_LIVEKIT_TCP_FALLBACK_PORT:?generate network env}:${ORBITCHAT_LIVEKIT_TCP_FALLBACK_PORT:?generate network env}/tcp"
+      - "${ORBITCHAT_LIVEKIT_RTC_TCP_PORT:?select after read-only host inspection}:${ORBITCHAT_LIVEKIT_RTC_TCP_PORT:?select after read-only host inspection}/tcp"
       - "${ORBITCHAT_LIVEKIT_UDP_MUX_PORT:?generate network env}:${ORBITCHAT_LIVEKIT_UDP_MUX_PORT:?generate network env}/udp"
-      - "${ORBITCHAT_LIVEKIT_TURN_UDP_PORT:?generate network env}:${ORBITCHAT_LIVEKIT_TURN_UDP_PORT:?generate network env}/udp"
-      - "${ORBITCHAT_LIVEKIT_TURN_TLS_PORT:?generate network env}:${ORBITCHAT_LIVEKIT_TURN_TLS_PORT:?generate network env}/tcp"
-      - "${ORBITCHAT_LIVEKIT_TURN_RELAY_START:?generate network env}-${ORBITCHAT_LIVEKIT_TURN_RELAY_END:?generate network env}:${ORBITCHAT_LIVEKIT_TURN_RELAY_START:?generate network env}-${ORBITCHAT_LIVEKIT_TURN_RELAY_END:?generate network env}/udp"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7880/"]
       interval: 10s
       timeout: 3s
       retries: 12
       start_period: 20s
-    networks: [backend, livekit_egress]
+    networks:
+      backend: {}
+      livekit_egress: {}
+      orbitchat_proxy:
+        aliases: [orbitchat-livekit]
     security_opt: [no-new-privileges:true]
 
   migrate:
     image: orbitchat-api:production-example
-    build: {context: ./server, dockerfile: Dockerfile}
+    build: { context: ./server, dockerfile: Dockerfile }
     restart: "no"
     command: ["alembic", "upgrade", "head"]
     env_file:
@@ -134,7 +131,7 @@ services:
 
   api:
     image: orbitchat-api:production-example
-    build: {context: ./server, dockerfile: Dockerfile}
+    build: { context: ./server, dockerfile: Dockerfile }
     restart: unless-stopped
     env_file:
       - ${ORBITCHAT_SERVER_ENV_FILE:-deploy/server.env.example}
@@ -152,7 +149,7 @@ services:
       ORBITCHAT_CLAMAV_HOST: clamav
       ORBITCHAT_CLAMAV_PORT: "3310"
       ORBITCHAT_LIVEKIT_URL: http://livekit:7880
-      ORBITCHAT_LIVEKIT_PUBLIC_URL: wss://ghostdrive.zapto.org:8443
+      ORBITCHAT_LIVEKIT_PUBLIC_URL: "wss://ghostdrive.zapto.org:${ORBITCHAT_CADDY_LIVEKIT_TLS_PORT:?select after inspecting the active Caddy config}"
       ORBITCHAT_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}
       ORBITCHAT_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
       ORBITCHAT_ALLOWED_ORIGINS: '["orbitchat://app"]'
@@ -170,34 +167,42 @@ services:
         condition: service_healthy
       livekit:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:${ORBITCHAT_API_LOOPBACK_PORT:?generate network env}:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import json,urllib.request; q=urllib.request.Request('http://127.0.0.1:8000/api/v1/health/ready', headers={'Host':'ghostdrive.zapto.org'}); r=urllib.request.urlopen(q, timeout=2); assert json.load(r)['status']=='ready'"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,urllib.request; q=urllib.request.Request('http://127.0.0.1:8000/api/v1/health/ready', headers={'Host':'ghostdrive.zapto.org'}); r=urllib.request.urlopen(q, timeout=2); assert json.load(r)['status']=='ready'",
+        ]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 30s
     read_only: true
-    tmpfs: [/tmp:rw,noexec,nosuid,size=64m]
+    tmpfs: [/tmp:rw, noexec, nosuid, size=64m]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    networks: [backend]
+    networks:
+      backend: {}
+      orbitchat_proxy:
+        aliases: [orbitchat-api]
 
 networks:
   backend:
     internal: true
   livekit_egress:
     internal: false
+  orbitchat_proxy:
+    external: true
+    name: orbitchat-proxy
 
 volumes:
   postgres_data: {}
   redis_data: {}
   minio_data: {}
   clamav_database: {}
-
-secrets:
-  livekit_turn_cert:
-    file: ${LIVEKIT_TURN_CERT_FILE:?set a CA-issued TLS certificate for ghostdrive.zapto.org}
-  livekit_turn_key:
-    file: ${LIVEKIT_TURN_KEY_FILE:?set the matching private key outside the repository}
+# Keep named volumes persistent; remove them only for explicitly disposable test deployments.
+x-orbitchat-turn-status: TURN_TLS_BLOCKED
+x-orbitchat-port-assignments: HOST_VERIFIED_REQUIRED
+secrets: {}

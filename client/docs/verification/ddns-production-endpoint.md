@@ -40,9 +40,10 @@ Observed from the Windows development host on 2026-09-30:
 | API readiness                       | FAIL / BLOCKED: `/api/v1/health/ready` returned HTTP 200 with body `JTF MCP gateway OK`, not OrbitChat readiness JSON.                                                     |
 | CORS preflight                      | FAIL / BLOCKED: OPTIONS with `Origin: orbitchat://app` reached the same Caddy gateway and returned plain text without `Access-Control-Allow-Origin` or credential headers. |
 | TCP 443                             | Reachable, but serves the unrelated gateway.                                                                                                                               |
-| TCP 7880, 7882, 9000, 5349          | Not reachable from this host.                                                                                                                                              |
-| TCP 7881                            | Reachable, but its service was not identified as LiveKit.                                                                                                                  |
-| UDP media/TURN                      | NOT RUN. The deployed range is unknown and no external UDP probe was available.                                                                                            |
+| TCP 8443                            | CONFLICT: host inspection identifies `n8n-serwer-caddy-1` as the owner.                                                                                                    |
+| TCP 7881                            | CONFLICT: host inspection identifies `matrix-livekit-1` as the owner.                                                                                                      |
+| UDP 50000-50100                     | CONFLICT: host inspection identifies `matrix-livekit-1` as the owner.                                                                                                      |
+| UDP media/TURN                      | NOT RUN. OrbitChat RTC assignments are blank and no external UDP probe was available.                                                                                      |
 | Live OrbitChat auth/realtime/upload | NOT RUN; the public route does not reach the app API.                                                                                                                      |
 
 The TLS listener is working, but the DDNS hostname currently points to a Caddy MCP gateway, not
@@ -61,12 +62,51 @@ addresses remain Docker DNS:
 | ClamAV            | internal scanner, TCP 3310 | Private only.                                                                                                               |
 | MinIO S3          | `minio:9000`               | Private internally; requires a confirmed client-reachable TLS S3 endpoint. Public TCP 9000 probe failed.                    |
 | MinIO console     | `minio:9001`               | Private only; never expose.                                                                                                 |
-| LiveKit signaling | `livekit:7880`             | Private internally; requires a confirmed public WSS listener/reverse-proxy topology. Public TCP 7880 probe failed.          |
+| LiveKit signaling | `orbitchat-livekit:7880`   | Docker DNS over `orbitchat-proxy`; a host-selected Matrix Caddy TLS listener is required and remains NOT VERIFIED.          |
 
-The root development Compose still uses LiveKit `--dev` and remains loopback-only. The separate
-production-like Compose example and typed host-network inventory now describe candidate TLS
-signaling, TCP/UDP media, TURN, and a 100-port relay range. They are configuration/build evidence,
-not production reachability proof or a final owner-approved public inventory.
+The root development Compose still uses LiveKit `--dev` and remains loopback-only. The production
+example now uses shared Docker DNS aliases and requires explicit RTC assignments; it does not
+publish API 8000, signaling 7880, or MinIO S3 9000. TURN is disabled (`TURN_TLS_BLOCKED`) because
+there is no dedicated TURN domain/certificate or verified port plan. No production values have
+been selected.
+
+## Operator-Observed Host Inventory
+
+These facts were supplied from a real host inspection by the operator; they were not rediscovered
+from this workstation. OrbitChat is not running. No real Caddy, Matrix, n8n, router, or firewall
+configuration was changed.
+
+| Record              | Status       | Observation                                                                                                        |
+| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `CADDY_RUNTIME`     | PASS         | `matrix-caddy-1`, Docker image `caddy:2`, not a systemd service.                                                   |
+| `CADDY_NETWORKS`    | PASS         | `matrix_default`, `technolutions-proxy`; persistent addition of `orbitchat-proxy` is required.                     |
+| `PORT_443`          | PASS / OWNED | Published by `matrix-caddy-1`.                                                                                     |
+| `PORT_80_8448`      | PASS / OWNED | TCP 80, 8448, and 9443-9446 are published by `matrix-caddy-1`; per-port site/SNI use on 9444-9446 is NOT VERIFIED. |
+| `PORT_8443`         | CONFLICT     | `0.0.0.0:8443` is owned by `n8n-serwer-caddy-1`; OrbitChat must not claim it.                                      |
+| `PORT_7881`         | CONFLICT     | TCP is owned by `matrix-livekit-1`; do not map or replace it.                                                      |
+| `UDP_50000_50100`   | CONFLICT     | UDP range is owned by `matrix-livekit-1`; do not map or add firewall rules.                                        |
+| `ORBITCHAT_RUNNING` | PASS         | NO OrbitChat production service is running.                                                                        |
+| `REAL_ROUTER`       | NOT RUN      | No discovery or mapping was attempted.                                                                             |
+| `REAL_FIREWALL`     | NOT RUN      | No firewall inspection/mutation was attempted.                                                                     |
+
+### Proposed OrbitChat Ports
+
+| Listener              | Status           | Notes                                                                                                                                                               |
+| --------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LiveKit signaling TLS | NOT VERIFIED     | Candidate must be selected from Matrix Caddy's published 9444-9446 only after inspecting the complete active Caddyfile. 9443 is reserved for S3; 8443 is n8n-owned. |
+| LiveKit RTC TCP       | NOT VERIFIED     | Required host assignment remains blank; 7881 is Matrix-owned.                                                                                                       |
+| LiveKit RTC UDP mux   | NOT VERIFIED     | Required host assignment remains blank. Prefer one `rtc.udp_port`; Matrix's 50000-50100 range is unavailable.                                                       |
+| TURN/UDP              | TURN_TLS_BLOCKED | No assignment; do not enable embedded TURN.                                                                                                                         |
+| TURN/TLS              | TURN_TLS_BLOCKED | LiveKit requires a dedicated TURN domain/certificate; without an L4 load balancer its TLS listener advertises 443, which is already owned by Matrix Caddy.          |
+| TURN relay range      | NOT VERIFIED     | No range selected; do not use 50000-50100.                                                                                                                          |
+| MinIO S3 TLS          | NOT VERIFIED     | Matrix Caddy already publishes 9443. Same-process SNI may coexist, but the active Caddy config must be inspected/validated first.                                   |
+
+Official LiveKit docs reviewed 2026-09-30: [ports/firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
+documents `rtc.tcp_port`, the single-port `rtc.udp_port` mux (which replaces
+`rtc.port_range_start/end`), TURN/UDP, and TURN/TLS. [Deployment/TURN](https://docs.livekit.io/transport/self-hosting/deployment/)
+requires a trusted certificate and separate domain for TURN/TLS; absent an L4 load balancer, the
+advertised TURN/TLS port must be 443. The configuration uses `rtc.use_external_ip: true`; actual
+public IP/NAT candidates remain unverified.
 
 A separate Linux host-side manager now exists under `infra/network`; it is not part of FastAPI or
 the desktop client. Automapping and managed firewall remain disabled by default and require
@@ -102,54 +142,55 @@ Linux production helper has no safe direct access to a Linux host's LAN/default 
 multicast here. The opt-in router command was not invoked, and no real router API or firewall rule
 was touched.
 
-| Record | Result | Evidence |
-| --- | --- | --- |
-| `NATIVE_HELPER_BUILD` | PASS | Clean pinned Alpine 3.21 builder; both helpers compile; PCP and MiniUPnP resolved commits are asserted. Initial missing-`git` attempt is recorded separately as superseded. |
-| `NATIVE_HELPER_UNIT` | PASS | CTest fake adapter covers 16 lifecycle/input cases, including immediate/delayed/persistent delete, delayed/missing/mismatched create, finite lease cleanup, renewal, and foreign mapping protection. |
-| `ROUTER_DISCOVERY` | NOT RUN | No safe Linux production-host LAN/default-route access from this workstation. |
-| `ROUTER_CREATE` | NOT RUN | No temporary router mapping was created. |
-| `ROUTER_CREATE_VERIFY` | NOT RUN | Native/fake verification passed; no live gateway response exists. |
-| `ROUTER_DELETE` | NOT RUN | No real mapping was created or deleted. |
-| `ROUTER_DELETE_VERIFY` | NOT RUN | UPnP bounded GET verification and PCP/NAT-PMP delete acknowledgments are unit/build validated only. |
-| `ROUTER_LEASE` | NOT RUN | Fake smoke requests 120 seconds; no real lease was granted. |
-| `PROTOCOL_FALLBACK` | NOT RUN | Auto-mode fallback is fake-tested; real PCP/NAT-PMP/UPnP support and selected protocol are unknown. |
-| `CGNAT` | NOT RUN | Unit classification covers `100.64.0.0/10` and RFC1918; no real gateway WAN IPv4 was available. |
-| `DDNS_MATCH` | NOT RUN | The observed A record is `83.10.148.204`; no gateway WAN IPv4 was available for comparison. |
-| `FIREWALL` | PASS (tests only) | firewalld exact-rule fake tests pass; no host firewall rules were changed. |
-| `SECURITY` | PASS | Internal/external denylist, bounded range, subprocess argv, exact owner checks, foreign mapping preservation, and local Gitleaks are covered. |
-| `WINDOWS_NATIVE_BUILD` | NOT APPLICABLE | Native helpers/systemd manager target Linux production servers, not the Windows Electron client. |
+| Record                     | Result            | Evidence                                                                                                                                                                                             |
+| -------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NATIVE_HELPER_BUILD`      | PASS              | Clean pinned Alpine 3.21 builder; both helpers compile; PCP and MiniUPnP resolved commits are asserted. Initial missing-`git` attempt is recorded separately as superseded.                          |
+| `NATIVE_HELPER_UNIT`       | PASS              | CTest fake adapter covers 16 lifecycle/input cases, including immediate/delayed/persistent delete, delayed/missing/mismatched create, finite lease cleanup, renewal, and foreign mapping protection. |
+| `NATIVE_DISCOVERY_OFFLINE` | PASS              | `pcpctl discover` returned capability JSON with no response on isolated loopback; this tests only the bounded timeout path, not a router.                                                            |
+| `ROUTER_DISCOVERY`         | NOT RUN           | No safe Linux production-host LAN/default-route access from this workstation.                                                                                                                        |
+| `ROUTER_CREATE`            | NOT RUN           | No temporary router mapping was created.                                                                                                                                                             |
+| `ROUTER_CREATE_VERIFY`     | NOT RUN           | Native/fake verification passed; no live gateway response exists.                                                                                                                                    |
+| `ROUTER_DELETE`            | NOT RUN           | No real mapping was created or deleted.                                                                                                                                                              |
+| `ROUTER_DELETE_VERIFY`     | NOT RUN           | UPnP bounded GET verification and PCP/NAT-PMP delete acknowledgments are unit/build validated only.                                                                                                  |
+| `ROUTER_LEASE`             | NOT RUN           | Fake smoke requests 120 seconds; no real lease was granted.                                                                                                                                          |
+| `PROTOCOL_FALLBACK`        | NOT RUN           | Fake selection/fallback and the read-only CLI are tested; real PCP/NAT-PMP/UPnP support and selected protocol are unknown.                                                                           |
+| `CGNAT`                    | NOT RUN           | Unit classification covers `100.64.0.0/10` and RFC1918; no real gateway WAN IPv4 was available.                                                                                                      |
+| `DDNS_MATCH`               | NOT RUN           | The observed A record is `83.10.148.204`; no gateway WAN IPv4 was available for comparison.                                                                                                          |
+| `FIREWALL`                 | PASS (tests only) | firewalld exact-rule fake tests pass; no host firewall rules were changed.                                                                                                                           |
+| `SECURITY`                 | PASS              | Internal/external denylist, bounded range, subprocess argv, exact owner checks, foreign mapping preservation, and local Gitleaks are covered.                                                        |
+| `WINDOWS_NATIVE_BUILD`     | NOT APPLICABLE    | Native helpers/systemd manager target Linux production servers, not the Windows Electron client.                                                                                                     |
 
 ## Real Deployment Acceptance Records
 
-| Record | Result | Evidence |
-| --- | --- | --- |
-| `REAL_HOST_ACCESS_BLOCKED` | BLOCKED | No already-authorized Linux production shell/session is available in this Windows workspace. No SSH/config/credential discovery was attempted. |
-| `DNS_A` | PASS | `ghostdrive.zapto.org` resolved to `83.10.148.204` on 2026-09-30. |
-| `DNS_AAAA` | PASS | Resolver returned `ENODATA`; no AAAA record was present. |
-| `TLS` | FAIL | 443 authorized: CN `ghostdrive.zapto.org`, Let's Encrypt YE2, valid 2026-08-25 through 2026-11-23. 8443 failed trusted-chain validation (`SEC_E_UNTRUSTED_ROOT` / `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`). 9443 authorized with the same CN/issuer/expiry, but its response was an empty Caddy 200, not proven S3. |
-| `CADDY_EXISTING_ROUTE` | PASS | Public `GET /` still returns `JTF MCP gateway OK`; the existing root service was not changed. |
-| `CADDY_HOST_CONFIG` | BLOCKED | The active host Caddyfile cannot be inspected or merged without authorized production-host access. No reload was attempted. |
-| `CADDY_FRAGMENT_VALIDATION` | PASS | The standalone OrbitChat Caddy fragment validates in isolated Caddy 2.10.2; this does not validate the host's merged config. |
-| `CADDY_ORBITCHAT_API` | FAIL | `GET /api/v1/health/ready` still routes to `JTF MCP gateway OK`, not OrbitChat. |
-| `PUBLIC_HEALTH` | FAIL | HTTP 200 body is the JTF gateway string, not the OrbitChat readiness payload/schema. |
-| `CORS` | FAIL | Credential-free OPTIONS preflight reaches JTF and returns no expected `Access-Control-Allow-Origin`/credentials headers. |
-| `CORS_UNEXPECTED_ORIGIN` | BLOCKED | Cannot verify rejection on the OrbitChat app because the request path is routed to JTF. |
-| `PUBLIC_AUTH` | BLOCKED | Not attempted: `/api` is misrouted and no production test credentials were supplied. |
-| `PUBLIC_REALTIME` | BLOCKED | Not attempted: no OrbitChat API/session route or access token; no token was created or logged. |
-| `PUBLIC_UPLOAD` | BLOCKED | Not attempted: no OrbitChat prepare endpoint is reachable; no fixture was uploaded. |
-| `PACKAGED_PUBLIC_CLIENT` | BLOCKED | Existing hidden smoke uses local interception and passes; no real-service packaged-client smoke was run because the public API is misrouted. |
-| `STORAGE` | BLOCKED | Port 9443 has verified TLS but returns an empty Caddy 200 at `/`; no MinIO/S3 identity or presigned flow was verified. |
-| `LIVEKIT_PUBLIC_URL` | BLOCKED | Real `/etc/orbitchat/production.env` is unavailable; checked-in example values are not evidence of deployed configuration. |
-| `LIVEKIT_SIGNALING` | BLOCKED | 8443 certificate chain is untrusted, so no WSS handshake was attempted. |
-| `LIVEKIT_MEDIA` | NOT RUN | No real LiveKit config/advertised address or external UDP/TURN vantage was available. |
-| `REAL_GATEWAY_DISCOVERY` | BLOCKED | No production host access. Also, `orbitchat-network status` only reads saved state; it does not discover protocols. `prepare` is not a safe substitute because it may create mappings. |
-| `REAL_ROUTER_TEMP_MAPPING` | NOT RUN | No mapping was created; the opt-in smoke command was not invoked. |
-| `REAL_FIREWALL_TEMP_RULE` | NOT RUN | No production host/firewall was accessed or modified. |
-| `DDNS_WAN_MATCH` | NOT RUN | Router WAN IPv4 is unavailable, so it cannot be compared with A=`83.10.148.204`. |
-| `SYSTEMD_LIFECYCLE` | NOT RUN | No production Linux systemd host was available. |
-| `EXTERNAL_VANTAGE` | NOT RUN | No independent external probe host was available; this workstation is not independent reachability evidence. |
-| `DEPENDENCY_ALERTS` | PASS | 16 open alerts (11 high, 5 moderate) are in existing client/server manifests: Electron, js-yaml, Vitest/@vitest/mocker, httpx2, and httpcore2. None targets `infra/network`; PyYAML 6.0.3 and Hatchling 1.27.0 advisory lookups returned 0 known vulnerabilities. |
-| `GITHUB_CI` | NOT RUN | The inspected required Windows/Linux/evidence jobs reported no runner and zero steps; no hosted code-test result is available. Recheck after this documentation-only push; no cause is inferred. |
+| Record                      | Result  | Evidence                                                                                                                                                                                                                                                                                                        |
+| --------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REAL_HOST_ACCESS_BLOCKED`  | BLOCKED | No already-authorized Linux production shell/session is available in this Windows workspace. No SSH/config/credential discovery was attempted.                                                                                                                                                                  |
+| `DNS_A`                     | PASS    | `ghostdrive.zapto.org` resolved to `83.10.148.204` on 2026-09-30.                                                                                                                                                                                                                                               |
+| `DNS_AAAA`                  | PASS    | Resolver returned `ENODATA`; no AAAA record was present.                                                                                                                                                                                                                                                        |
+| `TLS`                       | FAIL    | 443 authorized: CN `ghostdrive.zapto.org`, Let's Encrypt YE2, valid 2026-08-25 through 2026-11-23. 8443 failed trusted-chain validation (`SEC_E_UNTRUSTED_ROOT` / `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`). 9443 authorized with the same CN/issuer/expiry, but its response was an empty Caddy 200, not proven S3. |
+| `CADDY_EXISTING_ROUTE`      | PASS    | Public `GET /` still returns `JTF MCP gateway OK`; the existing root service was not changed.                                                                                                                                                                                                                   |
+| `CADDY_HOST_CONFIG`         | BLOCKED | The active host Caddyfile cannot be inspected or merged without authorized production-host access. No reload was attempted.                                                                                                                                                                                     |
+| `CADDY_FRAGMENT_VALIDATION` | PASS    | Merged synthetic Matrix/JTF/OrbitChat fixture, including two SNI sites on 9443, validates in isolated Caddy 2.10.2; live host config was not loaded.                                                                                                                                                            |
+| `CADDY_ORBITCHAT_API`       | FAIL    | `GET /api/v1/health/ready` still routes to `JTF MCP gateway OK`, not OrbitChat.                                                                                                                                                                                                                                 |
+| `PUBLIC_HEALTH`             | FAIL    | HTTP 200 body is the JTF gateway string, not the OrbitChat readiness payload/schema.                                                                                                                                                                                                                            |
+| `CORS`                      | FAIL    | Credential-free OPTIONS preflight reaches JTF and returns no expected `Access-Control-Allow-Origin`/credentials headers.                                                                                                                                                                                        |
+| `CORS_UNEXPECTED_ORIGIN`    | BLOCKED | Cannot verify rejection on the OrbitChat app because the request path is routed to JTF.                                                                                                                                                                                                                         |
+| `PUBLIC_AUTH`               | BLOCKED | Not attempted: `/api` is misrouted and no production test credentials were supplied.                                                                                                                                                                                                                            |
+| `PUBLIC_REALTIME`           | BLOCKED | Not attempted: no OrbitChat API/session route or access token; no token was created or logged.                                                                                                                                                                                                                  |
+| `PUBLIC_UPLOAD`             | BLOCKED | Not attempted: no OrbitChat prepare endpoint is reachable; no fixture was uploaded.                                                                                                                                                                                                                             |
+| `PACKAGED_PUBLIC_CLIENT`    | BLOCKED | Existing hidden smoke uses local interception and passes; no real-service packaged-client smoke was run because the public API is misrouted.                                                                                                                                                                    |
+| `STORAGE`                   | BLOCKED | Port 9443 has verified TLS but returns an empty Caddy 200 at `/`; no MinIO/S3 identity or presigned flow was verified.                                                                                                                                                                                          |
+| `LIVEKIT_PUBLIC_URL`        | BLOCKED | Real `/etc/orbitchat/production.env` is unavailable; checked-in example values are not evidence of deployed configuration.                                                                                                                                                                                      |
+| `LIVEKIT_SIGNALING`         | BLOCKED | 8443 certificate chain is untrusted, so no WSS handshake was attempted.                                                                                                                                                                                                                                         |
+| `LIVEKIT_MEDIA`             | NOT RUN | No real LiveKit config/advertised address or external UDP/TURN vantage was available.                                                                                                                                                                                                                           |
+| `REAL_GATEWAY_DISCOVERY`    | BLOCKED | Read-only `orbitchat-network status`/`discover` is implemented but NOT RUN on the real host. `prepare` is mutating and was not run.                                                                                                                                                                             |
+| `REAL_ROUTER_TEMP_MAPPING`  | NOT RUN | No mapping was created; the opt-in smoke command was not invoked.                                                                                                                                                                                                                                               |
+| `REAL_FIREWALL_TEMP_RULE`   | NOT RUN | No production host/firewall was accessed or modified.                                                                                                                                                                                                                                                           |
+| `DDNS_WAN_MATCH`            | NOT RUN | Router WAN IPv4 is unavailable, so it cannot be compared with A=`83.10.148.204`.                                                                                                                                                                                                                                |
+| `SYSTEMD_LIFECYCLE`         | NOT RUN | No production Linux systemd host was available.                                                                                                                                                                                                                                                                 |
+| `EXTERNAL_VANTAGE`          | NOT RUN | No independent external probe host was available; this workstation is not independent reachability evidence.                                                                                                                                                                                                    |
+| `DEPENDENCY_ALERTS`         | PASS    | 16 open alerts (11 high, 5 moderate) are in existing client/server manifests: Electron, js-yaml, Vitest/@vitest/mocker, httpx2, and httpcore2. None targets `infra/network`; PyYAML 6.0.3 and Hatchling 1.27.0 advisory lookups returned 0 known vulnerabilities.                                               |
+| `GITHUB_CI`                 | NOT RUN | The inspected required Windows/Linux/evidence jobs reported no runner and zero steps; no hosted code-test result is available. Recheck after this documentation-only push; no cause is inferred.                                                                                                                |
 
 ### REAL_HOST_ACCESS_BLOCKED Handoff
 
@@ -157,21 +198,29 @@ An operator must provide an already-authorized shell/session on the actual Linux
 do not send credentials through chat. On that host, the minimum initial read-only checks are:
 
 ```sh
-sudo systemctl status caddy orbitchat-network orbitchat-production --no-pager
-sudo systemctl show -p ExecStart caddy
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-ip -j route show default
+docker inspect --format '{{json .NetworkSettings.Networks}}' matrix-caddy-1
+docker inspect --format '{{json .Mounts}}' matrix-caddy-1
+docker port matrix-caddy-1
+docker port n8n-serwer-caddy-1
+docker port matrix-livekit-1
+sudo ss -H -lntup
 sudo firewall-cmd --state
 ```
 
-Inspect and preserve the live Caddy routes locally; do not overwrite/reload until the operator
-approves a change that adds only `/api/*` and verifies `/` still serves JTF. Populate
-`/etc/orbitchat/production.env` from the secret manager without sharing its values. Before the
-router smoke, a read-only PCP/NAT-PMP/UPnP discovery-only command is required: the current `status`
-command is persisted-state-only, and `prepare` may map ports. The existing native command
-`/usr/local/bin/orbitchat-upnpctl discover <gateway-ip> <internal-ip>` is UPnP-only; PCP/NAT-PMP
-read-only capability discovery is not currently exposed. After discovery and explicit operator
-approval, run the separately gated short-lease smoke and then perform public API/TLS/media checks.
+Use the Caddyfile path revealed by `matrix-caddy-1` mounts with
+`docker exec matrix-caddy-1 caddy adapt --config <mounted-caddyfile> --adapter caddyfile` and
+`docker exec matrix-caddy-1 caddy validate --config <mounted-caddyfile> --adapter caddyfile`. Keep
+the existing routes and fallback unchanged; do not reload until the operator approves a patch that
+adds only `/api/*` and a test verifies `/` still serves JTF. Populate `/etc/orbitchat/production.env`
+from the secret manager without sharing its values. The CLI `status`/`discover` performs read-only
+PCP ANNOUNCE (zero lifetime), NAT-PMP external-address query (after PCP version unsupported, or
+when NAT-PMP is explicitly selected), and UPnP IGD2 external-address lookup. These probes do not
+create mappings; PCP ANNOUNCE itself does not provide WAN IPv4, so it may remain UNKNOWN. The lower-
+level `NetworkManager.status()` is persisted-state-only. RFC 6887 section 14.1.2 confirms solicited
+ANNOUNCE does not change server state; RFC 6886 section 3.2 defines the NAT-PMP address query.
+Sources: [RFC 6887](https://www.rfc-editor.org/rfc/rfc6887) and
+[RFC 6886](https://www.rfc-editor.org/rfc/rfc6886), reviewed 2026-09-30. Do not use `prepare` for
+discovery. After real-host discovery and separate operator approval, use the gated short-lease smoke.
 
 ## Test Evidence
 
@@ -455,7 +504,7 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "local terminal output",
-      "reason": "74 passed, including manager lifecycle, auto fallback, fake gateway/firewall, inventory denylist, finite range, and render parity. No real router or firewall calls."
+      "reason": "98 passed, including read-only discovery, manager lifecycle, fail-closed Matrix/n8n host reservations, shared Caddy entries, Firewalld overlap protection, the fake occupied-port Compose fixture, and render parity. No real router or firewall calls."
     },
     {
       "platform": "Windows",
@@ -466,7 +515,7 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "local terminal output",
-      "reason": "45 passed for internal/external denylist, finite TURN range, firewalld ownership/expiry, and Compose/Caddy render parity."
+      "reason": "59 passed for internal/external denylist, n8n/Matrix port conflicts, Firewalld rich-rule overlap/expiry, and Compose/Caddy render parity."
     },
     {
       "platform": "Linux",
@@ -505,12 +554,34 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "platform": "Linux",
       "kind": "automated",
       "area": "infrastructure",
+      "command": "docker run --rm --network none orbitchat-network-native-build:local /build/orbitchat-pcpctl discover 127.0.0.1 127.0.0.1 auto",
+      "environment": "Alpine 3.21 x86_64; Docker network disabled; synthetic loopback gateway only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Valid capability JSON returned PCP=NO_RESPONSE, NAT-PMP=NOT_PROBED_PCP_NOT_UNSUPPORTED, selected=none, external_ipv4=null. This is an offline timeout-path test, not a real gateway discovery."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
       "command": "docker run --rm --network none orbitchat-network-native-build:local /bin/sh -ec 'check_error() { expected=\"$1\"; shift; if \"$@\" >/tmp/helper-stdout 2>/tmp/helper-stderr; then exit 10; else result=$?; fi; test \"$result\" -eq 2; grep -qx \"$expected\" /tmp/helper-stderr; }; check_error INVALID_EXTERNAL_PORT /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 0 TCP 8443 120 smoke; check_error INVALID_EXTERNAL_PORT /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 65536 TCP 8443 120 smoke; check_error INVALID_PROTOCOL /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 62001 SCTP 62001 120 smoke; check_error FORBIDDEN_PORT /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 62001 TCP 5432 120 smoke; check_error INVALID_INTERNAL_PORT /build/orbitchat-pcpctl map 192.168.1.1 auto tcp 0 120 aaaaaaaaaaaaaaaaaaaaaaaa 0.0.0.0 443; echo invalid inputs rejected before network discovery'",
       "environment": "Alpine 3.21 x86_64; container network disabled",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "local terminal output",
       "reason": "Port 0, port 65536, unsupported protocol, forbidden internal 5432, and invalid PCP port all failed with expected codes before gateway discovery."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker run --rm --network none orbitchat-network-native-build:local /build/orbitchat-pcpctl discover 127.0.0.1 127.0.0.1 auto",
+      "environment": "Alpine 3.21 x86_64; Docker network disabled; loopback-only synthetic gateway",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Valid capability JSON returned PCP=NO_RESPONSE, NAT-PMP=NOT_PROBED_PCP_NOT_UNSUPPORTED, selected=none, external_ipv4=null. This tests the offline timeout path only, not a router."
     },
     {
       "platform": "Windows",
@@ -527,12 +598,12 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "platform": "Windows",
       "kind": "automated",
       "area": "infrastructure",
-      "command": "$env:ORBITCHAT_SERVER_ENV_FILE='deploy/server.env.example'; docker compose --env-file deploy/server.env.example --env-file deploy/network.env.example --file compose.production.example.yaml config --quiet; $composeExitCode=$LASTEXITCODE; Remove-Item Env:ORBITCHAT_SERVER_ENV_FILE; exit $composeExitCode",
-      "environment": "Windows 11 PowerShell; Docker Compose; placeholders only; no services started",
+      "command": "$env:ORBITCHAT_SERVER_ENV_FILE='deploy/server.env.example'; $env:ORBITCHAT_CADDY_LIVEKIT_TLS_PORT='9444'; $env:ORBITCHAT_LIVEKIT_RTC_TCP_PORT='62001'; $env:ORBITCHAT_LIVEKIT_UDP_MUX_PORT='62002'; docker compose --env-file deploy/server.env.example --env-file deploy/network.env.example --file compose.production.example.yaml config --quiet",
+      "environment": "Windows 11 PowerShell; Docker Compose; synthetic test-only ports 9444/62001/62002; no services or networks started",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "local terminal output",
-      "reason": "Production-like Compose interpolated successfully using the placeholder server template and generated network env."
+      "reason": "Production-like Compose interpolated successfully using host-assignment test values only; these values are not proposed/free production ports."
     },
     {
       "platform": "Windows",
@@ -549,12 +620,23 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "platform": "Linux",
       "kind": "automated",
       "area": "infrastructure",
-      "command": "docker run --rm --network none --volume \"${PWD}/infra/caddy:/etc/caddy:ro\" caddy:2.10.2-alpine caddy validate --config /etc/caddy/orbitchat.caddy --adapter caddyfile",
+      "command": "docker run --rm --network none --env ORBITCHAT_CADDY_LIVEKIT_TLS_PORT=9444 --volume \"${PWD}/infra:/repo/infra:ro\" caddy:2.10.2-alpine caddy validate --config /repo/infra/network/tests/fixtures/matrix-caddyfile.caddy --adapter caddyfile",
       "environment": "Windows 11; Docker Desktop Linux container; Caddy 2.10.2; network disabled",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "local terminal output",
-      "reason": "Formatted Caddy fragment reports Valid configuration. No live host Caddyfile was loaded or reloaded."
+      "reason": "Merged test fixture validates the JTF /clarity, /ga, /gsc routes and fallback alongside OrbitChat /api and Docker-DNS aliases. The live Matrix Caddyfile was not loaded or reloaded."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "systemd-analyze verify /tmp/units/orbitchat-network.service /tmp/units/orbitchat-production.service",
+      "environment": "Debian Bookworm container; placeholder dependency units/executables; no systemd service started",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Both unit files passed systemd-analyze syntax verification in an ephemeral container. This does not verify or start the real production units."
     },
     {
       "platform": "Windows",

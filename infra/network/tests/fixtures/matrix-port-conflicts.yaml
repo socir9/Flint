@@ -1,0 +1,38 @@
+# Config-only fixture; never start these fake occupied-port services.
+services:
+  matrix-caddy-occupied:
+    image: busybox:1.36
+    profiles: [port-conflicts]
+    command: ["sleep", "infinity"]
+    ports:
+      - target: 80
+        published: "80"
+        protocol: tcp
+      - target: 443
+        published: "443"
+        protocol: tcp
+      - target: 8448
+        published: "8448"
+        protocol: tcp
+      - target: 9443-9446
+        published: "9443-9446"
+        protocol: tcp
+  n8n-caddy-occupied:
+    image: busybox:1.36
+    profiles: [port-conflicts]
+    command: ["sleep", "infinity"]
+    ports:
+      - target: 8443
+        published: "8443"
+        protocol: tcp
+  matrix-livekit-occupied:
+    image: busybox:1.36
+    profiles: [port-conflicts]
+    command: ["sleep", "infinity"]
+    ports:
+      - target: 7881
+        published: "7881"
+        protocol: tcp
+      - target: 50000-50100
+        published: "50000-50100"
+        protocol: udp

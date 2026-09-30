@@ -8,7 +8,9 @@ from orbitchat_network.firewall import CommandResult, FirewalldAdapter, detect_a
 from orbitchat_network.inventory import PortEntry
 from orbitchat_network.manager import FirewallLease, NetworkError
 
-ENTRY = PortEntry("core-https", "tcp", 443, 443, "Caddy listener", True, "caddy")
+ENTRY = PortEntry(
+    "test-listener", "tcp", 62020, 62020, "synthetic test listener", True, "docker-published"
+)
 
 
 class FakeCommandRunner:
@@ -47,6 +49,8 @@ class FakeCommandRunner:
             return CommandResult(
                 0 if self.foreign_port else 1, "yes\n" if self.foreign_port else "no\n", ""
             )
+        if args == ("firewall-cmd", "--zone=public", "--list-rich-rules"):
+            return CommandResult(0, "\n".join(sorted(self.rules)), "")
         if args[:2] == ("firewall-cmd", "--zone=public") and args[2].startswith(
             "--query-rich-rule="
         ):
@@ -99,7 +103,7 @@ def test_owned_rich_rule_has_a_finite_timeout_and_no_permanent_change() -> None:
     )
     assert "--timeout=900s" in add_call
     assert "--permanent" not in add_call
-    assert "OrbitChat:core-https" in add_call[2]
+    assert "OrbitChat:test-listener" in add_call[2]
     assert leases[0].owner == "orbitchat-network-manager-v1"
     assert leases[0].expires_at == 1900
     assert leases[0].created_by_prepare
@@ -117,8 +121,10 @@ def test_exact_existing_orbitchat_rule_is_reused_not_owned_by_this_attempt() -> 
 
 
 def test_partial_firewall_setup_rolls_back_only_new_rules() -> None:
-    second = PortEntry("livekit-tls", "tcp", 8443, 8443, "LiveKit", True, "caddy")
-    runner = FakeCommandRunner(fail_port=8443)
+    second = PortEntry(
+        "livekit-tcp-test", "tcp", 62021, 62021, "LiveKit test", True, "docker-published"
+    )
+    runner = FakeCommandRunner(fail_port=62021)
     adapter = FirewalldAdapter(runner)
 
     with pytest.raises(NetworkError, match="refused"):
@@ -138,6 +144,22 @@ def test_foreign_firewalld_port_conflict_is_left_untouched() -> None:
     assert not any(arg.startswith("--add-rich-rule=") for call in runner.commands for arg in call)
 
 
+def test_overlapping_foreign_rich_rule_is_left_untouched() -> None:
+    runner = FakeCommandRunner()
+    foreign_rule = (
+        'rule family="ipv4" port port="62010-62030" protocol="tcp" '
+        'log prefix="Matrix:livekit" level="info" accept'
+    )
+    runner.rules.add(foreign_rule)
+    adapter = FirewalldAdapter(runner)
+
+    with pytest.raises(NetworkError, match="foreign firewalld rich rule conflicts"):
+        adapter.ensure_rules((ENTRY,), 900)
+
+    assert runner.rules == {foreign_rule}
+    assert not any(arg.startswith("--add-rich-rule=") for call in runner.commands for arg in call)
+
+
 def test_release_removes_only_the_exact_owned_rule() -> None:
     runner = FakeCommandRunner()
     adapter = FirewalldAdapter(runner)
@@ -150,7 +172,7 @@ def test_release_removes_only_the_exact_owned_rule() -> None:
         for call in runner.commands
         if any(arg.startswith("--remove-rich-rule=") for arg in call)
     )
-    assert "OrbitChat:core-https" in remove_call[2]
+    assert "OrbitChat:test-listener" in remove_call[2]
 
 
 def test_foreign_or_unowned_lease_is_never_removed() -> None:
@@ -159,5 +181,18 @@ def test_foreign_or_unowned_lease_is_never_removed() -> None:
     foreign = FirewallLease("foreign", "tcp", 22, 2000, owner="other", owned=True)
 
     adapter.delete_rule(foreign)
+
+    assert runner.commands == []
+
+
+def test_firewall_rejects_foreign_matrix_port_before_any_command() -> None:
+    runner = FakeCommandRunner()
+    adapter = FirewalldAdapter(runner)
+    occupied = PortEntry(
+        "livekit-tcp-fallback", "tcp", 7881, 7881, "Matrix LiveKit", True, "docker-published"
+    )
+
+    with pytest.raises(NetworkError, match="matrix-livekit-1 owns TCP/7881"):
+        adapter.ensure_rules((occupied,), 900)
 
     assert runner.commands == []

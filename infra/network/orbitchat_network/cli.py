@@ -6,19 +6,21 @@ import signal
 import sys
 from threading import Event
 
-from orbitchat_network.firewall import FirewalldAdapter, SubprocessRunner
+from orbitchat_network.firewall import FirewalldAdapter, SubprocessRunner, detect_active_firewall
 from orbitchat_network.gateway import NativeGatewayAdapter
+from orbitchat_network.inventory import PortEntry, build_inventory_from_env
 from orbitchat_network.manager import NetworkError, NetworkManager
 from orbitchat_network.render import render_caddy_fragment, render_compose_env, render_livekit_yaml
 from orbitchat_network.settings import NetworkSettings
 
 
-def _manager(settings: NetworkSettings) -> NetworkManager:
+def _manager(settings: NetworkSettings, inventory: tuple[PortEntry, ...] = ()) -> NetworkManager:
     runner = SubprocessRunner()
     return NetworkManager(
         settings,
         NativeGatewayAdapter(settings, runner),
         FirewalldAdapter(runner),
+        inventory=inventory,
     )
 
 
@@ -60,6 +62,7 @@ def main() -> int:
     command_names = (
         "prepare",
         "status",
+        "discover",
         "release",
         "serve",
         "router-smoke",
@@ -72,21 +75,35 @@ def main() -> int:
     arguments = parser.parse_args()
 
     if arguments.command == "render-livekit":
-        print(render_livekit_yaml(), end="")
+        print(render_livekit_yaml(build_inventory_from_env()), end="")
         return 0
     if arguments.command == "render-caddy":
-        print(render_caddy_fragment(), end="")
+        print(render_caddy_fragment(build_inventory_from_env()), end="")
         return 0
     if arguments.command == "render-compose-env":
-        print(render_compose_env(), end="")
+        print(render_compose_env(build_inventory_from_env()), end="")
         return 0
 
     settings = NetworkSettings.from_env()
-    manager = _manager(settings)
-    try:
-        if arguments.command == "status":
-            _emit(manager.status())
+    if arguments.command in {"status", "discover"}:
+        runner = SubprocessRunner()
+        gateway = NativeGatewayAdapter(settings, runner)
+        try:
+            result = gateway.discover_protocols()
+            result["firewall_detected"] = detect_active_firewall(runner)
+            if arguments.command == "status":
+                result["saved_state"] = NetworkManager(
+                    settings, gateway, FirewalldAdapter(runner), inventory=()
+                ).status()
+            _emit(result)
             return 0
+        except (NetworkError, OSError, ValueError) as exc:
+            print(f"read-only discovery failed: {exc}", file=sys.stderr)
+            return 1
+
+    inventory = build_inventory_from_env() if settings.automap_enabled else ()
+    manager = _manager(settings, inventory)
+    try:
         if arguments.command == "prepare":
             result = manager.prepare()
             _emit(result)

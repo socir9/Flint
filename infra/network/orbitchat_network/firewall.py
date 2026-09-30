@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -9,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from orbitchat_network.inventory import PortEntry
+from orbitchat_network.inventory import PortEntry, validate_inventory
 from orbitchat_network.manager import FirewallLease, NetworkError
 
 
@@ -84,6 +85,11 @@ class FirewalldAdapter:
     def ensure_rules(
         self, entries: tuple[PortEntry, ...], lease_seconds: int
     ) -> tuple[FirewallLease, ...]:
+        try:
+            validate_inventory(entries)
+        except ValueError as exc:
+            raise NetworkError(f"firewall inventory conflicts with host ownership: {exc}") from exc
+        entries = tuple(entry for entry in entries if entry.network_managed)
         self.detect()
         self._resolve_zone()
         leases: list[FirewallLease] = []
@@ -124,7 +130,9 @@ class FirewalldAdapter:
                 exposure="caddy",
             )
             rule = self._rule(entry)
+            self._assert_no_foreign_port_rule(rule, entry)
             self._remove_exact(rule)
+            self._assert_no_foreign_port_rule(rule, entry)
             self._add_exact(rule, lease_seconds)
 
     def delete_rule(self, lease: FirewallLease) -> None:
@@ -193,11 +201,46 @@ class FirewalldAdapter:
         if existing_port.returncode not in {1}:
             raise NetworkError("could not inspect the firewalld port rules")
 
+        self._assert_no_foreign_port_rule(rule, entry)
         existing_rule = self._query_exact(rule)
         if existing_rule:
             self._remove_exact(rule)
+        self._assert_no_foreign_port_rule(rule, entry)
         self._add_exact(rule, lease_seconds)
         return not existing_rule
+
+    def _assert_no_foreign_port_rule(self, expected_rule: str, entry: PortEntry) -> None:
+        assert self.zone is not None
+        result = self.runner.run(("firewall-cmd", f"--zone={self.zone}", "--list-rich-rules"))
+        if result.returncode != 0:
+            raise NetworkError("could not inspect firewalld rich rules for port ownership")
+
+        for rule in result.stdout.splitlines():
+            if not rule.strip() or rule == expected_rule:
+                continue
+            destination = re.search(r"(?:^|\s)port\s+port=\"([^\"]+)\"", rule)
+            if destination is None:
+                if re.search(r"(?:^|\s)port\s+port=", rule):
+                    raise NetworkError("could not safely parse a firewalld rich-rule port")
+                continue
+            protocol_match = re.search(r"\bprotocol=\"([^\"]+)\"", rule)
+            if protocol_match is None:
+                raise NetworkError("could not safely determine a firewalld rich-rule protocol")
+            if protocol_match.group(1) != entry.protocol:
+                continue
+            port_spec = destination.group(1)
+            range_match = re.fullmatch(r"(\d+)(?:-(\d+))?", port_spec)
+            if range_match is None:
+                raise NetworkError("could not safely parse a firewalld rich-rule port range")
+            first_port = int(range_match.group(1))
+            last_port = int(range_match.group(2) or range_match.group(1))
+            if not 1 <= first_port <= last_port <= 65535:
+                raise NetworkError("firewalld returned an invalid rich-rule port range")
+            if first_port <= entry.external_port <= last_port:
+                raise NetworkError(
+                    f"foreign firewalld rich rule conflicts with "
+                    f"{entry.protocol}/{entry.external_port}"
+                )
 
     def _query_exact(self, rule: str) -> bool:
         assert self.zone is not None

@@ -55,6 +55,7 @@ With `infra/network` installed in the manager's Python environment:
 
 ```sh
 orbitchat-network status
+orbitchat-network discover
 orbitchat-network prepare
 orbitchat-network serve
 orbitchat-network release
@@ -65,17 +66,27 @@ The real-router smoke is separately gated by `ORBITCHAT_NETWORK_REAL_ROUTER_SMOK
 and deletes one TCP mapping in the temporary high-port range 61000-65535, does not add a firewall
 rule, and reports public reachability as `NOT_RUN`.
 
-`prepare` calculates the typed inventory, detects the active default gateway and firewall, ensures
-finite mappings and owned firewall rules, then reports reachability as **not run**. A local mapping
-is never reported as public Internet success. `serve` prepares once and renews leases; clean shutdown
-releases only state stored with the OrbitChat owner identifier. If the process is killed, PCP,
-NAT-PMP, UPnP, and firewalld runtime leases are finite and expire without a cleanup command.
+The CLI `status` and `discover` commands perform read-only PCP ANNOUNCE, NAT-PMP external-address,
+and IGD2 external-address probes, report protocol status/WAN address/CGNAT/DDNS comparison, and do
+not create mappings or firewall rules. `status` also includes persisted manager state. The underlying
+`NetworkManager.status()` method reads saved state only. `prepare` requires explicit host-verified
+listener assignments and can create leases, so it is not a discovery command. Missing assignments
+fail closed. On the reported host, the read-only inventory reserves Caddy TCP
+80/443/8448/9443-9446, n8n TCP 8443, Matrix LiveKit TCP 7881, and Matrix UDP 50000-50100. No
+production assignment is selected in this repository.
 
-The production inventory is the only source for TCP/UDP listener ports. Caddy keeps the public
-API/realtime/download route on 443/TCP and uses dedicated TLS listeners 8443/TCP for LiveKit
-signaling and 9443/TCP for the MinIO S3 API. LiveKit media uses the documented UDP mux 7882/UDP,
-TCP fallback 7881/TCP, TURN 3478/UDP and 5349/TCP, and a configured relay UDP range. No API 8000,
-PostgreSQL, Redis, ClamAV, MinIO console, Docker, SSH, or metrics port is in the inventory.
+The only direct OrbitChat RTC mappings are generated from `ORBITCHAT_LIVEKIT_RTC_TCP_PORT` and
+`ORBITCHAT_LIVEKIT_UDP_MUX_PORT`; LiveKit uses `rtc.tcp_port` plus one `rtc.udp_port` mux. The
+signaling TLS listener must use a selected existing Matrix Caddy TLS slot from 9444-9446 after the
+complete active Caddy config is inspected. TCP 8443, TCP 7881, and UDP 50000-50100 are conflicts,
+never fallback candidates. API 8000 and S3 9000 are Docker-internal aliases, not public bindings.
+
+TURN is disabled and reports **TURN_TLS_BLOCKED**. LiveKit's self-hosted guidance requires a
+separate TURN domain and trusted certificate for TURN/TLS; without an L4 load balancer its TLS port
+must be 443, which cannot be claimed from a separate OrbitChat listener here. Do not configure TURN
+or a relay range until dedicated DNS/certificates and host-verified ports are available. Sources
+reviewed 2026-09-30: [LiveKit ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
+and [LiveKit deployment/TURN](https://docs.livekit.io/transport/self-hosting/deployment/).
 
 The only implemented firewall adapter is firewalld. It adds runtime rich rules with a finite
 timeout and `OrbitChat:<entry>` owner prefix. UFW and direct nftables are detected but deliberately
@@ -91,30 +102,37 @@ C helper build is not applicable to the Electron desktop client.
 
 ## Production deployment
 
-`compose.production.example.yaml` is production-like and requires an operator-owned ignored
-`deploy/.env` populated from a secret manager. Generate its network values and LiveKit YAML from the
-inventory:
+`compose.production.example.yaml` requires an operator-owned ignored production env populated from
+a secret manager. First inspect the host and active Caddy config, then provide the host-verified
+signal/TCP/UDP assignments. Generate the network values and LiveKit YAML only after those values
+are set:
 
 ```sh
 uv run --project infra/network --locked orbitchat-network render-compose-env
 uv run --project infra/network --locked orbitchat-network render-livekit
 ```
 
-Install the generated LiveKit YAML at `/etc/orbitchat/livekit.yaml`; include the generated port
-variables alongside secret references in the local Compose env file. The API and S3 upstreams bind
-to `127.0.0.1:8000` and `127.0.0.1:9000`; LiveKit signaling binds to loopback `7880`. UDP mux,
-WebRTC TCP fallback, TURN, and relay UDP listeners are the only Compose ports published to the host.
-PostgreSQL, Redis, ClamAV, and the MinIO console have no host bindings.
+Install generated LiveKit YAML at `/etc/orbitchat/livekit.yaml`. API, LiveKit, and MinIO join the
+private OrbitChat backend network and external `orbitchat-proxy`, with unique aliases
+`orbitchat-api`, `orbitchat-livekit`, and `orbitchat-minio`. Existing Matrix Caddy must persistently
+join `orbitchat-proxy` through its own Compose file; the exact minimal patch is in
+[`infra/caddy/README.md`](../caddy/README.md). Postgres, Redis, ClamAV, minio-init, and MinIO
+Console stay on the private backend network. MinIO's embedded Console is disabled by
+`MINIO_BROWSER=off`.
 
-`orbitchat-network render-caddy` emits only an importable OrbitChat snippet. First inspect the
-existing host Caddy configuration. Add `import orbitchat_api` inside the existing
-`ghostdrive.zapto.org` site block, preserving every existing route, and import the generated file at
-the top level to add dedicated LiveKit TLS 8443 and S3 TLS 9443 listeners. Validate the merged
-configuration with `caddy validate` before a controlled reload. Do not overwrite the existing
-Caddyfile. The Caddy host must have a working CA-issued certificate for `ghostdrive.zapto.org` and
-certificate renewal via the existing 443 listener.
+Only the explicitly assigned LiveKit RTC TCP fallback and UDP mux are host-published by the
+OrbitChat stack. API 8000, LiveKit signaling 7880, and MinIO S3 9000 are not published. Caddy
+connects over Docker DNS, never to `127.0.0.1` inside its own container.
 
-Install `orbitchat-network.service` and `orbitchat-production.service` only after supplying the
-ignored production env and the two built native helpers. The network service runs before production
-Compose and renews leases continuously; systemd clean stop invokes release, while finite gateway
-leases expire after a crash. The service is not in Compose and does not grant privileges to FastAPI.
+`orbitchat-network render-caddy` emits snippets using `orbitchat-api`, `orbitchat-livekit`, and
+`orbitchat-minio`. Preserve the JTF routes and fallback; import `orbitchat_api` inside the existing
+`ghostdrive.zapto.org` site before its fallback. Use `handle /api/*` (not `handle_path`) to preserve
+FastAPI's prefix. Import the LiveKit listener snippet only after selecting and reviewing a free
+existing Caddy TLS slot from 9444-9446. The 9443 S3 site may share the Caddy process by SNI, but
+the complete active config must be inspected/validated first. Never overwrite the Matrix Caddyfile.
+
+Install `orbitchat-network.service` and `orbitchat-production.service` only after the real host port
+assignments, Caddy routing, and firewall ownership are reviewed. The manager is separate from
+Compose and FastAPI. Do not run `prepare` until a discovery-only operator review confirms all
+selected ports are unowned. TURN remains disabled until its own hostname/certificate and ports are
+available.

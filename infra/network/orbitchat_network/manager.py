@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol, TypeVar
 
-from orbitchat_network.inventory import PORT_INVENTORY, PortEntry
+from orbitchat_network.inventory import PORT_INVENTORY, PortEntry, validate_inventory
 from orbitchat_network.settings import NetworkSettings
 from orbitchat_network.state import StateStore
 
@@ -164,15 +164,24 @@ class NetworkManager:
         new_mappings: list[MappingLease] = []
         firewall_records: tuple[FirewallLease, ...] = ()
         try:
+            try:
+                validate_inventory(self.inventory)
+            except ValueError as exc:
+                raise PortConflict(str(exc)) from exc
+            managed_inventory = tuple(entry for entry in self.inventory if entry.network_managed)
+            if not managed_inventory:
+                raise GatewayUnavailable(
+                    "host-verified LiveKit TCP/UDP port assignments are required before preparation"
+                )
             gateway_info = self.gateway.discover(self.settings.automap_protocol)
             if self.settings.firewall_managed:
                 firewall_records = self.firewall.ensure_rules(
-                    self.inventory, self.settings.lease_seconds
+                    managed_inventory, self.settings.lease_seconds
                 )
                 state["firewall"] = [asdict(record) for record in firewall_records]
                 self.state_store.save(state)
 
-            for entry in self.inventory:
+            for entry in managed_inventory:
                 existing = prior_mappings.get(entry.name)
                 if existing is not None and existing.get("owner") != OWNER_ID:
                     raise PortConflict(f"state ownership conflict for {entry.name}")

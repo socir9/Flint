@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
+import orbitchat_network.cli as network_cli
 from orbitchat_network.firewall import CommandResult
 from orbitchat_network.gateway import NativeGatewayAdapter, default_ipv4_route
 from orbitchat_network.inventory import PortEntry
@@ -26,6 +28,21 @@ class FakeRunner:
                     "external_ipv4": "8.8.8.8",
                     "external_port": 443,
                     "lease_seconds": 900,
+                }
+            ),
+            "",
+        )
+        self.pcp_discovery: CommandResult = CommandResult(
+            0,
+            json.dumps(
+                {
+                    "status": "capabilities",
+                    "gateway": "192.168.1.1",
+                    "internal_ipv4": "192.168.1.42",
+                    "pcp": "PASS",
+                    "natpmp": "NOT_PROBED_PCP_SUCCEEDED",
+                    "selected": "pcp",
+                    "external_ipv4": None,
                 }
             ),
             "",
@@ -107,6 +124,8 @@ class FakeRunner:
                 ),
                 "",
             )
+        if args[0].endswith("orbitchat-pcpctl") and args[1] == "discover":
+            return self.pcp_discovery
         if args[0].endswith("orbitchat-pcpctl"):
             return self.pcp
         if args[0].endswith("orbitchat-upnpctl") and args[1] == "discover":
@@ -126,6 +145,7 @@ def _adapter(runner: FakeRunner, protocol: str = "auto") -> NativeGatewayAdapter
         ),
         runner,
         clock=lambda: 1000.0,
+        ddns_resolver=lambda _host: ("8.8.8.8",),
     )
 
 
@@ -310,6 +330,109 @@ def test_malformed_mapping_helper_response_fails_closed() -> None:
         adapter.ensure_mapping(ENTRY, 900, None)
 
     assert not any(call[0].endswith("orbitchat-upnpctl") for call in runner.calls)
+
+
+def test_read_only_discovery_prefers_pcp_and_does_not_map() -> None:
+    runner = FakeRunner()
+    adapter = _adapter(runner)
+
+    result = adapter.discover_protocols()
+
+    assert result["discovery"] == "READ_ONLY"
+    assert result["protocols"] == {
+        "PCP": "PASS",
+        "NAT-PMP": "NOT_PROBED_PCP_SUCCEEDED",
+        "UPnP": "PASS",
+    }
+    assert result["selected"] == "pcp"
+    assert result["external_ipv4"] == "8.8.8.8"
+    assert result["external_ipv4_source"] == "upnp-igd2"
+    assert result["ddns_match"] == "MATCH"
+    assert result["mapping_changed"] is False
+    assert result["firewall_changed"] is False
+    helper_calls = [call for call in runner.calls if "orbitchat-" in call[0]]
+    assert [call[1] for call in helper_calls] == ["discover", "discover"]
+
+
+def test_read_only_discovery_uses_natpmp_after_pcp_unsupported_and_reports_cgnat() -> None:
+    runner = FakeRunner()
+    runner.pcp_discovery = CommandResult(
+        0,
+        json.dumps(
+            {
+                "status": "capabilities",
+                "gateway": "192.168.1.1",
+                "internal_ipv4": "192.168.1.42",
+                "pcp": "UNSUPPORTED",
+                "natpmp": "PASS",
+                "selected": "natpmp",
+                "external_ipv4": "100.64.1.2",
+            }
+        ),
+        "",
+    )
+    runner.upnp_discovery = CommandResult(3, "", "NO_UPNP_IGD2_AT_DEFAULT_GATEWAY\n")
+
+    result = _adapter(runner).discover_protocols()
+
+    assert result["protocols"] == {
+        "PCP": "UNSUPPORTED",
+        "NAT-PMP": "PASS",
+        "UPnP": "UNAVAILABLE",
+    }
+    assert result["selected"] == "natpmp"
+    assert result["external_ipv4"] == "100.64.1.2"
+    assert result["external_ipv4_source"] == "natpmp"
+    assert result["external_ipv4_class"] == "CGNAT"
+    assert result["possible_cgnat_or_double_nat"] is True
+    assert result["ddns_match"] == "MISMATCH"
+    assert [call[1] for call in runner.calls if call[0].endswith("orbitchat-pcpctl")] == [
+        "discover"
+    ]
+
+
+def test_explicit_upnp_discovery_does_not_probe_pcp_or_natpmp() -> None:
+    runner = FakeRunner()
+
+    result = _adapter(runner, "upnp").discover_protocols()
+
+    assert result["protocols"] == {
+        "PCP": "NOT_PROBED_BY_CONFIGURATION",
+        "NAT-PMP": "NOT_PROBED_BY_CONFIGURATION",
+        "UPnP": "PASS",
+    }
+    assert result["selected"] == "upnp"
+    assert not any(call[0].endswith("orbitchat-pcpctl") for call in runner.calls)
+    assert not any(call[1] in {"map", "delete"} for call in runner.calls if "orbitchat-" in call[0])
+
+
+@pytest.mark.parametrize("command", ["status", "discover"])
+def test_cli_read_only_commands_discover_without_port_assignments_or_mapping(
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    runner = FakeRunner()
+    settings = NetworkSettings(
+        automap_enabled=True,
+        state_path=tmp_path / "state.json",
+    )
+    monkeypatch.setattr(
+        network_cli.NetworkSettings,
+        "from_env",
+        classmethod(lambda _cls: settings),
+    )
+    monkeypatch.setattr(network_cli, "SubprocessRunner", lambda: runner)
+    monkeypatch.setattr(sys, "argv", ["orbitchat-network", command])
+
+    assert network_cli.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["discovery"] == "READ_ONLY"
+    assert result["selected"] == "pcp"
+    assert result["mapping_changed"] is False
+    assert not any(call[1] in {"map", "delete"} for call in runner.calls if "orbitchat-" in call[0])
+    assert not settings.state_path.exists()
 
 
 def test_upnp_mapping_from_a_different_gateway_is_rejected() -> None:

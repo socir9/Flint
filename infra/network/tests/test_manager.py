@@ -22,7 +22,7 @@ from orbitchat_network.manager import (
 from orbitchat_network.settings import NetworkSettings
 from orbitchat_network.state import StateStore
 
-TEST_ENTRY = PortEntry("test-https", "tcp", 443, 443, "test listener", True, "caddy")
+TEST_ENTRY = PortEntry("test-https", "tcp", 62010, 62010, "test listener", True, "docker-published")
 
 
 class FakeGateway:
@@ -36,11 +36,13 @@ class FakeGateway:
         self.deleted: list[str] = []
         self.requested_leases: list[int] = []
         self.occupied_smoke_ports: set[int] = set()
+        self.discovery_calls: list[str] = []
         self.fail_discovery = False
         self.fail_mapping_name: str | None = None
         self.fail_renewals = 0
 
     def discover(self, protocol: str) -> GatewayInfo:
+        self.discovery_calls.append(protocol)
         if self.fail_discovery:
             raise GatewayUnavailable("no gateway")
         return self.info
@@ -196,7 +198,7 @@ def test_prepare_fails_closed_and_rolls_back_created_state_on_foreign_conflict(
     gateway = FakeGateway()
     gateway.fail_mapping_name = "conflict"
     firewall = FakeFirewall()
-    second_entry = PortEntry("conflict", "tcp", 8443, 8443, "test", True, "caddy")
+    second_entry = PortEntry("conflict", "tcp", 62011, 62011, "test", True, "docker-published")
     settings = NetworkSettings(
         automap_enabled=True,
         firewall_managed=True,
@@ -237,6 +239,106 @@ def test_required_automapping_propagates_no_gateway_failure(tmp_path: Path) -> N
 
     with pytest.raises(GatewayUnavailable, match="no gateway"):
         manager.prepare()
+
+
+@pytest.mark.parametrize(
+    ("service", "protocol", "port", "owner"),
+    [
+        ("livekit-signaling-tls", "tcp", 8443, "n8n-serwer-caddy-1"),
+        ("livekit-tcp-fallback", "tcp", 7881, "matrix-livekit-1"),
+        ("livekit-turn-relay-50000", "udp", 50000, "matrix-livekit-1"),
+        ("livekit-turn-relay-50100", "udp", 50100, "matrix-livekit-1"),
+    ],
+)
+def test_prepare_refuses_foreign_host_port_before_discovery_or_mutation(
+    tmp_path: Path, service: str, protocol: str, port: int, owner: str
+) -> None:
+    gateway = FakeGateway()
+    firewall = FakeFirewall()
+    occupied_service = PortEntry(
+        service,
+        protocol,  # type: ignore[arg-type]
+        port,
+        port,
+        f"Foreign service owned by {owner}",
+        True,
+        "docker-published",
+    )
+    settings = NetworkSettings(
+        automap_enabled=True,
+        state_path=tmp_path / "state.json",
+    )
+    manager = NetworkManager(
+        settings,
+        gateway,
+        firewall,
+        inventory=(occupied_service,),
+        state_store=StateStore(settings.state_path),
+    )
+
+    result = manager.prepare()
+
+    assert result["automap"] == "BLOCKED"
+    assert f"{owner} owns {protocol.upper()}/{port}" in str(result["reason"])
+    assert gateway.discovery_calls == []
+    assert gateway.created == []
+    assert firewall.created == []
+
+
+def test_shared_matrix_caddy_listeners_are_not_managed_or_released(tmp_path: Path) -> None:
+    shared_caddy = (
+        PortEntry("core-https", "tcp", 443, 443, "Matrix Caddy API/JTF", True, "caddy", False),
+        PortEntry(
+            "livekit-signaling-tls",
+            "tcp",
+            7880,
+            9444,
+            "Matrix Caddy SNI signaling slot",
+            True,
+            "caddy",
+            False,
+        ),
+        PortEntry("storage-s3-tls", "tcp", 9000, 9443, "Matrix Caddy S3 SNI", True, "caddy", False),
+    )
+    rtc_entries = (
+        PortEntry(
+            "livekit-tcp-fallback",
+            "tcp",
+            62001,
+            62001,
+            "synthetic TCP fallback",
+            True,
+            "docker-published",
+        ),
+        PortEntry(
+            "livekit-udp-mux", "udp", 62002, 62002, "synthetic UDP mux", True, "docker-published"
+        ),
+    )
+    gateway = FakeGateway()
+    firewall = FakeFirewall()
+    settings = NetworkSettings(
+        automap_enabled=True,
+        firewall_managed=True,
+        state_path=tmp_path / "state.json",
+    )
+    manager = NetworkManager(
+        settings,
+        gateway,
+        firewall,
+        inventory=(*shared_caddy, *rtc_entries),
+        state_store=StateStore(settings.state_path),
+        clock=lambda: gateway.now,
+        jitter=lambda _minimum, _maximum: 0.6,
+    )
+
+    result = manager.prepare()
+    released = manager.release()
+
+    assert result["automap"] == "LOCAL_MAPPING_PASS"
+    assert gateway.created_ports == [62001, 62002]
+    assert gateway.deleted == ["livekit-udp-mux", "livekit-tcp-fallback"]
+    assert firewall.created == ["livekit-tcp-fallback", "livekit-udp-mux"]
+    assert released == ("livekit-udp-mux", "livekit-tcp-fallback")
 
 
 def test_router_smoke_requires_explicit_opt_in(tmp_path: Path) -> None:

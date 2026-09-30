@@ -1,14 +1,31 @@
 #include <arpa/inet.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <pcpnatpmp.h>
 #include "pcp_client_db.h"
 #include "network_validation.h"
+
+#define DISCOVERY_TIMEOUT_MS 500
+#define PCP_ANNOUNCE_SIZE 24U
+#define NATPMP_ADDRESS_REQUEST_SIZE 2U
+#define NATPMP_ADDRESS_RESPONSE_SIZE 12U
+#define PROBE_RESPONSE_SIZE 64U
+
+typedef enum {
+    PROBE_ERROR = -1,
+    PROBE_NO_RESPONSE = 0,
+    PROBE_RESPONSE = 1,
+    PROBE_INVALID_RESPONSE = 2
+} probe_result;
 
 static void fail(const char *code, int exit_code) {
     fprintf(stderr, "%s\n", code);
@@ -83,6 +100,185 @@ static struct in_addr parse_ipv4(const char *text, const char *error_code) {
         fail(error_code, 2);
     }
     return address;
+}
+
+static probe_result read_only_udp_probe(
+    const char *gateway_text, const char *internal_text, const uint8_t *request,
+    size_t request_length, uint8_t response[PROBE_RESPONSE_SIZE],
+    size_t *response_length) {
+    int socket_fd;
+    struct sockaddr_in gateway_address = {0};
+    struct sockaddr_in internal_address = {0};
+    struct sockaddr_in sender_address = {0};
+    struct timeval timeout = {.tv_sec = 0, .tv_usec = DISCOVERY_TIMEOUT_MS * 1000};
+    socklen_t sender_length = sizeof(sender_address);
+    ssize_t received;
+
+    socket_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (socket_fd < 0) {
+        return PROBE_ERROR;
+    }
+    gateway_address.sin_family = AF_INET;
+    gateway_address.sin_port = htons(5351);
+    gateway_address.sin_addr = parse_ipv4(gateway_text, "INVALID_GATEWAY");
+    internal_address.sin_family = AF_INET;
+    internal_address.sin_port = 0;
+    internal_address.sin_addr = parse_ipv4(internal_text, "INVALID_INTERNAL_ADDRESS");
+
+    if (setsockopt(socket_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
+        bind(socket_fd, (struct sockaddr *)&internal_address, sizeof(internal_address)) != 0) {
+        close(socket_fd);
+        return PROBE_ERROR;
+    }
+    if (sendto(socket_fd, request, request_length, 0,
+               (struct sockaddr *)&gateway_address, sizeof(gateway_address)) !=
+        (ssize_t)request_length) {
+        close(socket_fd);
+        return PROBE_ERROR;
+    }
+    received = recvfrom(socket_fd, response, PROBE_RESPONSE_SIZE, MSG_TRUNC,
+                        (struct sockaddr *)&sender_address, &sender_length);
+    close(socket_fd);
+    if (received < 0) {
+        return (errno == EAGAIN || errno == EWOULDBLOCK) ? PROBE_NO_RESPONSE
+                                                        : PROBE_ERROR;
+    }
+    if ((size_t)received > PROBE_RESPONSE_SIZE ||
+        sender_address.sin_family != AF_INET ||
+        sender_address.sin_addr.s_addr != gateway_address.sin_addr.s_addr ||
+        sender_address.sin_port != gateway_address.sin_port) {
+        return PROBE_INVALID_RESPONSE;
+    }
+    *response_length = (size_t)received;
+    return PROBE_RESPONSE;
+}
+
+static const char *probe_status_for_error(probe_result result) {
+    switch (result) {
+    case PROBE_NO_RESPONSE:
+        return "NO_RESPONSE";
+    case PROBE_ERROR:
+        return "LOCAL_ERROR";
+    case PROBE_INVALID_RESPONSE:
+        return "MALFORMED_RESPONSE";
+    case PROBE_RESPONSE:
+        break;
+    }
+    return "UNKNOWN";
+}
+
+static const char *probe_pcp(const char *gateway, const char *internal,
+                             uint8_t response[PROBE_RESPONSE_SIZE],
+                             size_t *response_length) {
+    uint8_t request[PCP_ANNOUNCE_SIZE] = {0};
+    struct in_addr internal_address;
+    probe_result result;
+
+    request[0] = 2;
+    request[1] = 0;
+    internal_address = parse_ipv4(internal, "INVALID_INTERNAL_ADDRESS");
+    request[18] = 0xff;
+    request[19] = 0xff;
+    memcpy(&request[20], &internal_address.s_addr, sizeof(internal_address.s_addr));
+    result = read_only_udp_probe(gateway, internal, request, sizeof(request),
+                                 response, response_length);
+    if (result != PROBE_RESPONSE) {
+        return probe_status_for_error(result);
+    }
+    if (*response_length == 8 && response[0] == 0 &&
+        response[1] == 128 && response[2] == 0 && response[3] == 1) {
+        return "UNSUPPORTED";
+    }
+    if (*response_length != PCP_ANNOUNCE_SIZE || response[0] != 2 ||
+        response[1] != 0x80 || response[2] != 0) {
+        return "MALFORMED_RESPONSE";
+    }
+    if (response[3] == 0) {
+        return "PASS";
+    }
+    if (response[3] == 1) {
+        return "UNSUPPORTED";
+    }
+    return "REJECTED";
+}
+
+static const char *probe_natpmp(const char *gateway, const char *internal,
+                                char external_ipv4[INET_ADDRSTRLEN]) {
+    const uint8_t request[NATPMP_ADDRESS_REQUEST_SIZE] = {0, 0};
+    uint8_t response[PROBE_RESPONSE_SIZE] = {0};
+    size_t response_length = 0;
+    struct in_addr external_address;
+    probe_result result = read_only_udp_probe(
+        gateway, internal, request, sizeof(request), response, &response_length);
+
+    if (result != PROBE_RESPONSE) {
+        return probe_status_for_error(result);
+    }
+    if (response_length != NATPMP_ADDRESS_RESPONSE_SIZE || response[0] != 0 ||
+        response[1] != 128) {
+        return "MALFORMED_RESPONSE";
+    }
+    if (response[2] != 0 || response[3] != 0) {
+        return "REJECTED";
+    }
+    memcpy(&external_address.s_addr, &response[8], sizeof(external_address.s_addr));
+    if (inet_ntop(AF_INET, &external_address, external_ipv4, INET_ADDRSTRLEN) == NULL) {
+        return "MALFORMED_RESPONSE";
+    }
+    return "PASS";
+}
+
+static int discover_gateway(const char *gateway, const char *internal,
+                            const char *preference) {
+    uint8_t response[PROBE_RESPONSE_SIZE] = {0};
+    size_t response_length = 0;
+    char external_ipv4[INET_ADDRSTRLEN] = {0};
+    const char *pcp_status = "NOT_PROBED_BY_CONFIGURATION";
+    const char *natpmp_status = "NOT_PROBED_BY_CONFIGURATION";
+    const char *selected = "none";
+
+    (void)parse_ipv4(gateway, "INVALID_GATEWAY");
+    (void)parse_ipv4(internal, "INVALID_INTERNAL_ADDRESS");
+    if (strcmp(preference, "auto") != 0 && strcmp(preference, "pcp") != 0 &&
+        strcmp(preference, "natpmp") != 0) {
+        fail("INVALID_GATEWAY_PROTOCOL", 2);
+    }
+
+    if (strcmp(preference, "natpmp") == 0) {
+        natpmp_status = probe_natpmp(gateway, internal, external_ipv4);
+        if (strcmp(natpmp_status, "PASS") == 0) {
+            selected = "natpmp";
+        }
+    } else {
+        pcp_status = probe_pcp(gateway, internal, response, &response_length);
+        if (strcmp(pcp_status, "PASS") == 0) {
+            selected = "pcp";
+            natpmp_status = "NOT_PROBED_PCP_SUCCEEDED";
+        } else if (strcmp(pcp_status, "UNSUPPORTED") == 0 &&
+                   strcmp(preference, "auto") == 0) {
+            natpmp_status = probe_natpmp(gateway, internal, external_ipv4);
+            if (strcmp(natpmp_status, "PASS") == 0) {
+                selected = "natpmp";
+            }
+        } else {
+            natpmp_status = "NOT_PROBED_PCP_NOT_UNSUPPORTED";
+        }
+    }
+
+    if (external_ipv4[0] == '\0') {
+        printf("{\"status\":\"capabilities\",\"gateway\":\"%s\","
+               "\"internal_ipv4\":\"%s\",\"pcp\":\"%s\","
+               "\"natpmp\":\"%s\",\"selected\":\"%s\","
+               "\"external_ipv4\":null}\n",
+               gateway, internal, pcp_status, natpmp_status, selected);
+    } else {
+        printf("{\"status\":\"capabilities\",\"gateway\":\"%s\","
+               "\"internal_ipv4\":\"%s\",\"pcp\":\"%s\","
+               "\"natpmp\":\"%s\",\"selected\":\"%s\","
+               "\"external_ipv4\":\"%s\"}\n",
+               gateway, internal, pcp_status, natpmp_status, selected, external_ipv4);
+    }
+    return 0;
 }
 
 static void print_ipv4(const struct in6_addr *address, char output[INET_ADDRSTRLEN]) {
@@ -216,9 +412,16 @@ int main(int argc, char **argv) {
     unsigned long remaining_lifetime;
 
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        puts("usage: orbitchat-pcpctl discover <gateway-ip> <internal-ip> <auto|pcp|natpmp>");
         puts("usage: orbitchat-pcpctl map <gateway-ip> <auto|pcp|natpmp> <tcp|udp> <internal-port> <lease-seconds> <nonce-24-hex> <external-ip> <external-port>");
         puts("       orbitchat-pcpctl delete <gateway-ip> <auto|pcp|natpmp> <tcp|udp> <internal-port> <nonce-24-hex>");
         return 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "discover") == 0) {
+        if (argc != 5) {
+            fail("INVALID_ARGUMENT_COUNT", 2);
+        }
+        return discover_gateway(argv[2], argv[3], argv[4]);
     }
     if (argc < 2 ||
         (strcmp(argv[1], "map") == 0 && argc != 10) ||

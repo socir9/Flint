@@ -1,13 +1,21 @@
 (orbitchat_api) {
 	handle /api/* {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy http://orbitchat-api:8000
 	}
 }
 
-https://ghostdrive.zapto.org:8443 {
-	reverse_proxy 127.0.0.1:7880
+(orbitchat_livekit) {
+	reverse_proxy http://orbitchat-livekit:7880
+}
+
+(orbitchat_storage) {
+	reverse_proxy http://orbitchat-minio:9000
+}
+
+https://ghostdrive.zapto.org:{$ORBITCHAT_CADDY_LIVEKIT_TLS_PORT} {
+	import orbitchat_livekit
 }
 
 https://ghostdrive.zapto.org:9443 {
-	reverse_proxy 127.0.0.1:9000
+	import orbitchat_storage
 }
