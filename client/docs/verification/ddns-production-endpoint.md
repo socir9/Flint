@@ -134,6 +134,16 @@ separately and is not a test result. Recheck the exact PR head before merge:
 - [Backend workflow](https://github.com/socir9/OrbitChat/actions/runs/36768621662)
 - [Evidence-format workflow](https://github.com/socir9/OrbitChat/actions/runs/36768621650)
 
+At the later test-only head `9d0d54a`, both machine-evidence jobs were queued when inspected;
+`compose-validation` and `evidence-format` were completed as failure. Other completed Actions jobs
+also had no runner and zero steps, so no hosted tests ran. GitGuardian concluded failure. These are
+workflow/check statuses, not code-test results:
+
+- [Actions jobs at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001475)
+- [Compose/integration at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001350)
+- [Backend at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001256)
+- [Evidence-format at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001275)
+
 ## Removed Scope
 
 The previous router/firewall lifecycle is removed from this PR: no PCP, NAT-PMP, UPnP, lease
@@ -391,10 +401,21 @@ configuration was changed.
       "source": "self-reported",
       "artifact": "Required check conclusions were failure; Actions job objects had no runner and 0 steps; GitGuardian concluded failure",
       "reason": "Required Windows/Linux, machine-evidence, Compose, integration, and evidence-format checks concluded failure, but their Actions jobs had no runner and zero steps, so no hosted code tests ran. GitGuardian also concluded failure. Recheck the exact PR head before merge."
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/9d0d54a/check-runs and /repos/socir9/OrbitChat/actions/jobs/{id}",
+      "environment": "PR #96 head 9d0d54a; queried 2026-09-30",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "Machine-evidence jobs queued; Compose/evidence checks failure; completed Actions job objects had no runner and 0 steps; GitGuardian failure",
+      "reason": "No hosted test steps ran on this head. Recheck all required jobs after the next push and before merge."
     }
   ],
   "limitations": [
-    "No Linux workstation run; final-head Linux Actions jobs concluded failure without a runner or executed steps, so there is no hosted Linux test evidence.",
+    "No Linux workstation run; at 9d0d54a machine-evidence jobs were queued and completed Linux Actions jobs had no runner or executed steps, so there is no hosted Linux test evidence.",
     "Full backend integration had one failure in a production Host-header test; focused config/health/contract tests passed 27/27.",
     "UFW/Docker forwarding, router mappings, Caddy host configuration, and public LiveKit/storage/API acceptance remain unverified and require manual operator actions.",
     "The public API path was previously observed returning the unrelated JTF gateway response; public auth, realtime, uploads, storage identity and LiveKit connectivity remain blocked/not run.",
