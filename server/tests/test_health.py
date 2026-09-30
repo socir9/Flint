@@ -49,7 +49,7 @@ def _production_settings() -> Settings:
         minio_public_secure=True,
         malware_scanner_mode="clamav",
         livekit_url="https://livekit.internal",
-        livekit_public_url="wss://ghostdrive.zapto.org:8443",
+        livekit_public_url="wss://ghostdrive.zapto.org:9447",
         livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
         allowed_hosts=["ghostdrive.zapto.org"],
         allowed_origins=["orbitchat://app"],

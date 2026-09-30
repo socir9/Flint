@@ -122,6 +122,26 @@ API readiness, credentialed CORS, authenticated realtime, S3 presigned upload/do
 7883/TCP plus 7882/UDP. TURN remains disabled / `TURN_TLS_BLOCKED`. Do not merge until these
 production acceptance checks pass.
 
+## Secret Scanning Status
+
+At remote PR head `7eb4fc2`, GitGuardian reported six findings. Sanitized check metadata associates
+each with the same path, category, and commit, but no line/value context is available. GitHub Secret
+Scanning is disabled and the GitGuardian dashboard requires an authenticated session. The operator
+independently inspected commit `a6b1dd684d704c74e18d2840121e123715588503` and reports that credential
+fields in `compose.production.example.yaml` use environment-variable references rather than
+intentionally hard-coded production secrets. This does not identify each finding or resolve it.
+No finding has been dismissed or resolved; all six remain **UNKNOWN**. No secret values are
+reproduced.
+
+| Finding | Path                              | Type/category    | Commit                                     | Classification |
+| ------- | --------------------------------- | ---------------- | ------------------------------------------ | -------------- |
+| 1       | `compose.production.example.yaml` | Generic Password | `a6b1dd684d704c74e18d2840121e123715588503` | UNKNOWN        |
+| 2       | `compose.production.example.yaml` | Generic Password | `a6b1dd684d704c74e18d2840121e123715588503` | UNKNOWN        |
+| 3       | `compose.production.example.yaml` | Generic Password | `a6b1dd684d704c74e18d2840121e123715588503` | UNKNOWN        |
+| 4       | `compose.production.example.yaml` | Generic Password | `a6b1dd684d704c74e18d2840121e123715588503` | UNKNOWN        |
+| 5       | `compose.production.example.yaml` | Generic Password | `a6b1dd684d704c74e18d2840121e123715588503` | UNKNOWN        |
+| 6       | `compose.production.example.yaml` | Generic Password | `a6b1dd684d704c74e18d2840121e123715588503` | UNKNOWN        |
+
 ## Hosted CI at Code Head
 
 At code head `b8ced1f`, the required Windows/Linux, machine-evidence, Compose, integration, and
@@ -143,6 +163,14 @@ workflow/check statuses, not code-test results:
 - [Compose/integration at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001350)
 - [Backend at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001256)
 - [Evidence-format at 9d0d54a](https://github.com/socir9/OrbitChat/actions/runs/36769001275)
+
+At current remote head `7eb4fc2`, Windows/Linux required, machine-evidence, Compose, and
+evidence-format checks concluded `failure`; all inspected Actions jobs had no runner and zero steps.
+GitGuardian also concluded `failure`. No hosted code tests ran:
+
+- [Windows/Linux jobs at 7eb4fc2](https://github.com/socir9/OrbitChat/actions/runs/36769182342)
+- [Compose/integration at 7eb4fc2](https://github.com/socir9/OrbitChat/actions/runs/36769182288)
+- [Evidence-format at 7eb4fc2](https://github.com/socir9/OrbitChat/actions/runs/36769182319)
 
 ## Removed Scope
 
@@ -242,12 +270,33 @@ configuration was changed.
       "platform": "Windows",
       "kind": "automated",
       "area": "backend",
-      "command": "docker compose --project-name orbitchat-pr96-backend-0285badb --file compose.test.yaml --profile test up --build --exit-code-from backend-test backend-test",
+      "command": "uv run --project server --locked ruff check server/tests/unit/test_config.py server/tests/test_health.py server/tests/integration/test_foundation.py",
+      "environment": "Windows 11 PowerShell; Python 3.12.13; DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "backend",
+      "command": "uv run --locked pyright (cwd server)",
+      "environment": "Windows 11 PowerShell; strict Pyright; DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "0 errors, 0 warnings, 0 informations."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose --project-name orbitchat-pr96-backend-final-7225b2f6 --file compose.test.yaml --profile test build --no-cache backend-test; docker compose --project-name orbitchat-pr96-backend-final-7225b2f6 --file compose.test.yaml --profile test up --no-build --detach backend-test; docker wait orbitchat-pr96-backend-final-7225b2f6-backend-test-1",
       "environment": "Windows 11; isolated Compose internal network; digest-pinned PostgreSQL, Redis, MinIO and LiveKit test services; no host ports published",
-      "result": "FAIL",
+      "result": "PASS",
       "source": "self-reported",
       "artifact": "backend-test container logs; isolated project and volumes removed after run",
-      "reason": "256 passed, 1 failed. test_production_responses_enable_hsts_and_disable_interactive_docs sent Host testserver while production allowed_hosts contains only ghostdrive.zapto.org, so middleware returned 400. No server source changed in this task."
+      "reason": "257 passed in 124.56 seconds. Production HSTS test now uses base_url=https://ghostdrive.zapto.org; production allowed_hosts was not weakened."
     },
     {
       "platform": "Windows",
@@ -291,6 +340,17 @@ configuration was changed.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "local terminal output"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "$stale = 'ghostdrive.zapto.org:' + '8443'; git grep -n -F $stale -- .",
+      "environment": "Windows 11 PowerShell; tracked working tree",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "No tracked OrbitChat production references remain; foreign n8n TCP/8443 documentation and reservations are unchanged."
     },
     {
       "platform": "Windows",
@@ -346,6 +406,28 @@ configuration was changed.
       "source": "self-reported",
       "artifact": "local terminal output",
       "reason": "Scanned approximately 171 KB of staged content; no leaks found."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "$diff = git diff --no-ext-diff --binary HEAD; $diff | docker run --rm --pull never --network none --read-only -i zricethezav/gitleaks:v8.24.2 stdin --redact=100 --report-format=json --report-path=/dev/stdout --no-banner --log-level=fatal",
+      "environment": "Windows 11 PowerShell; Gitleaks v8.24.2; current tracked diff; 100% redaction",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "0 current-content findings; scanner exit 0. No values were emitted."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker run --rm --pull never --network none --read-only --volume \"${PWD}:/repo:ro\" --workdir /repo zricethezav/gitleaks:v8.24.2 git --log-opts='integration..HEAD' --redact=100 --report-format=json --report-path=/dev/stdout --no-banner --log-level=fatal",
+      "environment": "Windows 11; Gitleaks v8.24.2; committed range integration..HEAD; 100% redaction",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "0 historical findings; scanner exit 0. This does not classify the separate GitGuardian alerts."
     },
     {
       "platform": "Windows",
@@ -412,13 +494,25 @@ configuration was changed.
       "source": "self-reported",
       "artifact": "Machine-evidence jobs queued; Compose/evidence checks failure; completed Actions job objects had no runner and 0 steps; GitGuardian failure",
       "reason": "No hosted test steps ran on this head. Recheck all required jobs after the next push and before merge."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/7eb4fc2bb163e3f6ec17e1b8eb70e7993028837d/check-runs and GET /repos/socir9/OrbitChat/check-runs/{id}; GitGuardian dashboard requires authenticated login",
+      "environment": "Windows 11 PowerShell/integrated browser; PR #96 remote head 7eb4fc2; 2026-09-30",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "GitGuardian check 110070889856; six finding rows correlate to compose.production.example.yaml / Generic Password / commit a6b1dd684d704c74e18d2840121e123715588503; no line/value metadata available",
+      "reason": "All six classifications remain UNKNOWN because per-finding line/value metadata requires authenticated dashboard access. The operator independently reports credential fields in the identified Compose commit are environment-variable references, not intentionally hard-coded production secrets. No values were printed and no alerts were dismissed or resolved."
     }
   ],
   "limitations": [
-    "No Linux workstation run; at 9d0d54a machine-evidence jobs were queued and completed Linux Actions jobs had no runner or executed steps, so there is no hosted Linux test evidence.",
-    "Full backend integration had one failure in a production Host-header test; focused config/health/contract tests passed 27/27.",
+    "No Linux workstation run; current remote head 7eb4fc2 Linux Actions jobs concluded failure without a runner or executed steps, so there is no hosted Linux test evidence.",
+    "The complete backend Compose suite now passes 257/257; focused contract/config/health subset passes 27/27.",
     "UFW/Docker forwarding, router mappings, Caddy host configuration, and public LiveKit/storage/API acceptance remain unverified and require manual operator actions.",
     "The public API path was previously observed returning the unrelated JTF gateway response; public auth, realtime, uploads, storage identity and LiveKit connectivity remain blocked/not run.",
+    "Six GitGuardian Generic Password findings remain UNKNOWN/open at remote head 7eb4fc2. The operator reports the identified Compose fields use environment references, but per-finding classifications still require authenticated GitGuardian review; no alert has been dismissed or resolved.",
     "TURN remains disabled / TURN_TLS_BLOCKED."
   ]
 }

@@ -89,7 +89,6 @@ describe("OrbitChat API endpoint configuration", () => {
     expect(
       sources.connect.filter((origin) => origin.startsWith("wss://ghostdrive.zapto.org:")),
     ).toEqual(["wss://ghostdrive.zapto.org:9447"]);
-    expect(sources.connect).not.toContain("wss://ghostdrive.zapto.org:8443");
     expect(sources.connect).not.toContain("wss://ghostdrive.zapto.org:9445");
   });
 });
