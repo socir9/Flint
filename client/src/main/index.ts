@@ -1,5 +1,6 @@
 import { createGpuDiagnosticsReader } from "./gpu-diagnostics.js";
 import { packageStartupSmokeBuildId } from "./package-startup-smoke-build.generated.js";
+import { updateBuildConfig } from "./update-build-config.generated.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -13,6 +14,7 @@ import {
   ipcMain,
   nativeImage,
   safeStorage,
+  shell,
   session,
   webContents,
   type BrowserWindowConstructorOptions,
@@ -49,6 +51,9 @@ import {
 } from "./security.js";
 import { ProtectedTokenVault } from "./token-vault.js";
 import { FileVaultPersistence } from "./vault-persistence.js";
+import { detectUpdateDistribution } from "./updater/distribution.js";
+import { ElectronNsisUpdateBackend } from "./updater/nsis-updater.js";
+import { UpdateController } from "./updater/controller.js";
 
 const packageStartupSmokeRequested = hasPackageStartupSmokeArgument(process.argv);
 const fullElectronTestMode = isElectronTestMode(app.isPackaged);
@@ -95,6 +100,7 @@ if (packageStartupSmokeMode) {
 if (testMode && process.env.CI === "1" && process.env.ORBITCHAT_TEST_USER_DATA) {
   app.setPath("userData", path.resolve(process.env.ORBITCHAT_TEST_USER_DATA));
 }
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const syntheticMedia =
   testMode &&
   process.env.CI === "1" &&
@@ -149,6 +155,7 @@ interface TestTrayAdapter {
   activate(label: string): boolean;
 }
 let testTrayMenu: TrayMenuItem[] | null = null;
+const updateControllerRef: { current: UpdateController | null } = { current: null };
 let desktopState: DesktopStateSnapshot = {
   authenticated: false,
   presence: "online",
@@ -189,11 +196,44 @@ const desktopLifecycle = new DesktopLifecycleController({
       waiter.resolve(false);
     }
     pushToTalkReleaseWaiters.clear();
+    const activeUpdateController = updateControllerRef.current;
+    activeUpdateController?.stopAutomaticChecks();
+    void activeUpdateController?.cancelUpdate();
     tray?.destroy();
     tray = null;
   },
   quitApp: () => app.quit(),
 });
+
+const updateDistribution = detectUpdateDistribution({
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  architecture: process.arch,
+  executablePath: process.execPath,
+  environment: process.env,
+});
+const nsisUpdateBackend =
+  app.isPackaged && updateDistribution === "windows-nsis" && updateBuildConfig.sourceUrl
+    ? new ElectronNsisUpdateBackend(
+        app,
+        updateBuildConfig.sourceUrl,
+        app.getPath("userData"),
+        process.resourcesPath,
+      )
+    : undefined;
+const updateController = new UpdateController({
+  sourceUrl: updateBuildConfig.sourceUrl,
+  trustedKeys: updateBuildConfig.trustedKeys,
+  currentVersion: app.getVersion(),
+  distribution: updateDistribution,
+  userDataPath: app.getPath("userData"),
+  ...(nsisUpdateBackend ? { nsisUpdater: nsisUpdateBackend } : {}),
+  showVerifiedPackage: async (filePath) => {
+    shell.showItemInFolder(filePath);
+  },
+  beginUpdateRestart: () => desktopLifecycle.beforeQuit(),
+});
+updateControllerRef.current = updateController;
 
 function acknowledgePushToTalkRelease(senderId: number, requestId: string): boolean {
   const waiter = pushToTalkReleaseWaiters.get(requestId);
@@ -528,6 +568,8 @@ async function createWindowInternal(): Promise<BrowserWindow> {
 async function start(): Promise<void> {
   app.setAppUserModelId("com.orbitchat.desktop");
   await desktopPreferences.load();
+  await updateController.cleanupStaleStaging();
+  updateController.startAutomaticChecks();
   initializeTray();
   session.defaultSession.setPermissionRequestHandler(
     (webContents, permission, callback, details) => {
@@ -587,6 +629,13 @@ async function start(): Promise<void> {
     isTrayAvailable,
     updateDesktopState,
     acknowledgePushToTalkRelease,
+    updateController,
+    broadcastUpdateState: (state) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.webContents.isDestroyed())
+          window.webContents.send(ipcChannels.updateState, state);
+      }
+    },
     appInfo: {
       name: app.getName(),
       version: app.getVersion(),
@@ -609,25 +658,33 @@ app.on("activate", () => {
   else void createWindow();
 });
 
-void app
-  .whenReady()
-  .then(() => {
-    if (app.isPackaged && packageStartupSmokeRequested && !packageStartupSmokeMode)
-      throw new Error("Packaged startup smoke request rejected by runtime guards");
-    if (
-      packageStartupSmokeMode &&
-      !isPackageStartupSmokeProfileIdentityUnchanged(
-        app.getPath("userData"),
-        productionUserDataPath,
-        packageStartupSmokeProfileIdentity,
-      )
-    )
-      throw new Error("Packaged startup smoke profile changed before app startup");
-    return start();
-  })
-  .catch((error: unknown) => {
-    const summary =
-      error instanceof Error ? `${error.name}: ${error.message}` : "Unknown startup failure";
-    console.error(`[main] OrbitChat startup failed: ${summary}`);
-    app.exit(1);
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (testMode || packageStartupSmokeMode) return;
+    openOrCreateWindow();
   });
+  void app
+    .whenReady()
+    .then(() => {
+      if (app.isPackaged && packageStartupSmokeRequested && !packageStartupSmokeMode)
+        throw new Error("Packaged startup smoke request rejected by runtime guards");
+      if (
+        packageStartupSmokeMode &&
+        !isPackageStartupSmokeProfileIdentityUnchanged(
+          app.getPath("userData"),
+          productionUserDataPath,
+          packageStartupSmokeProfileIdentity,
+        )
+      )
+        throw new Error("Packaged startup smoke profile changed before app startup");
+      return start();
+    })
+    .catch((error: unknown) => {
+      const summary =
+        error instanceof Error ? `${error.name}: ${error.message}` : "Unknown startup failure";
+      console.error(`[main] OrbitChat startup failed: ${summary}`);
+      app.exit(1);
+    });
+}

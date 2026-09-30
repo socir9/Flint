@@ -1,8 +1,12 @@
 import { chmod, lstat, readFile, rm, writeFile } from "node:fs/promises";
+import yaml from "js-yaml";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const startupSmokeMarker = "orbitchat-package-startup-smoke";
+const windowsUpdateConfig = "app-update.yml";
+const windowsUpdatePublisher = "OrbitChat";
+const windowsUpdateCacheDirectory = "updates";
 
 export default async function afterPack(context, environment = process.env, embeddedBuildId) {
   const markerPath = path.join(context.appOutDir, "resources", startupSmokeMarker);
@@ -35,6 +39,34 @@ export default async function afterPack(context, environment = process.env, embe
     }
   } else {
     await rm(markerPath, { force: true });
+  }
+
+  if (context.electronPlatformName === "win32") {
+    const updateConfigPath = path.join(context.appOutDir, "resources", windowsUpdateConfig);
+    let updateConfig;
+    try {
+      updateConfig = yaml.load(await readFile(updateConfigPath, "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      updateConfig = {};
+    }
+    if (!updateConfig || typeof updateConfig !== "object" || Array.isArray(updateConfig))
+      throw new Error("Windows updater config must be a YAML mapping");
+    if (updateConfig.publisherName && updateConfig.publisherName !== windowsUpdatePublisher)
+      throw new Error("Windows updater publisher must match the configured OrbitChat signer");
+    if (
+      updateConfig.updaterCacheDirName &&
+      updateConfig.updaterCacheDirName !== windowsUpdateCacheDirectory
+    )
+      throw new Error("Windows updater cache must remain in the dedicated updates directory");
+    if (!updateConfig.publisherName || !updateConfig.updaterCacheDirName) {
+      updateConfig.publisherName = windowsUpdatePublisher;
+      updateConfig.updaterCacheDirName = windowsUpdateCacheDirectory;
+      await writeFile(updateConfigPath, yaml.dump(updateConfig, { sortKeys: true }), {
+        flag: "wx",
+        mode: 0o444,
+      });
+    }
   }
 
   if (context.electronPlatformName === "linux")

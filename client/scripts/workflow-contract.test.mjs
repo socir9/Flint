@@ -238,6 +238,7 @@ test("only isolated installer jobs build opt-in smoke packages and never upload 
   const releaseGuard = releaseSteps[guardIndex].run;
   assert.match(releaseGuard, /packageStartupSmokeBuildId = null/);
   assert.match(releaseGuard, /dist\/win-unpacked\/resources\/orbitchat-package-startup-smoke/);
+  assert.match(releaseGuard, /publisherName: OrbitChat/);
   const windowsSmoke = read("client/scripts/windows-installer-smoke.ps1");
   assert.match(windowsSmoke, /package-startup-smoke\.mjs/);
   assert.match(windowsSmoke, /finally\s*\{/);

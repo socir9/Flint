@@ -1,4 +1,5 @@
 import path from "node:path";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
@@ -29,6 +30,24 @@ async function inspectColorBars(
     });
     return { width, height, samples };
   }, imagePath);
+}
+
+function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error("A second OrbitChat process did not exit for the same user profile"));
+    }, timeoutMs);
+    child.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timeout);
+      if (code === null) reject(new Error("Second OrbitChat process exited without a code"));
+      else resolve(code);
+    });
+  });
 }
 
 function expectNear(
@@ -139,14 +158,20 @@ test("starts a hidden secure window with deterministic native adapters", async (
     });
     expect(platform.keys).toEqual([
       "acknowledgePushToTalkRelease",
+      "applyUpdate",
+      "cancelUpdate",
+      "checkForUpdates",
       "clearSession",
+      "downloadUpdate",
       "getAppInfo",
       "getDesktopPreferences",
       "getGpuDiagnostics",
       "getSessionStatus",
+      "getUpdateState",
       "listScreenSources",
       "onDesktopAction",
       "onNotificationClick",
+      "onUpdateState",
       "onWindowBlur",
       "openExternal",
       "pickFiles",
@@ -223,6 +248,47 @@ test("starts a hidden secure window with deterministic native adapters", async (
     await expect(page.getByRole("button", { name: "Share screen" })).toBeVisible();
   } finally {
     await writeFile(testInfo.outputPath("electron-main.log"), mainLog.join(""), "utf8");
+    await application.close();
+  }
+});
+
+test("only one Electron process owns a user profile and updater staging root", async ({
+  browserName,
+}, testInfo) => {
+  void browserName;
+  const launchEnvironment = { ...process.env };
+  delete launchEnvironment.ELECTRON_RUN_AS_NODE;
+  const userDataPath = testInfo.outputPath("single-instance-user-data");
+  await mkdir(userDataPath, { recursive: true });
+  const cwd = path.resolve(import.meta.dirname, "../../..");
+  const environment = {
+    ...launchEnvironment,
+    CI: "1",
+    ELECTRON_TEST_MODE: "1",
+    PLAYWRIGHT_HTML_OPEN: "never",
+    ORBITCHAT_TEST_USER_DATA: userDataPath,
+  };
+  const application = await electron.launch({
+    chromiumSandbox: true,
+    args: ["."],
+    cwd,
+    env: environment,
+  });
+  let duplicateProcess: ChildProcess | null = null;
+  try {
+    await (await application.firstWindow()).waitForLoadState("domcontentloaded");
+    const executablePath = await application.evaluate(() => process.execPath);
+    duplicateProcess = spawn(executablePath, ["."], { cwd, env: environment, stdio: "ignore" });
+    expect(await waitForProcessExit(duplicateProcess, 15_000)).toBe(0);
+    expect(
+      await application.evaluate(({ app, BrowserWindow }) => ({
+        ready: app.isReady(),
+        windowCount: BrowserWindow.getAllWindows().length,
+      })),
+    ).toEqual({ ready: true, windowCount: 1 });
+    expect(application.process().exitCode).toBeNull();
+  } finally {
+    if (duplicateProcess && duplicateProcess.exitCode === null) duplicateProcess.kill();
     await application.close();
   }
 });

@@ -412,3 +412,13 @@ persistent, device-local, account/scope keyed `localStorage` data, limited to 4,
 server-synced, logged, telemetered, or sent as typing payload. See the [acceptance and structured
 Test Evidence](../../client/docs/verification/issues-42-47-76-77.md) for local platform results,
 corrected failures, and remaining CI/device limitations.
+
+## 2026-09-29 — Issue #78
+
+The client now verifies signed update manifests and staged artifact hashes, exposes updater state
+through typed main-owned IPC, and supports controlled NSIS restart or explicit Linux package
+handoff. NSIS signature configuration fails closed, unsigned feed metadata cannot request elevation,
+and a per-profile single-instance lock protects active staging cleanup. Update sources and trusted
+public keys are build-time settings and remain disabled by default. See the
+[issue #78 verification report](../../client/docs/verification/issue-78-updater.md) for key rotation,
+Windows/Linux local evidence, and hosted CI limitations.

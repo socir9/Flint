@@ -336,6 +336,10 @@ jobs:
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-6.json -- npm run test:unit
       env:
         ORBITCHAT_EVIDENCE_SUITE: unit-tests
+    - name: Updater trust-chain and platform handoff tests
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-updater.json -- npm run test:updater
+      env:
+        ORBITCHAT_EVIDENCE_SUITE: updater-flow-tests
     - name: Packaging output regression tests
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-7.json -- npm run test:packaging
       env:
@@ -423,6 +427,10 @@ jobs:
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-6.json -- cmd /d /s /c npm run test:unit
       env:
         ORBITCHAT_EVIDENCE_SUITE: unit-tests
+    - name: Updater trust-chain and platform handoff tests
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-updater.json -- cmd /d /s /c npm run test:updater
+      env:
+        ORBITCHAT_EVIDENCE_SUITE: updater-flow-tests
     - name: Packaging output regression tests
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-7.json -- cmd /d /s /c npm run test:packaging
       env:

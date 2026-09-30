@@ -147,6 +147,15 @@ class FakeMediaRoom implements MediaRoomDriver {
 }
 
 function platform(selectScreenSource = vi.fn(async () => true)): OrbitChatPlatformApi {
+  const updateState = {
+    status: "failed" as const,
+    currentVersion: "0.1.0",
+    distribution: "development" as const,
+    lastCheckedAt: null,
+    errorCode: "source-unavailable" as const,
+    message: "Updates are unavailable in this test.",
+    retryable: false,
+  };
   return {
     getAppInfo: async () => ({
       name: "OrbitChat",
@@ -170,6 +179,12 @@ function platform(selectScreenSource = vi.fn(async () => true)): OrbitChatPlatfo
     listScreenSources: async () => [],
     selectScreenSource,
     openExternal: async () => false,
+    getUpdateState: async () => updateState,
+    checkForUpdates: async () => updateState,
+    downloadUpdate: async () => updateState,
+    applyUpdate: async () => updateState,
+    cancelUpdate: async () => undefined,
+    onUpdateState: () => () => undefined,
   };
 }
 

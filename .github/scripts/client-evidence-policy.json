@@ -8,6 +8,7 @@
         "lint",
         "typescript",
         "unit-tests",
+        "updater-flow-tests",
         "packaging-output-regression-tests",
         "component-tests",
         "accessibility-checks",
@@ -29,6 +30,9 @@
         ],
         "unit-tests": [
           "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:unit\"]"
+        ],
+        "updater-flow-tests": [
+          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:updater\"]"
         ],
         "packaging-output-regression-tests": [
           "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"test:packaging\"]"
@@ -148,6 +152,7 @@
         "lint",
         "typescript",
         "unit-tests",
+        "updater-flow-tests",
         "packaging-output-regression-tests",
         "component-tests",
         "accessibility-checks",
@@ -169,6 +174,9 @@
         ],
         "unit-tests": [
           "[\"npm\",\"run\",\"test:unit\"]"
+        ],
+        "updater-flow-tests": [
+          "[\"npm\",\"run\",\"test:updater\"]"
         ],
         "packaging-output-regression-tests": [
           "[\"npm\",\"run\",\"test:packaging\"]"

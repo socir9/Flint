@@ -53,6 +53,8 @@ jobs:
           $buildIdentity = Get-Content dist/electron/main/package-startup-smoke-build.generated.js -Raw
           if ($buildIdentity -notmatch 'packageStartupSmokeBuildId = null') { throw 'Release build contains an opt-in startup-smoke identity' }
           if (Test-Path dist/win-unpacked/resources/orbitchat-package-startup-smoke) { throw 'Packaged startup smoke marker is forbidden in release signing input' }
+          $updateConfig = Get-Content dist/win-unpacked/resources/app-update.yml -Raw
+          if ($updateConfig -notmatch '(?m)^publisherName: OrbitChat\s*$') { throw 'NSIS update signature publisher is missing or unexpected' }
       - name: Record payload origin and integrity
         shell: pwsh
         working-directory: .

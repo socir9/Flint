@@ -489,6 +489,7 @@ interface WorkspaceContextValue {
   login: (input: LoginInput) => Promise<boolean>;
   register: (input: RegistrationInput) => Promise<boolean>;
   logout: (allSessions?: boolean) => Promise<void>;
+  prepareForUpdate: () => Promise<void>;
   updateProfile: (
     input: Pick<UserProfile, "displayName" | "bio" | "customStatus">,
   ) => Promise<UserProfile>;
@@ -1032,6 +1033,11 @@ export function WorkspaceProvider({
         await services.platform.clearSession();
         await services.realtime.disconnect();
         dispatch({ type: "logout" });
+      },
+      prepareForUpdate: async () => {
+        await callSignaling.endDirectCall();
+        await services.calls.leave();
+        await services.realtime.disconnect();
       },
       updateProfile: async (input) => {
         const user = await services.users.updateProfile(input);

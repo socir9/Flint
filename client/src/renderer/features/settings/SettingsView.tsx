@@ -3,12 +3,16 @@ import {
   Camera,
   Check,
   Contrast,
+  Download,
   KeyRound,
   Laptop,
+  LoaderCircle,
   LogOut,
   Mic,
   Moon,
   Palette,
+  RefreshCw,
+  RotateCw,
   ShieldCheck,
   Sun,
   Text,
@@ -17,6 +21,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useNavigate, useParams } from "react-router-dom";
 
 import type { AppInfo, DesktopPreferencesSnapshot } from "../../../shared/ipc";
+import type { UpdateState } from "../../../shared/update";
 import { Avatar } from "../../components/Avatar";
 import type { MediaDevice, MicrophoneProcessingPreferences } from "../../domain/models";
 import { useServices } from "../../services/context";
@@ -1193,10 +1198,81 @@ function DesktopSettings() {
 
 function AboutSettings() {
   const services = useServices();
+  const workspace = useWorkspace();
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  const [updateActionError, setUpdateActionError] = useState("");
   useEffect(() => {
     void services.platform.getAppInfo().then(setInfo);
-  }, [services]);
+    const unsubscribe = services.platform.onUpdateState(setUpdateState);
+    void services.platform.getUpdateState().then(setUpdateState);
+    return unsubscribe;
+  }, [services.platform]);
+
+  const runUpdateAction = async (action: () => Promise<UpdateState>): Promise<void> => {
+    setUpdateActionError("");
+    try {
+      setUpdateState(await action());
+    } catch {
+      setUpdateActionError(
+        "The update action failed. You can retry it without affecting the installed version.",
+      );
+    }
+  };
+
+  const updateBusy =
+    updateState?.status === "checking" ||
+    updateState?.status === "downloading" ||
+    updateState?.status === "applying";
+  const updateDistribution = updateState?.distribution ?? "unsupported";
+  const distributionLabel = {
+    "windows-nsis": "Windows NSIS",
+    "linux-appimage": "Linux AppImage",
+    "linux-deb": "Linux deb",
+    "linux-pacman": "Arch pacman",
+    development: "Development build",
+    unsupported: "Unsupported installation",
+  }[updateDistribution];
+  const statusText = !updateState
+    ? "Loading update status…"
+    : updateState.status === "idle"
+      ? "No update check has been completed."
+      : updateState.status === "checking"
+        ? "Checking the signed release source…"
+        : updateState.status === "up-to-date"
+          ? "OrbitChat is up to date."
+          : updateState.status === "available"
+            ? `Version ${updateState.availableVersion} is available.`
+            : updateState.status === "downloading"
+              ? `Downloading ${updateState.availableVersion} (${updateState.progressPercent}%).`
+              : updateState.status === "downloaded"
+                ? `Version ${updateState.availableVersion} is verified and ready.`
+                : updateState.status === "ready-to-apply"
+                  ? updateState.instruction
+                  : updateState.status === "applying"
+                    ? "Restarting OrbitChat to apply the verified update…"
+                    : updateState.message;
+  const applyLabel =
+    updateDistribution === "windows-nsis"
+      ? "Restart and install"
+      : updateDistribution === "linux-appimage"
+        ? "Show verified AppImage"
+        : updateDistribution === "linux-deb"
+          ? "Show verified deb"
+          : "Show verified Arch package";
+
+  const applyUpdate = async (): Promise<void> => {
+    setUpdateActionError("");
+    try {
+      if (updateDistribution === "windows-nsis") await workspace.prepareForUpdate();
+      setUpdateState(await services.platform.applyUpdate());
+    } catch {
+      setUpdateActionError(
+        "OrbitChat could not prepare the update. The current installation is unchanged.",
+      );
+    }
+  };
+
   return (
     <SettingsSection
       title="About OrbitChat"
@@ -1212,6 +1288,82 @@ function AboutSettings() {
               ? `${info.platform} · ${info.testMode ? "deterministic test adapter" : "production adapter"}`
               : "Reading application metadata…"}
           </small>
+        </div>
+      </div>
+      <div className="settings-action-row settings-update">
+        <span>
+          <Download aria-hidden="true" />
+          <span>
+            <strong>Updates</strong>
+            <small>
+              Version {info?.version ?? "…"} · {distributionLabel}
+            </small>
+          </span>
+        </span>
+        <div className="settings-update__details">
+          <p className="settings-update__status">{statusText}</p>
+          {updateState?.status === "downloading" && (
+            <progress
+              aria-label={`Update download ${updateState.progressPercent}% complete`}
+              max={100}
+              value={updateState.progressPercent}
+            />
+          )}
+          {updateState?.lastCheckedAt && (
+            <small>Last checked {new Date(updateState.lastCheckedAt).toLocaleString()}</small>
+          )}
+          {updateState?.status === "failed" && <p role="alert">{updateState.message}</p>}
+          {updateActionError && <p role="alert">{updateActionError}</p>}
+          <div className="settings-update__actions">
+            {updateState?.status === "downloading" ? (
+              <button
+                className="button button--quiet button--compact"
+                onClick={() =>
+                  void runUpdateAction(async () => {
+                    await services.platform.cancelUpdate();
+                    return services.platform.getUpdateState();
+                  })
+                }
+                type="button"
+              >
+                <LoaderCircle aria-hidden="true" />
+                Cancel download
+              </button>
+            ) : null}
+            {updateState?.status === "available" && (
+              <button
+                className="button button--quiet button--compact"
+                disabled={updateBusy}
+                onClick={() => void runUpdateAction(() => services.platform.downloadUpdate())}
+                type="button"
+              >
+                <Download aria-hidden="true" />
+                Download
+              </button>
+            )}
+            {updateState?.status === "ready-to-apply" && (
+              <button
+                className="button button--primary button--compact"
+                disabled={updateBusy}
+                onClick={() => void applyUpdate()}
+                type="button"
+              >
+                <RotateCw aria-hidden="true" />
+                {applyLabel}
+              </button>
+            )}
+            {updateState?.status !== "applying" && (
+              <button
+                className="button button--quiet button--compact"
+                disabled={updateBusy || !updateState}
+                onClick={() => void runUpdateAction(() => services.platform.checkForUpdates())}
+                type="button"
+              >
+                <RefreshCw aria-hidden="true" />
+                {updateState?.status === "failed" ? "Retry check" : "Check for updates"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
       <div className="capability-list">

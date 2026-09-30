@@ -3,6 +3,7 @@ import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { OrbitChatPlatformApi } from "../../src/shared/ipc";
+import type { UpdateState } from "../../src/shared/update";
 import type { RealtimeEnvelope } from "../../src/renderer/generated/realtime";
 import { ApiClient } from "../../src/renderer/services/api/ApiClient";
 import { resolveServiceMode } from "../../src/renderer/services/service-mode";
@@ -71,6 +72,16 @@ const channel = {
   updated_at: "2026-07-13T10:00:00Z",
 };
 
+const unavailableUpdateState: UpdateState = {
+  status: "failed",
+  currentVersion: "0.1.0",
+  distribution: "development",
+  lastCheckedAt: null,
+  errorCode: "source-unavailable",
+  message: "Updates are unavailable in this test.",
+  retryable: false,
+};
+
 const platform: OrbitChatPlatformApi = {
   getAppInfo: async () => ({
     name: "OrbitChat",
@@ -91,6 +102,12 @@ const platform: OrbitChatPlatformApi = {
   listScreenSources: async () => [],
   selectScreenSource: async () => false,
   openExternal: async () => false,
+  getUpdateState: async () => unavailableUpdateState,
+  checkForUpdates: async () => unavailableUpdateState,
+  downloadUpdate: async () => unavailableUpdateState,
+  applyUpdate: async () => unavailableUpdateState,
+  cancelUpdate: async () => undefined,
+  onUpdateState: () => () => undefined,
 };
 
 function json(value: unknown, status = 200): Response {
