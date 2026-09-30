@@ -119,6 +119,60 @@ was touched.
 | `SECURITY` | PASS | Internal/external denylist, bounded range, subprocess argv, exact owner checks, foreign mapping preservation, and local Gitleaks are covered. |
 | `WINDOWS_NATIVE_BUILD` | NOT APPLICABLE | Native helpers/systemd manager target Linux production servers, not the Windows Electron client. |
 
+## Real Deployment Acceptance Records
+
+| Record | Result | Evidence |
+| --- | --- | --- |
+| `REAL_HOST_ACCESS_BLOCKED` | BLOCKED | No already-authorized Linux production shell/session is available in this Windows workspace. No SSH/config/credential discovery was attempted. |
+| `DNS_A` | PASS | `ghostdrive.zapto.org` resolved to `83.10.148.204` on 2026-09-30. |
+| `DNS_AAAA` | PASS | Resolver returned `ENODATA`; no AAAA record was present. |
+| `TLS` | FAIL | 443 authorized: CN `ghostdrive.zapto.org`, Let's Encrypt YE2, valid 2026-08-25 through 2026-11-23. 8443 failed trusted-chain validation (`SEC_E_UNTRUSTED_ROOT` / `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`). 9443 authorized with the same CN/issuer/expiry, but its response was an empty Caddy 200, not proven S3. |
+| `CADDY_EXISTING_ROUTE` | PASS | Public `GET /` still returns `JTF MCP gateway OK`; the existing root service was not changed. |
+| `CADDY_HOST_CONFIG` | BLOCKED | The active host Caddyfile cannot be inspected or merged without authorized production-host access. No reload was attempted. |
+| `CADDY_FRAGMENT_VALIDATION` | PASS | The standalone OrbitChat Caddy fragment validates in isolated Caddy 2.10.2; this does not validate the host's merged config. |
+| `CADDY_ORBITCHAT_API` | FAIL | `GET /api/v1/health/ready` still routes to `JTF MCP gateway OK`, not OrbitChat. |
+| `PUBLIC_HEALTH` | FAIL | HTTP 200 body is the JTF gateway string, not the OrbitChat readiness payload/schema. |
+| `CORS` | FAIL | Credential-free OPTIONS preflight reaches JTF and returns no expected `Access-Control-Allow-Origin`/credentials headers. |
+| `CORS_UNEXPECTED_ORIGIN` | BLOCKED | Cannot verify rejection on the OrbitChat app because the request path is routed to JTF. |
+| `PUBLIC_AUTH` | BLOCKED | Not attempted: `/api` is misrouted and no production test credentials were supplied. |
+| `PUBLIC_REALTIME` | BLOCKED | Not attempted: no OrbitChat API/session route or access token; no token was created or logged. |
+| `PUBLIC_UPLOAD` | BLOCKED | Not attempted: no OrbitChat prepare endpoint is reachable; no fixture was uploaded. |
+| `PACKAGED_PUBLIC_CLIENT` | BLOCKED | Existing hidden smoke uses local interception and passes; no real-service packaged-client smoke was run because the public API is misrouted. |
+| `STORAGE` | BLOCKED | Port 9443 has verified TLS but returns an empty Caddy 200 at `/`; no MinIO/S3 identity or presigned flow was verified. |
+| `LIVEKIT_PUBLIC_URL` | BLOCKED | Real `/etc/orbitchat/production.env` is unavailable; checked-in example values are not evidence of deployed configuration. |
+| `LIVEKIT_SIGNALING` | BLOCKED | 8443 certificate chain is untrusted, so no WSS handshake was attempted. |
+| `LIVEKIT_MEDIA` | NOT RUN | No real LiveKit config/advertised address or external UDP/TURN vantage was available. |
+| `REAL_GATEWAY_DISCOVERY` | BLOCKED | No production host access. Also, `orbitchat-network status` only reads saved state; it does not discover protocols. `prepare` is not a safe substitute because it may create mappings. |
+| `REAL_ROUTER_TEMP_MAPPING` | NOT RUN | No mapping was created; the opt-in smoke command was not invoked. |
+| `REAL_FIREWALL_TEMP_RULE` | NOT RUN | No production host/firewall was accessed or modified. |
+| `DDNS_WAN_MATCH` | NOT RUN | Router WAN IPv4 is unavailable, so it cannot be compared with A=`83.10.148.204`. |
+| `SYSTEMD_LIFECYCLE` | NOT RUN | No production Linux systemd host was available. |
+| `EXTERNAL_VANTAGE` | NOT RUN | No independent external probe host was available; this workstation is not independent reachability evidence. |
+| `DEPENDENCY_ALERTS` | PASS | 16 open alerts (11 high, 5 moderate) are in existing client/server manifests: Electron, js-yaml, Vitest/@vitest/mocker, httpx2, and httpcore2. None targets `infra/network`; PyYAML 6.0.3 and Hatchling 1.27.0 advisory lookups returned 0 known vulnerabilities. |
+| `GITHUB_CI` | NOT RUN | The inspected required Windows/Linux/evidence jobs reported no runner and zero steps; no hosted code-test result is available. Recheck after this documentation-only push; no cause is inferred. |
+
+### REAL_HOST_ACCESS_BLOCKED Handoff
+
+An operator must provide an already-authorized shell/session on the actual Linux production host;
+do not send credentials through chat. On that host, the minimum initial read-only checks are:
+
+```sh
+sudo systemctl status caddy orbitchat-network orbitchat-production --no-pager
+sudo systemctl show -p ExecStart caddy
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+ip -j route show default
+sudo firewall-cmd --state
+```
+
+Inspect and preserve the live Caddy routes locally; do not overwrite/reload until the operator
+approves a change that adds only `/api/*` and verifies `/` still serves JTF. Populate
+`/etc/orbitchat/production.env` from the secret manager without sharing its values. Before the
+router smoke, a read-only PCP/NAT-PMP/UPnP discovery-only command is required: the current `status`
+command is persisted-state-only, and `prepare` may map ports. The existing native command
+`/usr/local/bin/orbitchat-upnpctl discover <gateway-ip> <internal-ip>` is UPnP-only; PCP/NAT-PMP
+read-only capability discovery is not currently exposed. After discovery and explicit operator
+approval, run the separately gated short-lease smoke and then perform public API/TLS/media checks.
+
 ## Test Evidence
 
 All local results are self-reported. No secrets, router credentials, certificate private keys,
@@ -556,6 +610,94 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "source": "self-reported",
       "artifact": "MCP response: repository does not have GitHub Advanced Security enabled",
       "reason": "The GitHub scanner is unavailable because GHAS is not enabled; local Gitleaks over staged file contents passed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "curl.exe -sS --max-time 15 -o NUL -w \"LIVEKIT_TLS code=%{http_code} remote=%{remote_ip} tls_verify=%{ssl_verify_result}\\n\" https://ghostdrive.zapto.org:8443/",
+      "environment": "Windows 11 PowerShell; curl Schannel; certificate validation enabled",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Schannel reported SEC_E_UNTRUSTED_ROOT; no insecure TLS override was used and no WSS handshake was attempted."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "curl.exe -sS --max-time 15 -o NUL -w \"STORAGE_TLS code=%{http_code} remote=%{remote_ip} tls_verify=%{ssl_verify_result}\\n\" https://ghostdrive.zapto.org:9443/",
+      "environment": "Windows 11 PowerShell; curl Schannel; certificate validation enabled",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "TLS verification passed and HTTP 200 returned; a separate header/body probe showed an empty Caddy response, not verified MinIO/S3."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "curl.exe -sS --max-time 15 --max-filesize 4096 -i https://ghostdrive.zapto.org:9443/",
+      "environment": "Windows 11 PowerShell; no credentials",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Caddy returned HTTP 200 with an empty body; storage service identity and S3 behavior are not established."
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/{PR head SHA}/check-runs and /repos/socir9/OrbitChat/actions/jobs/{id}",
+      "environment": "GitHub Actions metadata for the inspected PR #96 head; queried 2026-09-30",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "GitHub check/job metadata; required jobs had no runner and 0 steps",
+      "reason": "Hosted Windows/Linux/evidence/deployment jobs did not execute test steps; there is no hosted code-test result. Recheck after later pushes; cause is not guessed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "infrastructure",
+      "command": "Use an independent external network vantage to probe 443, API, WSS, LiveKit signaling, UDP and TURN after deployment",
+      "environment": "Windows 11 workstation only; no independent external probe host available",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "LAN/hairpin probes are not a substitute, and no external vantage point was available."
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "infrastructure",
+      "command": "Obtain an already-authorized Linux production shell/session; do not discover credentials or SSH configuration",
+      "environment": "Windows 11 workstation; no Linux production host session was provided",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "REAL_HOST_ACCESS_BLOCKED; no host, credentials, or alternate endpoint were guessed."
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "mcp_github_mcp_se_list_dependabot_alerts(owner=socir9, repo=OrbitChat, state=open, perPage=100); mcp_github_mcp_se_check_dependency_vulnerabilities(PyYAML 6.0.3, Hatchling 1.27.0)",
+      "environment": "GitHub MCP; 2026-09-30",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "MCP alert list and advisory lookup responses",
+      "reason": "16 open alerts are in existing client/server manifests; none targets infra/network. Both newly locked Python packages returned 0 known vulnerabilities."
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/a6b1dd684d704c74e18d2840121e123715588503/check-runs and /repos/socir9/OrbitChat/actions/jobs/{id}",
+      "environment": "GitHub Actions metadata for PR #96 head a6b1dd6; 2026-09-30",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "GitHub check/job metadata; required jobs had no runner and 0 steps",
+      "reason": "Hosted Windows/Linux/evidence/deployment jobs did not execute test steps; no code-test result is available and no cause is inferred."
     }
   ],
   "limitations": [
