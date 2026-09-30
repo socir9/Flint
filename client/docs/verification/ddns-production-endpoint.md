@@ -731,11 +731,11 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "kind": "automated",
       "area": "integration",
       "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/{PR head SHA}/check-runs and /repos/socir9/OrbitChat/actions/jobs/{id}",
-      "environment": "Latest inspected GitHub Actions check set for PR #96; queried 2026-09-30",
+      "environment": "GitHub Actions metadata for PR #96 head ef38355; inspected 2026-09-30",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "GitHub check/job metadata; required jobs had no runner and 0 steps",
-      "reason": "The latest inspected hosted Windows/Linux/evidence/deployment jobs did not execute test steps; there is no hosted code-test result. Recheck the exact PR head before merge; cause is not guessed."
+      "artifact": "Required Actions checks concluded failure; job objects had no runner and 0 steps; GitGuardian was in progress",
+      "reason": "GitHub marked required Windows/Linux/evidence and Compose checks as failure, but their Actions job objects had no runner and zero steps, so no hosted code tests ran. No cause is inferred. GitGuardian was still in progress; recheck the exact PR head before merge."
     },
     {
       "platform": "Windows",
