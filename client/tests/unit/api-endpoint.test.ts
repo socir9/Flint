@@ -39,6 +39,10 @@ describe("OrbitChat API endpoint configuration", () => {
     expect(resolveApiBaseUrl("production", "https://staging.example.test/api/v1")).toBe(
       "https://staging.example.test/api/v1/",
     );
+    expect(resolveRendererCspSources("production", "https://staging.example.test/api/v1")).toEqual({
+      connect: ["https://staging.example.test", "wss://staging.example.test"],
+      images: ["https://staging.example.test"],
+    });
   });
 
   it("derives the production WebSocket URL from the configured API base", () => {
@@ -51,26 +55,41 @@ describe("OrbitChat API endpoint configuration", () => {
 
   it("builds production CSP origins without localhost and validates extra TLS service origins", () => {
     expect(resolveRendererCspSources("production")).toEqual({
-      connect: ["https://ghostdrive.zapto.org", "wss://ghostdrive.zapto.org"],
-      images: ["https://ghostdrive.zapto.org"],
+      connect: [
+        "https://ghostdrive.zapto.org",
+        "wss://ghostdrive.zapto.org",
+        "https://ghostdrive.zapto.org:9443",
+        "wss://ghostdrive.zapto.org:9447",
+      ],
+      images: ["https://ghostdrive.zapto.org", "https://ghostdrive.zapto.org:9443"],
     });
     expect(
       resolveRendererCspSources(
         "production",
         undefined,
-        '["https://ghostdrive.zapto.org:9000","wss://ghostdrive.zapto.org:7880"]',
+        '["https://storage.example.test","wss://media.example.test"]',
       ),
     ).toEqual({
       connect: [
         "https://ghostdrive.zapto.org",
         "wss://ghostdrive.zapto.org",
-        "https://ghostdrive.zapto.org:9000",
-        "wss://ghostdrive.zapto.org:7880",
+        "https://storage.example.test",
+        "wss://media.example.test",
       ],
-      images: ["https://ghostdrive.zapto.org", "https://ghostdrive.zapto.org:9000"],
+      images: ["https://ghostdrive.zapto.org", "https://storage.example.test"],
     });
     expect(() =>
       resolveRendererCspSources("production", undefined, '["http://ghostdrive.zapto.org"]'),
     ).toThrow(/secure origin/u);
+  });
+
+  it("keeps the selected LiveKit origin exact and excludes stale ports", () => {
+    const sources = resolveRendererCspSources("production");
+
+    expect(
+      sources.connect.filter((origin) => origin.startsWith("wss://ghostdrive.zapto.org:")),
+    ).toEqual(["wss://ghostdrive.zapto.org:9447"]);
+    expect(sources.connect).not.toContain("wss://ghostdrive.zapto.org:8443");
+    expect(sources.connect).not.toContain("wss://ghostdrive.zapto.org:9445");
   });
 });

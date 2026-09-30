@@ -3,7 +3,7 @@ revision = 1
 requires-python = "==3.12.*"
 
 [[package]]
-name = "orbitchat-network-manager"
+name = "orbitchat-network-config"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

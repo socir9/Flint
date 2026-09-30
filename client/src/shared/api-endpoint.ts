@@ -1,5 +1,9 @@
 export const developmentApiBaseUrl = "http://127.0.0.1:8000/api/v1/";
 export const productionApiBaseUrl = "https://ghostdrive.zapto.org/api/v1/";
+export const productionPublicConnectOrigins = [
+  "https://ghostdrive.zapto.org:9443",
+  "wss://ghostdrive.zapto.org:9447",
+] as const;
 
 export interface RendererCspSources {
   readonly connect: string[];
@@ -85,7 +89,14 @@ export function resolveRendererCspSources(
   const apiUrl = new URL(resolveApiBaseUrl(mode, configuredBaseUrl));
   const realtimeUrl = new URL("realtime", apiUrl);
   realtimeUrl.protocol = realtimeUrl.protocol === "https:" ? "wss:" : "ws:";
-  const publicOrigins = resolvePublicConnectOrigins(mode, configuredPublicOrigins);
+  const defaultPublicOrigins =
+    mode === "production" && apiUrl.origin === new URL(productionApiBaseUrl).origin
+      ? JSON.stringify(productionPublicConnectOrigins)
+      : undefined;
+  const publicOrigins = resolvePublicConnectOrigins(
+    mode,
+    configuredPublicOrigins?.trim() || defaultPublicOrigins,
+  );
   const connect = new Set([apiUrl.origin, realtimeUrl.origin, ...publicOrigins]);
   const images = new Set([
     apiUrl.origin,

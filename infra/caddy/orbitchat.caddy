@@ -12,7 +12,7 @@
 	reverse_proxy http://orbitchat-minio:9000
 }
 
-https://ghostdrive.zapto.org:{$ORBITCHAT_CADDY_LIVEKIT_TLS_PORT} {
+https://ghostdrive.zapto.org:9447 {
 	import orbitchat_livekit
 }
 

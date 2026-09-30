@@ -3,9 +3,9 @@ requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
 
 [project]
-name = "orbitchat-network-manager"
+name = "orbitchat-network-config"
 version = "0.1.0"
-description = "Host-side OrbitChat network lease and firewall manager"
+description = "Static OrbitChat production port validation and config rendering"
 requires-python = ">=3.12,<3.13"
 dependencies = ["PyYAML>=6,<7"]
 
@@ -18,7 +18,6 @@ packages = ["orbitchat_network"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 100

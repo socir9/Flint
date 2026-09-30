@@ -1,1 +1,1 @@
-"""Host-side OrbitChat network manager."""
+"""Static OrbitChat production port validation and config rendering."""

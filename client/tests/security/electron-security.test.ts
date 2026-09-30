@@ -75,6 +75,8 @@ describe("Electron security baseline", () => {
     expect(resolveRendererCspSources("production").connect).toEqual([
       "https://ghostdrive.zapto.org",
       "wss://ghostdrive.zapto.org",
+      "https://ghostdrive.zapto.org:9443",
+      "wss://ghostdrive.zapto.org:9447",
     ]);
     expect(html).not.toContain("connect-src *");
     expect(html).not.toContain("'unsafe-eval'");

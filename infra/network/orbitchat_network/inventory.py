@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from os import environ
 from typing import Literal
 
 Transport = Literal["tcp", "udp"]
@@ -24,7 +22,6 @@ FORBIDDEN_EXTERNAL_PORTS = frozenset(
     }
 )
 FORBIDDEN_INTERNAL_PORTS = FORBIDDEN_EXTERNAL_PORTS
-MAX_TURN_RELAY_PORTS = 100
 PUBLIC_HOST = "ghostdrive.zapto.org"
 
 
@@ -51,11 +48,14 @@ HOST_PORT_RESERVATIONS = (
     HostPortReservation("n8n-serwer-caddy-1", "tcp", 8443, 8443),
     HostPortReservation("matrix-caddy-1", "tcp", 8448, 8448),
     HostPortReservation("matrix-livekit-1", "tcp", 7881, 7881),
-    HostPortReservation("matrix-caddy-1", "tcp", 9443, 9446),
+    HostPortReservation("matrix-caddy-1", "tcp", 9443, 9444),
+    HostPortReservation("Technolutions WordPress", "tcp", 9445, 9445),
+    HostPortReservation("matrix-caddy-1", "tcp", 9446, 9446),
+    HostPortReservation("coturn", "tcp", 3478, 3478),
+    HostPortReservation("coturn", "udp", 3478, 3478),
+    HostPortReservation("coturn", "udp", 49160, 49259),
     HostPortReservation("matrix-livekit-1", "udp", 50000, 50100),
 )
-
-CADDY_PUBLISHED_TLS_PORTS = frozenset({9443, 9444, 9445, 9446})
 
 INTERNAL_SERVICE_PORTS = {
     "api": 8000,
@@ -78,7 +78,7 @@ class PortEntry:
     purpose: str
     required: bool
     exposure: Exposure
-    network_managed: bool = True
+    requires_new_host_port: bool = True
 
     def __post_init__(self) -> None:
         if not self.name or not self.purpose:
@@ -87,7 +87,7 @@ class PortEntry:
             raise ValueError(f"unsupported transport: {self.protocol}")
         if type(self.internal_port) is not int or not 1 <= self.internal_port <= 65535:
             raise ValueError(f"invalid internal port: {self.internal_port}")
-        if self.network_managed and self.internal_port in FORBIDDEN_INTERNAL_PORTS:
+        if self.exposure == "docker-published" and self.internal_port in FORBIDDEN_INTERNAL_PORTS:
             raise ValueError(f"forbidden internal port: {self.internal_port}")
         if type(self.external_port) is not int or not 1 <= self.external_port <= 65535:
             raise ValueError(f"invalid external port: {self.external_port}")
@@ -104,61 +104,23 @@ class PortEntry:
             "purpose": values["purpose"],
             "required": values["required"],
             "exposure": values["exposure"],
+            "requiresNewHostPort": values["requires_new_host_port"],
         }
 
 
 @dataclass(frozen=True, slots=True)
 class PortAssignments:
-    livekit_signaling_tls_port: int
-    livekit_rtc_tcp_port: int
-    livekit_rtc_udp_mux_port: int
+    livekit_signaling_tls_port: int = 9447
+    livekit_rtc_tcp_port: int = 7883
+    livekit_rtc_udp_mux_port: int = 7882
 
     def __post_init__(self) -> None:
-        if self.livekit_signaling_tls_port not in CADDY_PUBLISHED_TLS_PORTS:
-            validate_managed_port("tcp", self.livekit_signaling_tls_port)
-            raise ValueError(
-                "LiveKit signaling must use an inspected existing Matrix Caddy TLS listener "
-                "from 9443-9446"
-            )
-        if self.livekit_signaling_tls_port == 9443:
-            raise ValueError("LiveKit signaling cannot share the S3 listener port 9443")
-        validate_managed_port("tcp", self.livekit_rtc_tcp_port)
-        validate_managed_port("udp", self.livekit_rtc_udp_mux_port)
-
-    @classmethod
-    def from_env(cls, values: Mapping[str, str] | None = None) -> PortAssignments:
-        source = values if values is not None else environ
-
-        def required_port(name: str) -> int:
-            raw = source.get(name)
-            if raw is None or not raw.strip():
-                raise ValueError(f"host-verified port assignment is required: {name}")
-            try:
-                return int(raw)
-            except ValueError as exc:
-                raise ValueError(f"{name} must be an integer port") from exc
-
-        turn_keys = (
-            "ORBITCHAT_LIVEKIT_TURN_UDP_PORT",
-            "ORBITCHAT_LIVEKIT_TURN_TLS_PORT",
-            "ORBITCHAT_LIVEKIT_TURN_RELAY_START",
-            "ORBITCHAT_LIVEKIT_TURN_RELAY_END",
-            "ORBITCHAT_LIVEKIT_TURN_DOMAIN",
-        )
-        if any(source.get(name, "").strip() for name in turn_keys):
-            raise ValueError(
-                "TURN_TLS_BLOCKED: TURN is disabled until a dedicated TURN domain, trusted TLS "
-                "certificate, and host-verified ports are available"
-            )
-
-        return cls(
-            livekit_signaling_tls_port=required_port("ORBITCHAT_CADDY_LIVEKIT_TLS_PORT"),
-            livekit_rtc_tcp_port=required_port("ORBITCHAT_LIVEKIT_RTC_TCP_PORT"),
-            livekit_rtc_udp_mux_port=required_port("ORBITCHAT_LIVEKIT_UDP_MUX_PORT"),
-        )
+        validate_available_port("tcp", self.livekit_signaling_tls_port)
+        validate_available_port("tcp", self.livekit_rtc_tcp_port)
+        validate_available_port("udp", self.livekit_rtc_udp_mux_port)
 
 
-def validate_managed_port(
+def validate_available_port(
     protocol: Transport,
     port: int | None,
     reservations: tuple[HostPortReservation, ...] = HOST_PORT_RESERVATIONS,
@@ -174,16 +136,7 @@ def validate_managed_port(
             )
 
 
-def validate_relay_range(start: int | None, end: int | None) -> None:
-    if type(start) is not int or type(end) is not int or not 1 <= start <= end <= 65535:
-        raise ValueError("invalid LiveKit TURN relay range")
-    if end - start + 1 > MAX_TURN_RELAY_PORTS:
-        raise ValueError(f"LiveKit TURN relay range must not exceed {MAX_TURN_RELAY_PORTS} ports")
-    for port in range(start, end + 1):
-        validate_managed_port("udp", port)
-
-
-def validate_inventory(
+def validate_port_plan(
     entries: tuple[PortEntry, ...],
     reservations: tuple[HostPortReservation, ...] = HOST_PORT_RESERVATIONS,
 ) -> None:
@@ -193,8 +146,16 @@ def validate_inventory(
         if key in seen:
             raise ValueError(f"duplicate public mapping: {entry.protocol}/{entry.external_port}")
         seen.add(key)
-        if entry.network_managed:
-            validate_managed_port(entry.protocol, entry.external_port, reservations)
+        if entry.requires_new_host_port:
+            validate_available_port(entry.protocol, entry.external_port, reservations)
+        elif entry.exposure != "caddy" or not any(
+            item.owner == "matrix-caddy-1" and item.overlaps(entry.protocol, entry.external_port)
+            for item in reservations
+        ):
+            raise ValueError(
+                f"existing Caddy listener is not reserved: {entry.protocol.upper()}/"
+                f"{entry.external_port}"
+            )
 
 
 def build_inventory(assignments: PortAssignments) -> tuple[PortEntry, ...]:
@@ -214,10 +175,10 @@ def build_inventory(assignments: PortAssignments) -> tuple[PortEntry, ...]:
             "tcp",
             7880,
             assignments.livekit_signaling_tls_port,
-            "Host-verified existing matrix-caddy-1 TLS listener for LiveKit signaling",
+            "New matrix-caddy-1 TLS listener for LiveKit signaling",
             True,
             "caddy",
-            False,
+            True,
         ),
         PortEntry(
             "storage-s3-tls",
@@ -249,14 +210,9 @@ def build_inventory(assignments: PortAssignments) -> tuple[PortEntry, ...]:
         ),
     ]
     inventory = tuple(entries)
-    validate_inventory(inventory)
+    validate_port_plan(inventory)
     return inventory
 
 
-def build_inventory_from_env(
-    values: Mapping[str, str] | None = None,
-) -> tuple[PortEntry, ...]:
-    return build_inventory(PortAssignments.from_env(values))
-
-
-PORT_INVENTORY: tuple[PortEntry, ...] = ()
+STATIC_PORT_ASSIGNMENTS = PortAssignments()
+STATIC_PORT_PLAN: tuple[PortEntry, ...] = build_inventory(STATIC_PORT_ASSIGNMENTS)

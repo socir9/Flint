@@ -1,41 +1,26 @@
-# Matrix Caddy Integration
+# Matrix Caddy Static Integration
 
-The production reverse proxy is the container `matrix-caddy-1` (`caddy:2`), not a host systemd
-service. It currently joins `matrix_default` and `technolutions-proxy`, and publishes TCP 80, 443,
-8448, and 9443-9446. The n8n Caddy container owns 8443. Matrix LiveKit owns 7881/TCP and
-50000-50100/UDP. Do not change or stop those services.
+The public reverse proxy is Docker container `matrix-caddy-1` (`caddy:2`). It currently joins
+`matrix_default` and `technolutions-proxy` and publishes TCP 80, 443, 8448, and 9443-9446. The
+operator's Caddy adaptation has active listeners on 443, 8448, 9443, 9444, and 9446; 9445 is
+reserved for Technolutions WordPress even though it is not an active site listener. Do not alter or
+remove any existing port publication, network, route, or service.
 
-The currently observed `ghostdrive.zapto.org` site serves these existing routes:
+The selected new listener is TCP 9447. The operator's read-only `ss` snapshot reported it free; the
+router and UFW/Docker forwarding path have not been verified or changed.
 
-```caddyfile
-handle_path /clarity/* {
-	reverse_proxy clarity-mcp-gateway:8001
-}
-handle_path /ga/* {
-	reverse_proxy ga-mcp-gateway:8002
-}
-handle_path /gsc/* {
-	reverse_proxy gsc-mcp-gateway:8003
-}
-handle {
-	respond "JTF MCP gateway OK" 200
-}
-```
+## Persistent Compose Patch
 
-Keep all of them. Import the OrbitChat `/api/*` handler before the fallback `handle`; it uses
-`handle`, not `handle_path`, so FastAPI receives `/api/v1/...` unchanged. `GET /` must continue to
-serve JTF.
-
-## Persistent Proxy Network
-
-Create `orbitchat-proxy` once, then merge this minimal patch into the existing Matrix Compose file.
-Assuming the Compose service key is `caddy` (confirm it locally first):
+Merge the following keys into the existing Matrix Compose service after confirming its service key
+and current lists. Preserve all existing ports, volumes, environment entries, and networks. Add only
+the 9447 publication and the shared external network:
 
 ```yaml
 services:
   caddy:
-    environment:
-      ORBITCHAT_CADDY_LIVEKIT_TLS_PORT: ${ORBITCHAT_CADDY_LIVEKIT_TLS_PORT:?choose after inspecting Caddy}
+    ports:
+      # Keep every existing Caddy port entry; append this one.
+      - "9447:9447/tcp"
     volumes:
       - ./orbitchat.caddy:/etc/caddy/orbitchat.caddy:ro
     networks:
@@ -49,57 +34,66 @@ networks:
     name: orbitchat-proxy
 ```
 
-Retain every current Caddy network, volume, and environment entry; merge these keys instead of
-replacing existing lists. Copy the checked-in OrbitChat fragment beside the Matrix Compose file as
-`orbitchat.caddy` for the read-only bind mount. Do not add the external network to Synapse, MAS, n8n,
-or unrelated Matrix services. A one-time `docker network connect` is insufficient because it will
-not survive Compose recreation.
-
-After the operator reviews the patch, the one-time network creation is:
+Create the shared network only after the operator reviews and approves the complete topology:
 
 ```sh
 docker network create orbitchat-proxy
 ```
 
-The OrbitChat Compose example joins API, LiveKit, and MinIO to both its internal backend network and
-this external bridge. Their only Caddy-facing aliases are `orbitchat-api`, `orbitchat-livekit`, and
-`orbitchat-minio`; upstreams are `http://orbitchat-api:8000`, `http://orbitchat-livekit:7880`, and
-`http://orbitchat-minio:9000`. These are container DNS names, never loopback addresses.
+The OrbitChat Compose example connects only API, LiveKit, and MinIO to this network using unique
+aliases `orbitchat-api`, `orbitchat-livekit`, and `orbitchat-minio`. Do not connect Synapse, MAS,
+n8n, or unrelated containers. A one-off `docker network connect` is not persistent across Compose
+recreation.
 
-## Caddyfile Patch
+## Caddyfile Integration
 
-Import [`orbitchat.caddy`](orbitchat.caddy) at top level in the container's Caddyfile:
+Import the checked-in fragment at top level:
 
 ```caddyfile
 import /etc/caddy/orbitchat.caddy
 ```
 
-Inside the existing
-`ghostdrive.zapto.org` site, before the JTF fallback, insert:
+Inside the existing `ghostdrive.zapto.org` site, import `orbitchat_api` before the JTF fallback:
 
 ```caddyfile
 import orbitchat_api
 ```
 
-Do not replace the site or its existing `/clarity/*`, `/ga/*`, `/gsc/*`, or fallback handlers. The
-snippet forwards the full `/api/*` path, and JTF continues serving `/` and unmatched paths.
+Keep all existing `/clarity/*`, `/ga/*`, `/gsc/*` handlers and the `JTF MCP gateway OK` fallback.
+The API handler uses `handle /api/*`, not `handle_path`, so FastAPI receives `/api/v1/...`
+unchanged. `/` and unmatched paths must continue to reach JTF.
 
-The fragment uses the same Caddy container for TLS SNI listeners. Port 9443 is already published by
-`matrix-caddy-1` and may host OrbitChat S3 beside the existing `ghostdrive.dynamic-dns.net:9443`
-site, but this needs validation against the complete active Caddyfile before deployment. Its
-upstream is the Docker alias `orbitchat-minio:9000`; there is no MinIO Console route and
-`MINIO_BROWSER=off` disables the console.
-The isolated fixture includes a synthetic `ghostdrive.dynamic-dns.net:9443` site to validate
-same-port SNI syntax only; it does not verify the real Matrix S3 upstream or active Caddy config.
+The fixed public routes are:
 
-LiveKit signaling requires a separate dedicated WSS TLS endpoint. 8443 is n8n-owned. The only
-candidate slots are the existing Matrix Caddy listener ports 9444-9446; none is declared free until
-the active configuration is inspected for existing sites/routes. Select one host-verified value,
-set `ORBITCHAT_CADDY_LIVEKIT_TLS_PORT` in both the Matrix Caddy environment and OrbitChat production
-environment, and build the client CSP with that exact WSS origin. Do not route LiveKit through an
-arbitrary URL path.
+| Public listener                     | Upstream                          | Ownership                                                     |
+| ----------------------------------- | --------------------------------- | ------------------------------------------------------------- |
+| `https://ghostdrive.zapto.org:443`  | `orbitchat-api:8000` for `/api/*` | Existing Caddy listener; no new port claim                    |
+| `https://ghostdrive.zapto.org:9443` | `orbitchat-minio:9000`            | Existing Caddy listener, SNI route only                       |
+| `https://ghostdrive.zapto.org:9447` | `orbitchat-livekit:7880`          | New Caddy listener and persistent `9447:9447/tcp` publication |
 
-Before any operator-approved reload, validate the fully merged Matrix Caddyfile, then externally
-check `/`, `/api/v1/health/ready`, `/clarity/*`, `/ga/*`, and `/gsc/*`. No active host Caddyfile was
-available to this workstation; this guide and the isolated Caddy fixture are not live-host
-acceptance.
+LiveKit's public URL is `wss://ghostdrive.zapto.org:9447`; signaling is on a dedicated port, not an
+arbitrary URL path. Do not publish LiveKit 7880, API 8000, or MinIO 9000 directly. The MinIO
+console 9001 remains disabled.
+
+The storage site shares TCP 9443 with the existing `ghostdrive.dynamic-dns.net:9443` SNI site. The
+checked-in fixture validates both hostnames on the same port and includes all existing JTF routes.
+Port 9445 is not an OrbitChat candidate; it remains reserved for Technolutions WordPress.
+
+## Local Validation and Production Gate
+
+Validate the checked-in fixture only; it does not load or reload the real Matrix Caddyfile:
+
+```sh
+docker run --rm --network none \
+  --volume "$PWD/infra:/repo/infra:ro" \
+  caddy:2.10.2-alpine caddy validate \
+  --config /repo/infra/network/tests/fixtures/matrix-caddyfile.caddy \
+  --adapter caddyfile
+```
+
+Before any operator-approved reload, merge the patch into the actual Matrix Compose/Caddy files,
+validate the complete adapted configuration in `matrix-caddy-1`, and externally verify `/`,
+`/api/v1/health/ready`, all three existing routes, S3 SNI on 9443, and LiveKit WSS on 9447. No real
+host Caddy configuration was changed or reloaded by this task. Manual UFW rules and router forwards
+for new ports are documented in [`infra/network/README.md`](../network/README.md); no automation
+creates them.

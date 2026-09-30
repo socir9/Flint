@@ -1,5 +1,14 @@
 # Client coordination
 
+## 2026-09-30 — DDNS production endpoints
+
+The production API remains `https://ghostdrive.zapto.org/api/v1/`, with realtime derived at
+`wss://ghostdrive.zapto.org/api/v1/realtime`. The production Electron CSP additionally allows only
+the selected LiveKit origin `wss://ghostdrive.zapto.org:9447` and S3 origin
+`https://ghostdrive.zapto.org:9443`; staging API overrides do not inherit these production
+origins. These are deployment configuration changes only; no backend contract changed. Public
+acceptance remains blocked pending manual host/router configuration and external probes.
+
 ## 2026-09-29 - Issues #64-#67
 
 The existing LiveKit diagnostics subsystem now maps synthetic RTCStats into the canonical
@@ -374,7 +383,6 @@ component/accessibility/renderer-E2E tests now type credentials explicitly. Veri
 `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:unit` (50/50),
 `npm run test:component` (8/8), `npm run test:a11y` (4/4), `npm run test:security` (26/26), and
 `npm run test:e2e:renderer` (5/5) all exited 0 on 2026-07-14.
-
 
 ## 2026-09-08 — Issues #15–#18 incorporated into integration
 

@@ -1,24 +1,27 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from orbitchat_network.inventory import (
     FORBIDDEN_EXTERNAL_PORTS,
     HOST_PORT_RESERVATIONS,
+    STATIC_PORT_ASSIGNMENTS,
+    HostPortReservation,
     PortAssignments,
     PortEntry,
     build_inventory,
-    build_inventory_from_env,
-    validate_inventory,
-    validate_managed_port,
-    validate_relay_range,
+    validate_available_port,
+    validate_port_plan,
 )
 
-# Synthetic fixture ports for local rendering/tests only; not host availability claims.
+# Operator-confirmed host-listener candidates; router and firewall state remain unverified.
 TEST_ASSIGNMENTS = PortAssignments(
-    livekit_signaling_tls_port=9444,
-    livekit_rtc_tcp_port=62001,
-    livekit_rtc_udp_mux_port=62002,
+    livekit_signaling_tls_port=9447,
+    livekit_rtc_tcp_port=7883,
+    livekit_rtc_udp_mux_port=7882,
 )
 
 
@@ -27,16 +30,16 @@ def test_inventory_uses_only_explicit_host_verified_assignments() -> None:
     entries = {entry.name: entry for entry in inventory}
 
     assert entries["core-https"].external_port == 443
-    assert entries["core-https"].network_managed is False
-    assert entries["livekit-signaling-tls"].external_port == 9444
-    assert entries["livekit-signaling-tls"].network_managed is False
+    assert entries["core-https"].requires_new_host_port is False
+    assert entries["livekit-signaling-tls"].external_port == 9447
+    assert entries["livekit-signaling-tls"].requires_new_host_port is True
     assert entries["storage-s3-tls"].external_port == 9443
-    assert entries["storage-s3-tls"].network_managed is False
-    assert entries["livekit-tcp-fallback"].external_port == 62001
-    assert entries["livekit-udp-mux"].external_port == 62002
+    assert entries["storage-s3-tls"].requires_new_host_port is False
+    assert entries["livekit-tcp-fallback"].external_port == 7883
+    assert entries["livekit-udp-mux"].external_port == 7882
     assert not any(entry.name.startswith("livekit-turn") for entry in inventory)
     assert not FORBIDDEN_EXTERNAL_PORTS.intersection(
-        entry.external_port for entry in inventory if entry.network_managed
+        entry.external_port for entry in inventory if entry.requires_new_host_port
     )
 
 
@@ -51,6 +54,7 @@ def test_inventory_contract_has_required_fields() -> None:
         "purpose",
         "required",
         "exposure",
+        "requiresNewHostPort",
     }
 
 
@@ -59,7 +63,7 @@ def test_duplicate_protocol_port_pair_is_rejected() -> None:
     duplicate = PortEntry("test-b", "tcp", 10001, 10000, "test", True, "caddy")
 
     with pytest.raises(ValueError, match="duplicate public mapping"):
-        validate_inventory((entry, duplicate))
+        validate_port_plan((entry, duplicate))
 
 
 @pytest.mark.parametrize("port", [0, 22, 3310, 5432, 6379, 7880, 8000, 9000, 9001, 2375, 2376])
@@ -71,7 +75,7 @@ def test_invalid_or_forbidden_public_port_is_rejected(port: int) -> None:
 @pytest.mark.parametrize("port", [0, 5432, 6379, 9001, 65536])
 def test_invalid_or_forbidden_internal_port_is_rejected(port: int) -> None:
     with pytest.raises(ValueError):
-        PortEntry("invalid", "tcp", port, 8443, "test", True, "caddy")
+        PortEntry("invalid", "tcp", port, 8443, "test", True, "docker-published")
 
 
 def test_invalid_transport_is_rejected() -> None:
@@ -79,26 +83,13 @@ def test_invalid_transport_is_rejected() -> None:
         PortEntry("invalid", "sctp", 8443, 8443, "test", True, "caddy")  # type: ignore[arg-type]
 
 
-def test_invalid_turn_range_is_rejected() -> None:
-    with pytest.raises(ValueError, match="invalid LiveKit TURN relay range"):
-        validate_relay_range(60000, 59999)
+def test_static_assignments_match_the_operator_selected_ports() -> None:
+    assert PortAssignments(9447, 7883, 7882) == STATIC_PORT_ASSIGNMENTS
 
 
-def test_turn_relay_range_is_capped_to_a_finite_inventory() -> None:
-    with pytest.raises(ValueError, match="must not exceed 100 ports"):
-        validate_relay_range(51000, 51100)
-
-
-def test_matrix_owned_turn_relay_range_is_rejected() -> None:
-    with pytest.raises(ValueError, match="matrix-livekit-1 owns UDP/50000"):
-        validate_relay_range(50000, 50099)
-    with pytest.raises(ValueError, match="matrix-livekit-1 owns UDP/50100"):
-        validate_managed_port("udp", 50100)
-
-
-def test_missing_host_verified_assignments_fail_closed() -> None:
-    with pytest.raises(ValueError, match="ORBITCHAT_CADDY_LIVEKIT_TLS_PORT"):
-        build_inventory_from_env({})
+@pytest.mark.parametrize(("protocol", "port"), [("tcp", 9447), ("tcp", 7883), ("udp", 7882)])
+def test_selected_static_ports_are_unreserved(protocol: str, port: int) -> None:
+    validate_available_port(protocol, port)  # type: ignore[arg-type]
 
 
 def test_host_n8n_8443_conflict_is_reported_by_owner() -> None:
@@ -110,12 +101,12 @@ def test_host_n8n_8443_conflict_is_reported_by_owner() -> None:
         )
 
 
-def test_existing_storage_caddy_listener_cannot_be_reused_for_signaling() -> None:
-    with pytest.raises(ValueError, match="cannot share the S3 listener port 9443"):
+def test_existing_caddy_listener_cannot_be_reused_for_signaling() -> None:
+    with pytest.raises(ValueError, match="matrix-caddy-1 owns TCP/9443"):
         PortAssignments(
             livekit_signaling_tls_port=9443,
-            livekit_rtc_tcp_port=62001,
-            livekit_rtc_udp_mux_port=62002,
+            livekit_rtc_tcp_port=7883,
+            livekit_rtc_udp_mux_port=7882,
         )
 
 
@@ -124,6 +115,11 @@ def test_existing_storage_caddy_listener_cannot_be_reused_for_signaling() -> Non
     [
         ("tcp", 8443, "n8n-serwer-caddy-1"),
         ("tcp", 7881, "matrix-livekit-1"),
+        ("tcp", 9445, "Technolutions WordPress"),
+        ("tcp", 3478, "coturn"),
+        ("udp", 3478, "coturn"),
+        ("udp", 49160, "coturn"),
+        ("udp", 49259, "coturn"),
         ("udp", 50000, "matrix-livekit-1"),
         ("udp", 50100, "matrix-livekit-1"),
     ],
@@ -133,9 +129,9 @@ def test_foreign_host_ports_are_rejected_before_inventory_generation(
 ) -> None:
     with pytest.raises(ValueError, match=owner):
         PortAssignments(
-            livekit_signaling_tls_port=9444,
-            livekit_rtc_tcp_port=port if protocol == "tcp" else 62001,
-            livekit_rtc_udp_mux_port=port if protocol == "udp" else 62002,
+            livekit_signaling_tls_port=9447,
+            livekit_rtc_tcp_port=port if protocol == "tcp" else 7883,
+            livekit_rtc_udp_mux_port=port if protocol == "udp" else 7882,
         )
 
 
@@ -145,14 +141,37 @@ def test_inventory_validator_rejects_foreign_mapping_injected_directly() -> None
     )
 
     with pytest.raises(ValueError, match="matrix-livekit-1"):
-        validate_inventory((foreign,))
+        validate_port_plan((foreign,))
 
 
-def test_operator_host_reservation_fixture_covers_reported_conflicts() -> None:
-    reservations = {
-        (item.owner, item.protocol, item.start, item.end) for item in HOST_PORT_RESERVATIONS
+def test_operator_host_fixture_records_gateway_firewall_and_free_ports() -> None:
+    fixture = yaml.safe_load(
+        Path("tests/fixtures/matrix-port-conflicts.yaml").read_text(encoding="utf-8")
+    )
+
+    assert fixture["host"]["gateway"] == "192.168.1.1"
+    assert fixture["host"]["interface"] == "enp5s0"
+    assert fixture["host"]["firewall"] == {
+        "manager": "ufw",
+        "active": True,
+        "firewalld_installed": False,
+        "default_incoming": "deny",
+        "default_outgoing": "allow",
+        "default_routed": "deny",
+    }
+    assert set(fixture["host"]["listener_snapshot"]["free_tcp"]) == {7883, 9447}
+    assert fixture["host"]["listener_snapshot"]["free_udp"] == [7882]
+    assert fixture["caddy"]["active_listener_tcp"] == [443, 8448, 9443, 9444, 9446]
+    assert 9445 in fixture["caddy"]["published_tcp"]
+    assert "Technolutions WordPress" in fixture["caddy"]["port_9445_note"]
+
+
+def test_operator_host_fixture_matches_all_typed_foreign_reservations() -> None:
+    fixture = yaml.safe_load(
+        Path("tests/fixtures/matrix-port-conflicts.yaml").read_text(encoding="utf-8")
+    )
+    fixture_reservations = {
+        HostPortReservation(**reservation) for reservation in fixture["foreign_reservations"]
     }
 
-    assert ("n8n-serwer-caddy-1", "tcp", 8443, 8443) in reservations
-    assert ("matrix-livekit-1", "tcp", 7881, 7881) in reservations
-    assert ("matrix-livekit-1", "udp", 50000, 50100) in reservations
+    assert fixture_reservations == set(HOST_PORT_RESERVATIONS)

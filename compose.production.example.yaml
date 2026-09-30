@@ -94,12 +94,12 @@ services:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
     volumes:
       - type: bind
-        source: ${ORBITCHAT_LIVEKIT_CONFIG_PATH:?generate LiveKit config from the port inventory}
+        source: ./deploy/livekit.production.example.yaml
         target: /etc/livekit.yaml
         read_only: true
     ports:
-      - "${ORBITCHAT_LIVEKIT_RTC_TCP_PORT:?select after read-only host inspection}:${ORBITCHAT_LIVEKIT_RTC_TCP_PORT:?select after read-only host inspection}/tcp"
-      - "${ORBITCHAT_LIVEKIT_UDP_MUX_PORT:?generate network env}:${ORBITCHAT_LIVEKIT_UDP_MUX_PORT:?generate network env}/udp"
+      - "7883:7883/tcp"
+      - "7882:7882/udp"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7880/"]
       interval: 10s
@@ -149,7 +149,7 @@ services:
       ORBITCHAT_CLAMAV_HOST: clamav
       ORBITCHAT_CLAMAV_PORT: "3310"
       ORBITCHAT_LIVEKIT_URL: http://livekit:7880
-      ORBITCHAT_LIVEKIT_PUBLIC_URL: "wss://ghostdrive.zapto.org:${ORBITCHAT_CADDY_LIVEKIT_TLS_PORT:?select after inspecting the active Caddy config}"
+      ORBITCHAT_LIVEKIT_PUBLIC_URL: wss://ghostdrive.zapto.org:9447
       ORBITCHAT_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}
       ORBITCHAT_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
       ORBITCHAT_ALLOWED_ORIGINS: '["orbitchat://app"]'
@@ -204,5 +204,4 @@ volumes:
   clamav_database: {}
 # Keep named volumes persistent; remove them only for explicitly disposable test deployments.
 x-orbitchat-turn-status: TURN_TLS_BLOCKED
-x-orbitchat-port-assignments: HOST_VERIFIED_REQUIRED
 secrets: {}
