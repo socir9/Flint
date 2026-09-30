@@ -364,23 +364,34 @@ All entries below are local self-reported process results, not authenticated Git
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
-      "command": "GitHub Actions Client Windows quality and machine-evidence jobs for issue #78",
-      "environment": "No PR workflow run for this local working tree",
+      "command": "GitHub Actions Client run 36700836636: Windows quality, NSIS packaging, hidden Electron, and Windows machine evidence",
+      "environment": "PR #95; source SHA d42f97a89a6a03f13bfdd0a345b7eaf6115c3659; one read on 2026-09-30",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none — no Actions run",
-      "reason": "Local test results are not GitHub machine evidence; the Windows hosted job must execute on a pushed PR commit."
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36700836636",
+      "reason": "All listed Windows jobs concluded failure with steps null/zero. GitHub Actions budget/quota prevented jobs from starting; no test process executed. No reruns were requested."
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "GitHub Actions Client Linux quality and machine-evidence jobs for issue #78",
-      "environment": "No PR workflow run for this local working tree",
+      "command": "GitHub Actions Client run 36700836636: Linux quality, AppImage/deb packaging, Electron E2E, Arch, and Linux machine evidence",
+      "environment": "PR #95; source SHA d42f97a89a6a03f13bfdd0a345b7eaf6115c3659; one read on 2026-09-30",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none — no Actions run",
-      "reason": "Local Docker results are not GitHub machine evidence; the Linux hosted job must execute on a pushed PR commit."
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36700836636",
+      "reason": "All listed Linux jobs concluded failure with steps null/zero. GitHub Actions budget/quota prevented jobs from starting; no test process executed. No reruns were requested."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitGuardian Security Checks on PR #95",
+      "environment": "GitHub Actions PR run 36700836636; source SHA d42f97a89a6a03f13bfdd0a345b7eaf6115c3659",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/36700836636",
+      "reason": "The GitGuardian check run completed successfully; this does not change the zero-step classification of platform test jobs."
     }
   ],
   "limitations": [
@@ -389,7 +400,7 @@ All entries below are local self-reported process results, not authenticated Git
     "Unsigned local NSIS packaging: PASS. Production Authenticode: NOT RUN. The final local installer is NotSigned because production credentials are unavailable; it was verified but not installed or executed.",
     "Linux privileged installation: NOT RUN. No dpkg or pacman invocation, sudo path, or package-manager password prompt was implemented or executed.",
     "No Linux distribution package build/install or package-manager action was run; updater tests used a disposable container and deterministic package fixtures.",
-    "Hosted Windows/Linux Actions machine-evidence gates remain NOT RUN until a PR run executes; this report is self-reported local evidence only."
+    "GitHub Client run 36700836636, Integration run 36700836661, and Test evidence run 36700836652 all ended with failure conclusions but every job reported null/zero executed steps. GitHub CI: NOT RUN — Actions budget/quota prevented jobs from starting. GitGuardian Security Checks passed. No reruns were requested; this report remains self-reported local evidence."
   ]
 }
 ```
