@@ -110,6 +110,8 @@ def test_production_responses_enable_hsts_and_disable_interactive_docs() -> None
         livekit_url="https://livekit.internal",
         livekit_public_url="wss://livekit.example.test",
         livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
+        allowed_hosts=["ghostdrive.zapto.org"],
+        allowed_origins=["orbitchat://app"],
         realtime_publisher_enabled=False,
         voice_eviction_worker_enabled=False,
     )

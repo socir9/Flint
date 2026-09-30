@@ -1,0 +1,13 @@
+(orbitchat_api) {
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+}
+
+https://ghostdrive.zapto.org:8443 {
+	reverse_proxy 127.0.0.1:7880
+}
+
+https://ghostdrive.zapto.org:9443 {
+	reverse_proxy 127.0.0.1:9000
+}

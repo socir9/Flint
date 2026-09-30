@@ -83,6 +83,39 @@ test("production renderer uses DDNS with its exact credentialed CORS origin", as
       method: "POST",
       origin: "orbitchat://app",
     });
+
+    const refreshCookieHeaders: string[] = [];
+    const refreshOrigins: string[] = [];
+    await page.route("https://ghostdrive.zapto.org/api/v1/auth/refresh", async (route) => {
+      const requestHeaders = route.request().headers();
+      refreshCookieHeaders.push(requestHeaders.cookie ?? "");
+      refreshOrigins.push(requestHeaders.origin ?? "missing");
+      await route.fulfill({
+        status: 200,
+        headers: {
+          "access-control-allow-origin": requestHeaders.origin ?? "missing",
+          "access-control-allow-credentials": "true",
+          "content-type": "application/json",
+          "set-cookie":
+            "__Host-orbitchat_refresh=cookie-transport-probe; Path=/; Secure; HttpOnly; SameSite=None",
+          vary: "Origin",
+        },
+        body: "{}",
+      });
+    });
+    await page.evaluate(async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await fetch("https://ghostdrive.zapto.org/api/v1/auth/refresh", {
+          method: "POST",
+          credentials: "include",
+        });
+      }
+    });
+
+    expect(refreshCookieHeaders).toHaveLength(2);
+    expect(refreshCookieHeaders[0]).toBe("");
+    expect(refreshCookieHeaders[1]).toContain("__Host-orbitchat_refresh=cookie-transport-probe");
+    expect(refreshOrigins).toEqual(["orbitchat://app", "orbitchat://app"]);
   } finally {
     await application.close();
   }

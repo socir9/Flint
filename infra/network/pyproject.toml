@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orbitchat-network-manager"
+version = "0.1.0"
+description = "Host-side OrbitChat network lease and firewall manager"
+requires-python = ">=3.12,<3.13"
+dependencies = ["PyYAML>=6,<7"]
+
+[project.scripts]
+orbitchat-network = "orbitchat_network.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["orbitchat_network"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "DTZ", "SIM", "RUF"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+include = ["orbitchat_network"]
+reportMissingTypeStubs = "none"
+reportUnknownMemberType = "none"

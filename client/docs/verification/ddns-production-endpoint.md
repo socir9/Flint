@@ -63,37 +63,61 @@ addresses remain Docker DNS:
 | MinIO console     | `minio:9001`               | Private only; never expose.                                                                                                 |
 | LiveKit signaling | `livekit:7880`             | Private internally; requires a confirmed public WSS listener/reverse-proxy topology. Public TCP 7880 probe failed.          |
 
-Current LiveKit self-hosting guidance separates TLS-proxied signaling from ICE/TCP fallback
-(commonly TCP 7881), a configured UDP mux (commonly UDP 7882) or UDP media range (commonly
-50000–60000), and optional TURN. The repository's LiveKit command currently uses `--dev` and has
-no production UDP range, TURN certificate, or public advertised address. These defaults are
-candidates from current documentation, **not a final port inventory**. Do not map ports from the
-unverified TCP 7881 result.
+The root development Compose still uses LiveKit `--dev` and remains loopback-only. The separate
+production-like Compose example and typed host-network inventory now describe candidate TLS
+signaling, TCP/UDP media, TURN, and a 100-port relay range. They are configuration/build evidence,
+not production reachability proof or a final owner-approved public inventory.
 
-Automatic router/firewall management is **NOT IMPLEMENTED / NOT RUN** on this client branch.
-`AGENTS.md` assigns root Compose/deployment to Bootstrap and `server/**`/backend infrastructure to
-Backend. No port lease, host firewall rule, router UI, router credential, privileged container,
-host networking, or Docker socket was used. Development/test automapping remains absent/disabled.
+A separate Linux host-side manager now exists under `infra/network`; it is not part of FastAPI or
+the desktop client. Automapping and managed firewall remain disabled by default and require
+explicit production opt-in. Its PCP/NAT-PMP/IGD2 helpers use finite leases, exact owner/target
+checks, bounded create/delete verification, and never replace a foreign mapping. The only managed
+firewall is exact firewalld runtime rules with finite expiry; unsupported active firewalls fail
+closed. Fake-gateway/firewall tests pass. No real gateway discovery, router mapping, or host
+firewall change was performed in this Windows/Docker Desktop workspace.
 
-Before a manual fallback table can be finalized, Bootstrap/Backend must select the reverse proxy,
-LiveKit public port/range/TURN config, and MinIO S3 TLS endpoint. Until then, open only the known
-proxy port TCP 443 for its intended owner; do not use DMZ, wildcard rules, `0-65535`, direct API
-8000, PostgreSQL 5432, Redis 6379, ClamAV 3310, or MinIO console 9001.
+The code inventory rejects PostgreSQL 5432, Redis 6379, ClamAV 3310, MinIO console 9001, SSH,
+Docker administration, internal API/LiveKit/MinIO ports, and relay ranges above 100 ports. Do not
+use DMZ, wildcard rules, `0-65535`, direct API 8000, or any of the denied service ports.
 
 ## Backend and Deployment Blockers
 
-- Production `ORBITCHAT_ALLOWED_HOSTS` must include exactly the DDNS host (plus only required proxy
-  health names), and `TrustedHostMiddleware` must remain enabled.
-- Production credentialed CORS must allow exact origin `orbitchat://app`; development/test must
-  retain the Vite loopback origin. No wildcard CORS.
-- Backend refresh currently sets `SameSite=Strict`. Since the packaged custom origin is cross-site
-  from the HTTPS API, confirm refresh behavior and add/test an Origin or CSRF-token defense before
-  changing to `SameSite=None; Secure`.
-- Keep internal `ORBITCHAT_LIVEKIT_URL` and `ORBITCHAT_MINIO_ENDPOINT` on Docker DNS. Configure
-  public WSS and S3 endpoints only after the real proxy/port/CORS policy is chosen.
-- Root `compose.yaml`, `deploy/server.env.example`, `server/**`, `infra/**`, and production Caddy
-  configuration were not modified because they belong to Bootstrap/Backend owners. CR-015 records
-  the requested CORS/session/public-endpoint work; CR-016 records the network-manager handoff.
+- The local backend configuration now requires the exact production host/origin, keeps
+  `TrustedHostMiddleware`, and uses `SameSite=None; Secure` only with exact Origin enforcement for
+  cookie-authenticated mutations. Focused backend configuration/health tests pass 21/21. This code
+  has not been deployed to the public host.
+- Internal `ORBITCHAT_LIVEKIT_URL` and `ORBITCHAT_MINIO_ENDPOINT` remain Docker DNS endpoints. The
+  production example sets TLS public LiveKit/S3 endpoints and
+  `MINIO_API_CORS_ALLOW_ORIGIN=orbitchat://app`; Compose interpolation passes, but public CORS,
+  presigned upload/download, WebSocket, and LiveKit media have not been verified.
+- The production-like Compose/deploy examples and generated Caddy fragment are present and validate
+  locally. The live host Caddyfile, certificates, firewall, router, and service deployment were
+  not inspected or changed. The public hostname still returns the unrelated Caddy MCP gateway, so
+  production auth/realtime/upload acceptance remains blocked.
+
+## Host Network Manager Records
+
+All real gateway rows remain NOT RUN. The host is Windows 11 with a Docker Desktop Linux VM; the
+Linux production helper has no safe direct access to a Linux host's LAN/default route or SSDP
+multicast here. The opt-in router command was not invoked, and no real router API or firewall rule
+was touched.
+
+| Record | Result | Evidence |
+| --- | --- | --- |
+| `NATIVE_HELPER_BUILD` | PASS | Clean pinned Alpine 3.21 builder; both helpers compile; PCP and MiniUPnP resolved commits are asserted. Initial missing-`git` attempt is recorded separately as superseded. |
+| `NATIVE_HELPER_UNIT` | PASS | CTest fake adapter covers 16 lifecycle/input cases, including immediate/delayed/persistent delete, delayed/missing/mismatched create, finite lease cleanup, renewal, and foreign mapping protection. |
+| `ROUTER_DISCOVERY` | NOT RUN | No safe Linux production-host LAN/default-route access from this workstation. |
+| `ROUTER_CREATE` | NOT RUN | No temporary router mapping was created. |
+| `ROUTER_CREATE_VERIFY` | NOT RUN | Native/fake verification passed; no live gateway response exists. |
+| `ROUTER_DELETE` | NOT RUN | No real mapping was created or deleted. |
+| `ROUTER_DELETE_VERIFY` | NOT RUN | UPnP bounded GET verification and PCP/NAT-PMP delete acknowledgments are unit/build validated only. |
+| `ROUTER_LEASE` | NOT RUN | Fake smoke requests 120 seconds; no real lease was granted. |
+| `PROTOCOL_FALLBACK` | NOT RUN | Auto-mode fallback is fake-tested; real PCP/NAT-PMP/UPnP support and selected protocol are unknown. |
+| `CGNAT` | NOT RUN | Unit classification covers `100.64.0.0/10` and RFC1918; no real gateway WAN IPv4 was available. |
+| `DDNS_MATCH` | NOT RUN | The observed A record is `83.10.148.204`; no gateway WAN IPv4 was available for comparison. |
+| `FIREWALL` | PASS (tests only) | firewalld exact-rule fake tests pass; no host firewall rules were changed. |
+| `SECURITY` | PASS | Internal/external denylist, bounded range, subprocess argv, exact owner checks, foreign mapping preservation, and local Gitleaks are covered. |
+| `WINDOWS_NATIVE_BUILD` | NOT APPLICABLE | Native helpers/systemd manager target Linux production servers, not the Windows Electron client. |
 
 ## Test Evidence
 
@@ -358,37 +382,192 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "reason": "The hidden production-renderer fixture passed, but live packaged auth/upload cannot pass until public API/CORS routes to OrbitChat."
     },
     {
-      "platform": "Linux",
+      "platform": "Windows",
       "kind": "automated",
       "area": "backend",
-      "command": "Backend production host/CORS/refresh-cookie configuration tests",
-      "environment": "No server/** changes on this client-owned branch",
-      "result": "NOT RUN",
+      "command": "$env:DISABLE_TELEMETRY='1'; Push-Location server; uv run --locked pytest tests/unit/test_config.py tests/test_health.py -q; $testExitCode=$LASTEXITCODE; Pop-Location; exit $testExitCode",
+      "environment": "Windows 11 PowerShell; Python 3.12; uv locked backend environment",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none - not run",
-      "reason": "Backend configuration was not modified; Backend owns TrustedHost, CORS, cookie/CSRF, LiveKit and MinIO settings."
+      "artifact": "local terminal output",
+      "reason": "21 passed; production host/origin, cookie attributes, exact Origin checks, and health configuration. Not a live deployment test."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "Push-Location infra/network; ..\\..\\server\\.venv\\Scripts\\python.exe -m pytest tests -q; $testExitCode=$LASTEXITCODE; Pop-Location; exit $testExitCode",
+      "environment": "Windows 11 PowerShell; Python 3.12; network package root",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "74 passed, including manager lifecycle, auto fallback, fake gateway/firewall, inventory denylist, finite range, and render parity. No real router or firewall calls."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "Push-Location infra/network; ..\\..\\server\\.venv\\Scripts\\python.exe -m pytest tests/test_inventory.py tests/test_firewall.py tests/test_settings_render.py -q; $testExitCode=$LASTEXITCODE; Pop-Location; exit $testExitCode",
+      "environment": "Windows 11 PowerShell; Python 3.12; network package root",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "45 passed for internal/external denylist, finite TURN range, firewalld ownership/expiry, and Compose/Caddy render parity."
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "infrastructure",
-      "command": "PCP/NAT-PMP/UPnP lease and host firewall manager tests/real gateway smoke",
-      "environment": "No manager implemented; no explicit real-router opt-in",
+      "command": "docker build --no-cache --file infra/network/native/Dockerfile.build --tag orbitchat-network-native-build:local infra/network/native",
+      "environment": "Windows 11; Docker Desktop Linux engine; pinned Alpine 3.21 x86_64 build image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local image orbitchat-network-native-build:local",
+      "reason": "Clean Release build, CTest, and immutable PCP/MiniUPnP HEAD assertions passed. Final Linux native helper build status is PASS."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker run --rm --volume \"${PWD}:/workspace\" --workdir /workspace/infra/network/native alpine:3.21 sh -c 'apk add --no-cache build-base cmake linux-headers miniupnpc-dev && cmake -S . -B /tmp/orbitchat-network-build -G \"Unix Makefiles\" && cmake --build /tmp/orbitchat-network-build'",
+      "environment": "Alpine 3.21 x86_64 ephemeral container via Docker Desktop",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "terminal output; superseded by the PASS builder record",
+      "reason": "Superseded prerequisite failure: the ephemeral container lacked git for CMake FetchContent. Installing git and rerunning the native build passed; this is not the final helper-build status."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker run --rm --network none orbitchat-network-native-build:local ctest --test-dir /build --output-on-failure",
+      "environment": "Alpine 3.21 x86_64; Docker Desktop; container network disabled",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "1 CTest executable passed; 16 fake native lifecycle/input scenarios; no router access."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker run --rm --network none orbitchat-network-native-build:local /bin/sh -ec 'check_error() { expected=\"$1\"; shift; if \"$@\" >/tmp/helper-stdout 2>/tmp/helper-stderr; then exit 10; else result=$?; fi; test \"$result\" -eq 2; grep -qx \"$expected\" /tmp/helper-stderr; }; check_error INVALID_EXTERNAL_PORT /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 0 TCP 8443 120 smoke; check_error INVALID_EXTERNAL_PORT /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 65536 TCP 8443 120 smoke; check_error INVALID_PROTOCOL /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 62001 SCTP 62001 120 smoke; check_error FORBIDDEN_PORT /build/orbitchat-upnpctl map 192.168.1.1 192.168.1.42 62001 TCP 5432 120 smoke; check_error INVALID_INTERNAL_PORT /build/orbitchat-pcpctl map 192.168.1.1 auto tcp 0 120 aaaaaaaaaaaaaaaaaaaaaaaa 0.0.0.0 443; echo invalid inputs rejected before network discovery'",
+      "environment": "Alpine 3.21 x86_64; container network disabled",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Port 0, port 65536, unsupported protocol, forbidden internal 5432, and invalid PCP port all failed with expected codes before gateway discovery."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "$env:DISABLE_TELEMETRY='1'; uv run --project server --locked ruff check infra/network; uv run --project server --locked pyright infra/network/orbitchat_network",
+      "environment": "Windows 11; repository-locked Ruff and Pyright",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Ruff passed; Pyright reported 0 errors, 0 warnings, 0 informations."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "$env:ORBITCHAT_SERVER_ENV_FILE='deploy/server.env.example'; docker compose --env-file deploy/server.env.example --env-file deploy/network.env.example --file compose.production.example.yaml config --quiet; $composeExitCode=$LASTEXITCODE; Remove-Item Env:ORBITCHAT_SERVER_ENV_FILE; exit $composeExitCode",
+      "environment": "Windows 11 PowerShell; Docker Compose; placeholders only; no services started",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Production-like Compose interpolated successfully using the placeholder server template and generated network env."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker compose --env-file deploy/server.env.example --env-file deploy/network.env.example --file compose.production.example.yaml config --quiet",
+      "environment": "Windows 11 PowerShell; Docker Compose; placeholders only",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "terminal output; superseded by the PASS Compose config record",
+      "reason": "The generated env pointed ORBITCHAT_SERVER_ENV_FILE to /etc/orbitchat/production.env, absent on this workstation. Retried with a process-only override to the placeholder template; config passed."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker run --rm --network none --volume \"${PWD}/infra/caddy:/etc/caddy:ro\" caddy:2.10.2-alpine caddy validate --config /etc/caddy/orbitchat.caddy --adapter caddyfile",
+      "environment": "Windows 11; Docker Desktop Linux container; Caddy 2.10.2; network disabled",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "Formatted Caddy fragment reports Valid configuration. No live host Caddyfile was loaded or reloaded."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "Push-Location client; $env:CI='1'; $env:ELECTRON_TEST_MODE='1'; $env:PLAYWRIGHT_HTML_OPEN='never'; $env:ORBITCHAT_E2E_PRODUCTION_RENDERER='1'; npm run build; npm run test:e2e:electron:production-endpoint",
+      "environment": "Windows 11; Node 22; hidden Electron; local intercepted production endpoint fixture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/electron-e2e/ and local build output",
+      "reason": "Production build succeeded and 1/1 packaged-renderer DDNS/cookie transport test passed. Existing LiveKit chunk-size warning remains."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "ORBITCHAT_NETWORK_REAL_ROUTER_SMOKE=true orbitchat-network router-smoke",
+      "environment": "Windows 11; Docker Desktop Linux VM; no Linux production host LAN/default-route access",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none - not run",
-      "reason": "No router mapping or firewall rule was created. Host-side network automation belongs to Bootstrap/Backend ownership and requires final service port configuration."
+      "artifact": "none — not run",
+      "reason": "The Linux helper cannot safely reach the host LAN/SSDP gateway from this workstation. No router API, mapping, or host firewall operation was attempted."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "Windows native C helper build",
+      "environment": "Windows 11 desktop client; production host manager is Linux-only",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not applicable",
+      "reason": "Native helpers and systemd units target Linux production servers; a Windows server/helper build is not part of this architecture."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "$stagedContent = foreach ($stagedPath in (git diff --cached --name-only)) { git show (':{0}' -f $stagedPath) }; $stagedContent | docker run --rm --pull never --network none --read-only -i zricethezav/gitleaks:v8.24.2 stdin --no-banner --redact",
+      "environment": "Windows 11; Gitleaks 8.24.2; Docker network disabled; only current staged file blobs",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local terminal output",
+      "reason": "No leaks found in staged file contents. The initial diff scan matched a deleted token-shaped placeholder; the current example field is blank."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "mcp_github_mcp_se_run_secret_scanning on deploy/server.env.example",
+      "environment": "GitHub secret-scanning MCP; repository socir9/OrbitChat",
+      "result": "SKIPPED",
+      "source": "self-reported",
+      "artifact": "MCP response: repository does not have GitHub Advanced Security enabled",
+      "reason": "The GitHub scanner is unavailable because GHAS is not enabled; local Gitleaks over staged file contents passed."
     }
   ],
   "limitations": [
     "Production client config and local production-renderer smoke PASS, but public API/CORS/auth/realtime/upload are BLOCKED because DDNS returns a Caddy MCP gateway response instead of OrbitChat.",
-    "Backend CR-015 must set exact TrustedHost/CORS and resolve SameSite=Strict refresh-cookie behavior with CSRF protection before production session refresh is accepted.",
+    "Backend production-origin/cookie protections pass focused local tests but are not deployed to the public host; production session acceptance remains blocked until the real OrbitChat route is verified.",
     "Public LiveKit WSS/UDP/TCP/TURN and MinIO S3 endpoints/ports are not configured or verified; TCP 7881 was reachable but not identified.",
     "Production release feed: NOT CONFIGURED / NOT RUN. The client points at the official DDNS URL, but that public route is not serving OrbitChat.",
     "Production trusted private signing operation: NOT RUN. No private signing key was created or used for this client endpoint task.",
     "Production Authenticode: NOT RUN. No signed installer was produced; only the unpacked production directory was inspected.",
     "Linux privileged package installation: NOT RUN. No dpkg/pacman install or removal was attempted.",
-    "No automatic router mapping or host firewall manager was added. No ports or rules were changed. Final port inventory awaits the real proxy/LiveKit/MinIO config and Bootstrap/Backend implementation.",
+    "The host network manager and firewalld adapter are implemented and fake-tested, but real router discovery/create/delete, WAN/CGNAT classification, DDNS comparison, and host firewall changes remain NOT RUN. The proposed port inventory still needs deployment-owner review and external reachability probes.",
+    "The initial Alpine build attempt without git is a superseded prerequisite failure; the final clean Linux native helper build and CTest are PASS. GitHub Advanced Security scanning is unavailable; local Gitleaks passed. GitHub Actions CI was not run; all local evidence is self-reported.",
     "The build output is unpacked and inspected; no installer/package GUI was launched. Production endpoint remains not merge-ready until public-service probes pass."
   ]
 }
