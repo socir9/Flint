@@ -35,6 +35,7 @@ import {
   type ScreenSourceSummary,
   type SessionStatus,
 } from "../shared/ipc.js";
+import { updateStateSchema, type UpdateState } from "../shared/update.js";
 import { parsePayload } from "../shared/validation.js";
 
 const api: OrbitChatPlatformApi = Object.freeze({
@@ -130,6 +131,25 @@ const api: OrbitChatPlatformApi = Object.freeze({
       ipcChannels.externalOpen,
       parsePayload(externalOpenRequestSchema, request),
     ) as Promise<boolean>,
+  getUpdateState: async () =>
+    updateStateSchema.parse(await ipcRenderer.invoke(ipcChannels.updateGetState, {})),
+  checkForUpdates: async () =>
+    updateStateSchema.parse(await ipcRenderer.invoke(ipcChannels.updateCheck, {})),
+  downloadUpdate: async () =>
+    updateStateSchema.parse(await ipcRenderer.invoke(ipcChannels.updateDownload, {})),
+  applyUpdate: async () =>
+    updateStateSchema.parse(await ipcRenderer.invoke(ipcChannels.updateApply, {})),
+  cancelUpdate: async () => {
+    await ipcRenderer.invoke(ipcChannels.updateCancel, {});
+  },
+  onUpdateState: (listener: (state: UpdateState) => void) => {
+    const handler = (_event: unknown, payload: unknown) => {
+      const parsed = updateStateSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(ipcChannels.updateState, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.updateState, handler);
+  },
 });
 
 contextBridge.exposeInMainWorld("orbitChat", api);

@@ -24,6 +24,8 @@ import type { DesktopPreferencesStore } from "./desktop-preferences.js";
 import type { NativeServices } from "./native-services.js";
 import { assertTrustedIpcSender } from "./security.js";
 import type { ProtectedTokenVault } from "./token-vault.js";
+import type { UpdateController } from "./updater/controller.js";
+import { updateStateSchema, type UpdateState } from "../shared/update.js";
 
 interface RegisterIpcOptions {
   ipcMain: IpcMain;
@@ -36,6 +38,8 @@ interface RegisterIpcOptions {
   appInfo: AppInfo;
   getGpuDiagnostics: () => Promise<GpuDiagnostics>;
   acknowledgePushToTalkRelease: (senderId: number, requestId: string) => boolean;
+  updateController: UpdateController;
+  broadcastUpdateState: (state: UpdateState) => void;
 }
 
 type Handler<T> = (event: IpcMainInvokeEvent, payload: unknown) => Promise<T> | T;
@@ -126,7 +130,32 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
     options.nativeServices.openExternal(parsePayload(externalOpenRequestSchema, payload).url),
   );
 
+  handle(ipcChannels.updateGetState, (_event, payload) => {
+    parsePayload(emptyPayloadSchema, payload);
+    return updateStateSchema.parse(options.updateController.getState());
+  });
+  handle(ipcChannels.updateCheck, async (_event, payload) => {
+    parsePayload(emptyPayloadSchema, payload);
+    return updateStateSchema.parse(await options.updateController.checkForUpdates());
+  });
+  handle(ipcChannels.updateDownload, async (_event, payload) => {
+    parsePayload(emptyPayloadSchema, payload);
+    return updateStateSchema.parse(await options.updateController.downloadUpdate());
+  });
+  handle(ipcChannels.updateApply, async (_event, payload) => {
+    parsePayload(emptyPayloadSchema, payload);
+    return updateStateSchema.parse(await options.updateController.applyUpdate());
+  });
+  handle(ipcChannels.updateCancel, async (_event, payload) => {
+    parsePayload(emptyPayloadSchema, payload);
+    await options.updateController.cancelUpdate();
+  });
+  const unsubscribeUpdateState = options.updateController.subscribe((state) => {
+    options.broadcastUpdateState(updateStateSchema.parse(state));
+  });
+
   return () => {
+    unsubscribeUpdateState();
     channels.forEach((channel) => options.ipcMain.removeHandler(channel));
   };
 }

@@ -2835,6 +2835,43 @@
 .settings-action-row > span > span {
   display: grid;
 }
+.settings-update {
+  align-items: flex-start;
+}
+.settings-update > span {
+  flex: 1;
+  min-width: 12rem;
+}
+.settings-update__details {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 34rem;
+}
+.settings-update__status {
+  margin: 0;
+  color: var(--text-secondary);
+  text-align: right;
+}
+.settings-update__details > small {
+  color: var(--text-muted);
+}
+.settings-update__details > progress {
+  width: min(26rem, 100%);
+  accent-color: var(--accent);
+}
+.settings-update__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.settings-update__actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .settings-action-row small {
   color: var(--text-muted);
 }
@@ -3128,6 +3165,20 @@
 }
 
 @media (max-width: 760px) {
+  .settings-update {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .settings-update__details {
+    justify-items: start;
+    width: 100%;
+  }
+  .settings-update__status {
+    text-align: left;
+  }
+  .settings-update__actions {
+    justify-content: flex-start;
+  }
   .workspace-shell {
     grid-template-columns: 3.8rem minmax(0, 1fr);
   }

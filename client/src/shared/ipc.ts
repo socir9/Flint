@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { UpdateState } from "./update.js";
+
 export const ipcChannels = {
   appInfo: "app:get-info",
   gpuDiagnostics: "app:gpu-diagnostics",
@@ -20,6 +22,12 @@ export const ipcChannels = {
   screenListSources: "screen:list-sources",
   screenSelectSource: "screen:select-source",
   externalOpen: "external:open",
+  updateGetState: "update:get-state",
+  updateCheck: "update:check",
+  updateDownload: "update:download",
+  updateApply: "update:apply",
+  updateCancel: "update:cancel",
+  updateState: "update:state",
 } as const;
 
 export const emptyPayloadSchema = z.object({}).strict();
@@ -187,6 +195,12 @@ export interface OrbitChatPlatformApi {
   listScreenSources(request: ScreenSourceRequest): Promise<ScreenSourceSummary[]>;
   selectScreenSource(request: ScreenSelectionRequest): Promise<boolean>;
   openExternal(request: ExternalOpenRequest): Promise<boolean>;
+  getUpdateState(): Promise<UpdateState>;
+  checkForUpdates(): Promise<UpdateState>;
+  downloadUpdate(): Promise<UpdateState>;
+  applyUpdate(): Promise<UpdateState>;
+  cancelUpdate(): Promise<void>;
+  onUpdateState(listener: (state: UpdateState) => void): () => void;
 }
 
 export const gpuDiagnosticsSchema = z

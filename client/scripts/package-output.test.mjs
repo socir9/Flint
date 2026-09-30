@@ -4,6 +4,7 @@ import { lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import yaml from "js-yaml";
 
 import {
   packagePaths,
@@ -107,6 +108,15 @@ test("ordinary Windows, Linux, and Arch afterPack outputs omit the startup smoke
     await afterPack({ appOutDir, electronPlatformName: platform }, {});
 
     await assert.rejects(lstat(path.join(resources, startupSmokeMarker)), { code: "ENOENT" });
+    if (platform === "win32") {
+      const updateConfig = yaml.load(
+        await readFile(path.join(resources, "app-update.yml"), "utf8"),
+      );
+      assert.equal(updateConfig.publisherName, "OrbitChat");
+      assert.equal(updateConfig.updaterCacheDirName, "updates");
+    } else {
+      await assert.rejects(lstat(path.join(resources, "app-update.yml")), { code: "ENOENT" });
+    }
   }
 });
 
@@ -138,7 +148,17 @@ test("only an explicit smoke build creates one expected marker in packaged resou
       await readFile(path.join(resources, startupSmokeMarker), "utf8"),
       startupSmokeMarkerContent(buildId),
     );
-    assert.deepEqual(await readdir(resources), [startupSmokeMarker]);
+    assert.deepEqual(
+      (await readdir(resources)).sort(),
+      platform === "win32" ? ["app-update.yml", startupSmokeMarker] : [startupSmokeMarker],
+    );
+    if (platform === "win32") {
+      const updateConfig = yaml.load(
+        await readFile(path.join(resources, "app-update.yml"), "utf8"),
+      );
+      assert.equal(updateConfig.publisherName, "OrbitChat");
+      assert.equal(updateConfig.updaterCacheDirName, "updates");
+    }
   }
 });
 
