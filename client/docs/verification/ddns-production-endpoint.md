@@ -190,7 +190,7 @@ was touched.
 | `SYSTEMD_LIFECYCLE`         | NOT RUN | No production Linux systemd host was available.                                                                                                                                                                                                                                                                 |
 | `EXTERNAL_VANTAGE`          | NOT RUN | No independent external probe host was available; this workstation is not independent reachability evidence.                                                                                                                                                                                                    |
 | `DEPENDENCY_ALERTS`         | PASS    | 16 open alerts (11 high, 5 moderate) are in existing client/server manifests: Electron, js-yaml, Vitest/@vitest/mocker, httpx2, and httpcore2. None targets `infra/network`; PyYAML 6.0.3 and Hatchling 1.27.0 advisory lookups returned 0 known vulnerabilities.                                               |
-| `GITHUB_CI`                 | NOT RUN | The inspected required Windows/Linux/evidence jobs reported no runner and zero steps; no hosted code-test result is available. Recheck after this documentation-only push; no cause is inferred.                                                                                                                |
+| `GITHUB_CI`                 | NOT RUN | The latest inspected required Windows/Linux/evidence jobs had no runner and zero steps; no hosted code-test result is available. Recheck the exact PR head before merge; no cause is inferred.                                                                                                                  |
 
 ### REAL_HOST_ACCESS_BLOCKED Handoff
 
@@ -731,11 +731,11 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "kind": "automated",
       "area": "integration",
       "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/{PR head SHA}/check-runs and /repos/socir9/OrbitChat/actions/jobs/{id}",
-      "environment": "GitHub Actions metadata for the inspected PR #96 head; queried 2026-09-30",
+      "environment": "Latest inspected GitHub Actions check set for PR #96; queried 2026-09-30",
       "result": "NOT RUN",
       "source": "self-reported",
       "artifact": "GitHub check/job metadata; required jobs had no runner and 0 steps",
-      "reason": "Hosted Windows/Linux/evidence/deployment jobs did not execute test steps; there is no hosted code-test result. Recheck after later pushes; cause is not guessed."
+      "reason": "The latest inspected hosted Windows/Linux/evidence/deployment jobs did not execute test steps; there is no hosted code-test result. Recheck the exact PR head before merge; cause is not guessed."
     },
     {
       "platform": "Windows",
@@ -769,17 +769,6 @@ tokens, host GUI/media devices, router mappings, or firewall rules were used.
       "source": "self-reported",
       "artifact": "MCP alert list and advisory lookup responses",
       "reason": "16 open alerts are in existing client/server manifests; none targets infra/network. Both newly locked Python packages returned 0 known vulnerabilities."
-    },
-    {
-      "platform": "Other",
-      "kind": "automated",
-      "area": "integration",
-      "command": "GitHub REST GET /repos/socir9/OrbitChat/commits/a6b1dd684d704c74e18d2840121e123715588503/check-runs and /repos/socir9/OrbitChat/actions/jobs/{id}",
-      "environment": "GitHub Actions metadata for PR #96 head a6b1dd6; 2026-09-30",
-      "result": "NOT RUN",
-      "source": "self-reported",
-      "artifact": "GitHub check/job metadata; required jobs had no runner and 0 steps",
-      "reason": "Hosted Windows/Linux/evidence/deployment jobs did not execute test steps; no code-test result is available and no cause is inferred."
     }
   ],
   "limitations": [
