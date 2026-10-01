@@ -53,7 +53,7 @@ export interface WorkspaceState {
   connection: RealtimeConnectionState;
   error: string | null;
   fieldErrors: Record<string, string>;
-  slowmodeWaits: Record<string, { deadline: number; intervalSeconds?: number }>;
+  slowmodeWaits: Record<string, { receivedAt: number; deadline: number; intervalSeconds?: number }>;
   uploads: UploadItem[];
   replyTo: ChatMessage | null;
   typingUsers: Record<string, string[]>;
@@ -111,6 +111,7 @@ export type WorkspaceAction =
       type: "slowmode-blocked";
       scopeId: string;
       clientNonce: string;
+      receivedAt: number;
       deadline: number;
       intervalSeconds?: number;
     }
@@ -376,6 +377,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         slowmodeWaits: {
           ...state.slowmodeWaits,
           [action.scopeId]: {
+            receivedAt: action.receivedAt,
             deadline: action.deadline,
             ...(action.intervalSeconds === undefined
               ? {}
@@ -993,6 +995,9 @@ export function WorkspaceProvider({
     async (id: string, input: UploadRequest): Promise<Attachment | null> => {
       dispatch({ type: "upload", action: { type: "start", id } });
       const controller = new AbortController();
+      const signal = input.signal
+        ? AbortSignal.any([controller.signal, input.signal])
+        : controller.signal;
       abortControllers.current.set(id, controller);
       try {
         const attachment = await services.uploads.upload(
@@ -1000,14 +1005,17 @@ export function WorkspaceProvider({
           (progress) => {
             dispatch({ type: "upload", action: { type: "progress", id, progress } });
           },
-          controller.signal,
+          signal,
         );
+        signal.throwIfAborted();
         dispatch({ type: "upload", action: { type: "complete", id, attachment } });
         uploadRequests.current.delete(id);
         return attachment;
       } catch (error) {
-        if (controller.signal.aborted) dispatch({ type: "upload", action: { type: "cancel", id } });
-        else
+        if (signal.aborted) {
+          dispatch({ type: "upload", action: { type: "cancel", id } });
+          uploadRequests.current.delete(id);
+        } else
           dispatch({
             type: "upload",
             action: { type: "fail", id, error: userFacingError(error) },
@@ -1141,11 +1149,13 @@ export function WorkspaceProvider({
             const channel = state.snapshot.servers
               .flatMap((server) => server.channels)
               .find((item) => item.id === scopeId);
+            const receivedAt = performance.now();
             dispatch({
               type: "slowmode-blocked",
               scopeId,
               clientNonce,
-              deadline: performance.now() + wait,
+              receivedAt,
+              deadline: receivedAt + wait,
               ...(channel?.slowmodeSeconds === undefined
                 ? {}
                 : { intervalSeconds: channel.slowmodeSeconds }),
@@ -1180,11 +1190,13 @@ export function WorkspaceProvider({
             const channel = state.snapshot.servers
               .flatMap((server) => server.channels)
               .find((item) => item.id === message.scopeId);
+            const receivedAt = performance.now();
             dispatch({
               type: "slowmode-blocked",
               scopeId: message.scopeId,
               clientNonce: message.clientNonce,
-              deadline: performance.now() + wait,
+              receivedAt,
+              deadline: receivedAt + wait,
               ...(channel?.slowmodeSeconds === undefined
                 ? {}
                 : { intervalSeconds: channel.slowmodeSeconds }),

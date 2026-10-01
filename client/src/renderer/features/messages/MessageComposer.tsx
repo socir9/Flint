@@ -67,7 +67,7 @@ export function MessageComposer({
       ? wait
       : undefined;
   const remainingSeconds = activeWait
-    ? Math.max(0, Math.ceil((activeWait.deadline - clock) / 1000))
+    ? Math.max(0, Math.ceil((activeWait.deadline - Math.max(clock, activeWait.receivedAt)) / 1000))
     : 0;
   const typing = useMemo(
     () =>

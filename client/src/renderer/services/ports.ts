@@ -229,6 +229,7 @@ export interface MessagesService {
 
 export interface UploadRequest {
   name: string;
+  signal?: AbortSignal;
   contentType: string;
   size: number;
   purpose: "attachment" | "avatar" | "voice-message";
@@ -268,6 +269,7 @@ export interface MediaTestSession {
   kind: "synthetic" | "stream";
   processingSupport?: { noiseSuppression: boolean; echoCancellation: boolean };
   processingApplied?: { noiseSuppression: boolean; echoCancellation: boolean };
+  setMonitoring?: (enabled: boolean, outputDeviceId?: string, volume?: number) => Promise<void>;
   stop: () => void;
 }
 

@@ -8,6 +8,38 @@ rows were re-derived from the current lockfiles and installed Python distributio
 metadata. The separate contract-generator lock also resolves js-yaml 4.3.2 (MIT).
 Other rows and inventory totals retain the dated original inventory scope above.
 
+Targeted addition (2026-10-01, issue #101): `fix-webm-duration@1.0.6` is an exact-pinned
+runtime dependency, declared MIT in the installed package and lockfile. It supplies the
+WebM Duration metadata missing from Chromium MediaRecorder output; backend validation
+remains strict. The package license and attribution are reproduced below. The original
+inventory totals above have not been re-audited for this addition.
+
+### fix-webm-duration 1.0.6
+
+Upstream: https://github.com/yusitnikov/fix-webm-duration
+
+The MIT license
+
+Copyright (c) 2018 Yury Sitnikov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
 Do not remove third-party copyright, license, attribution, NOTICE, or source-offer material from
 source archives, containers, installers, or unpacked applications. Electron/Chromium notices and
 the license material installed by Debian, Alpine, Python, and npm must remain intact in distributed

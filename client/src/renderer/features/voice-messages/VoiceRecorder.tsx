@@ -1,14 +1,11 @@
 import { Mic, Pause, Send, Trash2, X } from "lucide-react";
+import fixWebmDuration from "fix-webm-duration";
 import { useEffect, useReducer, useRef } from "react";
 
 import { useServices } from "../../services/context";
 import { useWorkspace } from "../../state/workspace";
 import { formatDuration } from "../../utils/format";
-import {
-  preferredRecordingMimeType,
-  recordingReducer,
-  type RecordingState,
-} from "./recording-machine";
+import { preferredRecordingMimeType, recordingReducer } from "./recording-machine";
 
 interface VoiceRecorderProps {
   scopeId: string;
@@ -27,6 +24,12 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
   const previewAudio = useRef<HTMLAudioElement>(null);
   const previewUrl = useRef<string | null>(null);
   const recordedBlob = useRef<Blob | null>(null);
+  const recordingGeneration = useRef(0);
+  const syntheticRecording = useRef(false);
+  const stopping = useRef(false);
+  const sending = useRef(false);
+  const uploadController = useRef<AbortController | null>(null);
+  const uploadedAttachmentId = useRef<string | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const audioSource = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -34,6 +37,12 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
   function cleanMedia() {
     if (timer.current !== undefined) window.clearInterval(timer.current);
     timer.current = undefined;
+    const activeRecorder = recorder.current;
+    if (activeRecorder) {
+      activeRecorder.ondataavailable = null;
+      activeRecorder.onstop = null;
+      if (activeRecorder.state !== "inactive") activeRecorder.stop();
+    }
     stream.current?.getTracks().forEach((track) => track.stop());
     stream.current = null;
     recorder.current = null;
@@ -57,10 +66,13 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
     if (previewUrl.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
     recordedBlob.current = null;
+    uploadedAttachmentId.current = null;
   }
 
   useEffect(
     () => () => {
+      recordingGeneration.current += 1;
+      uploadController.current?.abort();
       cleanMedia();
       releasePreview();
     },
@@ -68,19 +80,26 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
   );
 
   async function start() {
+    const generation = ++recordingGeneration.current;
+    stopping.current = false;
+    releasePreview();
     dispatch({ type: "request" });
     try {
       const info = await services.platform.getAppInfo();
+      if (generation !== recordingGeneration.current) return;
+      syntheticRecording.current = info.testMode && Boolean(services.scenario);
       const maximumMs = 5 * 60_000;
-      dispatch({ type: "permission-granted", maximumMs });
-      startedAt.current = Date.now();
-      if (!info.testMode) {
+      if (!syntheticRecording.current) {
         if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
           throw new Error("Voice recording is unavailable on this device.");
         const mediaStream = await navigator.mediaDevices.getUserMedia({
           audio: true,
           video: false,
         });
+        if (generation !== recordingGeneration.current) {
+          mediaStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         stream.current = mediaStream;
         const context = new AudioContext();
         const source = context.createMediaStreamSource(mediaStream);
@@ -100,13 +119,18 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
         recorder.current = mediaRecorder;
         mediaRecorder.start(250);
       }
+      dispatch({ type: "permission-granted", maximumMs });
+      startedAt.current = Date.now();
       timer.current = window.setInterval(() => {
         const elapsedMs = Date.now() - startedAt.current;
-        const level = info.testMode ? 0.28 + (Math.floor(elapsedMs / 250) % 7) / 12 : inputLevel();
+        const level = syntheticRecording.current
+          ? 0.28 + (Math.floor(elapsedMs / 250) % 7) / 12
+          : inputLevel();
         dispatch({ type: "tick", elapsedMs, level });
         if (elapsedMs >= maximumMs) stop();
       }, 100);
     } catch (error) {
+      if (generation !== recordingGeneration.current) return;
       cleanMedia();
       if (error instanceof DOMException && error.name === "NotAllowedError")
         dispatch({ type: "permission-denied" });
@@ -123,10 +147,12 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
   }
 
   function stop() {
+    if (stopping.current) return;
+    stopping.current = true;
     if (timer.current !== undefined) window.clearInterval(timer.current);
     timer.current = undefined;
     const activeRecorder = recorder.current;
-    if (!activeRecorder) {
+    if (!activeRecorder && syntheticRecording.current) {
       cleanMedia();
       recordedBlob.current = new Blob(["OrbitChat deterministic voice message"], {
         type: "audio/webm",
@@ -139,53 +165,106 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
       });
       return;
     }
+    if (!activeRecorder) return;
+    const generation = recordingGeneration.current;
     activeRecorder.onstop = () => {
-      const blob = new Blob(chunks.current, { type: activeRecorder.mimeType });
-      const url = URL.createObjectURL(blob);
-      recordedBlob.current = blob;
-      previewUrl.current = url;
+      if (generation !== recordingGeneration.current) return;
+      const rawBlob = new Blob(chunks.current, { type: activeRecorder.mimeType });
+      const durationMs = Date.now() - startedAt.current;
       cleanMedia();
-      dispatch({ type: "stop", objectUrl: url, format: activeRecorder.mimeType });
+      if (rawBlob.size === 0) {
+        dispatch({
+          type: "fail",
+          message: "The recording is empty. Record a new message.",
+          retryable: true,
+        });
+        return;
+      }
+      void (async () => {
+        try {
+          const blob = rawBlob.type.startsWith("audio/webm")
+            ? await fixWebmDuration(rawBlob, durationMs, { logger: false })
+            : rawBlob;
+          if (generation !== recordingGeneration.current) return;
+          const url = URL.createObjectURL(blob);
+          recordedBlob.current = blob;
+          previewUrl.current = url;
+          dispatch({ type: "stop", objectUrl: url, format: blob.type });
+        } catch {
+          if (generation === recordingGeneration.current)
+            dispatch({
+              type: "fail",
+              message: "The recording could not be finalized. Record a new message.",
+              retryable: true,
+            });
+        }
+      })();
     };
     activeRecorder.stop();
   }
 
-  async function uploadAndSend(preview: Extract<RecordingState, { status: "preview" }>) {
-    const attachment = await queueUpload({
-      name: `voice-message-${Date.now()}.webm`,
-      size: Math.max(1024, Math.round(preview.durationMs * 4)),
-      contentType: preview.format.split(";")[0] ?? "audio/webm",
-      purpose: "voice-message",
-      targetId: scopeId,
-      ...(recordedBlob.current
-        ? { source: { kind: "blob" as const, blob: recordedBlob.current } }
-        : {}),
-    });
-    if (!attachment) {
-      dispatch({ type: "upload-failed", message: "The voice message could not be uploaded." });
-      return;
+  async function uploadAndSend() {
+    if (sending.current) return;
+    sending.current = true;
+    const generation = recordingGeneration.current;
+    const controller = new AbortController();
+    uploadController.current = controller;
+    try {
+      const blob = recordedBlob.current;
+      if (!blob || blob.size === 0) {
+        dispatch({
+          type: "upload-failed",
+          message: "The recording is empty. Record a new message.",
+        });
+        return;
+      }
+      const contentType = blob.type.split(";")[0] ?? "";
+      const extension =
+        contentType === "audio/ogg" ? "ogg" : contentType === "audio/mp4" ? "m4a" : "webm";
+      const attachmentId =
+        uploadedAttachmentId.current ??
+        (
+          await queueUpload({
+            name: `voice-message-${Date.now()}.${extension}`,
+            size: blob.size,
+            contentType,
+            purpose: "voice-message",
+            targetId: scopeId,
+            source: { kind: "blob", blob },
+            signal: controller.signal,
+          })
+        )?.id;
+      if (generation !== recordingGeneration.current || controller.signal.aborted) return;
+      if (!attachmentId) {
+        dispatch({ type: "upload-failed", message: "The voice message could not be uploaded." });
+        return;
+      }
+      uploadedAttachmentId.current = attachmentId;
+      const result = await sendMessage(scopeId, "Voice message", [attachmentId]);
+      if (generation !== recordingGeneration.current || controller.signal.aborted) return;
+      if (result !== "sent") {
+        dispatch({
+          type: "upload-failed",
+          message:
+            result === "slowmode"
+              ? "Slowmode is active. Wait before sending this recording again."
+              : "The voice message could not be sent.",
+        });
+        return;
+      }
+      releasePreview();
+      dispatch({ type: "sent" });
+      onClose();
+    } finally {
+      if (uploadController.current === controller) uploadController.current = null;
+      sending.current = false;
     }
-    const result = await sendMessage(scopeId, "Voice message", [attachment.id]);
-    if (result !== "sent") {
-      dispatch({
-        type: "upload-failed",
-        message:
-          result === "slowmode"
-            ? "Slowmode is active. Wait before sending this recording again."
-            : "The voice message could not be sent.",
-      });
-      return;
-    }
-    releasePreview();
-    dispatch({ type: "sent" });
-    onClose();
   }
 
   async function send() {
     if (state.status !== "preview") return;
-    const preview = state;
     dispatch({ type: "send" });
-    await uploadAndSend(preview);
+    await uploadAndSend();
   }
 
   if (state.status === "idle") {
@@ -222,7 +301,7 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
             onClick={() => {
               if (state.preview) {
                 dispatch({ type: "retry" });
-                void uploadAndSend(state.preview);
+                void uploadAndSend();
               } else {
                 void start();
               }
@@ -253,7 +332,9 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
           className="icon-button"
           aria-label="Cancel recording"
           onClick={() => {
+            recordingGeneration.current += 1;
             cleanMedia();
+            releasePreview();
             dispatch({ type: "cancel" });
             onClose();
           }}
@@ -307,8 +388,9 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
       <button
         className="icon-button"
         aria-label="Discard recording"
-        disabled={state.status === "uploading"}
         onClick={() => {
+          recordingGeneration.current += 1;
+          uploadController.current?.abort();
           releasePreview();
           dispatch({ type: "cancel" });
         }}

@@ -23,6 +23,7 @@ MIME_EXTENSIONS: dict[str, frozenset[str]] = {
     "image/gif": frozenset({".gif"}),
     "image/jpeg": frozenset({".jpg", ".jpeg", ".jpe"}),
     "image/png": frozenset({".png"}),
+    "image/webp": frozenset({".webp"}),
     "text/plain": frozenset({".txt", ".log", ".md"}),
     "video/mp4": frozenset({".mp4", ".m4v"}),
     "video/webm": frozenset({".webm"}),
@@ -183,7 +184,12 @@ def _image_dimensions(data: bytes, content_type: str) -> tuple[int, int]:
             return struct.unpack("<HH", data[6:10])
         if content_type == "image/jpeg":
             return _jpeg_dimensions(data)
-    except (IndexError, struct.error):
+        if content_type == "image/webp":
+            with Image.open(io.BytesIO(data)) as image:
+                dimensions = image.size
+                image.verify()
+                return dimensions
+    except (IndexError, struct.error, OSError, ValueError, Image.DecompressionBombError):
         pass
     raise UploadValidationError("image_metadata_invalid", "Image dimensions could not be read")
 

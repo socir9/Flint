@@ -27,7 +27,9 @@ export type RecordingAction =
 export function recordingReducer(state: RecordingState, action: RecordingAction): RecordingState {
   switch (action.type) {
     case "request":
-      return state.status === "idle" ? { status: "requesting-permission" } : state;
+      return state.status === "idle" || (state.status === "failed" && !state.preview)
+        ? { status: "requesting-permission" }
+        : state;
     case "permission-granted":
       return state.status === "requesting-permission"
         ? { status: "recording", elapsedMs: 0, level: 0, maximumMs: action.maximumMs }

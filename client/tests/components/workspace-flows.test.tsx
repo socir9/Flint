@@ -383,6 +383,7 @@ describe("authenticated workspace components", () => {
 
   it("sends multiline messages and exposes reply and voice controls", async () => {
     const { services, user } = await renderAndLogin();
+    const upload = vi.spyOn(services.uploads, "upload");
     await user.click(screen.getByRole("link", { name: /Niko Vale/u }));
     const composer = await screen.findByRole("textbox", { name: "Message Niko Vale" });
     await user.type(composer, "Hello from a component test");
@@ -404,6 +405,12 @@ describe("authenticated workspace components", () => {
     expect(await screen.findByLabelText("Voice message preview")).toBeVisible();
     await user.selectOptions(screen.getByLabelText("Preview playback speed"), "1.5");
     await user.click(screen.getByRole("button", { name: /^Send$/u }));
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    const request = upload.mock.calls[0]![0];
+    expect(request.source?.kind).toBe("blob");
+    if (request.source?.kind !== "blob") throw new Error("Missing recorded Blob");
+    expect(request.size).toBe(request.source.blob.size);
+    expect(request.contentType).toBe(request.source.blob.type.split(";")[0]);
     await waitFor(() =>
       expect(
         services.scenario
@@ -411,6 +418,45 @@ describe("authenticated workspace components", () => {
           .messagesByScope["dm-niko"]?.some((message) => message.content === "Voice message"),
       ).toBe(true),
     );
+  });
+
+  it("does not create a playback URL after leaving during a voice download", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(700);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+    const services = createMockServices();
+    const message = structuredClone(createFixtureSnapshot().messagesByScope["dm-niko"]![0]!);
+    message.attachments = [
+      {
+        id: "synthetic-voice",
+        filename: "synthetic-voice.webm",
+        contentType: "audio/webm",
+        size: 3,
+        kind: "voice",
+      },
+    ];
+    services.messages.listMessages = vi.fn(async () => ({ items: [message] }));
+    let finishDownload!: (bytes: Uint8Array) => void;
+    services.uploads.download = vi.fn(
+      () =>
+        new Promise<Uint8Array>((resolve) => {
+          finishDownload = resolve;
+        }),
+    );
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:late-playback");
+    const { user } = await renderAndLogin(services);
+    await user.click(screen.getByRole("link", { name: /Niko Vale/u }));
+    await screen.findByRole("textbox", { name: "Message Niko Vale" });
+    const playback = await screen.findByRole("button", {
+      name: "Load synthetic-voice.webm for playback",
+    });
+    await user.click(playback);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("button", { name: "Change avatar" });
+    await waitFor(() => expect(playback).not.toBeInTheDocument());
+    await act(async () => {
+      finishDownload(new Uint8Array([1, 2, 3]));
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("retries a failed attachment without reopening a native picker", async () => {

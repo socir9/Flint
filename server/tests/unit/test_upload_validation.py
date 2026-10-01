@@ -8,6 +8,7 @@ import wave
 from collections.abc import Callable
 
 import pytest
+from PIL import Image
 
 from orbitchat.config import Settings
 from orbitchat.db.models import UploadPurpose
@@ -141,6 +142,25 @@ def test_filename_claim_and_content_validation() -> None:
     assert (gif.image_width, gif.image_height) == (2, 3)
     jpeg = inspect_upload(_jpeg(), "image/jpeg", UploadPurpose.ATTACHMENT)
     assert (jpeg.image_width, jpeg.image_height) == (2, 1)
+
+
+def test_webp_attachment_claim_and_verified_dimensions() -> None:
+    output = io.BytesIO()
+    Image.new("RGB", (96, 192), "green").save(output, format="WEBP")
+    assert validate_claim("portrait.webp", "image/webp", UploadPurpose.ATTACHMENT) == (
+        "portrait.webp",
+        "image/webp",
+    )
+    inspected = inspect_upload(output.getvalue(), "image/webp", UploadPurpose.ATTACHMENT)
+    assert (inspected.image_width, inspected.image_height) == (96, 192)
+    with pytest.raises(UploadValidationError, match="extension"):
+        validate_claim("portrait.png", "image/webp", UploadPurpose.ATTACHMENT)
+    with pytest.raises(UploadValidationError, match="Avatars"):
+        validate_claim("portrait.webp", "image/webp", UploadPurpose.AVATAR)
+    with pytest.raises(UploadValidationError, match="do not match"):
+        inspect_upload(PNG_1X1, "image/webp", UploadPurpose.ATTACHMENT)
+    with pytest.raises(UploadValidationError, match="dimensions could not be read"):
+        _image_dimensions(b"RIFF\x00\x00\x00\x00WEBPVP8 invalid", "image/webp")
 
 
 def test_jpeg_and_audio_parser_reject_malformed_metadata() -> None:

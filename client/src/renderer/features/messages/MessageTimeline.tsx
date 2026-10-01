@@ -16,11 +16,13 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "../../components/Avatar";
+import { Dialog } from "../../components/Dialog";
 import type { Attachment, ChatMessage } from "../../domain/models";
 import { useServices } from "../../services/context";
 import { useWorkspace } from "../../state/workspace";
 import { ModerationDialog } from "../servers/ModerationDialog";
 import { canModerateMessage } from "../servers/moderation";
+import { acquireImagePreview, supportsImagePreview } from "./image-preview";
 import {
   formatBytes,
   formatClock,
@@ -103,30 +105,39 @@ function AudioAttachment({
 }) {
   const services = useServices();
   const audio = useRef<HTMLAudioElement>(null);
+  const playbackGeneration = useRef(0);
+  const objectUrl = useRef<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(
     () => () => {
-      if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
+      playbackGeneration.current += 1;
+      if (objectUrl.current?.startsWith("blob:")) URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = null;
     },
-    [source],
+    [],
   );
 
   async function load() {
     if (source || loading) return;
+    const generation = playbackGeneration.current;
     setLoading(true);
     setError(null);
     try {
       const bytes = await services.uploads.download(attachment.id);
+      if (generation !== playbackGeneration.current) return;
       const safeBytes = new Uint8Array(bytes.byteLength);
       safeBytes.set(bytes);
-      setSource(URL.createObjectURL(new Blob([safeBytes], { type: attachment.contentType })));
+      objectUrl.current = URL.createObjectURL(
+        new Blob([safeBytes], { type: attachment.contentType }),
+      );
+      setSource(objectUrl.current);
     } catch {
-      setError("Audio could not be loaded.");
+      if (generation === playbackGeneration.current) setError("Audio could not be loaded.");
     } finally {
-      setLoading(false);
+      if (generation === playbackGeneration.current) setLoading(false);
     }
   }
 
@@ -190,8 +201,90 @@ function AudioAttachment({
 }
 /* eslint-enable jsx-a11y/media-has-caption */
 
+function ImageAttachment({
+  attachment,
+  onSave,
+}: {
+  attachment: Attachment;
+  onSave: () => Promise<void>;
+}) {
+  const { uploads } = useServices();
+  const { state } = useWorkspace();
+  const accountId = state.session?.user.id ?? "";
+  const { id, contentType, size } = attachment;
+  const [source, setSource] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let release: (() => void) | undefined;
+    try {
+      const lease = acquireImagePreview(uploads, accountId, { id, contentType, size });
+      release = lease.release;
+      void lease.source.then(
+        (url) => {
+          if (active) setSource(url);
+        },
+        () => {
+          if (active) setError(true);
+        },
+      );
+    } catch {
+      queueMicrotask(() => {
+        if (active) setError(true);
+      });
+    }
+    return () => {
+      active = false;
+      release?.();
+    };
+  }, [accountId, id, contentType, size, uploads]);
+  return (
+    <figure className="image-attachment">
+      {error ? (
+        <p role="alert">Image preview is unavailable.</p>
+      ) : source ? (
+        <button
+          className="image-attachment__preview"
+          aria-label={`Preview ${attachment.filename}`}
+          onClick={() => setExpanded(true)}
+          type="button"
+        >
+          <img
+            alt={`Attachment: ${attachment.filename}`}
+            src={source}
+            onError={() => setError(true)}
+          />
+        </button>
+      ) : (
+        <p role="status">Loading image...</p>
+      )}
+      <figcaption>
+        <span>{attachment.filename}</span>
+        <button
+          aria-label={`Save ${attachment.filename}`}
+          onClick={() => void onSave()}
+          type="button"
+        >
+          <Download size={16} />
+        </button>
+      </figcaption>
+      {expanded && source && !error && (
+        <Dialog title={attachment.filename} onClose={() => setExpanded(false)}>
+          <img
+            className="image-preview-expanded"
+            alt={`Attachment: ${attachment.filename}`}
+            src={source}
+          />
+        </Dialog>
+      )}
+    </figure>
+  );
+}
+
 function AttachmentTile({ message, index }: { message: ChatMessage; index: number }) {
   const services = useServices();
+  const { state } = useWorkspace();
   const attachment = message.attachments[index];
   if (!attachment) return null;
 
@@ -205,29 +298,32 @@ function AttachmentTile({ message, index }: { message: ChatMessage; index: numbe
     });
   }
 
-  if (attachment.kind === "image" && attachment.thumbnailUrl) {
+  if (attachment.kind === "image" && supportsImagePreview(attachment.contentType))
     return (
-      <figure className="image-attachment">
-        <img
-          alt={`Attachment: ${attachment.filename}`}
-          loading="lazy"
-          src={attachment.thumbnailUrl}
-        />
-        <figcaption>
-          <span>{attachment.filename}</span>
-          <button
-            aria-label={`Save ${attachment.filename}`}
-            onClick={() => void save()}
-            type="button"
-          >
-            <Download size={16} />
-          </button>
-        </figcaption>
-      </figure>
+      <ImageAttachment
+        key={JSON.stringify([
+          state.session?.user.id,
+          attachment.id,
+          attachment.contentType,
+          attachment.size,
+        ])}
+        attachment={attachment}
+        onSave={save}
+      />
     );
-  }
   if (attachment.kind === "voice" || attachment.kind === "audio") {
-    return <AudioAttachment attachment={attachment} onSave={save} />;
+    return (
+      <AudioAttachment
+        key={JSON.stringify([
+          state.session?.user.id,
+          attachment.id,
+          attachment.contentType,
+          attachment.size,
+        ])}
+        attachment={attachment}
+        onSave={save}
+      />
+    );
   }
   return (
     <div className="file-attachment">
