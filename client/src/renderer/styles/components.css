@@ -2356,6 +2356,20 @@
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
 }
+.voice-recorder--preview {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.voice-recorder--preview audio {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 15rem;
+}
+.voice-recorder--preview > button,
+.voice-recorder--preview > time,
+.voice-recorder--preview .playback-speed {
+  flex-shrink: 0;
+}
 .voice-recorder > span:not(.input-meter):not(.waveform) {
   flex: 1;
 }

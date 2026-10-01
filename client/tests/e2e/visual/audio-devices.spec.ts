@@ -783,6 +783,28 @@ async function stabilizationScreens(client: Client, info: TestInfo, stage: strin
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
     });
+    if (stage.startsWith("final-voice")) {
+      const bounds = await client.page.locator(".voice-recorder--preview").evaluate((preview) => ({
+        width: innerWidth,
+        height: innerHeight,
+        controls: [...preview.querySelectorAll("audio, select, button")].map((control) => {
+          const rectangle = control.getBoundingClientRect();
+          return {
+            left: rectangle.left,
+            top: rectangle.top,
+            right: rectangle.right,
+            bottom: rectangle.bottom,
+          };
+        }),
+      }));
+      expect(bounds.controls).toHaveLength(4);
+      for (const control of bounds.controls) {
+        expect(control.left).toBeGreaterThanOrEqual(0);
+        expect(control.top).toBeGreaterThanOrEqual(0);
+        expect(control.right).toBeLessThanOrEqual(bounds.width);
+        expect(control.bottom).toBeLessThanOrEqual(bounds.height);
+      }
+    }
     const capture = await client.app.evaluate(async ({ BrowserWindow }) =>
       (await BrowserWindow.getAllWindows()[0]!.webContents.capturePage())
         .toPNG()
