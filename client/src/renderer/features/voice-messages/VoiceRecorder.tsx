@@ -30,6 +30,7 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
   const sending = useRef(false);
   const uploadController = useRef<AbortController | null>(null);
   const uploadedAttachmentId = useRef<string | null>(null);
+  const messageNonce = useRef<string | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const audioSource = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -67,6 +68,7 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
     previewUrl.current = null;
     recordedBlob.current = null;
     uploadedAttachmentId.current = null;
+    messageNonce.current = null;
   }
 
   useEffect(
@@ -240,7 +242,13 @@ export function VoiceRecorder({ scopeId, onClose }: VoiceRecorderProps) {
         return;
       }
       uploadedAttachmentId.current = attachmentId;
-      const result = await sendMessage(scopeId, "Voice message", [attachmentId]);
+      messageNonce.current ??= globalThis.crypto.randomUUID();
+      const result = await sendMessage(
+        scopeId,
+        "Voice message",
+        [attachmentId],
+        messageNonce.current,
+      );
       if (generation !== recordingGeneration.current || controller.signal.aborted) return;
       if (result !== "sent") {
         dispatch({

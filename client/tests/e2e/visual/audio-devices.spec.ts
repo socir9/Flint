@@ -520,12 +520,15 @@ test.describe("stabilization finalized voice storage", () => {
       expect((await allCapturedTracks(alice.page)).every((state) => state === "ended")).toBe(true);
       let failNextMessage = true;
       let messageRequests = 0;
+      const messageNonces: string[] = [];
       await alice.page.route("**/api/v1/direct-conversations/*/messages", async (route) => {
         if (route.request().method() !== "POST") {
           await route.continue();
           return;
         }
         messageRequests++;
+        const input = route.request().postDataJSON() as { client_nonce: string };
+        messageNonces.push(input.client_nonce);
         if (failNextMessage) {
           failNextMessage = false;
           await route.fulfill({
@@ -568,6 +571,8 @@ test.describe("stabilization finalized voice storage", () => {
           await recorder.getByRole("button", { name: "Try again", exact: true }).click();
         }
         await expect(bob.page.locator(".audio-attachment")).toHaveCount(index + 1);
+        await expect(alice.page.locator(".audio-attachment")).toHaveCount(index + 1);
+        await expect(alice.page.locator(".delivery-note--failed")).toHaveCount(0);
         expect(prepares).toHaveLength(index + 1);
         expect(prepares[index]).toEqual({
           size: metadata.size,
@@ -597,6 +602,9 @@ test.describe("stabilization finalized voice storage", () => {
       );
       expect(completed).toBe(2);
       expect(messageRequests).toBe(3);
+      expect(messageNonces[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(messageNonces[1]).toBe(messageNonces[0]);
+      expect(messageNonces[2]).not.toBe(messageNonces[0]);
       expect(finalized[1]!.size).toBeGreaterThan(finalized[0]!.size);
       evidence.completed = completed;
       evidence.messageRequests = messageRequests;

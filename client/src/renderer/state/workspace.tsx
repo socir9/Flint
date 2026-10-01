@@ -511,6 +511,7 @@ interface WorkspaceContextValue {
     scopeId: string,
     content: string,
     attachmentIds?: string[],
+    existingClientNonce?: string,
   ) => Promise<"sent" | "slowmode" | "failed">;
   retryMessage: (message: ChatMessage) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
@@ -1110,9 +1111,9 @@ export function WorkspaceProvider({
           return null;
         }
       },
-      sendMessage: async (scopeId, content, attachmentIds = []) => {
+      sendMessage: async (scopeId, content, attachmentIds = [], existingClientNonce) => {
         if (!state.session) return "failed";
-        const clientNonce = globalThis.crypto.randomUUID();
+        const clientNonce = existingClientNonce ?? globalThis.crypto.randomUUID();
         const optimistic = createOptimisticMessage({
           scopeId,
           content,
@@ -1128,7 +1129,13 @@ export function WorkspaceProvider({
             excerpt: (state.replyTo.content || "Attachment").slice(0, 160),
           };
         }
-        dispatch({ type: "optimistic-message", message: optimistic });
+        if (
+          state.snapshot.messagesByScope[scopeId]?.some(
+            (message) => message.clientNonce === clientNonce,
+          )
+        )
+          dispatch({ type: "retry-message", scopeId, clientNonce });
+        else dispatch({ type: "optimistic-message", message: optimistic });
         try {
           const confirmed = await services.messages.sendMessage({
             scopeId,
