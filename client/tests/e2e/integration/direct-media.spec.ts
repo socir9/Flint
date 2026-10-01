@@ -5,6 +5,7 @@ const password = "synthetic media test password";
 // Test-only synthetic devices. No host device or Electron permission change.
 test.use({
   launchOptions: {
+    chromiumSandbox: true,
     args: [
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",

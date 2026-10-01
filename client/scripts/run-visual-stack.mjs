@@ -29,7 +29,10 @@ const env = {
 // Desktop hosts may set this for their own Node helpers; Electron must launch as Electron.
 delete env.ELECTRON_RUN_AS_NODE;
 const secrets = [env.POSTGRES_PASSWORD, env.MINIO_ROOT_PASSWORD, env.LIVEKIT_API_SECRET];
-const image = `orbitchat-visual:${runId}`;
+const existingImage = process.env.ORBITCHAT_VISUAL_EXISTING_IMAGE;
+if (existingImage && !/^orbitchat-visual:[0-9a-f]{10}$/.test(existingImage))
+  throw new Error("Baseline reuse requires an explicitly named local disposable visual image");
+const image = existingImage ?? `orbitchat-visual:${runId}`;
 const override = path.join(evidence, "compose.visual.yaml");
 const targetPlatform = process.env.ORBITCHAT_VISUAL_PLATFORM ?? process.platform;
 if (!["linux", "win32"].includes(targetPlatform))
@@ -37,6 +40,7 @@ if (!["linux", "win32"].includes(targetPlatform))
 if (targetPlatform === "win32" && process.platform !== "win32")
   throw new Error("Windows Electron requires a Windows host");
 const native = targetPlatform === "win32";
+if (existingImage && native) throw new Error("Existing-image baseline capture is Linux-only");
 const integration = process.env.ORBITCHAT_E2E_SUITE === "integration";
 if (integration && native) throw new Error("Service integration requires the isolated Linux stack");
 const audioE2E = process.env.ORBITCHAT_AUDIO_E2E === "1";
@@ -101,13 +105,14 @@ await writeFile(
       ORBITCHAT_E2E_RUN_ID: ${runId}
       ORBITCHAT_E2E_SUITE: ${integration ? "integration" : "visual"}
       ORBITCHAT_AUDIO_E2E: ${audioE2E ? "1" : "0"}
+      ORBITCHAT_VISUAL_EXISTING_IMAGE: "${existingImage ?? ""}"
       ORBITCHAT_TEST_TRAY: "${process.env.ORBITCHAT_TEST_TRAY === "1" ? "1" : "0"}"
       ORBITCHAT_RENDER_PROFILE: ${renderProfile}
       ORBITCHAT_GPU_DEVICE: "${gpuDevice ?? ""}"
       ${wslGpu ? "GALLIUM_DRIVER: d3d12\n      LD_LIBRARY_PATH: /usr/lib/wsl/lib" : ""}
       ORBITCHAT_VISUAL_NEGATIVE: "${process.env.ORBITCHAT_VISUAL_NEGATIVE === "1" ? "1" : "0"}"
     ${renderProfile === "gpu" ? `devices: ["${gpuDevice}:${gpuDevice}"]` : ""}
-    ${wslGpu ? 'volumes: ["/usr/lib/wsl/lib:/usr/lib/wsl/lib:ro", "/usr/lib/wsl/drivers:/usr/lib/wsl/drivers:ro"]' : ""}
+    ${existingImage ? 'volumes: ["./client/tests:/app/tests:ro", "./client/playwright.visual.config.ts:/app/playwright.visual.config.ts:ro"]' : wslGpu ? 'volumes: ["/usr/lib/wsl/lib:/usr/lib/wsl/lib:ro", "/usr/lib/wsl/drivers:/usr/lib/wsl/drivers:ro"]' : ""}
     init: true
     security_opt: ["seccomp=./client/scripts/chromium-seccomp.json"]
     shm_size: 1gb
@@ -209,18 +214,19 @@ try {
     nativeServices = await startWindowsServices({ repository, evidence, env, run });
     env.ORBITCHAT_E2E_MEDIA_SPKI = nativeServices.spki;
   } else {
-    await run("docker", [
-      "build",
-      "--build-context",
-      "repository=.",
-      "--target",
-      integration ? "visual-e2e" : "graphical-e2e",
-      "-f",
-      "client/Dockerfile.e2e",
-      "-t",
-      image,
-      "client",
-    ]);
+    if (!existingImage)
+      await run("docker", [
+        "build",
+        "--build-context",
+        "repository=.",
+        "--target",
+        integration ? "visual-e2e" : "graphical-e2e",
+        "-f",
+        "client/Dockerfile.e2e",
+        "-t",
+        image,
+        "client",
+      ]);
     await run("docker", [...compose, "up", "--build", "--wait", "api", "media-proxy"]);
   }
   if (native) {
@@ -231,9 +237,18 @@ try {
       VITE_SERVICE_MODE: "real",
       VITE_API_BASE_URL: "http://127.0.0.1:18000/api/v1/",
     });
-    await run("cmd.exe", ["/d", "/s", "/c", "npm run build"], {
-      cwd: path.join(repository, "client"),
-    });
+    await run(
+      "cmd.exe",
+      [
+        "/d",
+        "/s",
+        "/c",
+        "npm run clean && npm run build:renderer -- --mode development && npm run build:electron",
+      ],
+      {
+        cwd: path.join(repository, "client"),
+      },
+    );
     await run(
       process.execPath,
       [

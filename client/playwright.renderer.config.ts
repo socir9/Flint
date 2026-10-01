@@ -16,6 +16,7 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
     baseURL: rendererE2eUrl,
     headless: true,
+    launchOptions: { chromiumSandbox: true },
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     video: "retain-on-failure",

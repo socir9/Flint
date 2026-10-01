@@ -66,6 +66,7 @@ test("starts a hidden secure window with deterministic native adapters", async (
   browserName,
 }, testInfo) => {
   void browserName;
+  test.setTimeout(120_000);
   const mainLog: string[] = [];
   const launchEnvironment = { ...process.env };
   delete launchEnvironment.ELECTRON_RUN_AS_NODE;
@@ -249,6 +250,77 @@ test("starts a hidden secure window with deterministic native adapters", async (
     expect(new Set(receivedColors.samples.flat()).size).toBeGreaterThan(8);
     await page.getByRole("button", { name: "Stop sharing" }).click();
     await expect(page.getByRole("button", { name: "Share screen" })).toBeVisible();
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Join room", exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      window.location.hash = "#/app/dm/dm-niko";
+    });
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await page.getByRole("button", { name: "Start a call with Niko Vale", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Hang up", exact: true })).toBeVisible();
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("button", { name: "Hang up", exact: true })).toBeVisible();
+      if (cycle === 0) {
+        for (const [width, height] of [
+          [800, 600],
+          [1280, 800],
+        ] as const) {
+          const capture = await application.evaluate(
+            async ({ BrowserWindow }, size) => {
+              const window = BrowserWindow.getAllWindows()[0]!;
+              window.setContentSize(size.width, size.height);
+              if (window.isVisible()) throw new Error("Native stabilization must remain hidden");
+              return (await window.webContents.capturePage()).toPNG().toString("base64");
+            },
+            { width, height },
+          );
+          await writeFile(
+            testInfo.outputPath(`native-mock-call-${width}x${height}.png`),
+            Buffer.from(capture, "base64"),
+          );
+        }
+      }
+      await page.getByRole("button", { name: "Hang up", exact: true }).click();
+      await expect(page.getByRole("textbox", { name: "Message Niko Vale" })).toBeVisible();
+    }
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: "Voice & audio", exact: true }).click();
+    await page.getByRole("button", { name: "Test microphone", exact: true }).click();
+    await expect(page.getByText("Input level 62 percent", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: "Monitor microphone locally", exact: true }),
+    ).toBeDisabled();
+    for (const [width, height] of [
+      [800, 600],
+      [1280, 800],
+    ] as const) {
+      const capture = await application.evaluate(
+        async ({ BrowserWindow }, size) => {
+          const window = BrowserWindow.getAllWindows()[0]!;
+          window.setContentSize(size.width, size.height);
+          if (window.isVisible()) throw new Error("Native stabilization must remain hidden");
+          return (await window.webContents.capturePage()).toPNG().toString("base64");
+        },
+        { width, height },
+      );
+      await writeFile(
+        testInfo.outputPath(`native-mock-microphone-${width}x${height}.png`),
+        Buffer.from(capture, "base64"),
+      );
+    }
+    await page.getByRole("button", { name: "Stop test", exact: true }).click();
+    await page.getByRole("link", { name: "My account", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByLabel("Email or username")).toBeVisible();
+    await page.getByLabel("Email or username").fill("ada");
+    await page.getByLabel("Password", { exact: true }).fill("orbit-demo");
+    await page.locator(".auth-submit").click();
+    await expect(page.getByRole("heading", { name: /All friends/u })).toBeVisible();
+    expect(
+      await application.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().every((window) => !window.isVisible()),
+      ),
+    ).toBe(true);
   } finally {
     await writeFile(testInfo.outputPath("electron-main.log"), mainLog.join(""), "utf8");
     await application.close();
