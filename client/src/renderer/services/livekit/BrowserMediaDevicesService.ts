@@ -76,6 +76,7 @@ export class BrowserMediaDevicesService implements MediaDevicesService {
     let source: MediaStreamAudioSourceNode | undefined;
     try {
       context = new AudioContext();
+      if (context.state === "suspended") await context.resume();
       source = context.createMediaStreamSource(stream);
       const analyser = context.createAnalyser();
       analyser.fftSize = 256;
@@ -91,6 +92,14 @@ export class BrowserMediaDevicesService implements MediaDevicesService {
       let stopped = false;
       const activeSource = source;
       const activeContext = context;
+      let monitoring: HTMLAudioElement | null = null;
+      let monitoringGeneration = 0;
+      const releaseMonitoring = () => {
+        monitoringGeneration += 1;
+        monitoring?.pause();
+        if (monitoring) monitoring.srcObject = null;
+        monitoring = null;
+      };
       const track = stream.getAudioTracks()[0];
       const onEnded = () => {
         session.stop();
@@ -98,6 +107,33 @@ export class BrowserMediaDevicesService implements MediaDevicesService {
       };
       const session: MediaTestSession = {
         kind: "stream",
+        setMonitoring: async (enabled, outputDeviceId, volume = 0.25) => {
+          releaseMonitoring();
+          if (!enabled || stopped) return;
+          const generation = monitoringGeneration;
+          const audio = document.createElement("audio");
+          audio.volume = Math.min(0.5, Math.max(0, Number.isFinite(volume) ? volume : 0.25));
+          audio.srcObject = stream;
+          monitoring = audio;
+          try {
+            if (outputDeviceId) {
+              if (typeof audio.setSinkId !== "function")
+                throw new Error("Output selection is unavailable.");
+              await audio.setSinkId(outputDeviceId);
+            }
+            if (stopped || generation !== monitoringGeneration) return;
+            await audio.play();
+            if (stopped || generation !== monitoringGeneration) {
+              audio.pause();
+              audio.srcObject = null;
+            }
+          } catch (error) {
+            audio.pause();
+            audio.srcObject = null;
+            if (monitoring === audio) monitoring = null;
+            throw error;
+          }
+        },
         ...(track ? { processingSupport: microphoneSupport(track) } : {}),
         ...(track && processing
           ? {
@@ -112,9 +148,11 @@ export class BrowserMediaDevicesService implements MediaDevicesService {
         stop: () => {
           if (stopped) return;
           stopped = true;
+          releaseMonitoring();
           window.clearInterval(interval);
           track?.removeEventListener("ended", onEnded);
           activeSource.disconnect();
+          analyser.disconnect?.();
           stream.getTracks().forEach((track) => track.stop());
           void activeContext.close();
           onLevel(0);

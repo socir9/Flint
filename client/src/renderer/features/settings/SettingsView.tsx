@@ -412,6 +412,9 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
     () => services.mediaDevices.supportsOutputSelection?.() ?? false,
   );
   const [testing, setTesting] = useState(false);
+  const [monitoring, setMonitoring] = useState(false);
+  const [monitoringAvailable, setMonitoringAvailable] = useState(false);
+  const monitoringWanted = useRef(false);
   const [testPending, setTestPending] = useState(false);
   const [processingPending, setProcessingPending] = useState(false);
   const [capturingPushToTalk, setCapturingPushToTalk] = useState(false);
@@ -464,6 +467,22 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
     },
     [],
   );
+  useEffect(() => {
+    const stopBackgroundTest = () => {
+      if (document.visibilityState !== "hidden") return;
+      microphoneRequest.current += 1;
+      microphoneTest.current?.stop();
+      microphoneTest.current = null;
+      monitoringWanted.current = false;
+      setMonitoring(false);
+      setTesting(false);
+      setTestPending(false);
+      setInputLevel(0);
+      setGateActive(false);
+    };
+    document.addEventListener("visibilitychange", stopBackgroundTest);
+    return () => document.removeEventListener("visibilitychange", stopBackgroundTest);
+  }, []);
   const audioInputs = devices.filter((device) => device.kind === "audioinput");
   const outputs = devices.filter((device) => device.kind === "audiooutput");
   const cameras = devices.filter((device) => device.kind === "videoinput");
@@ -565,6 +584,8 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       setTestPending(false);
       setTestSupport(null);
       setTestApplied(null);
+      monitoringWanted.current = false;
+      setMonitoring(false);
       testGate.current.reset();
     }
     if (deviceKind === "videoinput") {
@@ -573,7 +594,24 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       cameraTest.current = null;
       setCameraPreview("off");
     }
+    if (deviceKind === "audiooutput" && monitoringWanted.current)
+      await microphoneTest.current?.setMonitoring?.(true, deviceId, outputVolume / 400);
     await services.calls.selectDevice(deviceKind, deviceId);
+  }
+  async function updateMonitoring(enabled: boolean) {
+    const session = microphoneTest.current;
+    if (!session?.setMonitoring) return;
+    monitoringWanted.current = enabled;
+    try {
+      await session.setMonitoring(enabled, selected.speakerId, outputVolume / 400);
+      if (session === microphoneTest.current) setMonitoring(enabled);
+    } catch (error) {
+      monitoringWanted.current = false;
+      setMonitoring(false);
+      setDeviceError(
+        error instanceof Error ? error.message : "Microphone monitoring is unavailable.",
+      );
+    }
   }
   async function startMicrophoneTest(
     preferences: MicrophoneProcessingPreferences,
@@ -607,6 +645,9 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       }
       if (!session) throw new Error("Microphone testing is unavailable on this device.");
       microphoneTest.current = session;
+      setMonitoringAvailable(Boolean(session.setMonitoring));
+      if (monitoringWanted.current)
+        await session.setMonitoring?.(true, selected.speakerId, outputVolume / 400);
       setTestSupport(session.processingSupport ?? null);
       setTestApplied(session.processingApplied ?? null);
       setTesting(true);
@@ -634,6 +675,8 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
       microphoneTest.current.stop();
       microphoneTest.current = null;
       setTesting(false);
+      monitoringWanted.current = false;
+      setMonitoring(false);
       setTestApplied(null);
       setGateActive(false);
       testGate.current.reset();
@@ -736,6 +779,13 @@ function DeviceSettings({ kind }: { kind: "audio" | "video" }) {
             </span>
           </div>
           {deviceError && <p role="alert">{deviceError}</p>}
+          <Toggle
+            label="Monitor microphone locally"
+            description="Local monitoring"
+            checked={monitoring}
+            disabled={!testing || !monitoringAvailable || processingPending}
+            onChange={(enabled) => void updateMonitoring(enabled)}
+          />
         </SettingsSection>
         <SettingsSection
           title="Microphone processing"

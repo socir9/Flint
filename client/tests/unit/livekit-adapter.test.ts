@@ -3011,6 +3011,28 @@ describe("browser media device adapter", () => {
         video: false,
       });
       expect(track.addEventListener).toHaveBeenCalledWith("ended", expect.any(Function));
+      const audio = document.createElement("audio");
+      const playMonitor = vi.fn(async () => undefined);
+      const pauseMonitor = vi.fn();
+      const selectOutput = vi.fn(async () => undefined);
+      Object.defineProperties(audio, {
+        play: { configurable: true, value: playMonitor },
+        pause: { configurable: true, value: pauseMonitor },
+        setSinkId: { configurable: true, value: selectOutput },
+      });
+      const originalCreateElement = document.createElement.bind(document);
+      const createAudio = vi
+        .spyOn(document, "createElement")
+        .mockImplementation(((tagName: string) =>
+          tagName === "audio"
+            ? audio
+            : originalCreateElement(tagName)) as typeof document.createElement);
+      await microphone.setMonitoring?.(true, "selected-output");
+      expect(selectOutput).toHaveBeenCalledWith("selected-output");
+      expect(playMonitor).toHaveBeenCalledOnce();
+      expect(audio.srcObject).toBe(stream);
+      expect(audio.volume).toBe(0.25);
+      createAudio.mockRestore();
       endedListeners.get("ended")?.();
       microphone.stop();
       microphone.stop();
@@ -3018,6 +3040,10 @@ describe("browser media device adapter", () => {
       expect(source.disconnect).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();
       expect(track.removeEventListener).toHaveBeenCalledOnce();
+      expect(pauseMonitor).toHaveBeenCalledOnce();
+      expect(audio.srcObject).toBeNull();
+      await microphone.setMonitoring?.(true, "selected-output");
+      expect(playMonitor).toHaveBeenCalledOnce();
 
       const processed = await service.startMicrophoneTest(undefined, vi.fn(), {
         noiseSuppression: false,
