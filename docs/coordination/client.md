@@ -1,5 +1,37 @@
 # Client coordination
 
+## 2026-10-01 - Stabilization #99-#103 (local gates, acceptance gaps)
+
+The real CallAdapter now receives the same exact validated media origins as the renderer
+endpoint configuration: production defaults to WSS 9447, never stale 9445 or storage 9443.
+Development CSP includes its existing media default; staging does not inherit production.
+Authentication refresh is single-flight and aborted generations cannot restore logout state.
+Explicit realtime disconnect resets the account replay cursor; ordinary reconnect retains it.
+
+Voice upload metadata is derived from the finalized Blob, with exact-pinned MIT
+`fix-webm-duration@1.0.6` providing missing Chromium WebM Duration without relaxing server
+validation. Optional upload cancellation reaches the existing queue; message retry reuses
+the successful attachment and the same message nonce, reconciling its failed optimistic row.
+Compact recorder controls wrap; strict geometry checks keep all four actions within the viewport.
+Supported images use authenticated, account-scoped reference-counted
+Blob leases, bounded to 16 active entries and 32 MiB, revoked at the last release. There is
+no retained cache after unmount. Local microphone monitoring is explicit, device-selected,
+conservatively attenuated, and does not create a LiveKit publication.
+
+WebP attachment acceptance is recorded in backend coordination. No schema shape, realtime
+event, migration, or production configuration has changed. Real-media acceptance, platform
+limits and failed attempts are recorded in the
+[evidence report](../../client/docs/verification/issues-99-103.md). Windows release passed
+550/550, hidden native mock Electron 4 PASS/2 platform SKIP, renderer 5 PASS; Linux backend
+258 PASS and real integration 9 PASS. Final real-media 3/3 and all final client manifests bind
+executable source `5fb3feb8af9b9bfbbe0c342b632db98af4bbbd7d`; the exported evidence is synthetic only.
+The historical 31-minute real-media run passed on its earlier source;
+Windows real transport/monitoring and physical hardware remain NOT RUN. Do not close
+issues based on mock/unit results. Captured slowmode receipt timestamps fix the strict
+31-versus-30 countdown regression without changing the server contract.
+
+Only #99-#103 are implemented. Existing #117, #104-#116 and #17 are not started.
+
 ## 2026-09-30 — DDNS production endpoints
 
 The production API remains `https://ghostdrive.zapto.org/api/v1/`, with realtime derived at

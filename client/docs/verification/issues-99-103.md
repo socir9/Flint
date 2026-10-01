@@ -1,14 +1,14 @@
 # Stabilization #99-#103: Local Evidence And Acceptance Gaps
 
 Only #99-#103 are in scope. #104-#117 and #17 are not implemented or started.
-#117 already exists: `[P1][video] Wysylanie, odbior i bezpieczny podglad plikow wideo`;
+#117 already exists and remains open: [issue #117](https://github.com/socir9/OrbitChat/issues/117);
 it is not a future draft. This report is not issue-closure or deployment approval.
 
 ## Identity And Safety
 
 - Private `socir9/OrbitChat`, branch `fix/stabilization-99-103`, base `integration`
   `44fe2c59f73612db8c61586368c6c3a7111ff267`, confirmed after fetch.
-- Executable source SHA: pending code commits and the final short-media run.
+- Executable source SHA: `5fb3feb8af9b9bfbbe0c342b632db98af4bbbd7d`.
   The final report-only commit will not change executable files.
 - Windows Node 22.16.0; Docker Linux engine 29.8.0; container Node 22.23.1;
   Electron 43.7.6, Playwright 1.61.1, Vitest 4.1.11, TypeScript 6.0.3.
@@ -113,18 +113,140 @@ was compared with the previous render's older clock, displaying 31. Workspace ca
 rounding unchanged. Strict regression asserts 30 immediately, 29 after one second, enabled
 send at deadline. No threshold/lint rule weakened. Final release: 550/550 PASS in 57 files;
 contracts/format/lint/renderer+Electron types/coverage all exit 0. Coverage: statements
-90.98%, branches 85.60%, functions 90.99%, lines 94.05%.
+90.96%, branches 85.58%, functions 91.00%, lines 94.03% on final source.
+
+## Final Frozen-Source Results
+
+Final source `5fb3feb8af9b9bfbbe0c342b632db98af4bbbd7d` includes two additional #101
+pixel-driven fixes: compact voice preview wraps so discard/send remain visible at 800x600;
+strict bounds check covers audio/speed/discard/send at 800x600, 1280x800 and zoom 1.25.
+Recorder retry retains one message nonce and reconciles the existing optimistic row,
+preventing a stale failed action from sending an already delivered voice again.
+
+- Final Windows release: 550/550 in 57 files, contracts/format/lint/types/coverage exit 0.
+- Final Windows security 43 PASS; packaging 20 PASS; renderer 5 PASS on port 3501;
+  hidden mock native Electron 4 PASS/2 platform SKIP. All final manifests bind source SHA.
+- Final Linux integration run `0a29d02797`: 9/9 PASS, lifecycle PASS/destroyed true.
+- Final real-media run `c717ea12f3`: 3/3 PASS in 50.8s, lifecycle PASS/destroyed true;
+  private synthetic fixture, software rendering (GPU/hardware explicitly SKIPPED).
+- Final 2s/12s blobs: 23426/188190 bytes. Exact Blob/prepare/multipart POST checksums
+  match, two complete responses, three message POSTs, zero prepare on capture cancel,
+  all tracks ended, actual receiver playback. First/retry request nonce is identical;
+  next recording has a different nonce. Exactly one sender/receiver attachment per
+  recording and zero failed actions after retry, not just a retained upload ID.
+- Real mic input/output/440-to-880Hz switch, actual capabilities/settings, no RTC
+  publication and route/logout silence/cleanup pass on this final source.
+- Final source-bound image dialog portrait is fully visible at the three viewports.
+  Actual opened pixels include the final 800x600/zoom voice retry states, image and mic;
+  earlier full three-viewport sets and hidden Windows captures were also inspected.
+- Historical 31-minute `a8ecaf1893` is preserved, not relabeled final-SHA acceptance.
+  Final backend 258 PASS and scoped Ruff/source Pyright apply to unchanged server files.
+
+Reviewer export: [issues-99-103-evidence.zip](issues-99-103-evidence.zip), containing
+only synthetic PNGs, sanitized metadata and local-process PASS/FAIL manifests with hashes.
+ZIP: 1154587 bytes, 80 entries including the index, 19 PNGs. SHA256:
+`BC66BEA4FD0535BBE3F05ACAB4D51D647A238C7F5923F233598FB89F15EF8C03`.
+Structured archive verification checked every indexed byte count/hash and final source/run
+identity. Final curated-directory Gitleaks scan exited 0 with zero leaks; runtime dependency
+audit `node C:/Users/scr/AppData/Roaming/npm/node_modules/npm/bin/npm-cli.js audit --omit=dev --audit-level=high`
+in cwd `client` previously exited 0 with zero vulnerabilities.
+No profiles, cookies, auth tokens, raw voice/PCM, videos or traces. It does not authenticate
+CI. Intermediate logical commits were not individually certified; final combined source
+is identified above. The PR head adds only report/coordination/archive changes.
+
+Editor/disk divergence also affected initial preview-bounds/nonce patches. Their first
+PASS commands ran the old tree and are not proof of the new assertions; guarded physical
+Serena persistence preceded actual strict reruns. Final source manifests supersede these
+old-tree PASS records without deleting them. No assertion, server metadata check or
+threshold was weakened to obtain success.
 
 ## Test Evidence
 
 Installed npm CLI is invoked with Node because wrapper spawn of npm.cmd fails EINVAL.
-All commands use DISABLE_TELEMETRY=1. Local ignored artifacts require a curated safe export;
+All commands use DISABLE_TELEMETRY=1. The curated archive exports selected local evidence;
 Docker wrappers are Windows processes but pytest/media children run in Linux.
 
 ```json
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/gitleaks-final-bundle-process.json -- docker run --rm --pull never --network none --read-only --tmpfs /tmp -v \"${PWD}/artifacts/stabilization-99-103/review-bundle-final:/review:ro\" -v \"${PWD}/artifacts/stabilization-99-103:/evidence\" zricethezav/gitleaks:v8.24.2 dir /review --redact --exit-code 1 --report-format json --report-path /evidence/gitleaks-final-bundle.json",
+      "environment": "Windows Docker Linux; PowerShell cwd I:\\orbi chat; DISABLE_TELEMETRY=1; network disabled, review read-only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Local gitleaks-final-bundle-process.json and gitleaks-final-bundle.json; archive integrity/hash recorded above",
+      "reason": "Executed exit 0, zero leaks; local scanner provenance only"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/client-release-frozen-final-windows.json -- node C:/Users/scr/AppData/Roaming/npm/node_modules/npm/bin/npm-cli.js --prefix client run test:release",
+      "environment": "Windows Node 22.16.0; ORBITCHAT_SOURCE_SHA=5fb3feb8af9b9bfbbe0c342b632db98af4bbbd7d; locked headless dependencies",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "issues-99-103-evidence.zip: process-client-release-frozen-final-windows.json; 550/550",
+      "reason": "Final committed executable source; contracts/format/lint/types/coverage exit 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/security-frozen-windows.json -- node C:/Users/scr/AppData/Roaming/npm/node_modules/npm/bin/npm-cli.js --prefix client run test:security; node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/packaging-frozen-windows.json -- node C:/Users/scr/AppData/Roaming/npm/node_modules/npm/bin/npm-cli.js --prefix client run test:packaging",
+      "environment": "Windows locked headless suites; CI=1; source SHA 5fb3feb8af9b9bfbbe0c342b632db98af4bbbd7d",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "issues-99-103-evidence.zip: process-security-frozen-windows.json, process-packaging-frozen-windows.json; 43/20 tests",
+      "reason": "Each command executed exit 0; not a physical install or production penetration test"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/renderer-frozen-windows.json -- node C:/Users/scr/AppData/Roaming/npm/node_modules/npm/bin/npm-cli.js --prefix client run test:e2e:renderer",
+      "environment": "Windows headless sandboxed Chromium; CI=1; ORBITCHAT_RENDERER_E2E_PORT=3501; source 5fb3feb",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "issues-99-103-evidence.zip: process-renderer-frozen-windows.json; 5/5",
+      "reason": "Exact final source, supported alternate loopback port, no host media"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/electron-frozen-windows.json -- node C:/Users/scr/AppData/Roaming/npm/node_modules/npm/bin/npm-cli.js --prefix client run test:e2e:electron",
+      "environment": "Native hidden/muted sandboxed Electron mocks; CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never; source 5fb3feb",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "issues-99-103-evidence.zip: process-electron-frozen-windows.json, windows-native-mock PNGs; 4 passed/2 skipped",
+      "reason": "Final source; platform-specific skips; mocks are not Windows real RTC or monitoring"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/integration-frozen-linux.json -- node client/scripts/run-visual-stack.mjs",
+      "environment": "Private fresh Linux real API/storage/LiveKit; ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_E2E_SUITE=integration; source 5fb3feb",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "issues-99-103-evidence.zip: process-integration-frozen-linux.json, 0a29d02797-lifecycle.json; 9/9",
+      "reason": "Current committed source; sandbox true, isolated cleanup verified"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "node .github/scripts/test-evidence.mjs run artifacts/stabilization-99-103/media-frozen-final-linux.json -- node client/scripts/run-visual-stack.mjs --project=dark-desktop -g 'stabilization final storage|stabilization local monitoring|stabilization image visual'",
+      "environment": "Private Linux Xvfb/PulseAudio real storage/API, actual recorder, synthetic two-client fixture, trace/video off; ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_AUDIO_E2E=1; source 5fb3feb8af9b9bfbbe0c342b632db98af4bbbd7d",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "issues-99-103-evidence.zip: process-media-frozen-final-linux.json, c717ea12f3 metadata/lifecycle/12 PNGs; 3/3 in 50.8s",
+      "reason": "Exact Blob checksum, same nonce retry and one sender/receiver row, cancel, playback, mic routing/logout, image and voice strict bounds; cleanup verified"
+    },
     {
       "platform": "Windows",
       "kind": "automated",
@@ -338,7 +460,7 @@ No subagents, Codex requests, production changes or merges.
 ## Git And Production
 
 All logical conventional commits reference this report with `Test-Evidence:`. Final code
-SHA, last short-media run and curated safe visual export will be recorded before push.
+SHA, last short-media run and curated safe visual export are recorded above.
 One draft PR targets `integration`; acceptance gaps keep #99-#103 open. Do not merge.
 Production untouched; operator deployment/probes require separate approval. Preserve
 Matrix Caddy, API `/api/v1`, storage 9443, LiveKit 9447, RTC TCP 7883/UDP 7882; TURN disabled.

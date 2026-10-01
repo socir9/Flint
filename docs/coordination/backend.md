@@ -2,6 +2,23 @@
 
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
 
+## 2026-10-01 - Stabilization #102: WebP attachments
+
+The attachment allowlist now accepts `image/webp` only with `.webp`. Existing Pillow
+verification extracts dimensions and rejects malformed images; existing dimension/pixel
+limits, checksums, quarantine/readiness and authenticated download authorization remain.
+Avatar acceptance remains PNG/JPEG only. Wrong extension/MIME, malformed WebP and WebP
+avatar claims have focused regressions. No OpenAPI field shape, migration or realtime
+event changed. Fresh current-source Docker backend suite: 258 pytest tests passed;
+focused upload Ruff check/format passed with cache disabled, and repository-scoped
+Pyright `src` has zero errors/warnings. Full Ruff remains FAIL on pre-existing unrelated
+`config.py:119` E501; it is not reported as a full static PASS.
+Explicitly including the existing unit test private-helper imports in Pyright reported
+six pre-existing reportPrivateUsage errors; this is not a source gate PASS.
+
+See the [evidence report](../../client/docs/verification/issues-99-103.md)
+for real uploads, failures and Windows/Linux limitations. Production remains untouched.
+
 ## 2026-09-29 — Issues #64-#67
 
 - Channel category/order behavior reuses `Channel.type`, `category_id`, and the existing global `position` unique constraint; no migration was needed. Category deletion relies on `ON DELETE SET NULL` and preserves children.

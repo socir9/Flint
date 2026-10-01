@@ -2,6 +2,22 @@
 
 Backend responses belong in `docs/coordination/backend.md`. Historical checkpoints below reference the mock-first phase; since the final client/server synchronization the client defaults to real adapters (see the post-audit reconciliation note). Mock behavior is never a claim of backend support.
 
+## 2026-10-01 - #99-#103 stabilization alignment
+
+WebP attachments (`image/webp`, `.webp`) are implemented in the authorized backend slice
+and documented in backend coordination; avatar PNG/JPEG restrictions remain unchanged.
+No new endpoint, field, event or migration is requested. The client supplies real final
+voice Blob bytes and Duration rather than asking the backend to accept unverifiable audio.
+Deployment media origins remain exact, secure and explicitly configured. Production
+acceptance is still blocked by unavailable operator access and external probes.
+
+Client-only optional `UploadRequest.signal` and `MediaTestSession.setMonitoring` propagate
+cancellation/local monitoring without HTTP contract changes. Slowmode `receivedAt` is
+internal client state, not a backend field. An optional internal `existingClientNonce` argument
+reuses the existing canonical send idempotency contract on recorder retry; no new HTTP field.
+No #104-#117 or #17 implementation; #117
+already exists and is deliberately excluded from this batch.
+
 ## Client implementation checkpoint — 2026-07-13
 
 - M1–M4 user flows now run against typed deterministic adapters, including latency, failures, permission denial, duplicate realtime delivery, reconnect, upload retry, and media/source fakes.
