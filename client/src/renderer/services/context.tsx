@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import { resolveApiBaseUrl } from "../../shared/api-endpoint";
+import { resolveApiBaseUrl, resolveMediaOrigins } from "../../shared/api-endpoint";
 import type { OrbitChatPlatformApi } from "../../shared/ipc";
 import { DeterministicMockClient } from "./mock/DeterministicMockClient";
 import { DeterministicCallAdapter } from "./mock/DeterministicCallAdapter";
@@ -84,7 +84,17 @@ export function createDefaultServices(): AppServices {
     mediaTokens: api,
     realtime,
     mediaDevices,
-    calls: new LiveKitCallAdapter(api, platform, undefined, undefined, mediaDevices),
+    calls: new LiveKitCallAdapter(
+      api,
+      platform,
+      undefined,
+      resolveMediaOrigins(
+        import.meta.env.MODE,
+        import.meta.env.VITE_API_BASE_URL,
+        import.meta.env.VITE_PUBLIC_CONNECT_ORIGINS_JSON,
+      ),
+      mediaDevices,
+    ),
   };
 }
 

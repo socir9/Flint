@@ -4,11 +4,33 @@ import {
   developmentApiBaseUrl,
   productionApiBaseUrl,
   resolveApiBaseUrl,
+  resolveMediaOrigins,
   resolveRendererCspSources,
 } from "../../src/shared/api-endpoint";
 import { ApiClient } from "../../src/renderer/services/api/ApiClient";
 
 describe("OrbitChat API endpoint configuration", () => {
+  it("keeps development media allowlist and renderer CSP aligned", () => {
+    const sources = resolveRendererCspSources("development");
+    for (const origin of resolveMediaOrigins("development"))
+      expect(sources.connect).toContain(origin);
+  });
+
+  it("uses the configured exact media origin without inheriting production on staging", () => {
+    expect([...resolveMediaOrigins("production")]).toEqual(["wss://ghostdrive.zapto.org:9447"]);
+    expect(resolveMediaOrigins("production").has("wss://ghostdrive.zapto.org:9445")).toBe(false);
+    expect([...resolveMediaOrigins("production", "https://staging.example.test/api/v1")]).toEqual(
+      [],
+    );
+    expect([
+      ...resolveMediaOrigins(
+        "production",
+        "https://staging.example.test/api/v1",
+        '["wss://media.staging.example.test","https://storage.staging.example.test"]',
+      ),
+    ]).toEqual(["wss://media.staging.example.test"]);
+  });
+
   it("keeps development and test defaults on local HTTP", () => {
     expect(resolveApiBaseUrl("development")).toBe(developmentApiBaseUrl);
     expect(resolveApiBaseUrl("test")).toBe(developmentApiBaseUrl);

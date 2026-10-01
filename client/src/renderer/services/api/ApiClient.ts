@@ -184,6 +184,7 @@ export class ApiClient
   private readonly fetchImplementation: typeof fetch;
   private accessToken: string | null = null;
   private session: Session | null = null;
+  private pendingRefresh: Promise<Session> | null = null;
   private readonly profileCache = new Map<string, UserProfile>();
   private readonly conversationIds = new Set<string>();
   private readonly channelIds = new Set<string>();
@@ -279,7 +280,8 @@ export class ApiClient
   }
 
   public async realtimeToken(): Promise<string> {
-    if (!this.accessToken) await this.refresh();
+    if (!this.accessToken || !this.session || Date.parse(this.session.expiresAt) <= Date.now())
+      await this.refresh();
     if (!this.accessToken) throw new Error("No authenticated OrbitChat session is available.");
     return this.accessToken;
   }
@@ -294,6 +296,8 @@ export class ApiClient
   }
 
   public async login(input: LoginInput): Promise<Session> {
+    this.clearAuthentication();
+    const signal = this.sessionAbort.signal;
     const response = await this.request<AuthResponse>("auth/login", {
       method: "POST",
       body: {
@@ -303,10 +307,12 @@ export class ApiClient
       },
       retryAuthentication: false,
     });
-    return this.acceptAuthentication(response);
+    return this.acceptAuthentication(response, signal);
   }
 
   public async register(input: RegistrationInput): Promise<Session> {
+    this.clearAuthentication();
+    const signal = this.sessionAbort.signal;
     const response = await this.request<AuthResponse>("auth/register", {
       method: "POST",
       body: {
@@ -317,7 +323,7 @@ export class ApiClient
       },
       retryAuthentication: false,
     });
-    return this.acceptAuthentication(response);
+    return this.acceptAuthentication(response, signal);
   }
 
   public async logout(): Promise<void> {
@@ -916,17 +922,33 @@ export class ApiClient
     };
   }
 
-  private async refresh(): Promise<Session> {
-    const response = await this.request<AuthResponse>("auth/refresh", {
+  private refresh(): Promise<Session> {
+    if (this.pendingRefresh) return this.pendingRefresh;
+    const signal = this.sessionAbort.signal;
+    const pending = this.request<AuthResponse>("auth/refresh", {
       method: "POST",
       retryAuthentication: false,
-    });
-    return this.acceptAuthentication(response);
+      signal,
+    })
+      .then((response) => this.acceptAuthentication(response, signal))
+      .finally(() => {
+        if (this.pendingRefresh === pending) this.pendingRefresh = null;
+      });
+    this.pendingRefresh = pending;
+    return pending;
   }
 
-  private async acceptAuthentication(response: AuthResponse): Promise<Session> {
+  private async acceptAuthentication(
+    response: AuthResponse,
+    signal: AbortSignal,
+  ): Promise<Session> {
+    signal.throwIfAborted();
     this.accessToken = response.access_token;
-    const me = await this.request<UserProfileResponse>("users/me", { retryAuthentication: false });
+    const me = await this.request<UserProfileResponse>("users/me", {
+      retryAuthentication: false,
+      signal,
+    });
+    signal.throwIfAborted();
     const user = this.cacheProfile(profileFromUser(me));
     this.session = {
       user,
@@ -941,7 +963,12 @@ export class ApiClient
     this.sessionAbort = new AbortController();
     this.accessToken = null;
     this.session = null;
+    this.pendingRefresh = null;
     this.profileCache.clear();
+    this.conversationIds.clear();
+    this.channelIds.clear();
+    this.cursors.clear();
+    this.messages.clear();
   }
 
   private cacheProfile(profile: UserProfile): UserProfile {
@@ -1188,6 +1215,7 @@ export class ApiClient
         }),
       signal,
     );
+    signal.throwIfAborted();
     if (response.status === 401 && options.retryAuthentication !== false && this.accessToken) {
       await this.refresh();
       return this.rawRequest(path, { ...options, retryAuthentication: false });

@@ -146,7 +146,59 @@ async function login(client: ApiClient) {
   return client.login({ identifier: "alice", password: "correct horse battery staple" });
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("realtime authentication lifetime", () => {
+  it("refreshes an expired token once for concurrent reconnect attempts", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let refreshes = 0;
+    const client = api((url, method) => {
+      if (url.pathname === "/api/v1/auth/refresh") {
+        refreshes += 1;
+        return json({ ...auth, access_token: "fresh-token" });
+      }
+      return authenticationRoutes(url, method) ?? json({});
+    });
+    await login(client);
+    now += 900_001;
+    expect(await Promise.all([client.realtimeToken(), client.realtimeToken()])).toEqual([
+      "fresh-token",
+      "fresh-token",
+    ]);
+    expect(refreshes).toBe(1);
+  });
+
+  it("cannot restore a token from a refresh overtaken by logout", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let resolveRefresh!: (response: Response) => void;
+    const refreshStarted = vi.fn();
+    const client = api((url, method) => {
+      if (url.pathname === "/api/v1/auth/refresh") {
+        refreshStarted();
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      if (url.pathname === "/api/v1/auth/logout") return json(null, 204);
+      return authenticationRoutes(url, method) ?? json({});
+    });
+    await login(client);
+    now += 900_001;
+    const pending = client.realtimeToken();
+    const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(refreshStarted).toHaveBeenCalledOnce());
+    await client.logout();
+    resolveRefresh(json({ ...auth, access_token: "stale-token" }));
+    await rejected;
+    await login(client);
+    expect(await client.realtimeToken()).toBe("access-token");
+  });
+});
 
 describe("backend registration validation", () => {
   it("preserves safe 422 field locations and reasons", async () => {

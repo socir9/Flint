@@ -159,6 +159,35 @@ function resyncEnvelope(currentSequence: number) {
 }
 
 describe("typed realtime client", () => {
+  it("resets the replay cursor between explicit sessions without dropping the new account event", async () => {
+    const sockets: FakeSocket[] = [];
+    const urls: string[] = [];
+    const client = new RealtimeClient({
+      url: "wss://chat.example/realtime",
+      token: async () => "session-token",
+      scheduler: new ManualScheduler(),
+      connectivity: new FakeConnectivity(),
+      socketFactory: (url) => {
+        urls.push(url);
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    const events = vi.fn();
+    client.subscribe(events);
+    await client.connect();
+    sockets[0]!.emit("open");
+    sockets[0]!.emit("message", validEnvelope(1, "first-account-event"));
+    await client.disconnect();
+    expect(client.cursor).toBe(0);
+    await client.connect();
+    expect(new URL(urls[1]!).searchParams.get("after")).toBe("0");
+    sockets[1]!.emit("open");
+    sockets[1]!.emit("message", validEnvelope(1, "second-account-event"));
+    expect(events).toHaveBeenCalledTimes(2);
+    await client.disconnect();
+  });
   it("sends supported presence changes only while connected", async () => {
     const socket = new FakeSocket();
     const client = new RealtimeClient({

@@ -81,6 +81,25 @@ export function resolvePublicConnectOrigins(mode: string, configuredOrigins?: st
   });
 }
 
+export function resolveMediaOrigins(
+  mode: string,
+  configuredBaseUrl?: string,
+  configuredPublicOrigins?: string,
+): ReadonlySet<string> {
+  const apiUrl = new URL(resolveApiBaseUrl(mode, configuredBaseUrl));
+  const defaults =
+    mode === "production" && apiUrl.origin === new URL(productionApiBaseUrl).origin
+      ? JSON.stringify(productionPublicConnectOrigins)
+      : mode !== "production"
+        ? '["wss://media.orbitchat.example"]'
+        : undefined;
+  return new Set(
+    resolvePublicConnectOrigins(mode, configuredPublicOrigins?.trim() || defaults).filter(
+      (origin) => origin.startsWith("wss://"),
+    ),
+  );
+}
+
 export function resolveRendererCspSources(
   mode: string,
   configuredBaseUrl?: string,
@@ -92,7 +111,9 @@ export function resolveRendererCspSources(
   const defaultPublicOrigins =
     mode === "production" && apiUrl.origin === new URL(productionApiBaseUrl).origin
       ? JSON.stringify(productionPublicConnectOrigins)
-      : undefined;
+      : mode !== "production"
+        ? '["wss://media.orbitchat.example"]'
+        : undefined;
   const publicOrigins = resolvePublicConnectOrigins(
     mode,
     configuredPublicOrigins?.trim() || defaultPublicOrigins,

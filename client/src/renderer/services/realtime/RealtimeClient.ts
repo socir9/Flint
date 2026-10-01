@@ -156,6 +156,7 @@ export class RealtimeClient {
     this.detachSocket(1000, "client shutdown");
     this.unsubscribeConnectivity?.();
     this.unsubscribeConnectivity = undefined;
+    this.sequencer.reset(0);
     this.setState("idle");
     return Promise.resolve();
   }
