@@ -1,0 +1,341 @@
+import { ListView, LineEdit, TextEdit } from "std-widgets.slint";
+import { Theme, ActionButton, Label } from "widgets.slint";
+export { Theme }
+
+export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool }
+export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool }
+
+export component OrbitChat inherits Window {
+    title: "OrbitChat";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 640px;
+    min-height: 480px;
+    background: Theme.canvas;
+    default-font-family: "Inter";
+    default-font-size: 14px;
+    in property <bool> authenticated: false;
+    in property <bool> busy: false;
+    in property <string> error;
+    in property <string> connection;
+    in property <string> username;
+    in property <string> user-initials;
+    in property <string> sidebar-title: "OrbitChat";
+    in property <string> conversation-title: "Friends";
+    in property <string> scope-id;
+    in property <string> server-id;
+    in property <[NavRow]> servers;
+    in property <[string]> server-actions;
+    in property <[NavRow]> navigation;
+    in property <[NavRow]> members;
+    in property <[NavRow]> friends;
+    in property <string> home-title: "Friends";
+    in property <[MessageRow]> messages;
+    in property <bool> can-send: false;
+    in property <bool> can-submit: false;
+    in property <bool> has-attachments: false;
+    in property <string> upload-summary;
+    in-out property <string> draft;
+    in-out property <bool> members-open: true;
+    in-out property <bool> sidebar-open: false;
+    in-out property <bool> register-mode: false;
+    in-out property <string> login-name;
+    in-out property <string> login-password;
+    in-out property <string> display-name;
+    in property <string> reply-preview;
+    in property <string> typing-text;
+    in property <bool> voice-channel: false;
+    in property <string> call-status: "idle";
+    in property <bool> microphone-on: false;
+    in property <string> incoming-caller;
+    in property <bool> direct-call-active: false;
+    in property <string> dialog-title;
+    in property <bool> dialog-busy: false;
+    in property <string> dialog-description;
+    in property <string> dialog-kind;
+    in property <string> field-label;
+    in property <string> second-label;
+    in-out property <string> field-value;
+    in-out property <string> second-value;
+    in property <[NavRow]> dialog-rows;
+    in property <[string]> dialog-actions;
+    callback dialog-action(string);
+    callback dialog-row(string);
+    callback close-dialog();
+    callback home-action(string);
+    callback authenticate(string, string, string, bool);
+    callback select-server(string);
+    callback select-scope(string);
+    callback action(string);
+    callback send(string);
+    callback draft-changed(string);
+    callback message-action(string, string);
+    callback load-earlier();
+    callback scroll-to-bottom();
+    private property <int> scroll-revision;
+    scroll-to-bottom => { root.scroll-revision += 1; }
+
+    if !authenticated: VerticalLayout {
+        padding: 40px;
+        padding-left: max(40px, (root.width - 440px) / 2);
+        padding-right: max(40px, (root.width - 440px) / 2);
+        alignment: center;
+        spacing: 16px;
+        Label { text: "OrbitChat"; font-size: 32px; font-weight: 700; horizontal-alignment: center; }
+        Label { text: root.register-mode ? "Create your account" : "Welcome back"; horizontal-alignment: center; }
+        LineEdit { text <=> root.login-name; placeholder-text: "Username"; enabled: !root.busy; }
+        if register-mode: LineEdit { text <=> root.display-name; placeholder-text: "Display name"; enabled: !root.busy; }
+        LineEdit { text <=> root.login-password; placeholder-text: "Password"; input-type: password; enabled: !root.busy; }
+        Label { text: root.error; color: #ff7f91; wrap: word-wrap; }
+        ActionButton {
+            text: root.busy ? "Connecting…" : root.register-mode ? "Create account" : "Sign in";
+            primary: true; enabled: !root.busy;
+            clicked => { root.authenticate(root.login-name, root.login-password, root.display-name, root.register-mode); }
+        }
+        ActionButton { text: root.register-mode ? "Already have an account? Sign in" : "Create an account"; clicked => { root.register-mode = !root.register-mode; } }
+    }
+
+    if authenticated: HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 75.2px; background: Theme.rail;
+            VerticalLayout {
+                padding-top: 12px; padding-bottom: 12px; padding-left: 8px; padding-right: 8px; spacing: 8px;
+                ActionButton { text: "◉"; height: 48px; primary: true; clicked => { root.select-server(""); } }
+                Rectangle { height: 1px; background: Theme.border; }
+                ActionButton { text: "⌂"; height: 48px; clicked => { root.select-server(""); } }
+                ListView {
+                    for server in root.servers: Rectangle {
+                        height: 56px;
+                        ActionButton { y: 4px; height: 48px; width: parent.width; text: server.initials; selected: root.server-id == server.id; clicked => { root.select-server(server.id); } }
+                    }
+                }
+                ActionButton { text: "+"; clicked => { root.action("add-community"); } }
+                ActionButton { text: "⚙"; height: 48px; clicked => { root.action("settings"); } }
+            }
+        }
+        if root.width > 760px || root.sidebar-open: Rectangle {
+            width: root.width > 1050px ? 248px : 216px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                spacing: 0px;
+                Rectangle {
+                    height: 58.4px;
+                    Label { x: 16px; width: parent.width - 32px; text: root.sidebar-title; font-weight: 700; }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                for action in root.server-actions: ActionButton { text: action; clicked => { root.action(action); } }
+                if root.server-id == "": HorizontalLayout {
+                    padding: 8px; spacing: 6px;
+                    ActionButton { text: "Friends"; clicked => { root.action("friends"); } }
+                    ActionButton { text: "Requests"; clicked => { root.action("requests"); } }
+                }
+                ListView {
+                    for item in root.navigation: Rectangle {
+                        height: item.category ? 44px : root.server-id != "" ? 42px : 58px;
+                        background: root.scope-id == item.id ? Theme.hover : Theme.sidebar;
+                        border-radius: 10px;
+                        HorizontalLayout {
+                            padding: 8px; spacing: 10px;
+                            Label { width: 28px; text: item.initials; color: Theme.accent; }
+                            VerticalLayout {
+                                Label { text: item.title; color: item.category ? Theme.muted : Theme.text; }
+                                if item.subtitle != "": Label { text: item.subtitle; color: Theme.muted; font-size: 11px; }
+                            }
+                            if item.unread > 0: Label { text: item.unread; color: Theme.accent; }
+                        }
+                        TouchArea { enabled: !item.category; clicked => { root.select-scope(item.id); root.sidebar-open = false; } }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding: 12px; height: 60px; spacing: 8px;
+                    Label { width: 32px; text: root.user-initials; color: Theme.accent; }
+                    Label { text: root.username; font-weight: 700; }
+                    ActionButton { text: "⋯"; width: 36px; clicked => { root.action("profile"); } }
+                }
+            }
+        }
+        Rectangle {
+            background: Theme.canvas;
+            VerticalLayout {
+                spacing: 0px;
+                HorizontalLayout {
+                    height: 58.4px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 20px; spacing: 12px;
+                    if root.width <= 760px: ActionButton { text: "☰"; clicked => { root.sidebar-open = !root.sidebar-open; } }
+                    Label { text: root.conversation-title; font-weight: 700; horizontal-stretch: 1; }
+                    if root.server-id == "" && root.scope-id != "": ActionButton { text: "Call"; enabled: root.call-status == "idle" && !root.direct-call-active; clicked => { root.action("start-direct-call"); } }
+                    ActionButton { text: "Search"; clicked => { root.action("search"); } }
+                    ActionButton { text: "Pins"; clicked => { root.action("pins"); } }
+                    ActionButton { text: "Members"; clicked => { root.members-open = !root.members-open; } }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                if root.error != "": Label { text: root.error; color: #ff7f91; wrap: word-wrap; }
+                if root.connection != "" && root.connection != "connected": Label { text: root.connection; color: Theme.secondary; }
+                if root.incoming-caller != "": HorizontalLayout {
+                    height: 60px; padding: 10px; spacing: 8px;
+                    Label { text: root.incoming-caller + " is calling"; }
+                    ActionButton { text: "Accept"; primary: true; clicked => { root.action("accept-call"); } }
+                    ActionButton { text: "Decline"; clicked => { root.action("decline-call"); } }
+                }
+                if root.voice-channel || root.call-status != "idle" || root.direct-call-active: HorizontalLayout {
+                    height: 60px; padding: 10px; spacing: 8px;
+                    Label { text: "Voice · " + root.call-status; }
+                    ActionButton { text: root.call-status == "idle" && !root.direct-call-active ? "Join voice" : "Leave"; clicked => { root.action(root.call-status == "idle" && !root.direct-call-active ? "join-voice" : "leave-call"); } }
+                    if root.call-status == "connected": ActionButton { text: root.microphone-on ? "Mute" : "Unmute"; clicked => { root.action("toggle-microphone"); } }
+                }
+                HorizontalLayout {
+                    spacing: 0px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        if root.scope-id != "": ActionButton { text: "Load earlier messages"; enabled: !root.busy; clicked => { root.load-earlier(); } }
+                        timeline := ListView {
+                            visible: root.scope-id != "" && root.messages.length > 0;
+                            private property <int> revision: root.scroll-revision;
+                            private property <bool> follow-tail: true;
+                            changed revision => { self.follow-tail = true; self.content-y = min(0px, self.visible-height - self.content-height); }
+                            changed content-height => {
+                                if self.follow-tail { self.content-y = min(0px, self.visible-height - self.content-height); }
+                            }
+                            scrolled => { self.follow-tail = self.content-height + self.content-y <= self.visible-height + 24px; }
+                            for message in root.messages: Rectangle {
+                                height: max(76px, content.preferred-height + 56px);
+                                HorizontalLayout {
+                                    padding-top: 12px; padding-bottom: 12px; padding-left: 20px; padding-right: 20px; spacing: 12px;
+                                    Label { text: message.initials; width: 32px; color: Theme.accent; vertical-alignment: top; }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            Label { text: message.author; font-weight: 700; }
+                                            Label { text: message.time; color: Theme.muted; font-size: 11px; }
+                                            ActionButton { text: "⋯"; width: 32px; height: 24px; clicked => { root.message-action(message.id, "menu"); } }
+                                        }
+                                        if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
+                                        content := Label { text: message.content; wrap: word-wrap; overflow: clip; }
+                                        if message.status != "": Label { text: message.status; color: Theme.muted; font-size: 11px; }
+                                    }
+                                }
+                            }
+                        }
+                        if root.messages.length == 0: VerticalLayout {
+                            alignment: center;
+                            Label { text: root.scope-id == "" ? "Your conversations" : "This is the beginning"; font-size: 20px; font-weight: 700; horizontal-alignment: center; }
+                            Label { text: root.scope-id == "" ? "Choose a friend or community to get started." : "Start a thoughtful conversation in " + root.conversation-title + "."; color: Theme.secondary; horizontal-alignment: center; }
+                        }
+                        if root.scope-id == "": VerticalLayout {
+                            padding: 20px; spacing: 12px;
+                            HorizontalLayout {
+                                Label { text: root.home-title; font-size: 20px; font-weight: 700; }
+                                ActionButton { text: "Add friend"; clicked => { root.action("add-friend"); } }
+                            }
+                            ListView {
+                                for friend in root.friends: Rectangle {
+                                    height: 64px;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Label { text: friend.initials; width: 40px; color: Theme.accent; }
+                                        VerticalLayout { Label { text: friend.title; } Label { text: friend.subtitle; color: Theme.secondary; } }
+                                        ActionButton { text: "Open"; width: 64px; clicked => { root.home-action(friend.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.scope-id != "": VerticalLayout {
+                            padding-top: 12px; padding-bottom: 12px; padding-left: 20px; padding-right: 20px; spacing: 6px;
+                            if root.reply-preview != "": HorizontalLayout {
+                                Label { text: "Replying to " + root.reply-preview; color: Theme.secondary; }
+                                ActionButton { text: "Cancel reply"; clicked => { root.action("cancel-reply"); } }
+                            }
+                            if root.typing-text != "": Label { text: root.typing-text; color: Theme.muted; font-size: 11px; }
+                            if root.upload-summary != "": ActionButton { text: root.upload-summary; clicked => { root.action("uploads"); } }
+                            Rectangle {
+                                min-height: 48px; background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding: 6px; spacing: 8px;
+                                    ActionButton { text: "+"; width: 36px; clicked => { root.action("attach"); } }
+                                    FocusScope {
+                                        horizontal-stretch: 1;
+                                        min-width: 80px;
+                                        focus-on-click: false;
+                                        focus-on-tab-navigation: false;
+                                        capture-key-pressed(event) => {
+                                            if event.text == "\n" && !event.modifiers.shift {
+                                                if root.can-submit && !root.busy && (root.draft != "" || root.has-attachments) { root.send(root.draft); }
+                                                return accept;
+                                            }
+                                            return reject;
+                                        }
+                                        TextEdit { width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send; edited => { root.draft-changed(root.draft); } }
+                                    }
+                                    ActionButton { text: "Send"; primary: true; enabled: root.can-submit && !root.busy && (root.draft != "" || root.has-attachments); clicked => { root.send(root.draft); } }
+                                }
+                            }
+                            Label { text: root.can-send ? "Enter to send · Shift+Enter for a new line" : "You cannot send messages in this channel."; color: Theme.muted; font-size: 10px; }
+                        }
+                    }
+                    if root.members-open && root.width > 1050px && root.scope-id != "": Rectangle {
+                        width: 232px; background: Theme.sidebar;
+                        VerticalLayout {
+                            padding: 12px; spacing: 12px;
+                            Label { text: "MEMBERS — " + root.members.length; color: Theme.muted; font-size: 11px; }
+                            ListView {
+                                for member in root.members: Rectangle {
+                                    height: 56px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Label { text: member.initials; width: 32px; color: Theme.accent; }
+                                        VerticalLayout {
+                                            Label { text: member.title; font-weight: 700; }
+                                            Label { text: member.subtitle; color: Theme.muted; font-size: 11px; }
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.action("user:" + member.id); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.dialog-title != "": Rectangle {
+        background: #00000090;
+        TouchArea { clicked => { root.close-dialog(); } }
+        Rectangle {
+            x: max(16px, (root.width - self.width) / 2); y: max(16px, (root.height - self.height) / 2);
+            width: min(600px, root.width - 32px); height: min(560px, root.height - 32px);
+            background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
+            TouchArea { }
+            VerticalLayout {
+                padding: 24px; spacing: 12px;
+                HorizontalLayout {
+                    Label { text: root.dialog-title; font-size: 20px; font-weight: 700; }
+                    ActionButton { text: "Close"; width: 64px; clicked => { root.close-dialog(); } }
+                }
+                Label { text: root.dialog-description; wrap: word-wrap; color: Theme.secondary; }
+                if root.field-label != "": VerticalLayout {
+                    spacing: 4px;
+                    Label { text: root.field-label; }
+                    LineEdit { text <=> root.field-value; }
+                }
+                if root.second-label != "": VerticalLayout {
+                    spacing: 4px;
+                    Label { text: root.second-label; }
+                    LineEdit { text <=> root.second-value; }
+                }
+                if root.dialog-rows.length > 0: ListView {
+                    for row in root.dialog-rows: Rectangle {
+                        height: 64px;
+                        VerticalLayout { padding: 8px; Label { text: row.title; } Label { text: row.subtitle; color: Theme.secondary; } }
+                        TouchArea { clicked => { root.dialog-row(row.id); } }
+                    }
+                }
+                Label { text: root.error; color: #ff7f91; wrap: word-wrap; }
+                VerticalLayout {
+                    spacing: 6px;
+                    for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy; clicked => { root.dialog-action(action); } }
+                }
+            }
+        }
+    }
+}
