@@ -1,0 +1,79 @@
+# OrbitChat Rust + Slint implementation plan
+
+Goal: continue the supplied Slint UI with Rust logic and produce Windows and Arch Linux packages supporting AMD and Intel GPUs.
+
+Architecture: compile the existing `client/native/ui/app.slint` and `widgets.slint` with Slint 1.18.1; replace the Node controller incrementally with Rust. REST and realtime contracts remain authoritative. Windows uses WGPU/Direct3D and Linux uses WGPU/Vulkan; an explicit software renderer and offscreen platform support isolated verification.
+
+Spec: the user's attached completion brief (2026-10-03), `docs/PRODUCT_REQUIREMENTS.md`, and the requirements map. Execution is inline, without subagents or automated Codex reviews.
+
+## Global constraints
+
+- Preserve the original dirty checkout, native Slint/TypeScript sources, `.tmp`, and `.vscode`; no reset/clean, force push, branch deletion or merge to main.
+- Backend and production are read-only. Do not access physical media, host desktop, notifications, or visible native windows.
+- TLS verification, account isolation, bounded caches, final-file metadata and signed-update verification remain mandatory.
+- Every completion record must distinguish implementation, actual executed Windows/Linux tests, visual inspection, and production.
+
+## Review focus
+
+- Invalid preferences and explicit legacy theme choices must not erase user choices (P1-02).
+- Late network results after logout or scope change must not restore account data (P3-02/P3-03).
+- Small windows and large fonts must retain reachable controls and focus (P2-01/P2-02).
+- GPU compilation must not be reported as AMD/Intel hardware execution (P10-02).
+- Real media, signed updates and install/uninstall must not become mock PASS (P5–P10).
+
+## Tasks
+
+Each task uses reproduce/missing-feature evidence → regression test → implementation → executed verification → inspection if UI → evidence → small commit. One primary task at a time. Commit references and exact checks are added to the verification report.
+
+| ID | Source | Concrete result | Dependencies | Scoped files | Acceptance / visual check | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| P0-01 | brief §1/3 | Source checkpoint; isolated migration branch | none | source backup outside Git, this plan | Copy manifest; original status retained | Verified; source commits 072a0e2 / 40fff57 |
+| P0-02 | §16 | Rust compiles supplied UI; headless before screenshots | P0-01 | native/Cargo*, build.rs, rust/headless.rs, main.rs | cargo check; actual 800×600, 1280×800, 1920×1080 PNG inspection | Verified on Windows and Arch; actual images inspected |
+| P1-01 | U06 | Shared neutral dark tokens; clear interaction states | P0-02 | native/ui/widgets.slint, app.slint | Contrast/state tests and BEFORE/AFTER images | Verified; 3 theme tests and real GPU pixels |
+| P1-02 | §6 | Dark/light/navy preference restored before show | P1-01 | native/rust/preferences.rs, main.rs | Restart, missing/corrupt/legacy preferences | Verified; 5 preference tests and real callbacks |
+| P2-01 | U01/U09 | Contained image avatars and profile close/focus | P1 | native/ui, rust/profile.rs | Portrait/landscape fixtures; Escape; long names; 800×600 | Partial: generic X/Escape; image/profile path pending |
+| P2-02 | U02 | Context-aware composer focus and preserved drafts | P1 | native/ui/app.slint, rust/app.rs | First key/IME/modal/search/PTT regressions | Partial: tested composer/modal; IME/PTT/full scope path pending |
+| P2-03 | U04/U13 | Accurate About and persistent clock format | P1-02 | native/rust/preferences.rs, presentation.rs, ui | Midnight/noon, restart and popup screenshots | Partial: About and clock preference/formatter; all-view timestamps pending |
+| P3-01 | §9 | Contract-based login/register and bootstrap | P0 | native/rust/api.rs, models.rs, app.rs | Local fixture and isolated real backend | Pending |
+| P3-02 | §9 | Single-flight refresh, logout epoch, secure session vault | P3-01 | native/rust/auth.rs, api.rs | Concurrent 401, logout race, keyring restart | Pending |
+| P3-03 | §9 | WS heartbeat/reconnect/replay/dedup/account reset | P3-02 | native/rust/realtime.rs | Protocol fixture, gap/reconnect/late-result tests | Pending |
+| P3-04 | §9 | DM/channel text send with retained draft and nonce | P3-01/03 | native/rust/app.rs, messages.rs | Two-client send, duplicate prevention, scope changes | Pending |
+| P4-01 | U07/§11 | Authorized bounded image preview/cache | P3-02 | native/rust/attachments.rs, ui | Limits, decode bombs, cancelled sessions, pixel inspection | Pending |
+| P4-02 | U11 | Pin/unpin realtime and reveal old message | P3-04 | native/rust/messages.rs, ui | Two clients, scope permissions, pagination | Pending |
+| P4-03 | §9 | Reply/edit/delete/reaction/search/read/typing | P3-04 | native/rust/messages.rs, realtime.rs, ui | Positive/negative permission and two-client flows | Pending |
+| P4-04 | §9 | Friends/communities/invites/roles/moderation | P3 | native/rust/community.rs, ui | Existing contract permission matrix, no backend rewrite | Pending |
+| P5-01 | §10A | Device selection/restore/hotplug/local test cleanup | P3 | native/rust/media/devices.rs, ui | Virtual devices only; no publication from mic test | Pending |
+| P5-02 | U03 | Recording finalization with real MIME/bytes/hash/time | P5-01 | native/rust/media/recording.rs | Synthetic finalized audio; cancel/cleanup | Pending |
+| P5-03 | U03 | Final voice upload/retry without duplicate message | P5-02/P3-04 | native/rust/attachments.rs, ui | Exact metadata, second-client decode | Pending |
+| P5-04 | U10 | Native audio playback/seek/volume/loading/error | P5-03 | native/rust/media/playback.rs, ui | Synthetic signal measurement and player pixels | Pending |
+| P6-01 | §10C | DM ringing/accept/reject/cancel/busy/end state | P3-03/P5 | native/rust/media/calls.rs, ui | Generation races, one action/attempt, two clients | Pending |
+| P6-02 | §10C | Real LiveKit send/receive/rejoin/mute | P6-01 | native/rust/media/livekit.rs | Signal measured at synthetic receiver on both OSes | Pending |
+| P7-01 | §10D | Camera preview and remote changing frames | P6 | native/rust/media/video.rs, ui | Virtual cameras, receiver frame hashes | Pending |
+| P7-02 | §10E | Windows capture selection/cancel/cleanup | P6 | native/rust/media/windows_capture.rs | Isolated Windows environment | Pending |
+| P7-03 | §10E | Wayland portal/PipeWire selection/cancel/cleanup | P6 | native/rust/media/linux_capture.rs | Isolated Wayland installed-package test | Pending |
+| P7-04 | §10G/H | Bounded frame bridge and truthful diagnostics | P7-01 | native/rust/media/frames.rs, diagnostics.rs | Queue bounds, actual codec vs capability, no-call state | Pending |
+| P8-01 | U08/#117 | Authorized video upload/cancel/retry | P4/P5 | native/rust/attachments.rs | Two clients, exact checksum/MIME | Pending |
+| P8-02 | U08 | Native video seek/volume/time/unsupported codec | P8-01 | native/rust/media/playback.rs, ui | Real synthetic decoded frames, licenses recorded | Pending |
+| P9-01 | U05 | Deduplicated notification sound and DND/mute | P3/P5 | native/rust/notifications.rs | Synthetic output measurement; reconnect dedup | Pending |
+| P9-02 | §12 | Native tray lifecycle and private notifications | P9-01 | native/rust/desktop.rs | Isolated OS tests, explicit quit cleanup | Pending |
+| P9-03 | additional | Linux emoji/focus/Escape/outside-click/a11y | P2 | native/ui, packaging | Actual glyph and interaction screenshots | Pending |
+| P10-01 | §12 | Signed manifest/staging/hash/rollback/handoff | P3 | native/rust/updater.rs | Tampered manifest, version/size/hash failures; no publishing | Pending |
+| P10-02 | user/#17 | Windows and Arch GPU builds/packages/CI | P1 | native/packaging, client workflow | Actual local builds, archive/package verification; GPU coverage explicit | Windows static-CRT and Arch build/package/install checks verified; hosted CI/clean-machine acceptance pending |
+| P10-03 | U12 | Comparable startup/CPU/RAM/media measurements | P6–10 | native/scripts, verification report | OS-native metrics, method and limitations | Pending |
+| P11-01 | §13/14 | Archive current issues and map legacy files | P0 | migration archive, native docs | Live MCP issue/PR states and successor links | Verified archive/tracker #120; 164 legacy candidates retained |
+| P11-02 | §13/19 | Remove only proven migrated legacy runtime | P2–10 | manifest-enumerated client files/workflows | Parity gates, full regression/packaging; no main merge | Pending |
+
+## Ledger
+
+- 2026-10-03: original HEAD `95a7abc2184f12f6413f8bedc932282295208bba`; base `origin/integration` `44fe2c59f73612db8c61586368c6c3a7111ff267` fetched successfully. Supplied native implementation is Slint + TypeScript, **not Rust**. Reuse its exact UI; preserve TypeScript as migration reference until functionality moves.
+- Source checkpoint: `I:/orbi chat/.tmp/slint-rust-checkpoint-20261003/source-manifest.json`, 49 allowlisted source files. No `.codex`, account data, credentials or unrelated temporary files copied.
+- Worktree: `I:/orbi chat/.worktrees/slint-rust-client`, branch `feat/slint-rust-client`.
+- Built-in GitHub MCP authenticates as the owner but returns 404 for this private repository. Git's credential helper has working repository access; use credentials only in transient process memory for an official MCP bridge, never in configuration/evidence.
+- CodeAct Hyperlight installed environment and executed structural inventory successfully. Serena's current project supports TypeScript; add Rust only for the isolated native project. Existing Graphify graph predates native sources; its results are not native architecture evidence.
+
+- Verified local core: five Rust preference tests, three theme/contrast tests and actual Slint keyboard/modal callbacks on Windows and Arch. GPU readback checks scene colors; AMD hardware verified, Intel adapter absent, Arch llvmpipe explicitly CPU.
+- Arch makepkg/pacman install/headless WGPU/ldd/uninstall completed. Initial empty debug-package failure retained; !debug matches stripped Cargo release debug info.
+- GitHub tracker: https://github.com/socir9/OrbitChat/issues/120. Native auth/realtime/media are still unimplemented, so the legacy runtime and its live dependency PRs are retained.
+- Windows portable PE inspection identified an unbundled VC runtime; the native MSVC target now builds with static CRT, with a failing-before/passing-after package verifier being executed.
+
+- Final Windows static-CRT matrix and portable PE/extraction/start checks passed. Packaged native executable has no unbundled VC runtime dependency. Windows and Arch artifact hashes are in the verification report.

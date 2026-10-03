@@ -1,5 +1,23 @@
 # Client coordination
 
+## 2026-10-03 — Rust/Slint migration checkpoint
+
+The supplied native client is Slint + TypeScript; it contained no Rust crate.
+The migration compiles the same UI with Rust under `client/native`, preserving
+the original checkout and TypeScript reference sources. Shared theme tokens now
+provide neutral dark, light and navy; Rust preferences persist the explicit theme,
+text scale and 24h/12h choice before showing the window. Offscreen tests exercise
+the actual composer, modal focus/Escape and preference callbacks without a host
+window or physical media. WGPU rendering supports cross-vendor desktop drivers;
+actual AMD/Intel results are recorded separately from compiled capabilities.
+
+Windows and Arch build/package jobs extend the existing client workflow. Legacy
+client and backend CI remain while feature parity is incomplete. No backend
+contract or production change is made. Authentication, realtime, media, updater
+and legacy removal remain migration work; the new binaries are development
+checkpoints. See [plan](../migration/slint-rust-plan.md) and
+[structured evidence](../../client/docs/verification/slint-rust-migration.md).
+
 ## 2026-09-30 — DDNS production endpoints
 
 The production API remains `https://ghostdrive.zapto.org/api/v1/`, with realtime derived at

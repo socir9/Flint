@@ -61,18 +61,18 @@ Every image below was opened with `view_image` and its actual pixels inspected.
 The source BEFORE is 1280×800. AFTER covers 800×600, 1280×800, 1920×1080 and
 135% text. Native OS DPI changes and complete accessibility acceptance remain NOT RUN.
 
-| Image | Inspection |
-| --- | --- |
-| [BEFORE 1280×800](slint-rust/before-1280x800.png) | Confirmed blue-tinted surfaces and low-contrast auxiliary text |
-| [AFTER 800×600](slint-rust/final-800x600-chat.png) | Neutral panels, readable wrapped content, controls/composer contained |
-| [AFTER 1280×800](slint-rust/final-1280x800-chat.png) | Neutral main/side/member surfaces and distinguishable controls |
-| [AFTER 1920×1080](slint-rust/final-1920x1080-chat.png) | Stable rail/sidebar/member layout across wide window |
-| [Settings 800×600 / 135%](slint-rust/final-800x600-settings-large.png) | All theme/text/clock/About actions and X remain reachable |
-| [Light settings](slint-rust/final-1280x800-settings-light.png) | Standard-widget palette and application tokens switch together |
-| [Light login](slint-rust/final-800x600-login-light.png) | Preserved layout with readable form fields and preferences entry |
-| [About 800×600](slint-rust/final-800x600-about.png) | Rust/Slint text, spacing, legal attribution and real AboutSlint widget |
-| [Windows AMD](slint-rust/windows-amd-gpu.png) | Correct dark pixel encoding in actual hardware-rendered UI |
-| [Installed Arch WGPU](slint-rust/arch-wgpu-software.png) | Correct dark pixels in actual installed binary on CPU Vulkan |
+| Image                                                                  | Inspection                                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [BEFORE 1280×800](slint-rust/before-1280x800.png)                      | Confirmed blue-tinted surfaces and low-contrast auxiliary text         |
+| [AFTER 800×600](slint-rust/final-800x600-chat.png)                     | Neutral panels, readable wrapped content, controls/composer contained  |
+| [AFTER 1280×800](slint-rust/final-1280x800-chat.png)                   | Neutral main/side/member surfaces and distinguishable controls         |
+| [AFTER 1920×1080](slint-rust/final-1920x1080-chat.png)                 | Stable rail/sidebar/member layout across wide window                   |
+| [Settings 800×600 / 135%](slint-rust/final-800x600-settings-large.png) | All theme/text/clock/About actions and X remain reachable              |
+| [Light settings](slint-rust/final-1280x800-settings-light.png)         | Standard-widget palette and application tokens switch together         |
+| [Light login](slint-rust/final-800x600-login-light.png)                | Preserved layout with readable form fields and preferences entry       |
+| [About 800×600](slint-rust/final-800x600-about.png)                    | Rust/Slint text, spacing, legal attribution and real AboutSlint widget |
+| [Windows AMD](slint-rust/windows-amd-gpu.png)                          | Correct dark pixel encoding in actual hardware-rendered UI             |
+| [Installed Arch WGPU](slint-rust/arch-wgpu-software.png)               | Correct dark pixels in actual installed binary on CPU Vulkan           |
 
 ## Packaging and original failures
 
@@ -310,6 +310,16 @@ uncommitted worktree during execution. Hosted CI provenance is recorded separate
       "source": "self-reported",
       "artifact": "none - migration PR not created when report prepared",
       "reason": "Local Arch execution is not CI; update with live run/job links after pushing the draft"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node node_modules/eslint/bin/eslint.js . --max-warnings=0; node node_modules/prettier/bin/prettier.cjs --check .",
+      "environment": "client directory; Windows Node 22.16.0; read-only existing dependency junction; Rust native source checked separately by Clippy",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/docs/verification/slint-rust-migration.md"
     }
   ],
   "limitations": [
@@ -327,7 +337,9 @@ and bootstrap paths to a Rust worker, with isolated backend and session tests.
 
 ## Local build artifacts
 
-| Platform | Artifact | Bytes | SHA-256 |
-| --- | --- | ---: | --- |
-| Windows | `client/native/artifacts/distribution/windows/OrbitChat-Rust-0.1.0-windows-x86_64.zip` | 13469506 | `36e6c2f1c49892001d586ce79cc908ad6e718316b41afcb2303187265afe7857` |
-| Arch | `client/native/artifacts/distribution/arch/orbitchat-rust-0.1.0-1-x86_64.pkg.tar.zst` | 12975348 | `16857cb7804a33cd3cf0cad9758363dc710e21a40918bbfad212a4b43bce8373` |
+| Platform | Artifact                                                                               |    Bytes | SHA-256                                                            |
+| -------- | -------------------------------------------------------------------------------------- | -------: | ------------------------------------------------------------------ |
+| Windows  | `client/native/artifacts/distribution/windows/OrbitChat-Rust-0.1.0-windows-x86_64.zip` | 13469518 | `d12e868c1eff058b59cd25feec8fdf346eea2828f2def880894ca582b2fd0437` |
+| Arch     | `client/native/artifacts/distribution/arch/orbitchat-rust-0.1.0-1-x86_64.pkg.tar.zst`  | 12975116 | `cd3d8077f802596316df62cbbf8fd1ca1b75fdc0b5a672ea49ca8bf358335dda` |
+
+Native code and theme checkpoint commit: `7d442d7`. Packaging/CI and archived requirements follow in a separate commit. React ESLint/Prettier exclude the native subtree: Cargo/Clippy checks the active Rust code, while copied Node source is explicitly preserved reference. Active legacy source/tests remain checked; local legacy lint and formatting checks both exited 0.

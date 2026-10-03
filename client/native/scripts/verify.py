@@ -1,0 +1,42 @@
+"""Run the actual Rust/Slint verification matrix; fail on every nonzero exit."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--output", default="artifacts/verification.json")
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+os.environ["DISABLE_TELEMETRY"] = "1"
+binary = root / "target/release" / ("orbitchat.exe" if sys.platform == "win32" else "orbitchat")
+if os.environ.get("CARGO_TARGET_DIR"):
+    binary = Path(os.environ["CARGO_TARGET_DIR"]) / "release" / binary.name
+commands = [
+    ["cargo", "fmt", "--all", "--", "--check"],
+    ["cargo", "check", "--workspace", "--locked"],
+    ["cargo", "test", "--workspace", "--locked"],
+    ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
+    ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],
+    ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "desktop", "--locked", "--", "-D", "warnings"],
+    ["node", "--test", "tests/theme-contract.test.mjs"],
+    ["cargo", "build", "--release", "--locked"],
+    [str(binary), "--verify-ui"],
+    [str(binary), "--build-info"],
+]
+entries = []
+report = Path(args.output)
+report.parent.mkdir(parents=True, exist_ok=True)
+for command in commands:
+    print("RUN:", " ".join(command), flush=True)
+    started = time.time()
+    result = subprocess.run(command, check=False)
+    entries.append({"command": command, "exit_code": result.returncode, "seconds": round(time.time()-started, 3)})
+    report.write_text(json.dumps({"source":"local-process", "platform":sys.platform, "checks":entries}, indent=2), encoding="utf-8")
+    if result.returncode:
+        sys.exit(result.returncode)
+print("All verification commands exited 0.", flush=True)

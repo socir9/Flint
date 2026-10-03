@@ -19,20 +19,29 @@ This is source preservation evidence, not TypeScript/native functionality eviden
   "version": 1,
   "tests": [
     {
-      "platform": "Windows", "kind": "automated", "area": "client",
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
       "command": "python client/native/scripts/check-checkpoint.py 'I:/orbi chat' 'I:/orbi chat/.tmp/slint-rust-checkpoint-20261003'",
       "environment": "Windows host, Python 3.10, source-only allowlist; no host GUI/media",
-      "result": "PASS", "source": "self-reported",
+      "result": "PASS",
+      "source": "self-reported",
       "artifact": "I:/orbi chat/.tmp/slint-rust-checkpoint-20261003/source-manifest.json"
     },
     {
-      "platform": "Linux", "kind": "automated", "area": "client",
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
       "command": "Native TypeScript reference runtime tests: NOT RUN for the source-preservation commit",
       "environment": "No Linux execution required for this Windows filesystem preservation check",
-      "result": "NOT RUN", "source": "self-reported", "artifact": "none - reference functionality not retested",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none - reference functionality not retested",
       "reason": "This commit preserves input sources; it does not assert reference runtime parity or backend/media acceptance"
     }
   ],
-  "limitations": ["This source checkpoint does not prove native functionality. The original dirty client/shared modifications remain in the original checkout and source-only checkpoint. Rust functionality and platform packages have separate evidence."]
+  "limitations": [
+    "This source checkpoint does not prove native functionality. The original dirty client/shared modifications remain in the original checkout and source-only checkpoint. Rust functionality and platform packages have separate evidence."
+  ]
 }
 ```

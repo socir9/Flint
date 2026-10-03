@@ -13,6 +13,8 @@ export default tseslint.config(
       "build/icons/**",
       "src/renderer/generated/openapi.ts",
       "src/renderer/generated/realtime.ts",
+      // Cargo/Clippy owns native code; supplied Node sources are migration reference.
+      "native/**",
     ],
   },
   eslint.configs.recommended,

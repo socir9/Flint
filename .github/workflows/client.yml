@@ -11,6 +11,71 @@ env:
   DISABLE_TELEMETRY: '1'
   ORBITCHAT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
+  rust-windows:
+    name: Rust Slint Windows build and headless UI
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: client/native
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 22.23.1
+    - name: Install supported Rust toolchain
+      run: |
+        rustup toolchain install 1.98.0 --profile minimal --component clippy --component rustfmt
+        rustup default 1.98.0
+    - name: Verify actual Rust Slint feature matrix
+      run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust.json -- python scripts/verify.py
+    - name: Package portable Windows binary and dependency licenses
+      run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-package.json -- python scripts/package.py windows
+    - name: Verify portable DLL dependencies and extracted native start
+      run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-portable.json -- python scripts/verify-windows-package.py
+    - name: Upload native Windows package and process evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: windows-rust-slint-${{ github.sha }}
+        path: |
+          client/native/artifacts/distribution/windows
+          client/native/artifacts/evidence
+          client/native/artifacts/verification.json
+        if-no-files-found: error
+        retention-days: 14
+  rust-arch:
+    name: Rust Slint Arch build install and offscreen WGPU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+    - name: Build owned Arch Rust environment
+      run: docker build -t orbitchat-slint-arch -f client/native/packaging/Dockerfile.arch client/native/packaging
+    - name: Build verify package install render and uninstall
+      run: >-
+        docker run --name orbitchat-slint-arch --init
+        --mount type=bind,source=${{ github.workspace }},target=/workspace
+        -w /workspace/client/native -e CARGO_TARGET_DIR=/build -e CARGO_BUILD_JOBS=4
+        -e ORBITCHAT_SOURCE_SHA=${{ github.event.pull_request.head.sha || github.sha }}
+        -e GITHUB_REPOSITORY -e GITHUB_WORKFLOW -e GITHUB_JOB -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT
+        -e GITHUB_ACTIONS=true -e GITHUB_SERVER_URL=https://github.com
+        orbitchat-slint-arch bash scripts/verify-arch.sh
+    - name: Upload Arch package and isolated native evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: arch-rust-slint-${{ github.sha }}
+        path: |
+          client/native/artifacts/distribution/arch
+          client/native/artifacts/evidence
+          client/native/artifacts/arch-verification.json
+          client/native/artifacts/arch-wgpu-software.png
+        if-no-files-found: error
+        retention-days: 14
+    - name: Remove only the owned native test container
+      if: always()
+      run: docker rm -f orbitchat-slint-arch
   arch-package:
     name: Arch pacman package and native Wayland
     runs-on: ubuntu-24.04

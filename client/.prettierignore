@@ -9,3 +9,6 @@ src/renderer/generated/realtime.ts
 
 .serena
 scripts/contract-generator/package-lock.json
+
+# Native Rust uses cargo fmt; the supplied TypeScript is preserved as reference.
+native

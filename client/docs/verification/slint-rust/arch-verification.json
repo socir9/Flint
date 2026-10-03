@@ -3,35 +3,19 @@
   "platform": "linux",
   "checks": [
     {
-      "command": [
-        "cargo",
-        "fmt",
-        "--all",
-        "--",
-        "--check"
-      ],
+      "command": ["cargo", "fmt", "--all", "--", "--check"],
       "exit_code": 0,
-      "seconds": 0.112
+      "seconds": 0.161
     },
     {
-      "command": [
-        "cargo",
-        "check",
-        "--workspace",
-        "--locked"
-      ],
+      "command": ["cargo", "check", "--workspace", "--locked"],
       "exit_code": 0,
-      "seconds": 0.503
+      "seconds": 1.326
     },
     {
-      "command": [
-        "cargo",
-        "test",
-        "--workspace",
-        "--locked"
-      ],
+      "command": ["cargo", "test", "--workspace", "--locked"],
       "exit_code": 0,
-      "seconds": 0.673
+      "seconds": 1.11
     },
     {
       "command": [
@@ -46,7 +30,7 @@
         "warnings"
       ],
       "exit_code": 0,
-      "seconds": 0.403
+      "seconds": 0.452
     },
     {
       "command": [
@@ -61,7 +45,7 @@
         "warnings"
       ],
       "exit_code": 0,
-      "seconds": 0.377
+      "seconds": 0.405
     },
     {
       "command": [
@@ -78,42 +62,27 @@
         "warnings"
       ],
       "exit_code": 0,
-      "seconds": 0.358
+      "seconds": 0.363
     },
     {
-      "command": [
-        "node",
-        "--test",
-        "tests/theme-contract.test.mjs"
-      ],
+      "command": ["node", "--test", "tests/theme-contract.test.mjs"],
       "exit_code": 0,
-      "seconds": 0.117
+      "seconds": 0.103
     },
     {
-      "command": [
-        "cargo",
-        "build",
-        "--release",
-        "--locked"
-      ],
+      "command": ["cargo", "build", "--release", "--locked"],
       "exit_code": 0,
-      "seconds": 0.766
+      "seconds": 0.813
     },
     {
-      "command": [
-        "/build/release/orbitchat",
-        "--verify-ui"
-      ],
+      "command": ["/build/release/orbitchat", "--verify-ui"],
       "exit_code": 0,
-      "seconds": 0.035
+      "seconds": 0.127
     },
     {
-      "command": [
-        "/build/release/orbitchat",
-        "--build-info"
-      ],
+      "command": ["/build/release/orbitchat", "--build-info"],
       "exit_code": 0,
-      "seconds": 0.005
+      "seconds": 0.003
     }
   ]
 }
