@@ -293,23 +293,25 @@ uncommitted worktree during execution. Hosted CI provenance is recorded separate
       "platform": "Windows",
       "kind": "automated",
       "area": "infrastructure",
-      "command": "Hosted client.yml rust-windows job: NOT RUN",
+      "command": "client.yml rust-windows: Rust matrix passed; package.py failed before UTF-8 fix; artifact upload failed",
       "environment": "GitHub Actions",
-      "result": "NOT RUN",
+      "result": "FAIL",
       "source": "self-reported",
-      "artifact": "none - migration PR not created when report prepared",
-      "reason": "Local execution is not CI; update with live run/job links after pushing the draft"
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/37158029682/job/111305434368",
+      "reason": "Observed UnicodeDecodeError and artifact storage quota; local explicit UTF-8 package regression now passes. This CI run tested b07b044 before the fix.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37158029682"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "infrastructure",
-      "command": "Hosted client.yml rust-arch job: NOT RUN",
+      "command": "client.yml rust-arch: bash scripts/verify-arch.sh passed, artifact upload failed",
       "environment": "GitHub Actions",
-      "result": "NOT RUN",
+      "result": "FAIL",
       "source": "self-reported",
-      "artifact": "none - migration PR not created when report prepared",
-      "reason": "Local Arch execution is not CI; update with live run/job links after pushing the draft"
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/37158029682/job/111305434282",
+      "reason": "Actual build/test/install/render/uninstall completed; Artifact storage quota has been hit blocked upload.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37158029682"
     },
     {
       "platform": "Windows",
@@ -320,6 +322,16 @@ uncommitted worktree during execution. Hosted CI provenance is recorded separate
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/docs/verification/slint-rust-migration.md"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-package-ansi.json -- python -X utf8=0 scripts/package.py windows",
+      "environment": "Windows ANSI locale, Python UTF-8 mode explicitly disabled; actual cargo metadata and real zip",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "slint-rust/windows-package-ansi.json"
     }
   ],
   "limitations": [
@@ -339,7 +351,18 @@ and bootstrap paths to a Rust worker, with isolated backend and session tests.
 
 | Platform | Artifact                                                                               |    Bytes | SHA-256                                                            |
 | -------- | -------------------------------------------------------------------------------------- | -------: | ------------------------------------------------------------------ |
-| Windows  | `client/native/artifacts/distribution/windows/OrbitChat-Rust-0.1.0-windows-x86_64.zip` | 13469518 | `d12e868c1eff058b59cd25feec8fdf346eea2828f2def880894ca582b2fd0437` |
+| Windows  | `client/native/artifacts/distribution/windows/OrbitChat-Rust-0.1.0-windows-x86_64.zip` | 13469518 | `afce63623fd5f5358997792fa9cdef6a92cfe9c641f99a9de71252c11dd5c776` |
 | Arch     | `client/native/artifacts/distribution/arch/orbitchat-rust-0.1.0-1-x86_64.pkg.tar.zst`  | 12975116 | `cd3d8077f802596316df62cbbf8fd1ca1b75fdc0b5a672ea49ca8bf358335dda` |
 
 Native code and theme checkpoint commit: `7d442d7`. Packaging/CI and archived requirements follow in a separate commit. React ESLint/Prettier exclude the native subtree: Cargo/Clippy checks the active Rust code, while copied Node source is explicitly preserved reference. Active legacy source/tests remain checked; local legacy lint and formatting checks both exited 0.
+
+## Hosted CI follow-up
+
+Draft PR: https://github.com/socir9/OrbitChat/pull/121. Client run: https://github.com/socir9/OrbitChat/actions/runs/37158029682, source b07b044. Both native jobs finished with failure; they are not reported as green.
+
+- Native Arch completed build/test/package/install/render/uninstall, then upload failed with `Artifact storage quota has been hit`.
+- Native Windows completed the Rust feature matrix, then package export failed with `UnicodeDecodeError` because Python decoded Cargo UTF-8 metadata using the Windows ANSI code page. The subprocess now explicitly uses UTF-8. The same real package command with Python UTF-8 mode disabled failed before and passed after the fix locally; the extracted final binary passed again. Upload also encountered the storage quota.
+- Existing Windows quality has separate updater staging/version-floor failures (`Application data directory is redirected`); those files are unchanged from integration. This is not attributed to the quota.
+- Existing artifacts/evidence were preserved. No destructive quota cleanup, billing change, test skip or automatic merge was performed.
+
+The earlier hosted NOT RUN entries represented report preparation before the PR event. The completed run status is captured here and in the updated structured entries.

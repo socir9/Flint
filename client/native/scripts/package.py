@@ -21,7 +21,7 @@ output.mkdir(parents=True, exist_ok=True)
 binary = Path(os.environ.get("CARGO_TARGET_DIR", root / "target")) / "release" / ("orbitchat.exe" if args.platform == "windows" else "orbitchat")
 if not binary.is_file():
     raise SystemExit("Build the release binary before packaging")
-metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version=1"], text=True))
+metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version=1"], text=True, encoding="utf-8"))
 with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
     stage = Path(temporary)
     shutil.copy2(binary, stage / binary.name)

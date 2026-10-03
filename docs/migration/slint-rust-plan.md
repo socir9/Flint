@@ -77,3 +77,5 @@ Each task uses reproduce/missing-feature evidence → regression test → implem
 - Windows portable PE inspection identified an unbundled VC runtime; the native MSVC target now builds with static CRT, with a failing-before/passing-after package verifier being executed.
 
 - Final Windows static-CRT matrix and portable PE/extraction/start checks passed. Packaged native executable has no unbundled VC runtime dependency. Windows and Arch artifact hashes are in the verification report.
+
+- Hosted native Arch verification completed, then artifact quota blocked upload. Hosted Windows Rust matrix completed; Cargo metadata ANSI decoding broke packaging and was fixed with explicit UTF-8, reproduced with Python UTF-8 mode disabled. Local corrected package/extracted binary passed. Legacy updater failures are separate and unchanged from integration.
