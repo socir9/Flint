@@ -1,0 +1,37 @@
+[package]
+name = "orbitchat"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+build = "build.rs"
+
+[features]
+default = ["gpu"]
+desktop = ["slint/backend-winit", "slint/accessibility"]
+gpu = ["desktop", "slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30", "dep:wgpu", "dep:pollster"]
+
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "image-default-formats"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+png = "0.18"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+tempfile = "3"
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "dx12", "vulkan"], optional = true }
+pollster = { version = "0.4", optional = true }
+
+[build-dependencies]
+slint-build = { version = "=1.18.1", features = ["renderer-software"] }
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
+
+[[bin]]
+name = "orbitchat"
+path = "rust/main.rs"
+
+[lib]
+path = "rust/lib.rs"

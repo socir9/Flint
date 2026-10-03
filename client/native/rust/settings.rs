@@ -1,0 +1,148 @@
+use std::{cell::RefCell, rc::Rc, sync::mpsc, thread};
+
+use crate::{OrbitChat, Theme};
+use orbitchat::preferences::{Preferences, ThemeChoice};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+enum WriteCommand {
+    Save(Preferences),
+    Stop,
+}
+
+pub struct SettingsWriter(
+    Option<mpsc::SyncSender<WriteCommand>>,
+    Option<thread::JoinHandle<()>>,
+);
+
+impl Drop for SettingsWriter {
+    fn drop(&mut self) {
+        if let Some(sender) = self.0.take() {
+            let _ = sender.send(WriteCommand::Stop);
+        }
+        if let Some(worker) = self.1.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+pub fn apply(app: &OrbitChat, preferences: &Preferences) {
+    let theme = app.global::<Theme>();
+    theme.set_light(preferences.theme == ThemeChoice::Light);
+    theme.set_navy(preferences.theme == ThemeChoice::Navy);
+    theme.set_scale(preferences.text_scale);
+}
+
+pub fn open(app: &OrbitChat, preferences: &Preferences) {
+    app.set_dialog_kind("settings".into());
+    app.set_dialog_title("Appearance and preferences".into());
+    app.set_dialog_description(
+        format!(
+            "Theme: {:?} · Clock: {} · Text: {:.0}%",
+            preferences.theme,
+            if preferences.clock_24h {
+                "24-hour"
+            } else {
+                "12-hour"
+            },
+            preferences.text_scale * 100.
+        )
+        .into(),
+    );
+    app.set_dialog_rows(Default::default());
+    app.set_field_label("".into());
+    app.set_second_label("".into());
+    app.set_dialog_actions(ModelRc::new(VecModel::from(
+        [
+            "Dark",
+            "Light",
+            "Navy",
+            "Toggle 24-hour clock",
+            "Larger text",
+            "Smaller text",
+            "About OrbitChat",
+        ]
+        .map(SharedString::from)
+        .to_vec(),
+    )));
+}
+
+#[cfg(feature = "desktop")]
+pub fn bind(app: &OrbitChat) -> Result<SettingsWriter, Box<dyn std::error::Error>> {
+    bind_with_path(app, Preferences::path()?)
+}
+
+pub fn bind_with_path(
+    app: &OrbitChat,
+    path: std::path::PathBuf,
+) -> Result<SettingsWriter, Box<dyn std::error::Error>> {
+    let initial = match Preferences::load(&path) {
+        Ok(value) => value,
+        Err(_) => {
+            app.set_error(
+                "Preferences could not be read. The existing file has been preserved.".into(),
+            );
+            Preferences::default()
+        }
+    };
+    apply(app, &initial);
+    let preferences = Rc::new(RefCell::new(initial));
+    let (sender, receiver) = mpsc::sync_channel::<WriteCommand>(16);
+    let weak = app.as_weak();
+    let worker = thread::spawn(move || {
+        for command in receiver {
+            let WriteCommand::Save(value) = command else {
+                break;
+            };
+            if value.save(&path).is_err() {
+                let _ = weak.upgrade_in_event_loop(|app| {
+                    app.set_error(
+                        "Could not save preferences. Check the application data directory.".into(),
+                    )
+                });
+            }
+        }
+    });
+    let weak = app.as_weak();
+    let state = preferences.clone();
+    app.on_action(move |action| {
+        if action == "settings"
+            && let Some(app) = weak.upgrade()
+        {
+            open(&app, &state.borrow());
+            app.invoke_focus_dialog();
+        }
+    });
+    let weak = app.as_weak();
+    app.on_close_dialog(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_dialog_title("".into());
+            app.invoke_focus_composer();
+        }
+    });
+    let weak = app.as_weak();
+    let channel = sender.clone();
+    app.on_dialog_action(move |action| {
+        let Some(app) = weak.upgrade() else { return };
+        if action == "About OrbitChat" {
+            app.set_dialog_kind("about".into());
+            app.set_dialog_title("About OrbitChat".into());
+            app.set_dialog_description(format!("OrbitChat {}\nNative desktop client built with Rust and Slint 1.18.1.\n\nGPU rendering: FemtoVG / WGPU (Direct3D, Vulkan). Software rendering is an explicit alternative.\n\nCopyright © 2026 Michał. All rights reserved.\nSlint attribution: https://slint.dev\n\nAutomatic native updates are not configured. No update is installed without verification.", env!("CARGO_PKG_VERSION")).into());
+            app.set_dialog_actions(Default::default());
+            return;
+        }
+        let mut value = preferences.borrow_mut();
+        match action.as_str() {
+            "Dark" => value.theme = ThemeChoice::Dark,
+            "Light" => value.theme = ThemeChoice::Light,
+            "Navy" => value.theme = ThemeChoice::Navy,
+            "Toggle 24-hour clock" => value.clock_24h = !value.clock_24h,
+            "Larger text" => value.text_scale = (value.text_scale + 0.1).min(1.35),
+            "Smaller text" => value.text_scale = (value.text_scale - 0.1).max(0.9),
+            _ => return,
+        }
+        apply(&app, &value);
+        open(&app, &value);
+        if channel.try_send(WriteCommand::Save(value.clone())).is_err() { app.set_error("Preference save queue is busy. Try again.".into()); }
+    });
+    Ok(SettingsWriter(Some(sender), Some(worker)))
+}

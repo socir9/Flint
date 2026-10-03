@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"python\",\"scripts/package.py\",\"windows\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-03T22:02:06.685Z",
+  "finished": "2026-10-03T22:02:10.263Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

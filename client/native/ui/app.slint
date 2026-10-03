@@ -1,4 +1,4 @@
-import { ListView, LineEdit, TextEdit } from "std-widgets.slint";
+import { ListView, LineEdit, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 import { Theme, ActionButton, Label } from "widgets.slint";
 export { Theme }
 
@@ -6,6 +6,7 @@ export struct NavRow { id: string, title: string, subtitle: string, initials: st
 export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool }
 
 export component OrbitChat inherits Window {
+    init => { Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark; }
     title: "OrbitChat";
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -72,6 +73,12 @@ export component OrbitChat inherits Window {
     callback message-action(string, string);
     callback load-earlier();
     callback scroll-to-bottom();
+    callback focus-composer();
+    callback focus-dialog();
+    private property <int> composer-focus-revision;
+    private property <int> dialog-focus-revision;
+    focus-composer => { root.composer-focus-revision += 1; }
+    focus-dialog => { root.dialog-focus-revision += 1; }
     private property <int> scroll-revision;
     scroll-to-bottom => { root.scroll-revision += 1; }
 
@@ -86,13 +93,14 @@ export component OrbitChat inherits Window {
         LineEdit { text <=> root.login-name; placeholder-text: "Username"; enabled: !root.busy; }
         if register-mode: LineEdit { text <=> root.display-name; placeholder-text: "Display name"; enabled: !root.busy; }
         LineEdit { text <=> root.login-password; placeholder-text: "Password"; input-type: password; enabled: !root.busy; }
-        Label { text: root.error; color: #ff7f91; wrap: word-wrap; }
+        Label { text: root.error; color: Theme.error; wrap: word-wrap; }
         ActionButton {
             text: root.busy ? "Connecting…" : root.register-mode ? "Create account" : "Sign in";
             primary: true; enabled: !root.busy;
             clicked => { root.authenticate(root.login-name, root.login-password, root.display-name, root.register-mode); }
         }
         ActionButton { text: root.register-mode ? "Already have an account? Sign in" : "Create an account"; clicked => { root.register-mode = !root.register-mode; } }
+        ActionButton { text: "Appearance and preferences"; clicked => { root.action("settings"); } }
     }
 
     if authenticated: HorizontalLayout {
@@ -152,7 +160,7 @@ export component OrbitChat inherits Window {
                     padding: 12px; height: 60px; spacing: 8px;
                     Label { width: 32px; text: root.user-initials; color: Theme.accent; }
                     Label { text: root.username; font-weight: 700; }
-                    ActionButton { text: "⋯"; width: 36px; clicked => { root.action("profile"); } }
+                    ActionButton { text: "..."; width: 36px; clicked => { root.action("profile"); } }
                 }
             }
         }
@@ -170,7 +178,7 @@ export component OrbitChat inherits Window {
                     ActionButton { text: "Members"; clicked => { root.members-open = !root.members-open; } }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
-                if root.error != "": Label { text: root.error; color: #ff7f91; wrap: word-wrap; }
+                if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
                 if root.connection != "" && root.connection != "connected": Label { text: root.connection; color: Theme.secondary; }
                 if root.incoming-caller != "": HorizontalLayout {
                     height: 60px; padding: 10px; spacing: 8px;
@@ -208,7 +216,7 @@ export component OrbitChat inherits Window {
                                         HorizontalLayout {
                                             Label { text: message.author; font-weight: 700; }
                                             Label { text: message.time; color: Theme.muted; font-size: 11px; }
-                                            ActionButton { text: "⋯"; width: 32px; height: 24px; clicked => { root.message-action(message.id, "menu"); } }
+                                            ActionButton { text: "..."; width: 36px; height: 24px; clicked => { root.message-action(message.id, "menu"); } }
                                         }
                                         if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
                                         content := Label { text: message.content; wrap: word-wrap; overflow: clip; }
@@ -265,7 +273,11 @@ export component OrbitChat inherits Window {
                                             }
                                             return reject;
                                         }
-                                        TextEdit { width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send; edited => { root.draft-changed(root.draft); } }
+                                        composer := TextEdit {
+                                            private property <int> focus-revision: root.composer-focus-revision;
+                                            changed focus-revision => { if root.dialog-title == "" && root.can-send { self.focus(); } }
+                                            width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send; edited => { root.draft-changed(root.draft); }
+                                        }
                                     }
                                     ActionButton { text: "Send"; primary: true; enabled: root.can-submit && !root.busy && (root.draft != "" || root.has-attachments); clicked => { root.send(root.draft); } }
                                 }
@@ -299,20 +311,29 @@ export component OrbitChat inherits Window {
         }
     }
     if root.dialog-title != "": Rectangle {
-        background: #00000090;
+        background: Theme.overlay;
         TouchArea { clicked => { root.close-dialog(); } }
         Rectangle {
             x: max(16px, (root.width - self.width) / 2); y: max(16px, (root.height - self.height) / 2);
             width: min(600px, root.width - 32px); height: min(560px, root.height - 32px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
             TouchArea { }
-            VerticalLayout {
+            popup-input := FocusScope {
+              init => { self.focus(); }
+              private property <int> focus-revision: root.dialog-focus-revision;
+              changed focus-revision => { self.focus(); }
+              capture-key-pressed(event) => {
+                if event.text == Key.Escape { root.close-dialog(); return accept; }
+                return reject;
+              }
+              VerticalLayout {
                 padding: 24px; spacing: 12px;
                 HorizontalLayout {
-                    Label { text: root.dialog-title; font-size: 20px; font-weight: 700; }
-                    ActionButton { text: "Close"; width: 64px; clicked => { root.close-dialog(); } }
+                    Label { text: root.dialog-title; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
+                    ActionButton { text: "X"; width: 36px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
                 }
                 Label { text: root.dialog-description; wrap: word-wrap; color: Theme.secondary; }
+                if root.dialog-kind == "about": AboutSlint { }
                 if root.field-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.field-label; }
@@ -330,11 +351,12 @@ export component OrbitChat inherits Window {
                         TouchArea { clicked => { root.dialog-row(row.id); } }
                     }
                 }
-                Label { text: root.error; color: #ff7f91; wrap: word-wrap; }
+                Label { text: root.error; color: Theme.error; wrap: word-wrap; }
                 VerticalLayout {
                     spacing: 6px;
                     for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy; clicked => { root.dialog-action(action); } }
                 }
+              }
             }
         }
     }

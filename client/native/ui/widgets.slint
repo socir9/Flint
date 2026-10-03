@@ -1,16 +1,28 @@
+import { Palette } from "std-widgets.slint";
+
 export global Theme {
     in-out property <bool> light: false;
+    in-out property <bool> navy: false;
     in-out property <float> scale: 1;
-    out property <color> canvas: light ? #eef2f8 : #0b1020;
-    out property <color> rail: light ? #f7f9fc : #0e1424;
-    out property <color> sidebar: light ? #e8edf5 : #131b2e;
-    out property <color> surface: light ? #ffffff : #182238;
-    out property <color> hover: light ? #dce5f1 : #26344f;
-    out property <color> border: light ? #ced8e7 : #2b3852;
-    out property <color> text: light ? #142038 : #f6f8fc;
-    out property <color> secondary: light ? #43516a : #b2bed3;
-    out property <color> muted: light ? #64728a : #7f8da8;
+    out property <color> canvas: light ? #f4f4f5 : navy ? #0b1020 : #161618;
+    out property <color> rail: light ? #ffffff : navy ? #0e1424 : #1b1b1d;
+    out property <color> sidebar: light ? #ededee : navy ? #131b2e : #202022;
+    out property <color> surface: light ? #ffffff : navy ? #182238 : #29292b;
+    out property <color> control: light ? #eeeeef : navy ? #202d44 : #303032;
+    out property <color> hover: light ? #dddddf : navy ? #26344f : #363638;
+    out property <color> pressed: light ? #cccccf : navy ? #30415e : #414143;
+    out property <color> border: light ? #c7c7cb : navy ? #2b3852 : #49494b;
+    out property <color> text: light ? #18181b : #f6f6f7;
+    out property <color> secondary: light ? #414145 : #d1d1d3;
+    out property <color> muted: light ? #55555a : #b3b3b7;
+    out property <color> disabled-text: light ? #66666b : #a3a3a7;
+    out property <color> focus: light ? #16745e : #83efcf;
+    out property <color> error: light ? #a82038 : #ff94a3;
+    out property <color> warning: light ? #805400 : #f3cb77;
+    out property <color> overlay: #00000090;
+    out property <color> on-accent: #10271f;
     in-out property <color> accent: #67e8ca;
+    changed light => { Palette.color-scheme = light ? ColorScheme.light : ColorScheme.dark; }
 }
 
 export component ActionButton inherits Rectangle {
@@ -22,8 +34,7 @@ export component ActionButton inherits Rectangle {
     min-width: 36px;
     min-height: 36px;
     border-radius: 10px;
-    background: primary ? Theme.accent : selected || touch.has-hover ? Theme.hover : Theme.surface;
-    opacity: enabled ? 1 : 0.45;
+    background: !enabled ? Theme.surface : touch.pressed ? Theme.pressed : primary ? Theme.accent : selected || touch.has-hover ? Theme.hover : Theme.control;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { if root.enabled { root.clicked(); } }
@@ -35,10 +46,10 @@ export component ActionButton inherits Rectangle {
         }
     }
     border-width: focus.has-focus ? 2px : 0px;
-    border-color: Theme.accent;
+    border-color: Theme.focus;
     Text {
         text: root.text;
-        color: root.primary ? #06241d : Theme.text;
+        color: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
         font-size: 14px * Theme.scale;
         horizontal-alignment: center;
         vertical-alignment: center;

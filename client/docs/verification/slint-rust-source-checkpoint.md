@@ -6,7 +6,7 @@ checkpoint contains 49 allowlisted client files; `.codex`, `.vscode`, unrelated
 `.tmp`, deleted evidence archives, credentials and account storage are excluded.
 The actual native input is Slint + TypeScript, with no Cargo/Rust source.
 
-The first migration commit preserves the supplied native source versions in Git.
+The source-preservation commits retain the supplied native source versions in Git.
 Subsequent Rust/theme changes happen in the isolated migration worktree. The
 original `.slint` and README versions are staged directly from the checked source
 checkpoint without temporarily replacing the active worktree files during a build.
