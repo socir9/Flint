@@ -1,0 +1,10 @@
+export { NativeController } from "./controller";
+export { SessionTransport } from "./session";
+export { nativeServiceConfig } from "./config";
+export { NativeFiles } from "./files";
+export { FilePreferences } from "./storage";
+export { NativeLiveKitDriver } from "./media";
+export { DirectCallController } from "../../src/renderer/features/calls/direct-call-controller";
+export { DeterministicMockClient } from "../../src/renderer/services/mock/DeterministicMockClient";
+export { ApiClient, ApiClientError } from "../../src/renderer/services/api/ApiClient";
+export { workspaceReducer, initialWorkspaceState } from "../../src/renderer/state/workspace-core";
