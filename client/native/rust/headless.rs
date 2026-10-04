@@ -8,6 +8,178 @@ use crate::{MessageRow, NavRow, OrbitChat, Theme};
 
 struct OffscreenPlatform(Rc<MinimalSoftwareWindow>);
 
+#[cfg(feature = "desktop")]
+struct LivePlatform {
+    window: Rc<MinimalSoftwareWindow>,
+    queue: std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>,
+}
+#[cfg(feature = "desktop")]
+struct QueueProxy(std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>);
+#[cfg(feature = "desktop")]
+impl slint::platform::EventLoopProxy for QueueProxy {
+    fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+        Ok(())
+    }
+    fn invoke_from_event_loop(
+        &self,
+        event: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), slint::EventLoopError> {
+        self.0
+            .try_send(event)
+            .map_err(|_| slint::EventLoopError::EventLoopTerminated)
+    }
+}
+#[cfg(feature = "desktop")]
+impl Platform for LivePlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn slint::platform::EventLoopProxy>> {
+        Some(Box::new(QueueProxy(self.queue.clone())))
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use orbitchat::network::{api::ApiClient, endpoints::Endpoints, vault::MemoryVault};
+    use slint::Model;
+    let owner: serde_json::Value = serde_json::from_slice(&std::fs::read(config)?)?;
+    let endpoints = Endpoints::new(owner["api"].as_str().ok_or("Missing fixture API")?, true)?;
+    if !matches!(endpoints.api.host(),Some(url::Host::Ipv4(ip))if ip.is_loopback()) {
+        return Err("Headless live UI requires the owned loopback fixture".into());
+    }
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let (queue, receiver) = std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(256);
+    slint::platform::set_platform(Box::new(LivePlatform {
+        window: window.clone(),
+        queue,
+    }))?;
+    let app = OrbitChat::new()?;
+    let directory = tempfile::tempdir()?;
+    let writer = crate::settings::bind_with_path(&app, directory.path().join("preferences.json"))?;
+    let api = std::sync::Arc::new(ApiClient::new(
+        endpoints,
+        std::sync::Arc::new(MemoryVault::default()),
+    )?);
+    let presentation = crate::presentation::start_with_api(&app, api)?;
+    app.show()?;
+    window.set_size(slint::PhysicalSize::new(1280, 800));
+    let pump = |condition: &dyn Fn() -> bool| -> Result<(), Box<dyn std::error::Error>> {
+        let start = std::time::Instant::now();
+        loop {
+            while let Ok(event) = receiver.try_recv() {
+                event()
+            }
+            slint::platform::update_timers_and_animations();
+            if condition() {
+                let _ = window.take_snapshot()?;
+                return Ok(());
+            }
+            if start.elapsed() > std::time::Duration::from_secs(15) {
+                return Err(format!("Headless live UI timed out; {}", app.get_error()).into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    app.invoke_authenticate(
+        format!("rust_ui_{}", &suffix[..12]).into(),
+        format!("RustFixture!A1{suffix}").into(),
+        "Synthetic native UI".into(),
+        true,
+    );
+    pump(&|| app.get_authenticated() && !app.get_busy() && app.get_connection() == "connected")?;
+    assert!(app.get_login_password().is_empty());
+    app.invoke_action("add-community".into());
+    pump(&|| app.get_dialog_kind() == "community")?;
+    app.set_field_value("Synthetic UI community".into());
+    app.invoke_dialog_action("Create community".into());
+    pump(&|| app.get_servers().row_count() > 0 && !app.get_busy())?;
+    app.invoke_select_server(app.get_servers().row_data(0).unwrap().id);
+    pump(&|| !app.get_server_id().is_empty() && !app.get_busy())?;
+    app.invoke_action("Create text channel".into());
+    pump(&|| app.get_dialog_kind() == "create-channel")?;
+    app.set_field_value("rust-ui".into());
+    app.invoke_dialog_action("Create".into());
+    pump(&|| {
+        app.get_navigation()
+            .iter()
+            .any(|row| row.title == "rust-ui")
+            && !app.get_busy()
+    })?;
+    let channel = app
+        .get_navigation()
+        .iter()
+        .find(|row| row.title == "rust-ui")
+        .unwrap()
+        .id;
+    app.invoke_select_scope(channel);
+    pump(&|| !app.get_scope_id().is_empty() && !app.get_busy() && app.get_can_send())?;
+    app.invoke_focus_composer();
+    assert!(
+        app.get_dialog_title().is_empty(),
+        "Composer must be outside any modal"
+    );
+    slint::platform::update_timers_and_animations();
+    let _ = window.take_snapshot()?;
+    for character in "Rust synthetic UI message".chars() {
+        let text: SharedString = character.to_string().into();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    }
+    assert_eq!(app.get_draft(), "Rust synthetic UI message");
+    window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "\n".into() });
+    window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "\n".into() });
+    pump(&|| app.get_messages().row_count() == 1 && !app.get_busy())?;
+    assert!(app.get_draft().is_empty());
+    let message = app.get_messages().row_data(0).unwrap().id;
+    app.invoke_message_action(message, "menu".into());
+    pump(&|| app.get_dialog_kind() == "message")?;
+    app.invoke_dialog_action("Pin".into());
+    pump(&|| {
+        app.get_messages()
+            .row_data(0)
+            .is_some_and(|row| row.status.contains("Pinned"))
+    })?;
+    app.invoke_action("pins".into());
+    pump(&|| app.get_dialog_kind() == "pins" && app.get_dialog_rows().row_count() > 0)?;
+    app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
+    pump(&|| app.get_dialog_title().is_empty() && !app.get_busy())?;
+    app.invoke_preference_open();
+    app.invoke_preference_command("Toggle 24-hour clock".into());
+    app.invoke_close_dialog();
+    pump(&|| {
+        app.get_messages()
+            .row_data(0)
+            .is_some_and(|row| row.time.contains("AM") || row.time.contains("PM"))
+    })?;
+    let output = std::path::Path::new("artifacts/live-rust-ui.png");
+    std::fs::create_dir_all(output.parent().unwrap())?;
+    let pixels = window.take_snapshot()?;
+    let mut encoder = png::Encoder::new(
+        BufWriter::new(File::create(output)?),
+        pixels.width(),
+        pixels.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()?
+        .write_image_data(pixels.as_bytes())?;
+    presentation
+        .runtime
+        .block_on(presentation.application.api.logout(false))?;
+    app.hide()?;
+    presentation
+        .runtime
+        .block_on(presentation.application.shutdown());
+    drop(writer);
+    println!(
+        "PASS: real headless Slint register/auth/session, Rust worker + WebSocket, community/channel, keyboard send, pin/panel/jump, persisted clock presentation and rendered snapshot; synthetic fixture only"
+    );
+    Ok(())
+}
+
 impl Platform for OffscreenPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(self.0.clone())

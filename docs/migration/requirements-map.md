@@ -27,6 +27,27 @@ Product requirements survive removal of a React/Electron implementation. Current
 
 The referenced `obritchatfix(1).md` and earlier dated full prompt were not found in this checkout or current attachment directory. The explicit U01–U13 list in the supplied brief is authoritative until those files become available. No historical issue is automatically considered closed/fixed.
 
+## 2026-10-04 native runtime
+
+The executable's API/session/realtime/application/media runtime is now Rust.
+Reference TypeScript is not shipped or used by either native build. Current evidence
+is in [native runtime acceptance](../../client/docs/verification/rust-native-runtime.md).
+
+| Requirement | Current implementation and acceptance boundary |
+| --- | --- |
+| Auth/realtime | Rust HTTPS/cookies/protected-store adapter, serialized refresh, immediate invalidation, nonce retry rules, heartbeat/reconnect/cursor/ACK/dedup; real fixture and transport tests |
+| Chat/friends/permissions | Rust DMs/channels/messages/replies/edit/delete/reactions/search/pins/friendships and capability/role/moderation API adapters; real core chat acceptance, narrower role/moderation coverage |
+| U01/U07 | Private PNG profile flow and dimensions verified; bounded thumbnail/preview decoding and Slint cover/contain implemented. Full proportion/DPI/error UI matrix pending |
+| U02/U09 | Asynchronous real Slint register/channel/key-send/modal/pin flow. IME, global PTT and physical accessibility NOT RUN |
+| U03/U10 | Native final Ogg/Opus, actual bytes/hash, private upload and receiver bytes, real engine duration/seek/volume/pause; preview/retry/cancel implemented. Physical microphone/speaker NOT RUN |
+| U04/U06/U13 | Rust/Slint About, neutral theme and saved settings; actual chat changes between 12h/24h |
+| U05 | Rust tone, saved sound/DND, durable dedup and initial-replay suppression; synthetic PCM signal checked. Physical notification output NOT RUN |
+| U08 | Native selection/upload/player; private MP4/VP9 reaches second-client decoder. Backend rejects generated WebM MIME; no validation bypass |
+| Native RTC | Official Rust SDK, user-intent guards, device/source choice, camera/desktop paths, cleanup and bounded frame bridge. Actual SFU PCM/distinct RGBA; physical devices/portal and complete tile/hotplug UX pending |
+| U12 | Bounded caches/observers/queues and coalesced UI updates. Comparable OS RAM measurement not executed |
+| Windows/Arch AMD/Intel | Both native builds/packages; actual Windows AMD Vulkan and Arch CPU Vulkan are distinct results. Intel/Linux physical GPU NOT RUN |
+| Updater/legacy removal | Native signed updates not configured; reference sources/CI preserved until broader acceptance/signing/hardware gates pass |
+
 ## First milestone evidence
 
 - U06: neutral theme and preference behavior verified on the actual supplied UI; screenshot and GPU pixel evidence is in the migration report.

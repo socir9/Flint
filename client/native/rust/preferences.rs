@@ -22,6 +22,11 @@ pub struct Preferences {
     pub theme: ThemeChoice,
     pub clock_24h: bool,
     pub text_scale: f32,
+    pub notification_sound: bool,
+    pub do_not_disturb: bool,
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub camera_device: Option<String>,
 }
 
 impl Default for Preferences {
@@ -30,6 +35,11 @@ impl Default for Preferences {
             theme: ThemeChoice::Dark,
             clock_24h: true,
             text_scale: 1.0,
+            notification_sound: true,
+            do_not_disturb: false,
+            input_device: None,
+            output_device: None,
+            camera_device: None,
         }
     }
 }
@@ -100,6 +110,7 @@ mod tests {
                 theme,
                 clock_24h: false,
                 text_scale: 1.25,
+                ..Preferences::default()
             };
             preferences.save(&path).unwrap();
             assert_eq!(Preferences::load(&path).unwrap(), preferences);

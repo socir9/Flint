@@ -27,6 +27,7 @@ commands = [
     ["cargo", "build", "--release", "--locked"],
     [str(binary), "--verify-ui"],
     [str(binary), "--build-info"],
+    [str(binary), "--verify-media"],
 ]
 entries = []
 report = Path(args.output)

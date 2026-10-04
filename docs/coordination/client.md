@@ -1,5 +1,25 @@
 # Client coordination
 
+## 2026-10-04 — Rust API, realtime and native multimedia
+
+The active executable now owns HTTPS/cookies/protected sessions, WebSocket v1,
+application/chat state, file transfers, GStreamer recording/playback and LiveKit
+voice/video in Rust. It compiles the supplied UI rather than running the copied
+Node presentation. Native C/C++ libraries are explicit dependencies. Queues,
+observers, images and UI callbacks are bounded; account epochs and call intent
+prevent stale/replayed results from starting devices or replacing a new session.
+
+Headless acceptance uses the unchanged disposable backend, real MinIO/LiveKit and
+synthetic media. Both Windows and Arch builds are recorded separately from actual
+hardware support. The original 49-source checkpoint and owner checkout are intact.
+No backend files/contracts, production settings, shared history or legacy artifacts
+were changed/deleted. Reference sources and old CI remain until broader parity,
+physical devices/portal, signed updates, storage and OS RAM gates pass.
+
+See [runtime evidence](../../client/docs/verification/rust-native-runtime.md),
+[media decisions](../architecture/media-playback.md) and the recorded WebM detector
+request. Draft PR #121 remains aimed at integration; no automatic merge/review.
+
 ## 2026-10-03 — Rust/Slint migration checkpoint
 
 The supplied native client is Slint + TypeScript; it contained no Rust crate.

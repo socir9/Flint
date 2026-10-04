@@ -1,9 +1,9 @@
-import { ListView, LineEdit, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
-import { Theme, ActionButton, Label } from "widgets.slint";
+import { ListView, LineEdit, TextEdit, Palette, AboutSlint, Slider } from "std-widgets.slint";
+import { Theme, ActionButton, Label, Avatar } from "widgets.slint";
 export { Theme }
 
-export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool }
-export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool }
+export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
+export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string }
 
 export component OrbitChat inherits Window {
     init => { Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark; }
@@ -16,11 +16,20 @@ export component OrbitChat inherits Window {
     default-font-family: "Inter";
     default-font-size: 14px;
     in property <bool> authenticated: false;
+    in-out property <bool> clock-24h: true;
+    in-out property <bool> notification-sound: true;
+    in-out property <bool> do-not-disturb: false;
+    in-out property <string> input-device;
+    in-out property <string> output-device;
+    in-out property <string> camera-device;
+    changed clock-24h => { root.action("redraw"); }
     in property <bool> busy: false;
     in property <string> error;
     in property <string> connection;
     in property <string> username;
     in property <string> user-initials;
+    in property <image> user-avatar;
+    in property <string> user-avatar-key;
     in property <string> sidebar-title: "OrbitChat";
     in property <string> conversation-title: "Friends";
     in property <string> scope-id;
@@ -48,6 +57,22 @@ export component OrbitChat inherits Window {
     in property <bool> voice-channel: false;
     in property <string> call-status: "idle";
     in property <bool> microphone-on: false;
+    in property <bool> camera-on: false;
+    in property <bool> sharing-screen: false;
+    in property <bool> recording: false;
+    in-out property <bool> media-open: false;
+    in property <image> media-image;
+    in property <image> local-video-image;
+    in property <image> call-video-image;
+    in property <bool> call-video-visible: false;
+    in property <bool> local-video-visible: false;
+    in property <float> upload-progress;
+    in property <bool> uploading: false;
+    in property <float> input-level;
+    in property <string> media-status;
+    in property <float> media-duration;
+    in-out property <float> media-position;
+    in-out property <float> media-volume: 1;
     in property <string> incoming-caller;
     in property <bool> direct-call-active: false;
     in property <string> dialog-title;
@@ -68,6 +93,10 @@ export component OrbitChat inherits Window {
     callback select-server(string);
     callback select-scope(string);
     callback action(string);
+    callback preference-open();
+    callback preference-command(string);
+    callback preference-device(string,string);
+    callback media-action(string, string, string);
     callback send(string);
     callback draft-changed(string);
     callback message-action(string, string);
@@ -145,7 +174,7 @@ export component OrbitChat inherits Window {
                         border-radius: 10px;
                         HorizontalLayout {
                             padding: 8px; spacing: 10px;
-                            Label { width: 28px; text: item.initials; color: Theme.accent; }
+                            Avatar { picture: item.avatar; initials: item.initials; }
                             VerticalLayout {
                                 Label { text: item.title; color: item.category ? Theme.muted : Theme.text; }
                                 if item.subtitle != "": Label { text: item.subtitle; color: Theme.muted; font-size: 11px; }
@@ -158,7 +187,7 @@ export component OrbitChat inherits Window {
                 Rectangle { height: 1px; background: Theme.border; }
                 HorizontalLayout {
                     padding: 12px; height: 60px; spacing: 8px;
-                    Label { width: 32px; text: root.user-initials; color: Theme.accent; }
+                    Avatar { picture: root.user-avatar; initials: root.user-initials; }
                     Label { text: root.username; font-weight: 700; }
                     ActionButton { text: "..."; width: 36px; clicked => { root.action("profile"); } }
                 }
@@ -191,6 +220,15 @@ export component OrbitChat inherits Window {
                     Label { text: "Voice · " + root.call-status; }
                     ActionButton { text: root.call-status == "idle" && !root.direct-call-active ? "Join voice" : "Leave"; clicked => { root.action(root.call-status == "idle" && !root.direct-call-active ? "join-voice" : "leave-call"); } }
                     if root.call-status == "connected": ActionButton { text: root.microphone-on ? "Mute" : "Unmute"; clicked => { root.action("toggle-microphone"); } }
+                    if root.call-status == "connected": ActionButton { text: root.camera-on ? "Stop camera" : "Camera"; clicked => { root.action("toggle-camera"); } }
+                    if root.call-status == "connected": ActionButton { text: root.sharing-screen ? "Stop share" : "Share"; clicked => { root.action("screen-share"); } }
+                    ActionButton { text: "Devices"; clicked => { root.action("audio-devices"); } }
+                    if root.call-status == "connected": ActionButton { text: "Cameras"; clicked => { root.action("camera-devices"); } }
+                }
+                if root.call-status == "connected" && (root.call-video-visible || root.local-video-visible): HorizontalLayout {
+                    height: min(220px,root.height / 3); spacing: 8px;
+                    if root.call-video-visible: Image { source: root.call-video-image; image-fit: contain; horizontal-stretch: 1; }
+                    if root.local-video-visible: Image { source: root.local-video-image; image-fit: contain; preferred-width: 200px; max-width: 240px; }
                 }
                 HorizontalLayout {
                     spacing: 0px;
@@ -207,10 +245,10 @@ export component OrbitChat inherits Window {
                             }
                             scrolled => { self.follow-tail = self.content-height + self.content-y <= self.visible-height + 24px; }
                             for message in root.messages: Rectangle {
-                                height: max(76px, content.preferred-height + 56px);
+                                height: max(76px, content.preferred-height + 56px + (message.thumbnail-key != "" ? 154px : 0px));
                                 HorizontalLayout {
                                     padding-top: 12px; padding-bottom: 12px; padding-left: 20px; padding-right: 20px; spacing: 12px;
-                                    Label { text: message.initials; width: 32px; color: Theme.accent; vertical-alignment: top; }
+                                    Avatar { picture: message.avatar; initials: message.initials; }
                                     VerticalLayout {
                                         spacing: 4px;
                                         HorizontalLayout {
@@ -220,6 +258,12 @@ export component OrbitChat inherits Window {
                                         }
                                         if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
                                         content := Label { text: message.content; wrap: word-wrap; overflow: clip; }
+                                        if message.thumbnail-key != "": Rectangle {
+                                            height: 150px; preferred-width: 300px; max-width: 300px; min-width: 80px; horizontal-stretch: 0; background: Theme.surface; border-radius: 8px; clip: true;
+                                            if message.thumbnail.width > 0: Image { source: message.thumbnail; image-fit: contain; }
+                                            if message.thumbnail.width == 0: Label { text: "Image preview pending · click to retry"; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+                                            TouchArea { clicked => { root.media-action("attachment:image/",message.thumbnail-key,"Image"); } }
+                                        }
                                         if message.status != "": Label { text: message.status; color: Theme.muted; font-size: 11px; }
                                     }
                                 }
@@ -241,7 +285,7 @@ export component OrbitChat inherits Window {
                                     height: 64px;
                                     HorizontalLayout {
                                         spacing: 12px;
-                                        Label { text: friend.initials; width: 40px; color: Theme.accent; }
+                                        Avatar { picture: friend.avatar; initials: friend.initials; }
                                         VerticalLayout { Label { text: friend.title; } Label { text: friend.subtitle; color: Theme.secondary; } }
                                         ActionButton { text: "Open"; width: 64px; clicked => { root.home-action(friend.id); } }
                                     }
@@ -261,6 +305,8 @@ export component OrbitChat inherits Window {
                                 HorizontalLayout {
                                     padding: 6px; spacing: 8px;
                                     ActionButton { text: "+"; width: 36px; clicked => { root.action("attach"); } }
+                                    ActionButton { text: root.recording ? "Stop" : "Voice"; enabled: !root.uploading; clicked => { root.action("record-voice"); } }
+                                    if root.uploading: ActionButton { text: "Cancel " + round(root.upload-progress * 100) + "%"; clicked => { root.media-action("cancel-upload", "", ""); } }
                                     FocusScope {
                                         horizontal-stretch: 1;
                                         min-width: 80px;
@@ -274,6 +320,7 @@ export component OrbitChat inherits Window {
                                             return reject;
                                         }
                                         composer := TextEdit {
+                                            init => { if root.dialog-title == "" && root.can-send { self.focus(); } }
                                             private property <int> focus-revision: root.composer-focus-revision;
                                             changed focus-revision => { if root.dialog-title == "" && root.can-send { self.focus(); } }
                                             width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send; edited => { root.draft-changed(root.draft); }
@@ -295,7 +342,7 @@ export component OrbitChat inherits Window {
                                     height: 56px;
                                     HorizontalLayout {
                                         spacing: 10px;
-                                        Label { text: member.initials; width: 32px; color: Theme.accent; }
+                                        Avatar { picture: member.avatar; initials: member.initials; }
                                         VerticalLayout {
                                             Label { text: member.title; font-weight: 700; }
                                             Label { text: member.subtitle; color: Theme.muted; font-size: 11px; }
@@ -328,6 +375,7 @@ export component OrbitChat inherits Window {
               }
               VerticalLayout {
                 padding: 24px; spacing: 12px;
+                if root.dialog-kind == "audio-devices": Label { text: "Local input level: " + round(root.input-level * 100) + "% · local test is audible and never published"; color: Theme.muted; wrap: word-wrap; }
                 HorizontalLayout {
                     Label { text: root.dialog-title; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
                     ActionButton { text: "X"; width: 36px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
@@ -357,6 +405,29 @@ export component OrbitChat inherits Window {
                     for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy; clicked => { root.dialog-action(action); } }
                 }
               }
+            }
+        }
+    }
+    if root.media-open: Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { root.media-action("close-player", "", ""); } }
+        Rectangle {
+            x: 16px; y: 16px; width: root.width - 32px; height: root.height - 32px;
+            background: Theme.surface; border-radius: 12px;
+            VerticalLayout {
+                padding: 16px; spacing: 10px;
+                HorizontalLayout {
+                    Label { text: root.media-status; horizontal-stretch: 1; }
+                    ActionButton { text: "X"; width: 36px; clicked => { root.media-action("close-player", "", ""); } }
+                }
+                Image { source: root.media-image; image-fit: contain; horizontal-stretch: 1; vertical-stretch: 1; }
+                HorizontalLayout {
+                    ActionButton { text: "Play"; clicked => { root.media-action("play", "", ""); } }
+                    ActionButton { text: "Pause"; clicked => { root.media-action("pause", "", ""); } }
+                    Label { text: round(root.media-position / 1000) + " / " + round(root.media-duration / 1000) + " s"; }
+                    Slider { value <=> root.media-position; minimum: 0; maximum: max(1, root.media-duration); changed(value) => { root.media-action("seek:" + round(value), "", ""); } }
+                    Slider { value <=> root.media-volume; minimum: 0; maximum: 1; changed(value) => { root.media-action("volume:" + value, "", ""); } }
+                }
             }
         }
     }

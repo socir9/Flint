@@ -1,0 +1,19 @@
+param([Parameter(ValueFromRemainingArguments=$true)][string[]]$CargoArguments,[string[]]$CommandArguments)
+$ErrorActionPreference='Stop'
+$env:DISABLE_TELEMETRY='1'
+$nativeRoot=Split-Path -Parent $PSScriptRoot
+$repoRoot=Split-Path -Parent (Split-Path -Parent $nativeRoot)
+$gstRoot=Join-Path $repoRoot '.tmp/native-deps/gstreamer'
+if(-not(Test-Path -LiteralPath (Join-Path $gstRoot 'lib/gstreamer-1.0.lib'))){throw 'Prepare the official GStreamer SDK archives with prepare-gstreamer-windows.py first'}
+$env:PATH=(Join-Path $gstRoot 'bin')+';'+$env:PATH
+$env:GST_PLUGIN_SYSTEM_PATH_1_0=Join-Path $gstRoot 'lib/gstreamer-1.0'
+$env:GST_REGISTRY=Join-Path $gstRoot 'native-registry.bin'
+foreach($dependency in @('GLIB_2_0','GOBJECT_2_0','GIO_2_0','GMODULE_2_0','GSTREAMER_1_0','GSTREAMER_BASE_1_0','GSTREAMER_APP_1_0','GSTREAMER_AUDIO_1_0','GSTREAMER_VIDEO_1_0')){
+    $libraryName=switch($dependency){'GSTREAMER_BASE_1_0'{'gstbase-1.0'} 'GSTREAMER_APP_1_0'{'gstapp-1.0'} 'GSTREAMER_AUDIO_1_0'{'gstaudio-1.0'} 'GSTREAMER_VIDEO_1_0'{'gstvideo-1.0'} default{$dependency.ToLowerInvariant() -replace '_([0-9])_([0-9])','-$1.$2'}}
+    [Environment]::SetEnvironmentVariable(('SYSTEM_DEPS_'+$dependency+'_NO_PKG_CONFIG'),'1','Process')
+    [Environment]::SetEnvironmentVariable(('SYSTEM_DEPS_'+$dependency+'_LIB'),$libraryName,'Process')
+    [Environment]::SetEnvironmentVariable(('SYSTEM_DEPS_'+$dependency+'_SEARCH_NATIVE'),(Join-Path $gstRoot 'lib'),'Process')
+}
+Set-Location -LiteralPath $nativeRoot
+if($CommandArguments.Count -gt 0){$commandTail=@($CommandArguments | Select-Object -Skip 1); & $CommandArguments[0] @commandTail}else{& cargo @CargoArguments}
+exit $LASTEXITCODE

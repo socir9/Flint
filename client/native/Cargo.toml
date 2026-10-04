@@ -7,9 +7,10 @@ publish = false
 build = "build.rs"
 
 [features]
-default = ["gpu"]
+default = ["gpu", "media"]
 desktop = ["slint/backend-winit", "slint/accessibility"]
 gpu = ["desktop", "slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30", "dep:wgpu", "dep:pollster"]
+media = ["dep:livekit", "dep:libwebrtc", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-audio", "dep:gstreamer-video"]
 
 [dependencies]
 slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "image-default-formats"] }
@@ -21,6 +22,33 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 tempfile = "3"
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "dx12", "vulkan"], optional = true }
 pollster = { version = "0.4", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots", "cookies", "json", "multipart", "stream"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
+futures-util = { version = "0.3", features = ["sink"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+percent-encoding = "2"
+secrecy = { version = "0.10", features = ["serde"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+livekit = { version = "=0.9.3", features = ["rustls-tls-native-roots", "glib-main-loop"], optional = true }
+libwebrtc = { version = "=0.3.50", optional = true }
+gstreamer = { version = "=0.25.4", features = ["v1_24"], optional = true }
+gstreamer-app = { version = "0.25", features = ["v1_24"], optional = true }
+gstreamer-audio = { version = "0.25", features = ["v1_24"], optional = true }
+gstreamer-video = { version = "0.25", features = ["v1_24"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "=3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+axum = { version = "0.8", features = ["ws"] }
 
 [build-dependencies]
 slint-build = { version = "=1.18.1", features = ["renderer-software"] }
@@ -35,3 +63,7 @@ path = "rust/main.rs"
 
 [lib]
 path = "rust/lib.rs"
+
+[[test]]
+name = "api-rust"
+path = "tests/api-rust.rs"

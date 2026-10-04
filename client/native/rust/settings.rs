@@ -30,6 +30,12 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     theme.set_light(preferences.theme == ThemeChoice::Light);
     theme.set_navy(preferences.theme == ThemeChoice::Navy);
     theme.set_scale(preferences.text_scale);
+    app.set_clock_24h(preferences.clock_24h);
+    app.set_notification_sound(preferences.notification_sound);
+    app.set_do_not_disturb(preferences.do_not_disturb);
+    app.set_input_device(preferences.input_device.clone().unwrap_or_default().into());
+    app.set_output_device(preferences.output_device.clone().unwrap_or_default().into());
+    app.set_camera_device(preferences.camera_device.clone().unwrap_or_default().into());
 }
 
 pub fn open(app: &OrbitChat, preferences: &Preferences) {
@@ -59,6 +65,8 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
             "Toggle 24-hour clock",
             "Larger text",
             "Smaller text",
+            "Toggle notification sound",
+            "Toggle do not disturb",
             "About OrbitChat",
         ]
         .map(SharedString::from)
@@ -104,24 +112,34 @@ pub fn bind_with_path(
     });
     let weak = app.as_weak();
     let state = preferences.clone();
-    app.on_action(move |action| {
-        if action == "settings"
-            && let Some(app) = weak.upgrade()
-        {
+    app.on_preference_open(move || {
+        if let Some(app) = weak.upgrade() {
             open(&app, &state.borrow());
             app.invoke_focus_dialog();
         }
     });
     let weak = app.as_weak();
+    app.on_action(move |action| {
+        if action == "settings"
+            && let Some(app) = weak.upgrade()
+        {
+            app.invoke_preference_open();
+        }
+    });
+    let weak = app.as_weak();
     app.on_close_dialog(move || {
         if let Some(app) = weak.upgrade() {
+            if app.get_dialog_kind() == "audio-devices" {
+                app.invoke_media_action("close-devices".into(), "".into(), "".into());
+            }
             app.set_dialog_title("".into());
             app.invoke_focus_composer();
         }
     });
     let weak = app.as_weak();
     let channel = sender.clone();
-    app.on_dialog_action(move |action| {
+    let state = preferences.clone();
+    app.on_preference_command(move |action| {
         let Some(app) = weak.upgrade() else { return };
         if action == "About OrbitChat" {
             app.set_dialog_kind("about".into());
@@ -130,7 +148,7 @@ pub fn bind_with_path(
             app.set_dialog_actions(Default::default());
             return;
         }
-        let mut value = preferences.borrow_mut();
+        let mut value = state.borrow_mut();
         match action.as_str() {
             "Dark" => value.theme = ThemeChoice::Dark,
             "Light" => value.theme = ThemeChoice::Light,
@@ -138,11 +156,36 @@ pub fn bind_with_path(
             "Toggle 24-hour clock" => value.clock_24h = !value.clock_24h,
             "Larger text" => value.text_scale = (value.text_scale + 0.1).min(1.35),
             "Smaller text" => value.text_scale = (value.text_scale - 0.1).max(0.9),
+            "Toggle notification sound"=>value.notification_sound = !value.notification_sound,
+            "Toggle do not disturb"=>value.do_not_disturb = !value.do_not_disturb,
             _ => return,
         }
         apply(&app, &value);
         open(&app, &value);
         if channel.try_send(WriteCommand::Save(value.clone())).is_err() { app.set_error("Preference save queue is busy. Try again.".into()); }
+    });
+    let state = preferences;
+    let channel = sender.clone();
+    let weak = app.as_weak();
+    app.on_preference_device(move |kind, id| {
+        let mut value = state.borrow_mut();
+        let id = (!id.is_empty()).then(|| id.to_string());
+        match kind.as_str() {
+            "input" => value.input_device = id,
+            "output" => value.output_device = id,
+            "camera" => value.camera_device = id,
+            _ => return,
+        }
+        if let Some(app) = weak.upgrade() {
+            apply(&app, &value);
+        }
+        let _ = channel.try_send(WriteCommand::Save(value.clone()));
+    });
+    let weak = app.as_weak();
+    app.on_dialog_action(move |action| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_preference_command(action);
+        }
     });
     Ok(SettingsWriter(Some(sender), Some(worker)))
 }

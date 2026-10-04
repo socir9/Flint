@@ -1,0 +1,605 @@
+use super::Frame;
+use gstreamer::{self as gst, prelude::*};
+use gstreamer_app as app;
+use gstreamer_video as video;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+pub fn initialize() -> Result<(), String> {
+    static INITIALIZED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    INITIALIZED
+        .get_or_init(|| {
+            gst::init().map_err(|_| "Native multimedia initialization failed".to_owned())?;
+            if let Ok(executable) = std::env::current_exe()
+                && let Some(parent) = executable.parent()
+            {
+                let plugins = parent.join("lib/gstreamer-1.0");
+                if plugins.is_dir() {
+                    let _ = gst::Registry::get().scan_path(&plugins);
+                }
+            }
+            for name in [
+                "playbin3",
+                "appsink",
+                "audioconvert",
+                "audioresample",
+                "opusenc",
+                "oggmux",
+                "videoconvert",
+            ] {
+                if gst::ElementFactory::find(name).is_none() {
+                    return Err(format!("Required native media plugin is missing: {name}"));
+                }
+            }
+            Ok(())
+        })
+        .clone()
+}
+fn element(name: &str) -> Result<gst::Element, String> {
+    gst::ElementFactory::make(name)
+        .build()
+        .map_err(|_| format!("Required media plugin is unavailable: {name}"))
+}
+pub fn video_sink(callback: Arc<dyn Fn(Frame) + Send + Sync>) -> Result<app::AppSink, String> {
+    let sink = app::AppSink::builder()
+        .caps(
+            &gst::Caps::builder("video/x-raw")
+                .field("format", "RGBA")
+                .build(),
+        )
+        .max_buffers(2)
+        .drop(true)
+        .sync(false)
+        .build();
+    sink.set_callbacks(
+        app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                let caps = sample.caps().ok_or(gst::FlowError::Error)?;
+                let info = video::VideoInfo::from_caps(caps).map_err(|_| gst::FlowError::Error)?;
+                let width = info.width();
+                let height = info.height();
+                if width == 0 || height == 0 || width > 3840 || height > 2160 {
+                    return Err(gst::FlowError::Error);
+                }
+                let buffer = sample.buffer().ok_or(gst::FlowError::Error)?;
+                let mapped = buffer.map_readable().map_err(|_| gst::FlowError::Error)?;
+                let stride = info.stride()[0] as usize;
+                let mut rgba = vec![0; width as usize * height as usize * 4];
+                for y in 0..height as usize {
+                    let source = y * stride;
+                    let target = y * width as usize * 4;
+                    let count = width as usize * 4;
+                    if source + count > mapped.len() {
+                        return Err(gst::FlowError::Error);
+                    }
+                    rgba[target..target + count].copy_from_slice(&mapped[source..source + count]);
+                }
+                callback(Frame {
+                    width,
+                    height,
+                    rgba,
+                    timestamp_us: buffer
+                        .pts()
+                        .map(|pts| pts.useconds() as i64)
+                        .unwrap_or_default(),
+                });
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    Ok(sink)
+}
+pub struct Playback {
+    pipeline: gst::Element,
+}
+impl Playback {
+    pub fn open(
+        path: &Path,
+        synthetic_output: bool,
+        callback: Arc<dyn Fn(Frame) + Send + Sync>,
+    ) -> Result<Self, String> {
+        initialize()?;
+        let pipeline = element("playbin3")?;
+        let url = url::Url::from_file_path(path).map_err(|_| "Invalid media file path")?;
+        let sink = video_sink(callback)?;
+        sink.set_property("sync", true);
+        pipeline.set_property("uri", url.as_str());
+        pipeline.set_property("video-sink", sink.upcast::<gst::Element>());
+        pipeline.set_property(
+            "audio-sink",
+            element(if synthetic_output {
+                "fakesink"
+            } else {
+                "autoaudiosink"
+            })?,
+        );
+        pipeline
+            .set_state(gst::State::Paused)
+            .map_err(|_| "Could not open media")?;
+        Ok(Self { pipeline })
+    }
+    pub fn play(&self) -> Result<(), String> {
+        self.pipeline
+            .set_state(gst::State::Playing)
+            .map(|_| ())
+            .map_err(|_| "Playback could not start".into())
+    }
+    pub fn pause(&self) -> Result<(), String> {
+        self.pipeline
+            .set_state(gst::State::Paused)
+            .map(|_| ())
+            .map_err(|_| "Playback could not pause".into())
+    }
+    pub fn seek(&self, milliseconds: u64) -> Result<(), String> {
+        self.pipeline
+            .seek_simple(
+                gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
+                gst::ClockTime::from_mseconds(milliseconds),
+            )
+            .map_err(|_| "This media cannot seek".into())
+    }
+    pub fn volume(&self, value: f64) {
+        self.pipeline.set_property("volume", value.clamp(0., 1.));
+    }
+    pub fn position(&self) -> u64 {
+        self.pipeline
+            .query_position::<gst::ClockTime>()
+            .map(|v| v.mseconds())
+            .unwrap_or(0)
+    }
+    pub fn duration(&self) -> u64 {
+        self.pipeline
+            .query_duration::<gst::ClockTime>()
+            .map(|v| v.mseconds())
+            .unwrap_or(0)
+    }
+    pub fn error(&self) -> Option<String> {
+        self.pipeline
+            .bus()?
+            .pop_filtered(&[gst::MessageType::Error])
+            .map(|_| "Unsupported codec or damaged media file".into())
+    }
+}
+impl Drop for Playback {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+pub struct Recording {
+    pipeline: gst::Pipeline,
+    path: PathBuf,
+    finished: bool,
+}
+pub struct RecordedFile {
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub checksum: String,
+    pub content_type: String,
+}
+impl Recording {
+    pub fn start(path: PathBuf, synthetic: bool, device: Option<&str>) -> Result<Self, String> {
+        initialize()?;
+        let pipeline = gst::Pipeline::new();
+        let source = element(if synthetic {
+            "audiotestsrc"
+        } else if cfg!(windows) {
+            "wasapi2src"
+        } else {
+            "pulsesrc"
+        })?;
+        if synthetic {
+            source.set_property("num-buffers", 50i32);
+            source.set_property("freq", 440.0f64);
+            source.set_property("volume", 0.2f64);
+        } else if let Some(device) = device {
+            source.set_property("device", device);
+        }
+        let convert = element("audioconvert")?;
+        let resample = element("audioresample")?;
+        let filter = element("capsfilter")?;
+        filter.set_property(
+            "caps",
+            gst::Caps::builder("audio/x-raw")
+                .field("rate", 48000i32)
+                .field("channels", 1i32)
+                .build(),
+        );
+        let encoder = element("opusenc")?;
+        encoder.set_property("bitrate", 64000i32);
+        let mux = element("oggmux")?;
+        let output = element("filesink")?;
+        output.set_property("location", path.to_string_lossy().as_ref());
+        let elements = [
+            &source, &convert, &resample, &filter, &encoder, &mux, &output,
+        ];
+        pipeline
+            .add_many(elements)
+            .map_err(|_| "Could not construct recording")?;
+        gst::Element::link_many(elements).map_err(|_| "Could not link recording")?;
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|_| "Recording could not start")?;
+        Ok(Self {
+            pipeline,
+            path,
+            finished: false,
+        })
+    }
+    pub fn finalize(mut self, synthetic: bool) -> Result<RecordedFile, String> {
+        if !synthetic {
+            self.pipeline.send_event(gst::event::Eos::new());
+        }
+        let bus = self.pipeline.bus().ok_or("Recording bus unavailable")?;
+        let message = bus
+            .timed_pop_filtered(
+                gst::ClockTime::from_seconds(10),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            )
+            .ok_or("Recording finalization timed out")?;
+        if matches!(message.view(), gst::MessageView::Error(_)) {
+            return Err("Recording failed before finalization".into());
+        }
+        self.pipeline
+            .set_state(gst::State::Null)
+            .map_err(|_| "Could not release recording")?;
+        self.finished = true;
+        let data = std::fs::read(&self.path).map_err(|_| "Could not read finalized recording")?;
+        if data.len() < 128 || !data.starts_with(b"OggS") {
+            return Err("Final recording is not valid Ogg".into());
+        }
+        use sha2::{Digest, Sha256};
+        Ok(RecordedFile {
+            path: self.path.clone(),
+            bytes: data.len() as u64,
+            checksum: format!("{:x}", Sha256::digest(&data)),
+            content_type: "audio/ogg".into(),
+        })
+    }
+}
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        if !self.finished {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+pub struct Capture {
+    pipeline: gst::Pipeline,
+}
+impl Capture {
+    pub fn error(&self) -> Option<String> {
+        self.pipeline
+            .bus()?
+            .pop_filtered(&[gst::MessageType::Error])
+            .map(|_| "Camera permission, device or capture failed".into())
+    }
+    pub fn camera(
+        synthetic: bool,
+        device: Option<&str>,
+        callback: Arc<dyn Fn(Frame) + Send + Sync>,
+    ) -> Result<Self, String> {
+        initialize()?;
+        let pipeline = gst::Pipeline::new();
+        let source = element(if synthetic {
+            "videotestsrc"
+        } else if cfg!(windows) {
+            "mfvideosrc"
+        } else {
+            "v4l2src"
+        })?;
+        if synthetic {
+            source.set_property("is-live", true);
+        } else if let Some(device) = device {
+            source.set_property(
+                if cfg!(windows) {
+                    "device-path"
+                } else {
+                    "device"
+                },
+                device,
+            );
+        }
+        let convert = element("videoconvert")?;
+        let scale = element("videoscale")?;
+        let filter = element("capsfilter")?;
+        filter.set_property(
+            "caps",
+            gst::Caps::builder("video/x-raw")
+                .field("format", "RGBA")
+                .field("width", 640i32)
+                .field("height", 360i32)
+                .field("framerate", gst::Fraction::new(30, 1))
+                .build(),
+        );
+        let sink = video_sink(callback)?;
+        let elements = [
+            &source,
+            &convert,
+            &scale,
+            &filter,
+            sink.upcast_ref::<gst::Element>(),
+        ];
+        pipeline
+            .add_many(elements)
+            .map_err(|_| "Could not create camera capture")?;
+        gst::Element::link_many(elements).map_err(|_| "Could not link camera capture")?;
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|_| "Camera capture failed")?;
+        Ok(Self { pipeline })
+    }
+}
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+pub fn verify_synthetic() -> Result<(), String> {
+    let directory =
+        tempfile::tempdir().map_err(|_| "Could not create synthetic media directory")?;
+    let record =
+        Recording::start(directory.path().join("synthetic.ogg"), true, None)?.finalize(true)?;
+    if record.bytes <= 128 || record.checksum.len() != 64 {
+        return Err("Final audio metadata is invalid".into());
+    }
+    let player = Playback::open(&record.path, true, Arc::new(|_| {}))?;
+    player.play()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while player.duration() == 0 && std::time::Instant::now() < deadline {
+        if let Some(error) = player.error() {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if player.duration() == 0 {
+        return Err("Actual audio engine reported no duration".into());
+    }
+    player.seek(player.duration() / 2)?;
+    player.volume(0.25);
+    player.pause()?;
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let frames = count.clone();
+    let capture = Capture::camera(
+        true,
+        None,
+        Arc::new(move |frame| {
+            if frame.validate() {
+                frames.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }),
+    )?;
+    std::thread::sleep(Duration::from_millis(400));
+    drop(capture);
+    if count.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+        return Err("Synthetic video produced no changing stream".into());
+    }
+    let meter = MicTest::start(true, None, None)?;
+    std::thread::sleep(Duration::from_millis(150));
+    if meter.level() <= 0.01 {
+        return Err("Synthetic local microphone path produced no PCM signal".into());
+    }
+    drop(meter);
+    let video_path = directory.path().join("synthetic.webm");
+    synthetic_video(&video_path)?;
+    verify_video_playback(&video_path)?;
+    println!(
+        "PASS: finalized native Ogg/Opus bytes/hash, real duration/seek/volume/pause, synthetic RGBA video and cleanup"
+    );
+    Ok(())
+}
+
+pub fn synthetic_video(path: &Path) -> Result<(), String> {
+    initialize()?;
+    let format = if path.extension().and_then(|value| value.to_str()) == Some("mp4") {
+        "videotestsrc num-buffers=45 ! video/x-raw,width=320,height=180,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! vp9enc deadline=1 ! vp9parse ! mp4mux ! filesink name=output"
+    } else {
+        "videotestsrc num-buffers=45 ! video/x-raw,width=320,height=180,framerate=30/1 ! videoconvert ! vp8enc deadline=1 ! webmmux ! filesink name=output"
+    };
+    let pipeline = gst::parse::launch(format)
+        .map_err(|_| "Synthetic video encoder unavailable")?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| "Synthetic video pipeline failed")?;
+    pipeline
+        .by_name("output")
+        .ok_or("Synthetic file sink missing")?
+        .set_property("location", path.to_string_lossy().as_ref());
+    let result = (|| {
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|_| "Synthetic encode failed")?;
+        let message = pipeline
+            .bus()
+            .ok_or("Synthetic bus missing")?
+            .timed_pop_filtered(
+                gst::ClockTime::from_seconds(10),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            )
+            .ok_or("Synthetic video encode timed out")?;
+        if let gst::MessageView::Error(error) = message.view() {
+            return Err(format!("Synthetic video encode failed: {}", error.error()));
+        }
+        Ok(())
+    })();
+    let _ = pipeline.set_state(gst::State::Null);
+    result
+}
+pub fn verify_video_playback(path: &Path) -> Result<(), String> {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let frames = count.clone();
+    let player = Playback::open(
+        path,
+        true,
+        Arc::new(move |frame| {
+            if frame.validate() {
+                frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }),
+    )?;
+    player.play()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while (count.load(std::sync::atomic::Ordering::Relaxed) < 2 || player.duration() == 0)
+        && std::time::Instant::now() < deadline
+    {
+        if let Some(error) = player.error() {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if player.duration() == 0 || count.load(std::sync::atomic::Ordering::Relaxed) < 2 {
+        return Err("Native decoder did not produce actual video frames and duration".into());
+    }
+    player.seek(player.duration() / 2)?;
+    player.volume(0.25);
+    player.pause()?;
+    Ok(())
+}
+
+/// User-triggered local monitor. The synthetic verification uses fakesink and no OS devices.
+pub struct MicTest {
+    pipeline: gst::Pipeline,
+    level: Arc<std::sync::atomic::AtomicU32>,
+}
+impl MicTest {
+    pub fn start(
+        synthetic: bool,
+        input: Option<&str>,
+        output: Option<&str>,
+    ) -> Result<Self, String> {
+        initialize()?;
+        let pipeline = gst::Pipeline::new();
+        let source = element(if synthetic {
+            "audiotestsrc"
+        } else if cfg!(windows) {
+            "wasapi2src"
+        } else {
+            "pulsesrc"
+        })?;
+        if synthetic {
+            source.set_property("is-live", true);
+            source.set_property("volume", 0.1f64);
+        } else if let Some(input) = input {
+            source.set_property("device", input);
+        }
+        let sink = element(if synthetic {
+            "fakesink"
+        } else if cfg!(windows) {
+            "wasapi2sink"
+        } else {
+            "pulsesink"
+        })?;
+        if !synthetic && let Some(output) = output {
+            sink.set_property("device", output);
+        }
+        let convert = element("audioconvert")?;
+        let resample = element("audioresample")?;
+        let caps = element("capsfilter")?;
+        let tee = element("tee")?;
+        let output_queue = element("queue")?;
+        let meter_queue = element("queue")?;
+        caps.set_property(
+            "caps",
+            gst::Caps::builder("audio/x-raw")
+                .field("format", "S16LE")
+                .field("rate", 48000i32)
+                .field("channels", 1i32)
+                .build(),
+        );
+        let level = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let value = level.clone();
+        let meter = app::AppSink::builder()
+            .max_buffers(2)
+            .drop(true)
+            .sync(false)
+            .build();
+        meter.set_callbacks(
+            app::AppSinkCallbacks::builder()
+                .new_sample(move |sink| {
+                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                    let buffer = sample
+                        .buffer()
+                        .ok_or(gst::FlowError::Error)?
+                        .map_readable()
+                        .map_err(|_| gst::FlowError::Error)?;
+                    let samples = buffer
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) as f64 / 32768.)
+                        .collect::<Vec<_>>();
+                    let rms = (samples.iter().map(|value| value * value).sum::<f64>()
+                        / samples.len().max(1) as f64)
+                        .sqrt() as f32;
+                    value.store(rms.to_bits(), std::sync::atomic::Ordering::Relaxed);
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+        pipeline
+            .add_many([
+                &source,
+                &convert,
+                &resample,
+                &caps,
+                &tee,
+                &output_queue,
+                &meter_queue,
+                &sink,
+                meter.upcast_ref(),
+            ])
+            .map_err(|_| "Could not build local microphone test")?;
+        gst::Element::link_many([&source, &convert, &resample, &caps, &tee])
+            .map_err(|_| "Could not link microphone input")?;
+        tee.link(&output_queue)
+            .map_err(|_| "Could not create local playback branch")?;
+        output_queue
+            .link(&sink)
+            .map_err(|_| "Local output is unavailable")?;
+        tee.link(&meter_queue)
+            .map_err(|_| "Could not create level meter")?;
+        meter_queue.link(&meter).map_err(|_| "Level meter failed")?;
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|_| "Microphone permission or local output failed")?;
+        Ok(Self { pipeline, level })
+    }
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(std::sync::atomic::Ordering::Relaxed))
+    }
+}
+impl Drop for MicTest {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+pub fn notification() -> Result<(), String> {
+    initialize()?;
+    let pipeline=gst::parse::launch("audiotestsrc num-buffers=9 samplesperbuffer=480 freq=660 volume=0.08 ! audioconvert ! audioresample ! autoaudiosink").map_err(|_|"Notification audio is unavailable")?;
+    let result = (|| {
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|_| "Notification could not start")?;
+        let message = pipeline
+            .bus()
+            .ok_or("Notification bus unavailable")?
+            .timed_pop_filtered(
+                gst::ClockTime::from_seconds(3),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            )
+            .ok_or("Notification timed out")?;
+        if matches!(message.view(), gst::MessageView::Error(_)) {
+            return Err("Notification output failed".into());
+        }
+        Ok(())
+    })();
+    let _ = pipeline.set_state(gst::State::Null);
+    result
+}

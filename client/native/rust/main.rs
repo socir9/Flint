@@ -1,19 +1,43 @@
 #[cfg(feature = "gpu")]
 mod gpu_probe;
 mod headless;
+#[cfg(all(feature = "desktop", feature = "media"))]
+mod media_presentation;
+#[cfg(feature = "desktop")]
+mod presentation;
 mod settings;
 
 slint::include_modules!();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "desktop")]
+    if args.first().map(String::as_str) == Some("--verify-live-ui") {
+        return headless::verify_live(std::path::Path::new(
+            args.get(1).ok_or("Owned test configuration required")?,
+        ));
+    }
+    if args.first().map(String::as_str) == Some("--verify-api") {
+        let config = args
+            .get(1)
+            .ok_or("--verify-api requires owned backend configuration")?;
+        return tokio::runtime::Runtime::new()?.block_on(orbitchat::verification::real_api(
+            std::path::Path::new(config),
+        ));
+    }
+    #[cfg(feature = "media")]
+    if args.first().map(String::as_str) == Some("--verify-media") {
+        return orbitchat::media::pipeline::verify_synthetic().map_err(Into::into);
+    }
     if args.first().map(String::as_str) == Some("--build-info") {
         println!(
             "{}",
             serde_json::json!({"name":"OrbitChat","version":env!("CARGO_PKG_VERSION"),
             "platform":std::env::consts::OS,"architecture":std::env::consts::ARCH,"ui":"Slint 1.18.1",
             "runtime":"Rust","gpu_compiled":cfg!(feature="gpu"),"software_compiled":true,
-            "stage":"native migration checkpoint","auth_realtime_media":"not yet migrated"})
+            "stage":"native Rust client","api":"reqwest + rustls","realtime":"tokio WebSocket v1",
+            "media_compiled":cfg!(feature="media"),"media":"LiveKit Rust + libwebrtc; GStreamer native pipelines",
+            "javascript_runtime":false})
         );
         return Ok(());
     }
@@ -49,7 +73,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use slint::ComponentHandle;
         let app = OrbitChat::new()?;
         let _settings = settings::bind(&app)?;
+        let presentation = presentation::start(&app)?;
+        #[cfg(feature = "media")]
+        let media = media_presentation::MediaPresentation::bind(
+            &app,
+            presentation.application.api.clone(),
+            presentation.application.commands.clone(),
+            &presentation.runtime,
+        );
         app.run()?;
+        #[cfg(feature = "media")]
+        presentation.runtime.block_on(media.shutdown());
+        presentation
+            .runtime
+            .block_on(presentation.application.shutdown());
         Ok(())
     }
     #[cfg(not(feature = "desktop"))]

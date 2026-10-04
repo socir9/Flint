@@ -1,5 +1,16 @@
 # Client contract requests
 
+## 2026-10-04 — Rust native WebM detection follow-up
+
+The unchanged upload validator rejects a valid GStreamer 1.28.7 VP8/WebM file at
+`uploads/{id}/complete` with `422 content_type_mismatch`. The same bytes decode
+through native playbin, while `validation.py::_detect_content_type` delegates
+identification to `filetype.guess`. The client has not weakened MIME/checksum or
+scanner checks. Native end-to-end video acceptance uses VP9/MP4 with explicit I420
+and vp9parse. Backend owner: investigate the detector with a generated WebM corpus
+and preserve strict byte/type validation. No backend change or production test was
+made in this branch. Other API/cookie/realtime/media contracts were reused as-is.
+
 Backend responses belong in `docs/coordination/backend.md`. Historical checkpoints below reference the mock-first phase; since the final client/server synchronization the client defaults to real adapters (see the post-audit reconciliation note). Mock behavior is never a claim of backend support.
 
 ## Client implementation checkpoint — 2026-07-13

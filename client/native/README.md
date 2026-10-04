@@ -1,9 +1,6 @@
 # OrbitChat native development client
 
-**2026-10-03: Cargo/Rust is the active migration entry point. Read
-[Rust client build and verification](docs/RUST_CLIENT.md). The TypeScript/Node
-instructions below are preserved historical reference; API/media parity is not
-yet migrated to Rust.**
+**2026-10-04: Rust/Cargo is the active native entry point. API, protected sessions, WebSocket and multimedia have moved to Rust. Read [Rust client build and verification](docs/RUST_CLIENT.md) and [executed native runtime evidence](../docs/verification/rust-native-runtime.md). The TypeScript/Node instructions below are preserved historical reference; they do not describe the new executable. Physical-device, updater and broader parity/legacy-removal gates remain separate.**
 
 Slint 1.18.1 with TypeScript in a single Node process. Electron remains the supported reference client. **This migration is not feature-complete and is not ready to replace Electron.**
 

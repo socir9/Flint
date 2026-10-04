@@ -1,5 +1,27 @@
 # OrbitChat Rust + Slint implementation plan
 
+2026-10-04 continuation: API, realtime, application and native multimedia have
+moved into the single Rust crate. See
+[runtime evidence](../../client/docs/verification/rust-native-runtime.md) and
+[media decisions](../architecture/media-playback.md). The prior UI-only milestone
+below is historical. Broader hardware/updater/storage/cleanup acceptance is not
+declared complete by this runtime transfer.
+
+| Batch | Concrete result | Source / files | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| R3-01 | HTTPS/session/cookie/refresh/logout | Latest request; network/API/vault/tests | Concurrent 401, scoped cookies, old-account cancellation, real login | Implemented; executed Windows/Linux |
+| R3-02 | WebSocket and account reset | Prompt §9; realtime/application | Reconnect/after/ACK/dedup/cancel; current call intent required | Implemented; executed |
+| R3-03 | Rust chat and Slint worker | §8/9, U02/U11/U13; application/presentation/UI | Real headless register/channel/key-send/pin/panel/jump/clock | Implemented; executed |
+| R5-01 | Final voice file and private upload | §10B, U03; media/API | Actual Ogg/Opus bytes/hash through storage to second client | Implemented; synthetic acceptance |
+| R5-02 | Native playback and file UI | §10F, U07/U08/U10 | Decode/duration/seek/pause/volume, private MP4/PNG | Implemented; WebM backend limitation recorded |
+| R6-01 | Real SDK voice/video data | §10C/D; RTC/publisher | Dummy ADM PCM and distinct decoded RGBA at actual receiver | Executed; physical devices NOT RUN |
+| R7-01 | Devices/camera/sharing/cleanup | §10A/D/E; native media presentation | User actions, source choice, permission failure, bounded callbacks | Implemented; physical/portal/hotplug acceptance pending |
+| R10-01 | Complete native distributions | Latest request; packaging/CI/scripts | ZIP without SDK; Arch install/media/GPU/ldd/remove | Verification in runtime report |
+
+Commits reference the runtime report through `Test-Evidence:`. Backend/production
+stay unchanged. No subagents, automatic review service, merge, branch removal or
+historical artifact deletion is used.
+
 Goal: continue the supplied Slint UI with Rust logic and produce Windows and Arch Linux packages supporting AMD and Intel GPUs.
 
 Architecture: compile the existing `client/native/ui/app.slint` and `widgets.slint` with Slint 1.18.1; replace the Node controller incrementally with Rust. REST and realtime contracts remain authoritative. Windows uses WGPU/Direct3D and Linux uses WGPU/Vulkan; an explicit software renderer and offscreen platform support isolated verification.
@@ -64,6 +86,8 @@ Each task uses reproduce/missing-feature evidence → regression test → implem
 | P11-02 | §13/19 | Remove only proven migrated legacy runtime | P2–10 | manifest-enumerated client files/workflows | Parity gates, full regression/packaging; no main merge | Pending |
 
 ## Ledger
+
+- 2026-10-04: user explicitly requests completing API, realtime and multimedia in Rust so the whole client runtime is Rust. Continue P3–P11 inline on the existing branch; source checkpoints remain preserved. Use REST/WS contracts, Tokio cancellation/epochs, OS-protected session storage, LiveKit Rust 0.9.3 for RTC and GStreamer Rust bindings for native file/media I/O. All execution stays headless/synthetic, with backend and production read-only. Native C/C++ dependencies are allowed as library dependencies and must be packaged/licensed; no Node runtime or browser media bridge remains in the resulting client.
 
 - 2026-10-03: original HEAD `95a7abc2184f12f6413f8bedc932282295208bba`; base `origin/integration` `44fe2c59f73612db8c61586368c6c3a7111ff267` fetched successfully. Supplied native implementation is Slint + TypeScript, **not Rust**. Reuse its exact UI; preserve TypeScript as migration reference until functionality moves.
 - Source checkpoint: `I:/orbi chat/.tmp/slint-rust-checkpoint-20261003/source-manifest.json`, 49 allowlisted source files. No `.codex`, account data, credentials or unrelated temporary files copied.

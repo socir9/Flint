@@ -1,0 +1,609 @@
+use crate::{MessageRow, NavRow, OrbitChat};
+use orbitchat::{
+    application::{Application, Command, Dialog, Update, Workspace},
+    network::{
+        api::ApiClient,
+        models::{Scope, initials},
+    },
+};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub struct Presentation {
+    pub application: Application,
+    pub runtime: tokio::runtime::Runtime,
+}
+pub fn start(app: &OrbitChat) -> Result<Presentation, Box<dyn std::error::Error>> {
+    let endpoints = orbitchat::network::endpoints::Endpoints::from_environment()?;
+    let vault = orbitchat::network::vault::SystemVault::new(endpoints.api.to_string());
+    let api = Arc::new(ApiClient::new(endpoints, vault)?);
+    start_with_api(app, api)
+}
+pub fn start_with_api(
+    app: &OrbitChat,
+    api: Arc<ApiClient>,
+) -> Result<Presentation, Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let weak = app.as_weak();
+    let current = api.clone();
+    let latest = Arc::new(std::sync::Mutex::new(None::<Box<Workspace>>));
+    let queued = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _enter = runtime.enter();
+    let application = Application::start(api.clone(), move |update| {
+        if let Update::Workspace(state) = update {
+            if let Ok(mut slot) = latest.lock() {
+                *slot = Some(state);
+            }
+            if queued.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let latest = latest.clone();
+            let queued = queued.clone();
+            let api = current.clone();
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                queued.store(false, std::sync::atomic::Ordering::SeqCst);
+                if let Ok(mut slot) = latest.lock()
+                    && let Some(state) = slot.take()
+                    && (state.user.is_none() || state.epoch == api.epoch())
+                {
+                    workspace(&app, &state);
+                    request_images(&app, &state);
+                }
+            });
+            return;
+        }
+        let api = current.clone();
+        let epoch = api.epoch();
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if api.epoch() != epoch {
+                return;
+            }
+            match update {
+                Update::Workspace(state) => {
+                    if state.user.is_none() || state.epoch == api.epoch() {
+                        workspace(&app, &state);
+                        request_images(&app, &state);
+                    }
+                }
+                Update::Dialog(value) => dialog(&app, value),
+                Update::CloseDialog => {
+                    app.set_dialog_title("".into());
+                    app.invoke_focus_composer();
+                }
+                Update::Error(error) => app.set_error(error.into()),
+                Update::Media { action, id, kind } => {
+                    app.invoke_media_action(action.into(), id.to_string().into(), kind.into())
+                }
+                Update::Download { .. } | Update::ProfileImage { .. } => {}
+                Update::Notification { epoch } => {
+                    if epoch == api.epoch()
+                        && app.get_notification_sound()
+                        && !app.get_do_not_disturb()
+                    {
+                        app.invoke_media_action("notify".into(), "".into(), "".into());
+                    }
+                }
+            }
+        });
+    });
+    drop(_enter);
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_authenticate(move |username, password, display, register| {
+        if let Some(app) = weak.upgrade() {
+            app.set_busy(true);
+            app.set_error("".into());
+            app.set_login_password("".into());
+        }
+        let _ = sender.try_send(Command::Login {
+            username: username.to_string(),
+            password: password.to_string(),
+            display: register.then(|| display.to_string()),
+        });
+    });
+    let sender = application.commands.clone();
+    app.on_select_server(move |value| {
+        let id = value.parse().ok();
+        let _ = sender.try_send(Command::SelectServer(id));
+    });
+    let weak = app.as_weak();
+    let sender = application.commands.clone();
+    app.on_select_scope(move |value| {
+        if let Ok(id) = value.parse() {
+            let scope = if weak
+                .upgrade()
+                .is_some_and(|app| !app.get_server_id().is_empty())
+            {
+                Scope::Channel(id)
+            } else {
+                Scope::Conversation(id)
+            };
+            let _ = sender.try_send(Command::SelectScope(scope));
+        }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_send(move |content| {
+        if let Some(app) = weak.upgrade() {
+            app.set_busy(true);
+        }
+        let _ = sender.try_send(Command::Send(content.to_string()));
+    });
+    let sender = application.commands.clone();
+    app.on_draft_changed(move |value| {
+        let _ = sender.try_send(Command::Draft(value.to_string()));
+    });
+    let sender = application.commands.clone();
+    app.on_load_earlier(move || {
+        let _ = sender.try_send(Command::Earlier);
+    });
+    let sender = application.commands.clone();
+    app.on_message_action(move |id, action| {
+        if let Ok(message) = id.parse() {
+            let _ = sender.try_send(Command::MessageAction {
+                message,
+                action: action.to_string(),
+            });
+        }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_action(move |value| {
+        if value == "settings" {
+            if let Some(app) = weak.upgrade() {
+                app.invoke_preference_open();
+            }
+        } else {
+            let _ = sender.try_send(Command::Action(value.to_string()));
+        }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_dialog_action(move |action| {
+        if let Some(app) = weak.upgrade() {
+            if app.get_dialog_kind() == "voice-preview" || app.get_dialog_kind() == "media-upload" {
+                app.invoke_media_action(action, "".into(), "".into());
+                return;
+            }
+            if app.get_dialog_kind() == "audio-devices" && action == "Refresh devices" {
+                app.invoke_media_action("audio-devices".into(), "".into(), "".into());
+                return;
+            }
+            if app.get_dialog_kind() == "settings" || app.get_dialog_kind() == "about" {
+                app.invoke_preference_command(action);
+            } else if app.get_dialog_kind() == "audio-devices" {
+                app.invoke_media_action(action, "".into(), "".into());
+            } else {
+                let _ = sender.try_send(Command::DialogAction {
+                    action: action.to_string(),
+                    field: app.get_field_value().to_string(),
+                    second: app.get_second_value().to_string(),
+                });
+            }
+        }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_dialog_row(move |value| {
+        if let Some(app) = weak.upgrade() {
+            if app.get_dialog_kind() == "screen-picker" {
+                app.invoke_media_action("share-source".into(), value, "screen".into());
+                return;
+            }
+            if app.get_dialog_kind() == "audio-devices" {
+                app.invoke_media_action("select-device".into(), value, "audio".into());
+                return;
+            }
+            if app.get_dialog_kind() == "camera-devices" {
+                app.invoke_media_action("select-camera".into(), value, "camera".into());
+                return;
+            }
+        }
+        if let Ok(id) = value.parse() {
+            let _ = sender.try_send(Command::DialogRow(id));
+        }
+    });
+    let sender = application.commands.clone();
+    app.on_home_action(move |value| {
+        let _ = sender.try_send(Command::Action(format!("open-dm:{value}")));
+    });
+    let _ = application.commands.try_send(Command::Restore);
+    Ok(Presentation {
+        application,
+        runtime,
+    })
+}
+pub fn workspace(app: &OrbitChat, state: &Workspace) {
+    let previous_scope = app.get_scope_id();
+    let images = existing_images(app);
+    app.set_authenticated(state.user.is_some());
+    app.set_busy(state.busy);
+    app.set_error(state.error.clone().into());
+    app.set_connection(state.connection.clone().into());
+    if let Some(user) = &state.user {
+        app.set_username(user.display_name.clone().into());
+        app.set_user_initials(user.initials().into());
+        let key = user
+            .avatar_storage_id
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        app.set_user_avatar(images.get(&key).cloned().unwrap_or_default());
+        app.set_user_avatar_key(key.into());
+    }
+    app.set_server_id(
+        state
+            .server
+            .map(|id| id.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    app.set_scope_id(
+        state
+            .scope
+            .map(|scope| scope.id().to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    let row = |id: Uuid, title: &str, subtitle: &str| NavRow {
+        id: id.to_string().into(),
+        title: title.into(),
+        subtitle: subtitle.into(),
+        initials: initials(title).into(),
+        avatar_key: state
+            .profiles
+            .get(&id)
+            .and_then(|user| user.avatar_storage_id)
+            .map(|id| id.to_string())
+            .unwrap_or_default()
+            .into(),
+        avatar: state
+            .profiles
+            .get(&id)
+            .and_then(|user| user.avatar_storage_id)
+            .and_then(|id| images.get(&id.to_string()))
+            .cloned()
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    app.set_servers(ModelRc::new(VecModel::from(
+        state
+            .servers
+            .iter()
+            .map(|s| row(s.id, &s.name, ""))
+            .collect::<Vec<_>>(),
+    )));
+    let navigation = if state.server.is_some() {
+        state
+            .channels
+            .iter()
+            .map(|c| NavRow {
+                category: c.kind == "category",
+                unread: state
+                    .unread
+                    .get(&Scope::Channel(c.id))
+                    .copied()
+                    .unwrap_or_default()
+                    .min(i32::MAX as u32) as i32,
+                ..row(c.id, &c.name, &c.kind)
+            })
+            .collect::<Vec<_>>()
+    } else {
+        state
+            .conversations
+            .iter()
+            .filter_map(|c| {
+                c.participants
+                    .iter()
+                    .find(|u| Some(u.id) != state.user.as_ref().map(|u| u.id))
+                    .map(|u| NavRow {
+                        avatar_key: u
+                            .avatar_storage_id
+                            .map(|id| id.to_string())
+                            .unwrap_or_default()
+                            .into(),
+                        avatar: u
+                            .avatar_storage_id
+                            .and_then(|id| images.get(&id.to_string()))
+                            .cloned()
+                            .unwrap_or_default(),
+                        unread: state
+                            .unread
+                            .get(&Scope::Conversation(c.id))
+                            .copied()
+                            .unwrap_or_default()
+                            .min(i32::MAX as u32) as i32,
+                        ..row(c.id, &u.display_name, "")
+                    })
+            })
+            .collect()
+    };
+    app.set_navigation(ModelRc::new(VecModel::from(navigation)));
+    app.set_friends(ModelRc::new(VecModel::from(
+        state
+            .friends
+            .iter()
+            .map(|u| row(u.id, &u.display_name, "Friend"))
+            .collect::<Vec<_>>(),
+    )));
+    app.set_members(ModelRc::new(VecModel::from(
+        state
+            .members
+            .iter()
+            .map(|u| row(u.id, &u.display_name, ""))
+            .collect::<Vec<_>>(),
+    )));
+    let preferences = orbitchat::preferences::Preferences {
+        clock_24h: app.get_clock_24h(),
+        ..Default::default()
+    };
+    let messages = state
+        .messages
+        .iter()
+        .map(|message| {
+            let user = message.author_id.and_then(|id| state.profiles.get(&id));
+            let name = user.map(|u| u.display_name.as_str()).unwrap_or("OrbitChat");
+            let reply = message
+                .reply_to_id
+                .and_then(|id| state.messages.iter().find(|m| m.id == id))
+                .and_then(|m| m.content.as_deref())
+                .unwrap_or_default();
+            MessageRow {
+                id: message.id.to_string().into(),
+                author: name.into(),
+                initials: initials(name).into(),
+                avatar_key: user
+                    .and_then(|user| user.avatar_storage_id)
+                    .map(|id| id.to_string())
+                    .unwrap_or_default()
+                    .into(),
+                avatar: user
+                    .and_then(|user| user.avatar_storage_id)
+                    .and_then(|id| images.get(&id.to_string()))
+                    .cloned()
+                    .unwrap_or_default(),
+                thumbnail_key: message
+                    .attachments
+                    .iter()
+                    .find(|attachment| attachment.content_type.starts_with("image/"))
+                    .map(|attachment| attachment.upload_id.to_string())
+                    .unwrap_or_default()
+                    .into(),
+                thumbnail: message
+                    .attachments
+                    .iter()
+                    .find(|attachment| attachment.content_type.starts_with("image/"))
+                    .and_then(|attachment| images.get(&attachment.upload_id.to_string()))
+                    .cloned()
+                    .unwrap_or_default(),
+                time: preferences
+                    .format_time(
+                        message
+                            .created_at
+                            .with_timezone(&chrono::Local)
+                            .fixed_offset(),
+                    )
+                    .into(),
+                content: if message.is_deleted || message.deleted_at.is_some() {
+                    "Message deleted".into()
+                } else {
+                    message.content.clone().unwrap_or_default().into()
+                },
+                reply: reply.into(),
+                status: if message.is_pinned {
+                    "Pinned".into()
+                } else {
+                    message
+                        .attachments
+                        .iter()
+                        .map(|a| format!("{} ({})", a.filename, a.content_type))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                        .into()
+                },
+                own: message.author_id == state.user.as_ref().map(|u| u.id),
+            }
+        })
+        .collect::<Vec<_>>();
+    app.set_messages(ModelRc::new(VecModel::from(messages)));
+    app.set_draft(state.draft.clone().into());
+    app.set_reply_preview(
+        state
+            .reply
+            .map(|id| id.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    let channel = state
+        .scope
+        .and_then(|scope| state.channels.iter().find(|c| c.id == scope.id()));
+    let voice = channel.is_some_and(|c| c.kind == "voice");
+    app.set_voice_channel(voice);
+    app.set_can_send(state.scope.is_some() && !voice);
+    app.set_can_submit(state.scope.is_some() && !voice);
+    if previous_scope != app.get_scope_id() && app.get_dialog_title().is_empty() {
+        app.invoke_focus_composer();
+    }
+    app.set_has_attachments(!state.uploads.is_empty());
+    app.set_upload_summary(if state.uploads.is_empty() {
+        "".into()
+    } else {
+        format!("{} attachment(s) ready", state.uploads.len()).into()
+    });
+    let title = channel
+        .map(|c| c.name.clone())
+        .or_else(|| {
+            state
+                .scope
+                .and_then(|scope| state.conversations.iter().find(|c| c.id == scope.id()))
+                .and_then(|c| {
+                    c.participants
+                        .iter()
+                        .find(|u| Some(u.id) != state.user.as_ref().map(|u| u.id))
+                })
+                .map(|u| u.display_name.clone())
+        })
+        .unwrap_or_else(|| "Friends".into());
+    app.set_conversation_title(title.into());
+    app.set_sidebar_title(
+        state
+            .server
+            .and_then(|id| state.servers.iter().find(|s| s.id == id))
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| "OrbitChat".into())
+            .into(),
+    );
+    let mut actions = Vec::new();
+    if state.server.is_some() {
+        actions.extend(["Members", "Roles"].map(SharedString::from));
+        for (capability, action) in [
+            ("manage_channels", "Create text channel"),
+            ("manage_channels", "Create voice channel"),
+            ("manage_channels", "Create category"),
+            ("create_invites", "Invites"),
+            ("view_audit_log", "Audit log"),
+            ("ban_members", "Bans"),
+        ] {
+            if state.capabilities[capability] == true {
+                actions.push(action.into());
+            }
+        }
+    }
+    app.set_server_actions(ModelRc::new(VecModel::from(actions)));
+    app.set_typing_text(if state.typing.is_empty() {
+        "".into()
+    } else {
+        format!(
+            "{} typing…",
+            state
+                .typing
+                .keys()
+                .filter_map(|id| state.profiles.get(id))
+                .map(|user| user.display_name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .into()
+    });
+    let incoming = state.calls.iter().find(|call| {
+        call.state == "ringing" && Some(call.caller_id) != state.user.as_ref().map(|u| u.id)
+    });
+    app.set_incoming_caller(
+        incoming
+            .and_then(|call| state.profiles.get(&call.caller_id))
+            .map(|u| u.display_name.clone())
+            .unwrap_or_else(|| {
+                if incoming.is_some() {
+                    "OrbitChat user".into()
+                } else {
+                    String::new()
+                }
+            })
+            .into(),
+    );
+    app.set_direct_call_active(
+        state
+            .calls
+            .iter()
+            .any(|call| call.state == "accepted" || call.state == "ringing"),
+    );
+}
+fn existing_images(app: &OrbitChat) -> std::collections::BTreeMap<String, slint::Image> {
+    let mut images = std::collections::BTreeMap::new();
+    if app.get_user_avatar().size().width > 0 {
+        images.insert(app.get_user_avatar_key().to_string(), app.get_user_avatar());
+    }
+    for model in [app.get_navigation(), app.get_friends(), app.get_members()] {
+        for row in model.iter() {
+            if row.avatar.size().width > 0 {
+                images.insert(row.avatar_key.to_string(), row.avatar);
+            }
+        }
+    }
+    for row in app.get_messages().iter() {
+        if row.avatar.size().width > 0 {
+            images.insert(row.avatar_key.to_string(), row.avatar);
+        }
+        if row.thumbnail.size().width > 0 {
+            images.insert(row.thumbnail_key.to_string(), row.thumbnail);
+        }
+    }
+    images.into_iter().take(32).collect()
+}
+pub fn request_images(app: &OrbitChat, state: &Workspace) {
+    if state.user.is_none() {
+        return;
+    }
+    let images = existing_images(app);
+    let mut requested = std::collections::HashSet::new();
+    for id in state
+        .profiles
+        .values()
+        .filter_map(|user| user.avatar_storage_id)
+        .chain(state.messages.iter().flat_map(|message| {
+            message
+                .attachments
+                .iter()
+                .filter(|attachment| attachment.content_type.starts_with("image/"))
+                .map(|attachment| attachment.upload_id)
+        }))
+    {
+        let key = id.to_string();
+        if !images.contains_key(&key) && requested.insert(id) {
+            app.invoke_media_action("cache-image".into(), key.into(), "".into());
+        }
+        if requested.len() >= 32 {
+            break;
+        }
+    }
+}
+pub fn dialog(app: &OrbitChat, value: Dialog) {
+    app.set_dialog_title(value.title.into());
+    app.set_dialog_kind(value.kind.into());
+    app.set_dialog_description(value.description.into());
+    app.set_field_label(value.field_label.into());
+    app.set_field_value(value.field.into());
+    app.set_second_label(value.second_label.into());
+    app.set_second_value(value.second.into());
+    app.set_dialog_actions(ModelRc::new(VecModel::from(
+        value
+            .actions
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>(),
+    )));
+    app.set_dialog_rows(ModelRc::new(VecModel::from(
+        value
+            .rows
+            .into_iter()
+            .filter_map(|row| {
+                let id = row
+                    .get("id")
+                    .or_else(|| row.get("message_id"))
+                    .or_else(|| row.get("user").and_then(|u| u.get("id")))?
+                    .as_str()?;
+                let title = row
+                    .get("name")
+                    .or_else(|| row.get("display_name"))
+                    .or_else(|| row.get("content"))
+                    .or_else(|| row.get("user").and_then(|u| u.get("display_name")))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("Entry");
+                Some(NavRow {
+                    id: id.into(),
+                    title: title.into(),
+                    subtitle: row
+                        .get("state")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .into(),
+                    ..Default::default()
+                })
+            })
+            .collect::<Vec<_>>(),
+    )));
+    app.invoke_focus_dialog();
+}
