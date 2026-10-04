@@ -22,6 +22,21 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
+pub struct UploadFile<'a> {
+    pub path: &'a std::path::Path,
+    pub content_type: &'a str,
+    pub purpose: &'a str,
+    pub scope: Option<Scope>,
+}
+/// One user-selected transfer. Keep this value across an explicit retry, and
+/// drop it on discard/account change. Never serialize presigned storage fields.
+#[derive(Default)]
+pub struct UploadAttempt {
+    binding: Option<(u64, Value)>,
+    prepare_started: bool,
+    prepared: Option<PreparedUpload>,
+    stored: bool,
+}
 #[derive(Debug, Clone)]
 pub struct ApiError {
     pub status: u16,
@@ -612,10 +627,63 @@ impl ApiClient {
         cancel: CancellationToken,
         progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
     ) -> Result<Upload, ApiError> {
+        self.resume_upload(
+            UploadFile {
+                path,
+                content_type,
+                purpose,
+                scope,
+            },
+            &mut UploadAttempt::default(),
+            cancel,
+            progress,
+        )
+        .await
+    }
+    pub async fn resume_upload(
+        &self,
+        source: UploadFile<'_>,
+        attempt: &mut UploadAttempt,
+        cancel: CancellationToken,
+        progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> Result<Upload, ApiError> {
+        let session = self.cancel_token().await;
+        if cancel.is_cancelled() {
+            return Err(ApiError::cancelled());
+        }
+        tokio::select! {
+            _=cancel.cancelled()=>Err(ApiError::cancelled()),
+            _=session.cancelled()=>Err(ApiError::cancelled()),
+            result=self.upload_attempt(source,attempt,cancel.clone(),progress)=>result,
+        }
+    }
+    async fn upload_attempt(
+        &self,
+        source: UploadFile<'_>,
+        attempt: &mut UploadAttempt,
+        cancel: CancellationToken,
+        progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> Result<Upload, ApiError> {
         use futures_util::TryStreamExt;
         use sha2::{Digest, Sha256};
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let UploadFile {
+            path,
+            content_type,
+            purpose,
+            scope,
+        } = source;
         let epoch = self.epoch();
+        if attempt
+            .binding
+            .as_ref()
+            .is_some_and(|(owner, _)| *owner != epoch)
+        {
+            return Err(ApiError::local(
+                "upload_session",
+                "Transfer belongs to a previous session",
+            ));
+        }
         let mut file = tokio::fs::File::open(path)
             .await
             .map_err(|_| ApiError::local("file", "Could not open selected file"))?;
@@ -658,9 +726,33 @@ impl ApiClient {
         body["size"] = size.into();
         body["checksum_sha256"] = format!("{:x}", hash.finalize()).into();
         body["purpose"] = purpose.into();
-        let prepared: PreparedUpload = self
-            .mutate(Method::POST, "uploads/prepare", Some(body))
-            .await?;
+        if attempt
+            .binding
+            .as_ref()
+            .is_some_and(|(_, binding)| *binding != body)
+        {
+            return Err(ApiError::local(
+                "upload_changed",
+                "The selected file or destination changed; discard this attempt before selecting again",
+            ));
+        }
+        attempt.binding = Some((epoch, body.clone()));
+        if attempt.prepared.is_none() {
+            if attempt.prepare_started {
+                // The server currently has no prepare idempotency key. A lost
+                // response is ambiguous, so an automatic second POST is unsafe.
+                return Err(ApiError::local(
+                    "upload_prepare_unconfirmed",
+                    "Upload preparation was not confirmed. Discard this attempt before selecting again",
+                ));
+            }
+            attempt.prepare_started = true;
+            attempt.prepared = Some(
+                self.mutate(Method::POST, "uploads/prepare", Some(body))
+                    .await?,
+            );
+        }
+        let prepared = attempt.prepared.as_ref().unwrap().clone();
         let url = Url::parse(&prepared.upload_url)
             .map_err(|_| ApiError::local("storage_origin", "Invalid storage URL"))?;
         if prepared.upload_method != "POST"
@@ -673,30 +765,36 @@ impl ApiClient {
                 "Upload URL is outside the configured storage origin",
             ));
         }
-        let mut transferred = 0u64;
-        let stream =
-            tokio_util::io::ReaderStream::with_capacity(file, 65536).inspect_ok(move |chunk| {
-                transferred += chunk.len() as u64;
-                progress(transferred, size);
-            });
-        let part =
-            reqwest::multipart::Part::stream_with_length(reqwest::Body::wrap_stream(stream), size)
-                .file_name(filename.to_owned())
-                .mime_str(content_type)
-                .map_err(|_| ApiError::local("mime", "Unsupported media type"))?;
-        let mut form = reqwest::multipart::Form::new();
-        for (key, value) in prepared.upload_fields {
-            form = form.text(key, value);
+        if !attempt.stored {
+            let mut transferred = 0u64;
+            let stream =
+                tokio_util::io::ReaderStream::with_capacity(file, 65536).inspect_ok(move |chunk| {
+                    transferred += chunk.len() as u64;
+                    progress(transferred, size);
+                });
+            let part = reqwest::multipart::Part::stream_with_length(
+                reqwest::Body::wrap_stream(stream),
+                size,
+            )
+            .file_name(filename.to_owned())
+            .mime_str(content_type)
+            .map_err(|_| ApiError::local("mime", "Unsupported media type"))?;
+            let mut form = reqwest::multipart::Form::new();
+            for (key, value) in prepared.upload_fields {
+                form = form.text(key, value);
+            }
+            form = form.part("file", part);
+            let session_cancel = self.cancel_token().await;
+            let response = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),_=session_cancel.cancelled()=>return Err(ApiError::cancelled()),value=self.http.post(url).multipart(form).timeout(Duration::from_secs(300)).send()=>value.map_err(|_|ApiError::local("upload","Storage upload failed"))?};
+            if !response.status().is_success() {
+                return Err(ApiError::local("upload", "Storage rejected the file"));
+            }
+            if self.epoch() != epoch || cancel.is_cancelled() {
+                return Err(ApiError::cancelled());
+            }
+            attempt.stored = true;
         }
-        form = form.part("file", part);
         let session_cancel = self.cancel_token().await;
-        let response = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),_=session_cancel.cancelled()=>return Err(ApiError::cancelled()),value=self.http.post(url).multipart(form).timeout(Duration::from_secs(300)).send()=>value.map_err(|_|ApiError::local("upload","Storage upload failed"))?};
-        if !response.status().is_success() {
-            return Err(ApiError::local("upload", "Storage rejected the file"));
-        }
-        if self.epoch() != epoch || cancel.is_cancelled() {
-            return Err(ApiError::cancelled());
-        }
         let mut upload: Upload = self
             .mutate(
                 Method::POST,

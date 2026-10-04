@@ -147,7 +147,11 @@ are outside deletion scope.
   account cache isolation followed in A6.
 - A6 complete: explicit thumbnail retry, bounded passive requests, immediate
   cache cancellation and separate avatar/thumbnail roles; Windows/Arch actual
-  model tests and three-size visual inspection passed. A7 upload retry is active.
+  model tests and three-size visual inspection passed.
+- A7 complete: transfer attempts retain their prepared ID/stage; six real HTTP
+  retry/cancellation/security regressions and the full 36-test suite pass on both
+  OSes. Ambiguous preparation fails closed; backend contract request CR-017 is
+  recorded without changing backend files.
 - Heavy platform builds are serialized after an observed Windows LLVM OOM.
   Keep Windows Cargo jobs at 1 while constrained. Use debug/test iterations;
   full optimized release/package matrices are reserved for completed batches and

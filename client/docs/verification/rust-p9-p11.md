@@ -217,6 +217,29 @@ opened at all three requested resolutions on both platforms. Aspect ratios and
 loading/error text are visible inside bounded tiles. These are intermediate
 local checks; final release/package/service matrices are still Batch F.
 
+## A7 private upload retry
+
+The initial real HTTP/storage regression failed: after the server committed an
+upload but its completion response was lost, retry called prepare twice and
+uploaded duplicate bytes. A selected native transfer now owns an in-memory
+UploadAttempt across explicit retries. It retains the prepared ID and confirmed
+storage stage, binds them to the session and exact content/destination fingerprint,
+and reuses the existing server completion endpoint. Presigned fields are never
+persisted. Cancel/account invalidation promptly interrupts the attempt.
+
+Six actual HTTP tests now pass on Windows and Arch: lost completion response,
+ambiguous prepare response, changed file, account change, cancellation before
+prepare and cancellation during storage followed by retry of the same ID. Both
+platforms passed the full 36-test Rust suite, fmt and strict Clippy. No backend,
+API contract or production service changed.
+
+Transparent recovery when the prepare response itself is lost is unavailable:
+that endpoint has no idempotency-key contract. Retry fails closed, asks for
+explicit discard/reselection and does not blindly issue another prepare POST.
+This limitation and the required backend-owner contract are CR-017 in
+`docs/coordination/client-contract-requests.md`. No server-side idempotency support
+is claimed. This batch changes transfer lifecycle; no Slint layout changed.
+
 ## Test Evidence
 
 ```json
@@ -530,13 +553,45 @@ local checks; final release/package/service matrices are still Batch F.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/a6-red-linux.log",
       "reason": "Missing thumbnail retry/state and cross-session view-cache/profile clearing regressions. Final corrected runs pass."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --locked --test upload-retry -- --nocapture",
+      "environment": "Initial owned loopback API/storage failure fixture",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a7-upload-red-linux.log",
+      "reason": "Lost completion response caused two prepare calls instead of one."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "Local native toolchain; 36 Rust tests including six controlled actual HTTP/storage failure cases; Windows Cargo jobs=1 and serialized Arch Docker build",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a7-windows-tests.log; a7-windows-clippy.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "Local native toolchain; 36 Rust tests including six controlled actual HTTP/storage failure cases; Windows Cargo jobs=1 and serialized Arch Docker build",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a7-upload-green-linux.json; a7-upload-green-linux.log"
     }
   ],
   "limitations": [
-    "A1-A6 verified scope is recorded above. Upload retry, remaining P9 desktop acceptance, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A7 verified scope is recorded above. Remaining P9 desktop/UX acceptance, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
-    "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."
+    "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",
+    "Ambiguous lost prepare response fails closed; transparent recovery needs backend idempotency contract CR-017. No backend change is included."
   ]
 }
 ```

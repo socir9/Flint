@@ -7,7 +7,10 @@ use orbitchat::{
         rtc::Call,
         video::Publisher,
     },
-    network::{api::ApiClient, models::Scope},
+    network::{
+        api::{ApiClient, UploadAttempt, UploadFile},
+        models::Scope,
+    },
 };
 use slint::ComponentHandle;
 use std::sync::{
@@ -58,6 +61,7 @@ struct SelectedUpload {
     purpose: String,
     scope: Option<Scope>,
     epoch: u64,
+    attempt: Arc<tokio::sync::Mutex<UploadAttempt>>,
 }
 impl MediaPresentation {
     pub fn bind(
@@ -481,12 +485,16 @@ async fn upload(
             }
         });
     });
+    let mut attempt = selected.attempt.lock().await;
     let uploaded = api
-        .upload_file_observed(
-            &selected.path,
-            &selected.mime,
-            &selected.purpose,
-            selected.scope,
+        .resume_upload(
+            UploadFile {
+                path: &selected.path,
+                content_type: &selected.mime,
+                purpose: &selected.purpose,
+                scope: selected.scope,
+            },
+            &mut attempt,
             cancel,
             progress,
         )
@@ -847,6 +855,7 @@ async fn media_action(
                 purpose: "voice_message".into(),
                 scope: state.record_scope,
                 epoch,
+                attempt: Default::default(),
             });
             upload(state, weak, api, commands, cancel).await?;
         }
@@ -912,6 +921,7 @@ async fn media_action(
                     Some(scope(id, kind)?)
                 },
                 epoch,
+                attempt: Default::default(),
             });
             upload(state, weak, api, commands, cancel).await?;
         }

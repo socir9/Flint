@@ -280,3 +280,18 @@ operator actions are documented in the
 [static network guide](../../infra/network/README.md),
 [Caddy integration guide](../../infra/caddy/README.md), and
 [DDNS acceptance report](../../client/docs/verification/ddns-production-endpoint.md).
+
+## CR-017 — Idempotent private upload preparation (PR #121)
+
+Status: requested; no backend or production change in this client batch.
+A local Rust HTTP regression demonstrated that losing the completion response
+made the old retry prepare a second upload. The native client now retains the
+prepared ID and storage stage and retries the existing complete operation.
+The current prepare endpoint has no idempotency-key contract. If its response is
+lost, the client fails closed on retry instead of issuing another prepare POST.
+Request for the backend owner: support an authenticated, per-account idempotency
+key plus payload fingerprint for uploads/prepare, returning the original ID and
+rejecting a changed payload. Add lost-response and concurrent-retry tests before
+claiming transparent recovery of this ambiguous preparation case. Until then,
+the native UI requires explicit discard/reselection. Existing unclaimed server
+uploads remain subject to the existing expiry/cleanup policy.
