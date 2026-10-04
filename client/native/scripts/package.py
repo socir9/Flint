@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+import importlib.util
 
 parser = argparse.ArgumentParser()
 parser.add_argument("platform", choices=["windows", "arch"])
@@ -42,8 +43,16 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
             shutil.copy2(file, destination / file.name)
         inventory.append({"name": package["name"], "version": package["version"], "license": package.get("license"), "files": sorted(p.name for p in destination.iterdir())})
     (license_root / "inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
+    webrtc_notices=list(binary.parents[1].glob('**/out/livekit_webrtc/**/LICENSE.md'))
+    if not webrtc_notices:raise SystemExit('Resolved libwebrtc third-party license bundle is required')
+    native_licenses=license_root/'libwebrtc-native';native_licenses.mkdir()
+    shutil.copy2(webrtc_notices[0],native_licenses/'LICENSE.md')
     if args.platform == "windows":
-        artifact = output / "OrbitChat-Rust-0.1.0-windows-x86_64.zip"
+        sdk=Path(os.environ.get('ORBITCHAT_GSTREAMER_SDK',root.parents[1]/'.tmp/native-deps/gstreamer'))
+        redist=Path(os.environ.get('ORBITCHAT_VC_REDIST','C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT'))
+        spec=importlib.util.spec_from_file_location('package_media',root/'scripts/package-media-windows.py');media=importlib.util.module_from_spec(spec);spec.loader.exec_module(media)
+        dlls,plugins=media.bundle(stage,sdk,redist)
+        artifact = output / "OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip"
         pending = artifact.with_suffix(".zip.tmp")
         with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
             for file in stage.rglob("*"):

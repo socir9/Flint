@@ -1,10 +1,14 @@
 # OrbitChat native dependency notices
 
-OrbitChat's existing proprietary license is preserved. This package is a migration checkpoint; authentication, realtime, media and updater parity are not yet migrated to Rust.
+OrbitChat's existing proprietary license is preserved. The executable uses Rust and Slint with native libraries for GPU and multimedia; it has no Node/Electron/browser runtime dependency. The authenticated API, session management, WebSocket and native media integrations are Rust code. Automatic native update distribution is not configured.
 
 Slint 1.18.1 and its internal libraries offer `LicenseRef-Slint-Royalty-free-2.0` as an alternative to GPL/commercial terms for desktop applications. The real `AboutSlint` widget is accessible through Appearance and preferences → About OrbitChat. The applicable license text is included with the package. No change to OrbitChat's own license is implied.
 
-FemtoVG, WGPU, their GPU/OS adapters and the remaining Rust dependencies have their declared license expressions and distributed license/notice files exported to the dependency-license inventory in each built package. Slint's standard widget graphics are embedded during compilation. Windows uses installed OS fonts; the Arch package depends on fontconfig and Noto emoji fonts. No audio/video playback engine or LiveKit runtime is shipped at this checkpoint, and no hardware video encoding is claimed.
+FemtoVG, WGPU, their GPU/OS adapters and the remaining Rust dependencies have their declared license expressions and distributed license/notice files exported to the dependency-license inventory in each built package. Slint's standard widget graphics are embedded during compilation. Windows uses installed OS fonts; the Arch package depends on fontconfig and Noto emoji fonts. LiveKit Rust 0.9.3/libwebrtc 0.3.50 are linked into the binary; their native third-party LICENSE.md is included. GStreamer supplies recording/playback/capture through Rust bindings. Hardware encoding is not claimed.
+
+The Windows package bundles 26 selected GStreamer 1.28.7 plugins whose actual reported licenses are checked during packaging, plus only the transitive PE DLL dependencies and required Microsoft VC runtime from the existing redistributable directory. GPL/restricted GStreamer wheel groups are excluded. The plugin/hash inventory, upstream GStreamer COPYING/AUTHORS files and source-access references are included. LGPL libraries remain dynamically replaceable. Arch resolves native multimedia libraries through the declared pacman dependencies; the executable does not bundle Linux system codecs.
+
+Codec playback depends on the actual installed/bundled plugins and OS media support. Synthetic Ogg/Opus, VP8/WebM and VP9/MP4 decoding are exercised. The existing backend rejects the GStreamer WebM fixture during MIME detection; private video upload acceptance uses MP4. No scanner or MIME check is disabled. See `docs/architecture/media-playback.md` for boundaries and primary sources.
 
 Official Slint terms: https://slint.dev/terms-and-conditions
 

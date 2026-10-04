@@ -14,7 +14,7 @@ jobs:
   rust-windows:
     name: Rust Slint Windows build and headless UI
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: client/native
@@ -27,8 +27,18 @@ jobs:
       run: |
         rustup toolchain install 1.98.0 --profile minimal --component clippy --component rustfmt
         rustup default 1.98.0
+    - name: Prepare verified native libraries without an installer
+      run: |
+        $vsInstall = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $msvcTools = Get-ChildItem -LiteralPath "$vsInstall/VC/Tools/MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+        $crtRuntime = Get-Item -Path "$vsInstall/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
+        if (-not $msvcTools -or -not $crtRuntime) { throw 'MSVC compiler and redistributable runtime are required' }
+        python scripts/prepare-gstreamer-windows.py --root "$env:GITHUB_WORKSPACE/.tmp/native-deps" --msvc "$($msvcTools.FullName)"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "ORBITCHAT_GSTREAMER_SDK=$env:GITHUB_WORKSPACE/.tmp/native-deps/gstreamer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "ORBITCHAT_VC_REDIST=$($crtRuntime.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
     - name: Verify actual Rust Slint feature matrix
-      run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust.json -- python scripts/verify.py
+      run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust.json -- pwsh -NoProfile -File scripts/verify-windows.ps1
     - name: Package portable Windows binary and dependency licenses
       run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-package.json -- python scripts/package.py windows
     - name: Verify portable DLL dependencies and extracted native start
@@ -47,7 +57,7 @@ jobs:
   rust-arch:
     name: Rust Slint Arch build install and offscreen WGPU
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
     - name: Build owned Arch Rust environment
@@ -56,7 +66,7 @@ jobs:
       run: >-
         docker run --name orbitchat-slint-arch --init
         --mount type=bind,source=${{ github.workspace }},target=/workspace
-        -w /workspace/client/native -e CARGO_TARGET_DIR=/build -e CARGO_BUILD_JOBS=4
+        -w /workspace/client/native -e CARGO_TARGET_DIR=/build -e CARGO_BUILD_JOBS=4 -e CC=clang -e CXX=clang++
         -e ORBITCHAT_SOURCE_SHA=${{ github.event.pull_request.head.sha || github.sha }}
         -e GITHUB_REPOSITORY -e GITHUB_WORKFLOW -e GITHUB_JOB -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT
         -e GITHUB_ACTIONS=true -e GITHUB_SERVER_URL=https://github.com

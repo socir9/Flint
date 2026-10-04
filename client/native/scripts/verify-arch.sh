@@ -9,11 +9,12 @@ cargo --version
 cat /etc/os-release
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch
-for native_package in artifacts/distribution/arch/*.pkg.tar.zst; do
+for native_package in artifacts/distribution/arch/orbitchat-rust-*-2-x86_64.pkg.tar.zst; do
     pacman -Qp "$native_package"
     pacman -U --noconfirm "$native_package"
 done
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-ui.json -- /usr/bin/orbitchat-rust --verify-ui
+node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-media.json -- /usr/bin/orbitchat-rust --verify-media
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-gpu-software.json -- /usr/bin/orbitchat-rust --gpu-probe artifacts/arch-wgpu-software.png cpu
 python - <<'PY'
 import pathlib, subprocess
