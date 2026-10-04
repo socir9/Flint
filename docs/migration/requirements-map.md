@@ -1,5 +1,20 @@
 # Rust/Slint requirements map
 
+**Current acceptance source: local process execution only (2026-10-04).**
+`HOSTED_CI: NOT USED FOR VALIDATION`. Windows uses the local Rust/MSVC/GStreamer
+toolchain; Arch and independent service integration use owned local containers.
+The exact commands, timings and limitations are maintained in
+[local validation](../../client/docs/verification/rust-local-validation.md).
+Earlier hosted status entries below are retained as history. Successful local
+core tests do not establish missing updater, full accessibility or physical
+device/Intel/Linux GPU parity, and do not authorize removing those legacy gates.
+
+Current local core matrix: Windows PASS twice (all four native suites), Arch PASS
+twice (quality, Slint, package/install/start/uninstall, CPU Vulkan and real RTC),
+independent service integration PASS 9/9 twice. Fresh Windows AMD offscreen hardware
+rendering also passed; Intel/Linux physical GPU are NOT RUN. Existing legacy
+updater checks passed 27/27 locally, which is not native updater equivalence.
+
 PR #121 CI continuation: the canonical client is Rust/Slint. Required native CI
 covers fmt/check/clippy/test, headless UI, complete Windows ZIP and Arch package
 lifecycle, synthetic media and real two-account HTTP/WebSocket/private uploads/

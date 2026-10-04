@@ -492,3 +492,13 @@ release; root Compose remains unchanged. See
 [the runtime/CI report](../../client/docs/verification/rust-native-runtime.md) and
 [the complete legacy mapping](../../client/docs/verification/rust-ci-legacy-map.md).
 PR #121 remains draft while final hosted results/publication/parity are incomplete.
+
+## 2026-10-04 — PR #121 switches to local validation
+
+The latest user instruction replaces the hosted final-matrix execution step with
+local Windows and Arch/Docker validation. Reuse existing native/service scripts,
+preserve earlier generated packages and reports, and keep artifact publication
+outside local PASS/FAIL. No workflow dispatch or retry, production operation,
+contract change, feature work or further legacy removal is part of this step.
+See [local commands and evidence](../../client/docs/verification/rust-local-validation.md).
+PR #121 remains draft; broader legacy parity gaps still apply.

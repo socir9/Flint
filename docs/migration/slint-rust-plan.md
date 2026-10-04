@@ -1,5 +1,20 @@
 # OrbitChat Rust + Slint implementation plan
 
+**Current instruction, 2026-10-04: local validation only.** All active native
+Windows, Arch/Docker, packaging and integration checks run in the local workspace.
+Hosted results below are history, not the validation source for this continuation.
+Do not dispatch/retry workflows or push speculative fixes to test them. A ready
+commit may be pushed; automatically triggered CI is not awaited or used for PASS.
+See [the local commands and results](../../client/docs/verification/rust-local-validation.md).
+PR #121 remains draft; this task adds no product features and cannot close broader
+updater/accessibility/device parity gaps.
+
+Local execution is complete for the canonical target matrix: Windows, Arch and
+independent nine-test integration each passed twice. Warm repeats took 55.922s,
+91.047s and 128.750s respectively. Actual packaged startup, private voice/video
+playback, decoded SFU PCM/frame changes and offscreen rendering were executed.
+These results do not use hosted artifact publication or close remaining parity.
+
 PR #121-only CI work: see [the CI repair plan](../../client/docs/verification/pr121-ci-plan.md).
 Hosted head `59b55ab` failed Integration before tests (production-mode HTTP fixture),
 Windows during cold release compilation at the 60-minute job limit, and Arch because

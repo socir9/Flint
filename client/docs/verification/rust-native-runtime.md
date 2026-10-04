@@ -1,5 +1,28 @@
 # Rust native runtime acceptance — 2026-10-04
 
+## Current validation policy: local only
+
+The user's latest instruction supersedes hosted final-matrix execution. Build,
+test, package, startup, media and integration work runs locally. Do not dispatch
+or retry GitHub workflows, wait for automatic runs, or use them as validation of
+this continuation. `HOSTED_CI: NOT USED FOR VALIDATION`.
+
+The repeatable commands, preserved local artifacts and current results are in
+[PR #121 local validation](rust-local-validation.md). The hosted sections below
+are historical evidence and root-cause records. PR #121 stays draft; new product
+features and wider migration parity are outside this CI-only continuation.
+
+`LOCAL_VALIDATION: PASS` for the canonical matrix, twice per target: Windows
+551.156s initially / 55.922s warm; Arch 81.187s / 91.047s; independent service
+integration 9/9 in both runs (202.687s / 128.750s). Each run rebuilt/checked current
+inputs, executed native tests and package startup, and created fresh test accounts
+and services. Windows ZIP acceptance checked 58 DLLs without the development SDK;
+Arch exercised pacman install/start/uninstall. Repeated actual SFU assertions:
+Windows 156480 nonzero PCM samples/64 distinct frames; Arch 153600/60.
+Windows AMD offscreen Vulkan and Arch CPU Vulkan both rendered 1024000 pixels.
+Intel and Linux physical GPU remain NOT RUN. Exact commands, saved package hashes,
+process manifests and structured Test Evidence are in the linked local report.
+
 The executable now owns the authenticated API, session management, WebSocket v1,
 application/chat state, transfers and native media in Rust. It compiles the supplied
 Slint UI. This report covers the latest requested runtime transfer; it does not
@@ -16,7 +39,7 @@ or private object storage in that acceptance.
 The optional no-default/desktop-only configurations remain available through
 `python scripts/verify.py --feature-matrix`; neither is an additional shipped client.
 
-## Final hosted process verification (0edb29b)
+## Historical hosted process verification (0edb29b)
 
 The tested runtime/workflow source is `0edb29b425b4f5a9e68adc588e0672621c959dd6`.
 Both native jobs completed SUCCESS in [Client run 37201991361](https://github.com/socir9/OrbitChat/actions/runs/37201991361):
