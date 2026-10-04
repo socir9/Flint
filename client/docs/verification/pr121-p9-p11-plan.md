@@ -140,7 +140,9 @@ are outside deletion scope.
 
 - Local commits `af5e8db` (A1 focus/modal), `ffb824e` (A2 avatar pixels),
   `850fc0b` (A3 embedded font fallback) and `701ffb4` (A4 native emoji picker)
-  are complete and tested. They have not been pushed yet; no hosted validation.
+  are complete and tested. A1–A8 were pushed at `d71e31f`; the PR remains draft.
+  A single GitHub MCP metadata read observed automatic runs, without reading test
+  results or waiting for them. There has been no hosted validation.
 - A5 complete: 30 Rust tests on Windows and Arch, strict Clippy, actual UI/media
   and inspected three-size screenshots passed. Loading/cancellation/error/stale
   image, EOF replay and accurate seek regressions are fixed. Upload retry and
@@ -155,7 +157,10 @@ are outside deletion scope.
 - A8 complete: closing/discarding voice state, reconnect/canonical-message
   notification dedup and actual bounded PCM signal passed in the 38-test suites
   on both OSes. Controller close screenshots were opened at all three sizes.
-- Next: finish real mute/DND/DPI/pin acceptance and desktop notification/tray
+- A9 complete: actual 100/150/200% DPI/Unicode/modal focus and mute/DND/epoch/
+  logout action gates pass on both OSes. Actual About/profile DPI images were
+  opened at the three logical sizes. OS IME/monitor hotplug remains NOT RUN.
+- Next: finish pin acceptance and desktop notification/tray
   adapters. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
   Windows and Linux backends (requires system-tray feature); use that maintained
   boundary instead of introducing a second GUI toolkit. No host-shell test is

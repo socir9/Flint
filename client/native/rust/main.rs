@@ -89,7 +89,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let width: u32 = args.get(2).map(String::as_str).unwrap_or("1280").parse()?;
         let height: u32 = args.get(3).map(String::as_str).unwrap_or("800").parse()?;
         let scene = args.get(4).map(String::as_str).unwrap_or("chat");
-        return headless::snapshot(output, width, height, scene);
+        let scale: f32 = args.get(5).map(String::as_str).unwrap_or("1").parse()?;
+        return headless::snapshot(output, width, height, scene, scale);
     }
     let renderer = match args.as_slice() {
         [] => if cfg!(feature = "gpu") { "femtovg-wgpu" } else { "software" },

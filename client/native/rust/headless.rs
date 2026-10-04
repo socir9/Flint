@@ -191,8 +191,15 @@ pub fn snapshot(
     width: u32,
     height: u32,
     scene: &str,
+    scale: f32,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if !(640..=3840).contains(&width) || !(480..=2160).contains(&height) {
+    if !(640..=3840).contains(&width)
+        || !(480..=2160).contains(&height)
+        || !scale.is_finite()
+        || !(1.0..=2.0).contains(&scale)
+        || width as f32 * scale > 3840.0
+        || height as f32 * scale > 2160.0
+    {
         return Err("Snapshot dimensions exceed the supported test bounds".into());
     }
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -224,7 +231,13 @@ pub fn snapshot(
         app.invoke_close_dialog();
     }
     app.show()?;
-    window.set_size(slint::PhysicalSize::new(width, height));
+    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+        scale_factor: scale,
+    });
+    window.set_size(slint::PhysicalSize::new(
+        (width as f32 * scale) as u32,
+        (height as f32 * scale) as u32,
+    ));
     slint::platform::update_timers_and_animations();
     crate::ux_scenes::apply(&app, scene);
     slint::platform::update_timers_and_animations();
@@ -244,7 +257,9 @@ pub fn snapshot(
         .write_image_data(pixels.as_bytes())?;
     app.hide()?;
     drop(writer);
-    println!("Rendered actual Slint scene {scene}: {width}x{height}, offscreen software backend");
+    println!(
+        "Rendered actual Slint scene {scene}: {width}x{height} logical, scale={scale}, offscreen software backend"
+    );
     Ok(())
 }
 
@@ -467,6 +482,66 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("PIXELS: {error}");
         failures.push("actual portrait/landscape/square avatar pixels are not circular");
     }
+    for scale in [1.0_f32, 1.5, 2.0] {
+        for (width, height) in [(800, 600), (1280, 800), (1920, 1080)] {
+            window.dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+            window.set_size(slint::PhysicalSize::new(
+                (width as f32 * scale) as u32,
+                (height as f32 * scale) as u32,
+            ));
+            app.invoke_close_dialog();
+            app.invoke_close_emoji();
+            app.set_draft("".into());
+            app.invoke_focus_composer();
+            key("Żółw 日本語".into());
+            key(Key::Backspace.into());
+            if app.get_draft() != "Żółw 日本" {
+                failures.push("scaled native editor lost Unicode input or deletion");
+            }
+            app.invoke_preference_open();
+            key("q".into());
+            key(Key::Escape.into());
+            key("!".into());
+            if app.get_draft() != "Żółw 日本!" || !app.get_dialog_title().is_empty() {
+                failures.push("scale change broke modal isolation or composer focus restoration");
+            }
+            let pixels = window.take_snapshot()?;
+            if pixels.width() != (width as f32 * scale) as u32
+                || pixels.height() != (height as f32 * scale) as u32
+            {
+                failures
+                    .push("scale factor did not produce the actual requested physical viewport");
+            }
+        }
+    }
+    #[cfg(feature = "desktop")]
+    {
+        let notices = Rc::new(std::cell::Cell::new(0));
+        let observed = notices.clone();
+        app.on_media_action(move |action, _, _| {
+            if action == "notify" {
+                observed.set(observed.get() + 1);
+            }
+        });
+        app.set_authenticated(true);
+        app.set_notification_sound(true);
+        app.set_do_not_disturb(false);
+        crate::presentation::notify(&app, 7, 7);
+        app.set_notification_sound(false);
+        crate::presentation::notify(&app, 7, 7);
+        app.set_notification_sound(true);
+        app.set_do_not_disturb(true);
+        crate::presentation::notify(&app, 7, 7);
+        app.set_do_not_disturb(false);
+        crate::presentation::notify(&app, 6, 7);
+        app.set_authenticated(false);
+        crate::presentation::notify(&app, 7, 7);
+        if notices.get() != 1 {
+            failures.push("mute/DND/epoch/logout gates did not suppress the actual sound action");
+        }
+    }
     app.hide()?;
     for failure in &failures {
         eprintln!("FAIL: {failure}");
@@ -475,7 +550,7 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("{} actual Slint UX regressions", failures.len()).into());
     }
     println!(
-        "PASS: modal/media isolation, keyboard navigation, native-caret emoji, Escape/outside close, context/limit guards and circular avatar pixels"
+        "PASS: modal/media isolation, keyboard navigation, native-caret emoji, Escape/outside close, context/limit guards, circular avatar pixels, Unicode/focus at 100/150/200% DPI and mute/DND/epoch/logout gates"
     );
     Ok(())
 }

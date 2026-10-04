@@ -6,6 +6,12 @@ batches are in [P9–P11 evidence](../../client/docs/verification/rust-p9-p11.md
 Earlier CI-only results below remain historical; they are not final acceptance
 of the new changes. All builds/tests remain local and PR #121 stays draft.
 
+Published P9 checkpoint `d71e31f` contains verified A1–A8 UX/media/cache/upload
+repairs. The latest Windows/Arch Rust suites passed 38 tests each; this does not
+close remaining desktop/DPI/pin, updater, performance or final-package acceptance.
+No further legacy coverage has been deleted. Automatic CI after publication was
+observed once: `AUTO-TRIGGERED, NOT USED AS VALIDATION SOURCE`.
+
 **Current acceptance source: local process execution only (2026-10-04).**
 `HOSTED_CI: NOT USED FOR VALIDATION`. Windows uses the local Rust/MSVC/GStreamer
 toolchain; Arch and independent service integration use owned local containers.

@@ -8,7 +8,14 @@ and [in-progress local evidence](../../client/docs/verification/rust-p9-p11.md).
 No hosted validation, physical-device access without operator approval, production
 operation or automatic merge is authorized.
 
-**Current instruction, 2026-10-04: local validation only.** All active native
+P9 batches A1–A8 are published at `d71e31f`, with 38 local Rust tests per OS and
+strict Clippy passing. P9 remains active; P10/updater, performance, coverage mapping,
+eligible legacy removal and the final six matrices remain pending. Automatic
+post-push CI was observed once as metadata only; it is not validation evidence.
+
+## Historical CI-only checkpoint `6d7f816`
+
+**Instruction for that checkpoint, 2026-10-04: local validation only.** All active native
 Windows, Arch/Docker, packaging and integration checks run in the local workspace.
 Hosted results below are history, not the validation source for this continuation.
 Do not dispatch/retry workflows or push speculative fixes to test them. A ready

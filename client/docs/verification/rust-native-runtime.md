@@ -5,6 +5,14 @@ Current work has advanced to the explicitly requested P9–P11 batches. See
 The CI-only and earlier native acceptance records below are preserved history;
 the final cleaned-source matrices have not yet been run for this continuation.
 
+P9 batches A1–A8 are published at `d71e31ff5c6ee2e4d505d43535d303aaddd8f741`.
+The latest intermediate Windows and Arch suites each passed 38 Rust tests and
+strict Clippy, with actual controller/media regressions and inspected Slint PNGs.
+This is not the final release/package/integration matrix. PR #121 is still draft.
+One metadata read observed automatic Client/Integration/evidence runs after the
+ready-commit push: `HOSTED_CI: AUTO-TRIGGERED, NOT USED AS VALIDATION SOURCE`.
+No run was dispatched, retried, awaited or used to change a local result.
+
 ## Current validation policy: local only
 
 The user's latest instruction supersedes hosted final-matrix execution. Build,

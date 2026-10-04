@@ -80,12 +80,7 @@ pub fn start_with_api(
                 }
                 Update::Download { .. } | Update::ProfileImage { .. } => {}
                 Update::Notification { epoch } => {
-                    if epoch == api.epoch()
-                        && app.get_notification_sound()
-                        && !app.get_do_not_disturb()
-                    {
-                        app.invoke_media_action("notify".into(), "".into(), "".into());
-                    }
+                    notify(&app, epoch, api.epoch());
                 }
             }
         });
@@ -216,6 +211,15 @@ pub fn start_with_api(
         application,
         runtime,
     })
+}
+pub fn notify(app: &OrbitChat, event_epoch: u64, current_epoch: u64) {
+    if event_epoch == current_epoch
+        && app.get_authenticated()
+        && app.get_notification_sound()
+        && !app.get_do_not_disturb()
+    {
+        app.invoke_media_action("notify".into(), "".into(), "".into());
+    }
 }
 pub fn workspace(app: &OrbitChat, state: &Workspace) {
     let previous_scope = app.get_scope_id();

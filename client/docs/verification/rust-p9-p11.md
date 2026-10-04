@@ -264,6 +264,35 @@ The production sink remains native; only the test replaces it with an appsink.
 Windows and Arch passed all 38 Rust tests and strict Clippy. Desktop notification
 adapters/tray and the full mute/DND/DPI acceptance still require their next batch.
 
+## A9 DPI and notification gating
+
+The actual --verify-ux command now exercises 800x600, 1280x800 and 1920x1080
+logical viewports at native Slint scale factors 1.0, 1.5 and 2.0. At every scale it
+inserts/deletes Unicode through the real editor, checks modal typing isolation,
+Escape/focus restoration and actual physical snapshot dimensions. These checks
+passed on Windows and Arch. They do not simulate an OS IME or physical monitor
+hotplug; those remain NOT RUN.
+
+The same view/controller sound path checks mute, DND, stale epoch and logout.
+The initial command failed only on logout: an unauthenticated view could still
+emit a sound action before account invalidation completed. The final production
+gate also requires an authenticated view; the corrected command passes on both
+platforms. Physical audio output remains NOT RUN (A8 measures native PCM).
+
+Both platforms passed fmt/strict Clippy/debug build/--verify-ux. Capture tooling
+recorded 18 actual DPI PNGs per platform (chat/About/profile, all three logical
+sizes at 150% and 200%). About and long-name profile at 200% were opened at all
+three sizes on both OSes: close controls and content remain bounded and readable.
+No Slint layout correction was needed. The 100% before/after UI evidence remains
+in A1-A6; these new PNGs explicitly distinguish logical sizes from physical pixels.
+
+A1-A8 were pushed once to d71e31f and the draft PR description was rewritten to
+state current intermediate acceptance and pending batches. A single GitHub MCP
+metadata observation found automatic Client run 37230948010, Integration run
+37230948035 and evidence-structure runs 37230948013/37231018442. Their test results
+were not inspected, awaited or used. HOSTED_CI: AUTO-TRIGGERED, NOT USED AS
+VALIDATION SOURCE. No manual workflow invocation occurred.
+
 ## Test Evidence
 
 ```json
@@ -670,10 +699,61 @@ adapters/tray and the full mute/DND/DPI acceptance still require their next batc
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/a8-red-linux.log",
       "reason": "Closing the voice dialog retained its finalized private recording. Arch also reproduced duplicate notification/reconnect events in the worker test."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux",
+      "environment": "Local actual Slint software backend; nine viewport/scale combinations at 100/150/200 percent; Unicode/modal focus and actual notification action gates",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a9-windows-clippy.log; a9-windows-build.log; a9-windows-ux.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open About/profile DPI PNGs at 800x600, 1280x800, 1920x1080 logical and scale 2.0",
+      "environment": "Actual physical 1600x1200, 2560x1600 and 3840x2160 Slint images; opened with view_image; largest tool previews were resized for display",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/dpi/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux",
+      "environment": "Local actual Slint software backend; nine viewport/scale combinations at 100/150/200 percent; Unicode/modal focus and actual notification action gates",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a9-green-linux.json; a9-green-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open About/profile DPI PNGs at 800x600, 1280x800, 1920x1080 logical and scale 2.0",
+      "environment": "Actual physical 1600x1200, 2560x1600 and 3840x2160 Slint images; opened with view_image; largest tool previews were resized for display",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/dpi/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "/build/debug/orbitchat --verify-ux",
+      "environment": "Initial native DPI/action-gating acceptance",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a9-dpi-red-linux.log",
+      "reason": "Logout failed to suppress the sound action; the added authenticated-view guard passes the rerun. DPI assertions passed."
     }
   ],
   "limitations": [
-    "A1-A8 verified scope is recorded above. Remaining P9 desktop/UX acceptance, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A9 verified scope is recorded above. Native desktop adapters, remaining pin/media acceptance, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",

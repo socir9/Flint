@@ -12,6 +12,8 @@ native = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", required=True, help="New directory below native/artifacts")
 parser.add_argument("--binary", help="Defaults to the current release executable")
+parser.add_argument("--scales", nargs="+", type=float, choices=[1.0, 1.5, 2.0], default=[1.0],
+                    help="Native logical-to-physical scale factors; viewport sizes are logical")
 parser.add_argument("--scenes", nargs="+", default=[
     "chat", "login", "settings", "settings-about", "settings-large", "profile",
     "pins", "avatars", "images", "emoji", "image", "audio", "video",
@@ -48,13 +50,16 @@ report = {
     "checks": [], "visual_inspection": "NOT RUN by this capture script",
 }
 for scene in args.scenes:
-    for width, height in [(800, 600), (1280, 800), (1920, 1080)]:
-        image = output / f"{scene}-{width}x{height}.png"
-        command = [str(binary), "--snapshot", str(image), str(width), str(height), scene]
+    for width, height, scale in [(w, h, s) for w, h in [(800, 600), (1280, 800), (1920, 1080)]
+                                 for s in args.scales]:
+        suffix = f"-scale-{int(scale * 100)}" if scale != 1 else ""
+        image = output / f"{scene}-{width}x{height}{suffix}.png"
+        command = [str(binary), "--snapshot", str(image), str(width), str(height), scene, str(scale)]
         started = time.monotonic()
         result = subprocess.run(command, cwd=native, env=environment, capture_output=True, text=True)
         report["checks"].append({
             "command": command, "exit_code": result.returncode,
+            "logical_viewport": [width, height], "scale_factor": scale,
             "seconds": round(time.monotonic() - started, 3),
             "png": image.name,
             "sha256": hashlib.sha256(image.read_bytes()).hexdigest() if image.exists() else None,
