@@ -5,6 +5,8 @@ pub mod download;
 mod fs;
 pub mod install;
 pub mod manifest;
+#[cfg(target_os = "linux")]
+pub mod pacman;
 pub mod store;
 mod strict_json;
 

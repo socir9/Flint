@@ -19,6 +19,28 @@ pub fn hidden(command: &mut Command) {
 /// Every child is owned by this invocation; only its own timed-out child can be
 /// killed. Capture is bounded and no shell or inherited stdin is used.
 pub fn output(command: &mut Command, timeout: Duration) -> Result<Vec<u8>> {
+    run_output(command, Some(timeout))
+}
+/// Package-manager mutation must not be killed on an arbitrary health timeout.
+pub fn output_wait(command: &mut Command) -> Result<Vec<u8>> {
+    run_output(command, None)
+}
+fn bounded_read(mut reader: impl Read) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 4096];
+    let mut truncated = false;
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        let keep = count.min((64 * 1024usize).saturating_sub(bytes.len()));
+        bytes.extend_from_slice(&buffer[..keep]);
+        truncated |= keep < count;
+    }
+    Ok((bytes, truncated))
+}
+fn run_output(command: &mut Command, timeout: Option<Duration>) -> Result<Vec<u8>> {
     hidden(command);
     command
         .stdin(Stdio::null())
@@ -27,26 +49,14 @@ pub fn output(command: &mut Command, timeout: Duration) -> Result<Vec<u8>> {
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
-    let out = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout
-            .take(64 * 1024)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let err = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr
-            .take(64 * 1024)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let deadline = Instant::now() + timeout;
+    let out = thread::spawn(move || bounded_read(stdout));
+    let err = thread::spawn(move || bounded_read(stderr));
+    let deadline = timeout.map(|timeout| Instant::now() + timeout);
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             let _ = child.kill();
             let _ = child.wait();
             let _ = out.join();
@@ -55,10 +65,10 @@ pub fn output(command: &mut Command, timeout: Duration) -> Result<Vec<u8>> {
         }
         thread::sleep(Duration::from_millis(25));
     };
-    let stdout = out
+    let (stdout, out_truncated) = out
         .join()
         .map_err(|_| Error::new("process", "Output reader panicked"))??;
-    let stderr = err
+    let (stderr, err_truncated) = err
         .join()
         .map_err(|_| Error::new("process", "Error reader panicked"))??;
     if !status.success() {
@@ -70,7 +80,7 @@ pub fn output(command: &mut Command, timeout: Duration) -> Result<Vec<u8>> {
             ),
         ));
     }
-    if stdout.len() == 64 * 1024 || stderr.len() == 64 * 1024 {
+    if out_truncated || err_truncated {
         return Err(Error::new(
             "process",
             "Native command output exceeded limit",
@@ -173,6 +183,7 @@ fn main(){
   Some("--verify-ui")=>{},
   Some("--verify-media")=>if root.join("fail-media").exists(){std::process::exit(9)},
   Some("--sleep")=>std::thread::sleep(std::time::Duration::from_secs(5)),
+  Some("--flood")=>{for _ in 0..64{print!("{}","x".repeat(4096));}},
   _=>std::process::exit(8)
  }
 }
@@ -199,6 +210,12 @@ fn main(){
         let binary = fixture(temp.path());
         health(&binary, &"0.2.0".parse().unwrap()).unwrap();
         assert!(health(&binary, &"0.3.0".parse().unwrap()).is_err());
+        assert_eq!(
+            output(Command::new(&binary).arg("--flood"), Duration::from_secs(3))
+                .unwrap_err()
+                .code,
+            "process"
+        );
         std::fs::write(temp.path().join("fail-media"), b"owned failure flag").unwrap();
         assert!(health(&binary, &"0.2.0".parse().unwrap()).is_err());
         let started = Instant::now();

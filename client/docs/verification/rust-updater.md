@@ -1,6 +1,6 @@
 # PR #121 native updater — implementation and local evidence
 
-Status: B1 core and B2 portable transactions complete; Arch handoff and UI/package integration in progress. No production feed, private signing key,
+Status: B1 core, B2 portable transactions and B3 pacman handoff complete; Slint UI/package integration remains in progress. No production feed, private signing key,
 publication or production installation is used.
 
 ## Security contract and boundaries
@@ -85,6 +85,37 @@ terminating that process. Real package/Slint restart acceptance is still pending
 The default embedded public trust file has no feed or keys; direct helper startup
 reports source-unavailable without opening a store or touching the network.
 
+## B3: native Arch package-manager handoff
+
+The local owned Arch container built three native fixture packages with makepkg
+and exercised the real pacman adapter without changing its signature/dependency
+policy: install/start 0.1.0, signed upgrade/start 0.2.0, failed 0.3.0 media-start
+command with rollback to 0.2.0, interruption after package mutation with journal
+recovery, and uninstall. The version floor remained 0.3.0. These are actual native
+fixture processes and package operations, not full Slint production-package updates.
+
+Both candidate and exact-installed-version rollback metadata must be signed and
+fresh before handoff. Rollback cannot lower the floor or be selected as a new
+update. The helper reads an existing private invoking-user store, then copies and
+reverifies packages in a private root-owned transaction directory. Package identity,
+version, owned paths and absence of archive links/hooks are checked. A root store
+lock prevents overlapping native transactions. pacman retains its locks, dependency
+and signature policy; its mutation process is waited for, never killed on a UI
+health timeout. Failed recovery retains packages/journal for the operator.
+
+The future static native feed provides `native-update-manifest.json` plus a fresh,
+independently signed `releases/<installed-version>/native-update-manifest.json` for
+rollback. Artifacts still obey the same feed-origin/path policy. Missing rollback
+metadata blocks automatic Arch installation. No feed or production keys were
+configured here. Normal builds accept only embedded public trust; environment/CLI
+key overrides are absent. A rollback already in an owned root transaction can be
+revalidated historically after metadata expires, solely to restore its prior version.
+
+The independent helper's actual child test also drains excessive output with a
+bounded retained buffer. Both OSes pass that regression and strict Clippy. The
+private Arch package test is explicitly ignored during ordinary cargo test and
+explicitly executed in the guarded owned Docker invocation recorded below.
+
 ## Test Evidence
 
 ```json
@@ -134,13 +165,57 @@ reports source-unavailable without opening a store or touching the network.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/b2-arch-final.json",
       "reason": "22 tests, strict Clippy, independent helper build/start and disabled-feed check exited 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test -p orbitchat-update-core -p orbitchat-update --offline -- --nocapture && ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture && cargo clippy -p orbitchat-update-core -p orbitchat-update --all-targets --locked -- -D warnings",
+      "environment": "Local Windows/MSVC or owned Arch Docker; only temporary synthetic native applications, no host UI/devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b3-pacman-arch.json",
+      "reason": "22 regular tests and the explicitly enabled real pacman install/start/rollback/interruption/uninstall test exited 0; Clippy exited 0."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo fmt --all -- --check; cargo test -p orbitchat-update-core -p orbitchat-update --locked -- --nocapture; cargo clippy -p orbitchat-update-core -p orbitchat-update --all-targets --locked -- -D warnings",
+      "environment": "Local Windows/MSVC or owned Arch Docker; only temporary synthetic native applications, no host UI/devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b3-windows-final.json",
+      "reason": "22 native updater tests and strict Clippy exited 0; Linux-only privileged fixture is not compiled on Windows."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test -p orbitchat-update --lib --locked -- --nocapture; cargo clippy -p orbitchat-update-core -p orbitchat-update --all-targets --locked -- -D warnings",
+      "environment": "Local Windows/MSVC or owned Arch Docker; only temporary synthetic native applications, no host UI/devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b3-bounded-output-windows.log",
+      "reason": "Actual native child overflow regression and Clippy exited 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test -p orbitchat-update --lib --locked -- --nocapture && cargo clippy -p orbitchat-update-core -p orbitchat-update --all-targets --locked -- -D warnings",
+      "environment": "Local Windows/MSVC or owned Arch Docker; only temporary synthetic native applications, no host UI/devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b3-bounded-output-arch.json",
+      "reason": "Actual native child overflow regression and Clippy exited 0."
     }
   ],
   "limitations": [
-    "Arch pacman transaction, Slint updater controls, real packaged-helper handoff and final release matrices remain incomplete.",
-    "Portable rollback tests use owned synthetic installations; no real production update or physical GUI was launched.",
-    "Public trust defaults to no configured production source or keys.",
-    "No hosted CI validation."
+    "Slint updater controls, production-package helper inclusion and final release matrices remain incomplete.",
+    "Updater handoff tests use owned native synthetic installations; full packaged Slint update/start acceptance is pending.",
+    "Public trust defaults to no production source or keys. No real update published.",
+    "No hosted CI validation or physical-device/desktop acceptance."
   ]
 }
 ```

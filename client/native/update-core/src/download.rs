@@ -79,6 +79,37 @@ pub async fn fetch(trust: &Trust, cancel: &CancellationToken) -> Result<Verified
         .source()?
         .join("native-update-manifest.json")
         .map_err(|e| Error::new("source", e.to_string()))?;
+    fetch_url(trust, url, cancel).await
+}
+/// Rollback metadata is independently signed and must remain fresh. Its static
+/// feed location does not grant a lower release permission to install normally.
+pub async fn fetch_rollback(
+    trust: &Trust,
+    installed: &semver::Version,
+    cancel: &CancellationToken,
+) -> Result<VerifiedRelease> {
+    let version = installed.to_string();
+    if version.len() > 64 {
+        return Err(Error::new("version", "Installed version exceeds limit"));
+    }
+    let url = trust
+        .source()?
+        .join(&format!("releases/{version}/native-update-manifest.json"))
+        .map_err(|e| Error::new("source", e.to_string()))?;
+    let release = fetch_url(trust, url, cancel).await?;
+    if &release.payload().release_version != installed {
+        return Err(Error::new(
+            "rollback",
+            "Rollback feed returned another version",
+        ));
+    }
+    Ok(release)
+}
+async fn fetch_url(
+    trust: &Trust,
+    url: url::Url,
+    cancel: &CancellationToken,
+) -> Result<VerifiedRelease> {
     let response = response(trust, url, cancel).await?;
     if response
         .content_length()
@@ -145,6 +176,10 @@ impl Staged {
         Ok(file)
     }
 }
+enum Intent<'a> {
+    Update(&'a semver::Version),
+    Rollback(&'a semver::Version),
+}
 impl Store {
     pub async fn download(
         &self,
@@ -154,10 +189,57 @@ impl Store {
         trust: &Trust,
         cancel: &CancellationToken,
     ) -> Result<Staged> {
+        self.download_intent(
+            Intent::Update(current),
+            release,
+            distribution,
+            trust,
+            cancel,
+        )
+        .await
+    }
+    pub async fn download_rollback(
+        &self,
+        installed: &semver::Version,
+        release: &VerifiedRelease,
+        trust: &Trust,
+        cancel: &CancellationToken,
+    ) -> Result<Staged> {
+        self.download_intent(
+            Intent::Rollback(installed),
+            release,
+            Distribution::LinuxPacman,
+            trust,
+            cancel,
+        )
+        .await
+    }
+    async fn download_intent(
+        &self,
+        intent: Intent<'_>,
+        release: &VerifiedRelease,
+        distribution: Distribution,
+        trust: &Trust,
+        cancel: &CancellationToken,
+    ) -> Result<Staged> {
         // Reverify the envelope at the boundary; a stored release may have expired.
         let release = manifest::verify(release.envelope(), trust, chrono::Utc::now())?;
-        if self.observe(current, &release)? != manifest::Availability::Available {
-            return Err(Error::new("unavailable", "No compatible newer release"));
+        match intent {
+            Intent::Update(current)
+                if self.observe(current, &release)? != manifest::Availability::Available =>
+            {
+                return Err(Error::new("unavailable", "No compatible newer release"));
+            }
+            Intent::Rollback(installed) => {
+                if &release.payload().release_version != installed {
+                    return Err(Error::new(
+                        "rollback",
+                        "Rollback package must match the installed version",
+                    ));
+                }
+                self.raise_floor(installed)?;
+            }
+            _ => {}
         }
         let artifact = release
             .payload()
@@ -222,6 +304,35 @@ impl Store {
         trust: &Trust,
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<Staged> {
+        self.staged_inner(id, trust, now, true)
+    }
+    /// A below-floor package is usable only as the exact installed Linux
+    /// rollback version, never as a new candidate or to lower the floor.
+    pub fn rollback_stage(
+        &self,
+        id: Uuid,
+        trust: &Trust,
+        now: chrono::DateTime<chrono::Utc>,
+        installed: &semver::Version,
+    ) -> Result<Staged> {
+        let staged = self.staged_inner(id, trust, now, false)?;
+        if staged.distribution != Distribution::LinuxPacman
+            || &staged.release.payload().release_version != installed
+        {
+            return Err(Error::new(
+                "rollback",
+                "Rollback package must match the installed Arch version",
+            ));
+        }
+        Ok(staged)
+    }
+    fn staged_inner(
+        &self,
+        id: Uuid,
+        trust: &Trust,
+        now: chrono::DateTime<chrono::Utc>,
+        enforce_floor: bool,
+    ) -> Result<Staged> {
         fs::check_entry(&self.dir, id.to_string(), true)?;
         let dir = self.dir.open_dir_nofollow(id.to_string())?;
         let release = manifest::verify(
@@ -234,13 +345,15 @@ impl Store {
         if meta.schema != 1 || !release.payload().artifacts.contains_key(&meta.distribution) {
             return Err(Error::new("stage", "Invalid staged distribution"));
         }
-        if self.floor()?.is_some_and(|floor| {
-            release
-                .payload()
-                .release_version
-                .cmp_precedence(&floor)
-                .is_lt()
-        }) {
+        if enforce_floor
+            && self.floor()?.is_some_and(|floor| {
+                release
+                    .payload()
+                    .release_version
+                    .cmp_precedence(&floor)
+                    .is_lt()
+            })
+        {
             return Err(Error::new(
                 "downgrade",
                 "Staged update is below the version floor",

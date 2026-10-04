@@ -1,5 +1,5 @@
-#[cfg(any(windows, test))]
-mod process;
+#[cfg(windows)]
+use orbitchat_update::process;
 use orbitchat_update_core::{
     Error, Result, config, download,
     install::PortableTransaction,
@@ -63,9 +63,29 @@ async fn run(args: Vec<String>) -> Result<()> {
                     staged.open_verified_package()?,
                     distribution,
                 )?;
+                let mut rollback_id = None;
+                let mut rollback_error = None;
+                if distribution == Distribution::LinuxPacman {
+                    let rollback = async {
+                        let release = download::fetch_rollback(&trust, &current, &cancel).await?;
+                        let rollback = store
+                            .download_rollback(&current, &release, &trust, &cancel)
+                            .await?;
+                        orbitchat_update_core::archive::inspect(
+                            rollback.open_verified_package()?,
+                            Distribution::LinuxPacman,
+                        )?;
+                        Ok::<_, Error>(rollback.id)
+                    }
+                    .await;
+                    match rollback {
+                        Ok(id) => rollback_id = Some(id),
+                        Err(error) => rollback_error = Some(error.message),
+                    }
+                }
                 println!(
                     "{}",
-                    serde_json::json!({"status":"downloaded","stage":staged.id,"version":release.payload().release_version})
+                    serde_json::json!({"status":"downloaded","stage":staged.id,"version":release.payload().release_version,"rollback":rollback_id,"rollback_error":rollback_error})
                 );
             } else {
                 println!(
@@ -73,6 +93,58 @@ async fn run(args: Vec<String>) -> Result<()> {
                     serde_json::json!({"status":match availability{Availability::Available=>"available",Availability::Incompatible=>"incompatible",Availability::UpToDate=>"up-to-date"},"version":release.payload().release_version})
                 );
             }
+        }
+        #[cfg(target_os = "linux")]
+        "apply-arch" => {
+            use orbitchat_update_core::pacman::{Manager, Transaction};
+            let uid = std::env::var("PKEXEC_UID")
+                .map_err(|_| Error::new("privilege", "Launch the installed helper through pkexec"))?
+                .parse()
+                .map_err(|_| Error::new("privilege", "Invalid invoking user"))?;
+            let store = Store::open_for_handoff(store_path, uid)?;
+            let mut manager = orbitchat_update::arch::Pacman;
+            let installed = manager.installed()?;
+            let candidate = store.staged(
+                argument(&args, 2)?
+                    .parse()
+                    .map_err(|_| Error::new("stage", "Invalid candidate identifier"))?,
+                &trust,
+                chrono_now(),
+            )?;
+            let rollback = store.rollback_stage(
+                argument(&args, 3)?
+                    .parse()
+                    .map_err(|_| Error::new("stage", "Invalid rollback identifier"))?,
+                &trust,
+                chrono_now(),
+                &installed,
+            )?;
+            let mut transaction = Transaction::prepare(
+                &candidate,
+                &rollback,
+                Path::new("/var/lib/orbitchat-native-updates"),
+                &trust,
+                &mut manager,
+            )?;
+            let phase = transaction.apply(&trust, &mut manager)?;
+            println!(
+                "{}",
+                serde_json::json!({"status":phase,"transaction":transaction.path()})
+            );
+        }
+        #[cfg(target_os = "linux")]
+        "recover-arch" => {
+            let id: uuid::Uuid = argument(&args, 2)?
+                .parse()
+                .map_err(|_| Error::new("stage", "Invalid recovery identifier"))?;
+            let mut transaction = orbitchat_update_core::pacman::Transaction::open(
+                &Path::new("/var/lib/orbitchat-native-updates").join(id.to_string()),
+                &trust,
+            )?;
+            println!(
+                "{}",
+                serde_json::json!({"status":transaction.recover(&trust,&mut orbitchat_update::arch::Pacman)?})
+            );
         }
         "recover-staging" => {
             let store = Store::open(store_path)?;

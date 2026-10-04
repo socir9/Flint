@@ -19,6 +19,26 @@ struct Floor {
     highest_release_version: Version,
 }
 impl Store {
+    /// Elevated Arch handoff only reads an already-created invoking user's
+    /// store. It cannot create arbitrary root-owned files from a CLI argument.
+    #[cfg(target_os = "linux")]
+    pub fn open_for_handoff(path: &Path, uid: u32) -> Result<Self> {
+        use cap_std::fs::MetadataExt;
+        let dir = fs::open_root(path, false)?;
+        if dir.dir_metadata()?.uid() != uid || dir.dir_metadata()?.mode() & 0o077 != 0 {
+            return Err(Error::new(
+                "unsafe-path",
+                "Private update store must belong to the invoking user",
+            ));
+        }
+        fs::check_entry(&dir, "store.lock", false)?;
+        let lock = dir
+            .open_with("store.lock", fs::options().read(true).write(true))?
+            .into_std();
+        lock.try_lock()
+            .map_err(|_| Error::new("busy", "Another native updater owns this store"))?;
+        Ok(Self { dir, _lock: lock })
+    }
     pub fn open(path: &Path) -> Result<Self> {
         let dir = fs::open_root(path, true)?;
         let lock = dir

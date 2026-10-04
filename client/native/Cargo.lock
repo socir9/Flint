@@ -5040,10 +5040,14 @@ dependencies = [
 name = "orbitchat-update"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.23.1",
  "chrono",
+ "ed25519-dalek",
  "orbitchat-update-core",
  "semver",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-util",

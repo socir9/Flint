@@ -180,7 +180,9 @@ are outside deletion scope.
 - B1 complete: signed native schema, floor, download/recovery and bounded archives;
   17 tests and strict Clippy pass on Windows and local Arch. See rust-updater.md.
   B2 portable directory transactions and independent Rust helper pass 22 tests on
-  both OSes. Arch pacman, updater UI and final package acceptance remain in progress.
+  both OSes. B3 actual Arch makepkg/pacman install/start/rollback/interruption/
+  uninstall now passes in a fresh owned container. Updater UI and final package
+  acceptance remain in progress.
 - Heavy platform builds are serialized after an observed Windows LLVM OOM.
   Keep Windows Cargo jobs at 1 while constrained. Use debug/test iterations;
   full optimized release/package matrices are reserved for completed batches and
