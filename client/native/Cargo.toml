@@ -8,7 +8,7 @@ build = "build.rs"
 
 [features]
 default = ["gpu", "media"]
-desktop = ["slint/backend-winit", "slint/accessibility"]
+desktop = ["slint/backend-winit", "slint/accessibility", "slint/system-tray", "slint/unstable-winit-030", "dep:zbus"]
 gpu = ["desktop", "slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30", "dep:wgpu", "dep:pollster"]
 media = ["dep:livekit", "dep:libwebrtc", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-audio", "dep:gstreamer-video"]
 
@@ -46,6 +46,7 @@ keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"], optional = true }
 
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }

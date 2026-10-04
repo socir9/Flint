@@ -33,6 +33,7 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     app.set_clock_24h(preferences.clock_24h);
     app.set_notification_sound(preferences.notification_sound);
     app.set_do_not_disturb(preferences.do_not_disturb);
+    app.set_close_to_tray(preferences.close_to_tray);
     app.set_input_device(preferences.input_device.clone().unwrap_or_default().into());
     app.set_output_device(preferences.output_device.clone().unwrap_or_default().into());
     app.set_camera_device(preferences.camera_device.clone().unwrap_or_default().into());
@@ -43,14 +44,17 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
     app.set_dialog_title("Appearance and preferences".into());
     app.set_dialog_description(
         format!(
-            "Theme: {:?} · Clock: {} · Text: {:.0}%",
+            "Theme: {:?} · Clock: {} · Text: {:.0}%\nSound: {} · Do not disturb: {} · Close to tray: {}",
             preferences.theme,
             if preferences.clock_24h {
                 "24-hour"
             } else {
                 "12-hour"
             },
-            preferences.text_scale * 100.
+            preferences.text_scale * 100.,
+            if preferences.notification_sound { "on" } else { "off" },
+            if preferences.do_not_disturb { "on" } else { "off" },
+            if preferences.close_to_tray { "on" } else { "off" },
         )
         .into(),
     );
@@ -67,11 +71,41 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
             "Smaller text",
             "Toggle notification sound",
             "Toggle do not disturb",
+            "Toggle close to tray",
             "About OrbitChat",
         ]
         .map(SharedString::from)
         .to_vec(),
     )));
+}
+
+fn change_preference(
+    app: &OrbitChat,
+    preferences: &Rc<RefCell<Preferences>>,
+    sender: &mpsc::SyncSender<WriteCommand>,
+    action: &str,
+    show: bool,
+) {
+    let mut value = preferences.borrow_mut();
+    match action {
+        "Dark" => value.theme = ThemeChoice::Dark,
+        "Light" => value.theme = ThemeChoice::Light,
+        "Navy" => value.theme = ThemeChoice::Navy,
+        "Toggle 24-hour clock" => value.clock_24h = !value.clock_24h,
+        "Larger text" => value.text_scale = (value.text_scale + 0.1).min(1.35),
+        "Smaller text" => value.text_scale = (value.text_scale - 0.1).max(0.9),
+        "Toggle notification sound" => value.notification_sound = !value.notification_sound,
+        "Toggle do not disturb" => value.do_not_disturb = !value.do_not_disturb,
+        "Toggle close to tray" => value.close_to_tray = !value.close_to_tray,
+        _ => return,
+    }
+    apply(app, &value);
+    if show || (app.get_dialog_kind() == "settings" && !app.get_dialog_title().is_empty()) {
+        open(app, &value);
+    }
+    if sender.try_send(WriteCommand::Save(value.clone())).is_err() {
+        app.set_error("Preference save queue is busy. Try again.".into());
+    }
 }
 
 #[cfg(feature = "desktop")]
@@ -155,21 +189,15 @@ pub fn bind_with_path(
             app.set_dialog_actions(Default::default());
             return;
         }
-        let mut value = state.borrow_mut();
-        match action.as_str() {
-            "Dark" => value.theme = ThemeChoice::Dark,
-            "Light" => value.theme = ThemeChoice::Light,
-            "Navy" => value.theme = ThemeChoice::Navy,
-            "Toggle 24-hour clock" => value.clock_24h = !value.clock_24h,
-            "Larger text" => value.text_scale = (value.text_scale + 0.1).min(1.35),
-            "Smaller text" => value.text_scale = (value.text_scale - 0.1).max(0.9),
-            "Toggle notification sound"=>value.notification_sound = !value.notification_sound,
-            "Toggle do not disturb"=>value.do_not_disturb = !value.do_not_disturb,
-            _ => return,
+        change_preference(&app,&state,&channel,&action,true);
+    });
+    let state = preferences.clone();
+    let channel = sender.clone();
+    let weak = app.as_weak();
+    app.on_preference_quiet_command(move |action| {
+        if let Some(app) = weak.upgrade() {
+            change_preference(&app, &state, &channel, &action, false);
         }
-        apply(&app, &value);
-        open(&app, &value);
-        if channel.try_send(WriteCommand::Save(value.clone())).is_err() { app.set_error("Preference save queue is busy. Try again.".into()); }
     });
     let state = preferences;
     let channel = sender.clone();

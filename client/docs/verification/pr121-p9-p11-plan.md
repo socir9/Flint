@@ -168,8 +168,11 @@ are outside deletion scope.
   MIME/original-scope checks and exactly-one-send behavior pass on both OSes.
   A corrected regression fixed a stale error banner after successful retry;
   before/after PNGs were opened. Initial wrong-oracle failures are preserved.
-- Next: finish desktop notification/tray
-  adapters. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
+- A12 complete: native Slint tray and persisted opt-in close/DND; both OSes pass
+  39 tests, Clippy and headless control/lifecycle gates without a host tray.
+  Arch additionally passes real SNI/icon/menu/Activate/keepalive/deregistration
+  on a private Docker D-Bus/Xvfb desktop. Settings images opened at three sizes.
+- Next: finish native notification adapters and activation/session cleanup. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
   Windows and Linux backends (requires system-tray feature); use that maintained
   boundary instead of introducing a second GUI toolkit. No host-shell test is
   authorized. Native Linux registration can be exercised on an owned private

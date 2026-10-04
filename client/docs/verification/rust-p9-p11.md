@@ -352,6 +352,43 @@ from the real stale-error regression. Fresh settings PNGs for the upcoming nativ
 desktop adapter batch were also captured and opened at all three sizes on both
 OSes before any desktop settings change.
 
+## A12 native tray
+
+The pinned Slint 1.18.1 SystemTrayIcon now provides the native menu: open,
+preferences, quiet persistent DND, guarded microphone toggle and quit. Close to
+tray is opt-in and persisted; the default close exits. Hiding is blocked while
+recording, uploading or screen sharing, so capture controls stay reachable.
+Tray preferences do not replace an existing modal or steal its edit focus.
+The existing application icon is embedded unchanged. The settings summary now
+shows sound/DND/close behavior; its content remains scrollable below a fixed X.
+Before/after settings PNGs were opened at all three sizes on both OSes.
+
+The initial actual view test reproduced the missing close/DND callbacks. An initial
+helper compile error (wrong SetPlatformError conversion) was fixed and preserved
+in a12-tray-controls-linux.log. An intermediate empty-icon tray test invoked the
+native constructor inside Docker and logged an image-conversion error; final
+headless verification never constructs a native tray at all. That final control
+route passed on Windows and Arch, including actual Slint close/hide/restore/quit,
+recording guard, modal protection, persisted DND and microphone action gates.
+Both platforms also passed all 39 Rust tests, strict Clippy, build and --verify-ux.
+
+The separate Linux --verify-tray-system command ran inside a guarded Docker
+private D-Bus/Xvfb session. It observed actual SNI registration, title and nonzero
+icon bytes, a published menu, event-loop keepalive while the virtual window hid,
+D-Bus Activate restoring it, quit and loss of the tray service owner after drop.
+This is real native protocol/window-lifecycle evidence, not a host desktop test.
+Windows OS-shell icon acceptance and physical desktops remain NOT RUN.
+
+The Arch test image adds Xvfb/xauth; the prior image remains tagged
+orbitchat-slint-arch:pr121-before-desktop-20261004. Only two new resolved packages
+were needed for Slint's tray feature (ksni/task-local); existing versions remain
+locked. Headless tray checks are wired into quality/extracted-package commands,
+and the private native tray check into installed Arch acceptance. Those final
+installed/extracted release checks remain Batch F. Driver contracts passed 21/21.
+
+Reference: [Slint SystemTrayIcon](https://docs.slint.dev/latest/docs/slint/reference/window/systemtrayicon/),
+checked against the locally resolved 1.18.1 sources; no second GUI toolkit added.
+
 ## Test Evidence
 
 ```json
@@ -954,10 +991,71 @@ OSes before any desktop settings change.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/voice-send-before-complete/linux; voice-send-after/linux"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux; orbitchat --verify-tray",
+      "environment": "Local native toolchain; 39 Rust tests; actual Slint control callbacks without constructing a host tray",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a12-windows-tests.log; a12-windows-clippy.log; a12-windows-build.log; a12-windows-ux.log; a12-windows-tray.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open settings before/after tray preference changes at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual headless Slint PNGs, fixed close header and scrollable preferences",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/desktop-before/windows; desktop-tray-after/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux; orbitchat --verify-tray",
+      "environment": "Local native toolchain; 39 Rust tests; actual Slint control callbacks without constructing a host tray",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a12-tray-quality-linux.json; a12-tray-quality-linux.log; a12-tray-native-linux.json; a12-tray-native-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open settings before/after tray preference changes at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual headless Slint PNGs, fixed close header and scrollable preferences",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/desktop-before/linux; desktop-tray-after/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_ISOLATED_DESKTOP=1 WINIT_UNIX_BACKEND=x11 dbus-run-session -- xvfb-run -a /build/debug/orbitchat --verify-tray-system",
+      "environment": "Owned local Arch container, private session bus with synthetic SNI watcher, software Winit window in private Xvfb; no host display/device mounts",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a12-tray-native-linux.json and a12-tray-native-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "/build/debug/orbitchat --verify-ux",
+      "environment": "Initial native desktop preference contract before handlers were added",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a12-tray-red-linux.log",
+      "reason": "Close-to-tray and quiet DND callbacks were missing; corrected runs pass."
     }
   ],
   "limitations": [
-    "A1-A11 verified scope is recorded above. Native desktop adapters, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A12 verified scope is recorded above. Native notification adapters, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",

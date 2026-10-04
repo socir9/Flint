@@ -1,3 +1,7 @@
+#[cfg(feature = "desktop")]
+mod desktop;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod desktop_system;
 mod editor;
 mod fonts;
 #[cfg(feature = "gpu")]
@@ -26,6 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "--verify-ux"
                 | "--verify-live-ui"
                 | "--verify-fonts"
+                | "--verify-tray"
+                | "--verify-tray-system"
                 | "--gpu-probe"
         )
     });
@@ -90,6 +96,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("--verify-ui") {
         return headless::verify();
     }
+    #[cfg(feature = "desktop")]
+    if args.first().map(String::as_str) == Some("--verify-tray") {
+        return desktop::verify();
+    }
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    if args.first().map(String::as_str) == Some("--verify-tray-system") {
+        return desktop_system::verify();
+    }
     if args.first().map(String::as_str) == Some("--verify-ux") {
         return headless::verify_ux();
     }
@@ -130,7 +144,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             presentation.application.commands.clone(),
             &presentation.runtime,
         );
+        let tray = desktop::bind(
+            &app,
+            true,
+            std::rc::Rc::new(|| {
+                let _ = slint::quit_event_loop();
+            }),
+        )?;
         app.run()?;
+        drop(tray);
         #[cfg(feature = "media")]
         presentation.runtime.block_on(media.shutdown());
         presentation

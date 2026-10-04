@@ -6,6 +6,27 @@ export struct NavRow { id: string, title: string, subtitle: string, initials: st
 export struct EmojiChoice { glyph: string, label: string }
 export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
 
+export component OrbitTray inherits SystemTrayIcon {
+    in property <image> tray-image: @image-url("../assets/tray-icon.png");
+    in property <bool> authenticated;
+    in property <bool> dnd;
+    in property <bool> call-connected;
+    in property <bool> microphone-on;
+    icon: root.tray-image;
+    tooltip: "OrbitChat";
+    title: "OrbitChat";
+    callback action(string);
+    clicked => { root.action("open"); }
+    Menu {
+        MenuItem { title: "Open OrbitChat"; activated => { root.action("open"); } }
+        MenuItem { title: "Preferences"; activated => { root.action("settings"); } }
+        MenuItem { title: root.dnd ? "Disable do not disturb" : "Enable do not disturb"; activated => { root.action("dnd"); } }
+        MenuItem { title: root.microphone-on ? "Mute microphone" : "Unmute microphone"; enabled: root.authenticated && root.call-connected; activated => { root.action("microphone"); } }
+        MenuSeparator {}
+        MenuItem { title: "Quit OrbitChat"; activated => { root.action("quit"); } }
+    }
+}
+
 // Uses the same font selection and Label as actual chat content.
 export component GlyphProbe inherits Window {
     width: 128px; height: 80px; background: #000000;
@@ -39,6 +60,14 @@ export component OrbitChat inherits Window {
     in-out property <bool> clock-24h: true;
     in-out property <bool> notification-sound: true;
     in-out property <bool> do-not-disturb: false;
+    in-out property <bool> close-to-tray: false;
+    callback preference-quiet-command(string);
+    callback desktop-state-changed();
+    callback tray-action(string);
+    changed authenticated => { root.desktop-state-changed(); }
+    changed do-not-disturb => { root.desktop-state-changed(); }
+    changed call-status => { root.desktop-state-changed(); }
+    changed microphone-on => { root.desktop-state-changed(); }
     in-out property <string> input-device;
     in-out property <string> output-device;
     in-out property <string> camera-device;

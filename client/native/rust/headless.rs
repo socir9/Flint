@@ -9,6 +9,13 @@ use crate::{MessageRow, NavRow, OrbitChat, Theme};
 struct OffscreenPlatform(Rc<MinimalSoftwareWindow>);
 
 #[cfg(feature = "desktop")]
+pub(crate) fn test_window() -> Result<Rc<MinimalSoftwareWindow>, Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone())))?;
+    Ok(window)
+}
+
+#[cfg(feature = "desktop")]
 struct LivePlatform {
     window: Rc<MinimalSoftwareWindow>,
     queue: std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>,
@@ -619,6 +626,15 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(feature = "desktop")]
     {
+        app.invoke_preference_command("Toggle close to tray".into());
+        if !app.get_close_to_tray() {
+            failures.push("close-to-tray preference is not wired");
+        }
+        app.invoke_preference_quiet_command("Toggle do not disturb".into());
+        if !app.get_do_not_disturb() {
+            failures.push("quiet tray DND action is not wired");
+        }
+        app.invoke_close_dialog();
         let notices = Rc::new(std::cell::Cell::new(0));
         let observed = notices.clone();
         app.on_media_action(move |action, _, _| {
