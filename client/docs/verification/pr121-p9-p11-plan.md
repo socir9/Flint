@@ -152,6 +152,15 @@ are outside deletion scope.
   retry/cancellation/security regressions and the full 36-test suite pass on both
   OSes. Ambiguous preparation fails closed; backend contract request CR-017 is
   recorded without changing backend files.
+- A8 complete: closing/discarding voice state, reconnect/canonical-message
+  notification dedup and actual bounded PCM signal passed in the 38-test suites
+  on both OSes. Controller close screenshots were opened at all three sizes.
+- Next: finish real mute/DND/DPI/pin acceptance and desktop notification/tray
+  adapters. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
+  Windows and Linux backends (requires system-tray feature); use that maintained
+  boundary instead of introducing a second GUI toolkit. No host-shell test is
+  authorized. Native Linux registration can be exercised on an owned private
+  D-Bus session in Docker; Windows OS-shell acceptance remains NOT RUN.
 - Heavy platform builds are serialized after an observed Windows LLVM OOM.
   Keep Windows Cargo jobs at 1 while constrained. Use debug/test iterations;
   full optimized release/package matrices are reserved for completed batches and
@@ -159,8 +168,8 @@ are outside deletion scope.
 
 - Initial read-only graph query used the existing 3342-node legacy Graphify index;
   it predates native Rust and is not evidence of current native relationships.
-- Current Slint inspection shows missing keyboard activation on clickable rows,
+- Initial Slint inspection showed missing keyboard activation on clickable rows,
   no emoji picker, no media-overlay Escape/focus trap, and unbounded modal content
-  competing with a large AboutSlint badge. Each will be pinned by a real regression
-  before its implementation is changed. Existing native audio/video/API acceptance
+  competing with a large AboutSlint badge. A1-A4 fixed those proven regressions.
+  Existing native audio/video/API acceptance
   remains the starting point, not a replacement target.

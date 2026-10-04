@@ -133,6 +133,12 @@ pub fn bind_with_path(
             if app.get_dialog_kind() == "audio-devices" {
                 app.invoke_media_action("close-devices".into(), "".into(), "".into());
             }
+            if app.get_dialog_kind() == "voice-preview" {
+                app.invoke_media_action("Cancel recording".into(), "".into(), "".into());
+            }
+            if app.get_dialog_kind() == "media-upload" {
+                app.invoke_media_action("Cancel upload".into(), "".into(), "".into());
+            }
             app.set_dialog_title("".into());
             app.invoke_focus_composer();
         }

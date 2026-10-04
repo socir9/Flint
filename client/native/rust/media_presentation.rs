@@ -860,13 +860,11 @@ async fn media_action(
             upload(state, weak, api, commands, cancel).await?;
         }
         "Cancel recording" | "Cancel upload" | "cancel-context" => {
-            if action == "cancel-context" {
-                state.player_generation.fetch_add(1, Ordering::SeqCst);
-                state.player.take();
-                state.file.take();
-                state.player_error = None;
-                let _ = weak.upgrade_in_event_loop(|app| clear_player_view(&app));
-            }
+            state.player_generation.fetch_add(1, Ordering::SeqCst);
+            state.player.take();
+            state.file.take();
+            state.player_error = None;
+            let _ = weak.upgrade_in_event_loop(|app| clear_player_view(&app));
             state.recording.take();
             state.finalized.take();
             state.record_file.take();

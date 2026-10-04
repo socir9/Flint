@@ -20,6 +20,32 @@ use std::{
 };
 
 type UiEvent = Box<dyn FnOnce() + Send>;
+fn capture_record_view(window: &MinimalSoftwareWindow, phase: &str) {
+    let Some(output) = std::env::var_os("ORBITCHAT_UI_CAPTURE_DIRECTORY") else {
+        return;
+    };
+    let output = std::path::PathBuf::from(output);
+    std::fs::create_dir_all(&output).unwrap();
+    for (width, height) in [(800, 600), (1280, 800), (1920, 1080)] {
+        let path = output.join(format!("record-{phase}-{width}x{height}.png"));
+        assert!(
+            !path.exists(),
+            "Historical screenshot must not be overwritten"
+        );
+        window.set_size(slint::PhysicalSize::new(width, height));
+        slint::platform::update_timers_and_animations();
+        let pixels = window.take_snapshot().unwrap();
+        image::save_buffer(
+            &path,
+            pixels.as_bytes(),
+            pixels.width(),
+            pixels.height(),
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+    }
+    window.set_size(slint::PhysicalSize::new(800, 600));
+}
 struct Proxy(std::sync::mpsc::SyncSender<UiEvent>);
 impl slint::platform::EventLoopProxy for Proxy {
     fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
@@ -291,11 +317,22 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         "finalized synthetic voice did not reach the actual player"
     );
     app.invoke_media_action("close-player".into(), "".into(), "".into());
-    app.invoke_media_action("Cancel recording".into(), "".into(), "".into());
+    capture_record_view(&window, "before-close");
+    app.invoke_close_dialog();
     assert!(pump(
         &|| !app.get_media_open() && app.get_dialog_title().is_empty() && !app.get_recording(),
         Duration::from_secs(2)
     ));
+    capture_record_view(&window, "after-close");
+    app.invoke_media_action("Preview recording".into(), "".into(), "".into());
+    if !pump(
+        &|| app.get_media_error() == "No finalized recording",
+        Duration::from_secs(1),
+    ) {
+        failures.push("closing the voice dialog retained its finalized private recording");
+    }
+    app.invoke_media_action("close-player".into(), "".into(), "".into());
+    app.invoke_media_action("Cancel recording".into(), "".into(), "".into());
     let image_id = uuid::Uuid::from_u128(5).to_string();
     app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
         id: "private-image".into(),

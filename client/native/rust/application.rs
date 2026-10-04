@@ -140,9 +140,16 @@ struct Worker {
     joined_call: Option<Uuid>,
     call_intent: Option<Uuid>,
     replay_barrier: Option<u64>,
+    notified_messages: std::collections::HashSet<Uuid>,
+    notification_order: std::collections::VecDeque<Uuid>,
     last_typing: Option<(Scope, std::time::Instant)>,
 }
 impl Worker {
+    fn reset_notifications(&mut self) {
+        self.replay_barrier = None;
+        self.notified_messages.clear();
+        self.notification_order.clear();
+    }
     fn new(api: Arc<ApiClient>, notify: Arc<dyn Fn(Update) + Send + Sync>) -> Self {
         Self {
             api,
@@ -158,6 +165,8 @@ impl Worker {
             joined_call: None,
             call_intent: None,
             replay_barrier: None,
+            notified_messages: Default::default(),
+            notification_order: Default::default(),
             last_typing: None,
         }
     }
@@ -200,6 +209,7 @@ impl Worker {
     }
     fn sync_session(&mut self) {
         if self.state.user.is_some() && self.state.epoch != self.api.epoch() {
+            self.reset_notifications();
             self.rtc_cancel.cancel();
             self.state = Workspace {
                 epoch: self.api.epoch(),
@@ -236,6 +246,7 @@ impl Worker {
                 self.session(user, events).await?
             }
             Command::Logout(all) => {
+                self.reset_notifications();
                 self.rtc_cancel.cancel();
                 let result = self.api.logout(all).await;
                 self.state = Workspace::default();
@@ -247,6 +258,7 @@ impl Worker {
                 result?
             }
             Command::SessionCleared => {
+                self.reset_notifications();
                 self.rtc_cancel.cancel();
                 self.state = Workspace::default();
                 self.drafts.clear();
@@ -425,6 +437,8 @@ impl Worker {
         self.joined_call = None;
         self.call_intent = None;
         self.replay_barrier = None;
+        self.notified_messages.clear();
+        self.notification_order.clear();
         self.state.error = self
             .api
             .persistence_error
@@ -585,7 +599,7 @@ impl Worker {
                 if self.state.epoch != self.api.epoch() {
                     return;
                 }
-                if event.kind == "connection.ready" && self.replay_barrier.is_none() {
+                if event.kind == "connection.ready" {
                     self.replay_barrier = event.data["current_sequence"].as_u64();
                 }
                 if event.kind.starts_with("message.") || event.kind.starts_with("reaction.") {
@@ -610,8 +624,17 @@ impl Worker {
                                 if event.kind == "message.created"
                                     && message.author_id
                                         != self.state.user.as_ref().map(|user| user.id)
-                                    && event.sequence > self.replay_barrier.unwrap_or_default()
+                                    && self
+                                        .replay_barrier
+                                        .is_some_and(|barrier| event.sequence > barrier)
+                                    && self.notified_messages.insert(message.id)
                                 {
+                                    self.notification_order.push_back(message.id);
+                                    if self.notification_order.len() > 4096
+                                        && let Some(old) = self.notification_order.pop_front()
+                                    {
+                                        self.notified_messages.remove(&old);
+                                    }
                                     (self.notify)(Update::Notification {
                                         epoch: self.state.epoch,
                                     });
@@ -1554,6 +1577,75 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::network::{endpoints::Endpoints, vault::MemoryVault};
+    #[tokio::test]
+    async fn notification_replay_barrier_and_message_identity_survive_reconnect() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = count.clone();
+        let mut worker = Worker::new(
+            api,
+            Arc::new(move |update| {
+                if matches!(update, Update::Notification { .. }) {
+                    observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }),
+        );
+        worker.state.user = Some(User {
+            id: Uuid::from_u128(1),
+            ..Default::default()
+        });
+        let ready = |sequence| {
+            realtime::Event::Envelope(
+                0,
+                realtime::Envelope {
+                    version: 1,
+                    event_id: Uuid::new_v4(),
+                    kind: "connection.ready".into(),
+                    sequence: 0,
+                    occurred_at: "2026-10-04T00:00:00Z".into(),
+                    data: json!({"current_sequence":sequence}),
+                },
+            )
+        };
+        let message = |sequence, id, author| {
+            realtime::Event::Envelope(
+                0,
+                realtime::Envelope {
+                    version: 1,
+                    event_id: Uuid::new_v4(),
+                    kind: "message.created".into(),
+                    sequence,
+                    occurred_at: "2026-10-04T00:00:00Z".into(),
+                    data: json!({"message":{"id":Uuid::from_u128(id),"author_id":Uuid::from_u128(author),"created_at":"2026-10-04T00:00:00Z","content":"Synthetic notice"}}),
+                },
+            )
+        };
+        worker.event(ready(10)).await;
+        worker.event(message(5, 5, 2)).await;
+        assert_eq!(
+            count.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "initial history sounded"
+        );
+        worker.event(message(11, 11, 2)).await;
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        worker.event(ready(20)).await;
+        worker.event(message(12, 12, 2)).await;
+        worker.event(message(21, 21, 2)).await;
+        worker.event(message(22, 21, 2)).await;
+        worker.event(message(23, 23, 1)).await;
+        assert_eq!(
+            count.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reconnect replay or repeated canonical message sounded twice"
+        );
+    }
     #[tokio::test]
     async fn replay_cannot_enable_media_without_user_intent_or_end_a_new_attempt() {
         let api = Arc::new(

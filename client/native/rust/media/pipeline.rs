@@ -622,8 +622,14 @@ impl Drop for MicTest {
 }
 
 pub fn notification() -> Result<(), String> {
+    run_notification(&notification_pipeline("autoaudiosink")?)
+}
+fn notification_pipeline(output: &str) -> Result<gst::Element, String> {
     initialize()?;
-    let pipeline=gst::parse::launch("audiotestsrc num-buffers=9 samplesperbuffer=480 freq=660 volume=0.08 ! audioconvert ! audioresample ! autoaudiosink").map_err(|_|"Notification audio is unavailable")?;
+    gst::parse::launch(&format!("audiotestsrc num-buffers=9 samplesperbuffer=480 freq=660 volume=0.08 ! audio/x-raw,format=F32LE,rate=48000,channels=1 ! audioconvert ! audioresample ! {output}"))
+        .map_err(|_| "Notification audio is unavailable".into())
+}
+fn run_notification(pipeline: &gst::Element) -> Result<(), String> {
     let result = (|| {
         pipeline
             .set_state(gst::State::Playing)

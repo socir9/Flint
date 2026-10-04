@@ -240,6 +240,30 @@ This limitation and the required backend-owner contract are CR-017 in
 `docs/coordination/client-contract-requests.md`. No server-side idempotency support
 is claimed. This batch changes transfer lifecycle; no Slint layout changed.
 
+## A8 recording discard and notification signal
+
+Both OSes reproduced a finalized voice recording remaining playable after X
+closed its dialog. Closing a voice/upload dialog now invokes its existing discard
+operation; discard drops the recording/player/temp-file owners and clears the
+preview. The actual controller regression verifies that a subsequent preview
+cannot recover the discarded recording. Controller screenshots before/after close
+were captured and opened at all three sizes on Windows and Arch. These Rust test
+harness captures use each test process's software font environment; embedded-font
+production bootstrap is separately verified by A3/--verify-fonts.
+
+A worker regression reproduced four notification events where two were expected:
+reconnect history and a duplicate canonical message were signalled again. Every
+connection-ready event now renews the replay boundary, notifications wait for that
+boundary, and a bounded per-session message-ID set prevents duplicates. Session
+clear/logout resets the set. Own messages remain silent.
+
+A real GStreamer appsink test exercises the same notification source/conversion
+pipeline as production and measures exactly 4320 finite PCM samples at 48 kHz
+(90 ms), peak <=0.081 and RMS between 0.04 and 0.07. Physical output is NOT RUN.
+The production sink remains native; only the test replaces it with an appsink.
+Windows and Arch passed all 38 Rust tests and strict Clippy. Desktop notification
+adapters/tray and the full mute/DND/DPI acceptance still require their next batch.
+
 ## Test Evidence
 
 ```json
@@ -584,10 +608,72 @@ is claimed. This batch changes transfer lifecycle; no Slint layout changed.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/a7-upload-green-linux.json; a7-upload-green-linux.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "Local native toolchain; 38 Rust tests; actual Slint/GStreamer recording discard and bounded synthetic notification PCM; no host devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a8-windows-tests.log; a8-windows-clippy.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open actual controller record-before-close and record-after-close PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Headless Slint controller captures; no host screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/record-before/windows; record-after/windows"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture",
+      "environment": "Initial actual native controller before discard correction",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a8-red-windows.log",
+      "reason": "Closing the voice dialog retained its finalized private recording. Arch also reproduced duplicate notification/reconnect events in the worker test."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "Local native toolchain; 38 Rust tests; actual Slint/GStreamer recording discard and bounded synthetic notification PCM; no host devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a8-green-linux.json; a8-green-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open actual controller record-before-close and record-after-close PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Headless Slint controller captures; no host screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/record-before/linux; record-after/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture",
+      "environment": "Initial actual native controller before discard correction",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a8-red-linux.log",
+      "reason": "Closing the voice dialog retained its finalized private recording. Arch also reproduced duplicate notification/reconnect events in the worker test."
     }
   ],
   "limitations": [
-    "A1-A7 verified scope is recorded above. Remaining P9 desktop/UX acceptance, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A8 verified scope is recorded above. Remaining P9 desktop/UX acceptance, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",
