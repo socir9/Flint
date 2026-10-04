@@ -380,6 +380,12 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     if selected.get() == 0 {
         failures.push("conversation rows cannot be selected with Tab and Enter");
     }
+    crate::ux_scenes::apply(&app, "avatars");
+    let pixels = window.take_snapshot()?;
+    if let Err(error) = crate::ux_pixels::round_avatars(&pixels) {
+        eprintln!("PIXELS: {error}");
+        failures.push("actual portrait/landscape/square avatar pixels are not circular");
+    }
     app.hide()?;
     for failure in &failures {
         eprintln!("FAIL: {failure}");

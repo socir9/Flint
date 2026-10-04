@@ -6,6 +6,7 @@ mod media_presentation;
 #[cfg(feature = "desktop")]
 mod presentation;
 mod settings;
+mod ux_pixels;
 mod ux_scenes;
 
 slint::include_modules!();
@@ -54,6 +55,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if args.first().map(String::as_str) == Some("--verify-ux") {
         return headless::verify_ux();
+    }
+    if args.first().map(String::as_str) == Some("--verify-avatar-pixels") {
+        return ux_pixels::check_png(args.get(1).ok_or("Avatar PNG path required")?);
     }
     if args.first().map(String::as_str) == Some("--snapshot") {
         let output = args.get(1).ok_or("--snapshot requires a PNG path")?;

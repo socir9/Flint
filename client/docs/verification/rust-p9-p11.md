@@ -105,6 +105,24 @@ text stays inside the modal, attribution remains present, and player controls no
 longer run together. Other prepared scenes retain initial states for the next
 batches. Snapshot capture itself does not claim visual inspection.
 
+## A2 avatar acceptance
+
+The pixel regression first failed with 100% rectangular probe coverage. Native
+presentation now cover-crops the center square into a bounded 128px RGBA image,
+preserves source transparency and applies a circular alpha edge. Explicit Slint
+image bounds prevent the larger masked image from being clipped at its center.
+Private source bytes, authorization and the original thumbnail stay unchanged.
+
+Four crop/alpha/bounds tests passed. The same PNG checker rejects all three old
+Windows avatar screenshots and accepts all three corrected screenshots. Windows
+and Arch before/after avatar images were opened at 800×600, 1280×800 and 1920×1080.
+The avatar is circular, centered, and does not change row/footer layout. Arch's
+first strict Clippy run found a Rust 1.99 `chunks_exact_to_as_chunks` lint; the
+code uses the supported typed chunk API, and the rerun passed. Both OSes passed
+all 26 Rust tests and strict Clippy; actual headless UI/UX checks also passed.
+U01's synthetic proportion/cropping acceptance is now PASS; physical GPU and
+unmeasured device rendering remain outside that claim.
+
 ## Test Evidence
 
 ```json
@@ -173,10 +191,51 @@ batches. Snapshot capture itself does not claim visual inspection.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/after-focus/linux",
       "reason": "Penguin, party and skin-tone glyphs are missing. These are preserved before-images for subsequent font fallback work."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "Local native SDK/toolchain; headless/synthetic; exact owned Docker command or native-cargo environment in logs",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a2-windows-tests.log; a2-windows-clippy.log; avatar-unit-final.log; avatar-bounds-green.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo fmt --all -- --check; cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; /build/debug/orbitchat --verify-ui; /build/debug/orbitchat --verify-ux",
+      "environment": "Local native SDK/toolchain; headless/synthetic; exact owned Docker command or native-cargo environment in logs",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a2-avatar-arch-rerun.json; a2-avatar-arch-rerun.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "target/debug/orbitchat.exe --verify-avatar-pixels <PNG>; six exact invocations in avatar-pixel-controls.json",
+      "environment": "Actual saved Slint RGBA8 PNGs at all three requested sizes; 3 negative controls and 3 positive controls",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/avatar-pixel-controls.json; after-avatar/{windows,linux}; images opened and inspected"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "First A2 local Arch check, Rust 1.99",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a2-avatar-arch.json and a2-avatar-arch.log",
+      "reason": "New chunks_exact_to_as_chunks lint in the new avatar tests/checker; corrected and passed in the preserved rerun."
     }
   ],
   "limitations": [
-    "Only A1 focus/keyboard/modal layout is verified here. Avatar masking, emoji, media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1 focus/keyboard/modal layout and A2 synthetic avatar pixels are verified. Emoji, media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."

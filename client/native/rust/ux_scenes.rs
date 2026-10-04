@@ -20,6 +20,11 @@ fn picture(width: u32, height: u32) -> slint::Image {
     ))
 }
 
+fn avatar_picture(width: u32, height: u32) -> slint::Image {
+    let pixels = picture(width, height).to_rgba8().expect("RGBA fixture");
+    orbitchat::avatar::as_image(width, height, pixels.as_bytes()).expect("valid avatar fixture")
+}
+
 pub fn apply(app: &OrbitChat, scene: &str) {
     match scene {
         "avatars" | "images" | "emoji" => {
@@ -29,7 +34,7 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                 .map(|(index, (width, height))| MessageRow {
                     id: format!("ux-{index}").into(),
                     author: format!("Synthetic {width} × {height}").into(),
-                    avatar: picture(width, height),
+                    avatar: avatar_picture(width, height),
                     time: "20:36".into(),
                     content: if scene == "emoji" {
                         "Emoji: 😀 🐧 🎉 ❤️ 👍🏽 — Zażółć gęślą jaźń — 日本語".into()
@@ -50,7 +55,7 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                 })
                 .collect();
             app.set_messages(ModelRc::new(VecModel::from(rows)));
-            app.set_user_avatar(picture(32, 128));
+            app.set_user_avatar(avatar_picture(32, 128));
         }
         "profile" | "pins" => {
             app.set_dialog_kind(scene.into());

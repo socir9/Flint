@@ -1014,15 +1014,17 @@ async fn image_worker(
                 frame.height,
             );
             let image = slint::Image::from_rgba8(pixels);
+            let avatar = orbitchat::avatar::as_image(frame.width, frame.height, &frame.rgba)
+                .unwrap_or_default();
             if app.get_user_avatar_key() == key {
-                app.set_user_avatar(image.clone());
+                app.set_user_avatar(avatar.clone());
             }
             for model in [app.get_navigation(), app.get_friends(), app.get_members()] {
                 for index in 0..model.row_count() {
                     if let Some(mut row) = model.row_data(index)
                         && row.avatar_key == key
                     {
-                        row.avatar = image.clone();
+                        row.avatar = avatar.clone();
                         model.set_row_data(index, row);
                     }
                 }
@@ -1032,7 +1034,7 @@ async fn image_worker(
                 if let Some(mut row) = model.row_data(index) {
                     let mut changed = false;
                     if row.avatar_key == key {
-                        row.avatar = image.clone();
+                        row.avatar = avatar.clone();
                         changed = true
                     }
                     if row.thumbnail_key == key {

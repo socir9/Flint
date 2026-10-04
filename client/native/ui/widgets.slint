@@ -94,6 +94,6 @@ export component Avatar inherits Rectangle {
     in property <image> picture;
     in property <string> initials;
     width: 32px; height: 32px; border-radius: 16px; clip: true; background: Theme.control;
-    if picture.width > 0: Image { source: root.picture; image-fit: cover; }
+    if picture.width > 0: Image { width: root.width; height: root.height; source: root.picture; image-fit: cover; }
     if picture.width == 0: Label { text: root.initials; color: Theme.accent; horizontal-alignment: center; }
 }
