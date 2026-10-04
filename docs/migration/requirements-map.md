@@ -1,5 +1,14 @@
 # Rust/Slint requirements map
 
+PR #121 CI continuation: the canonical client is Rust/Slint. Required native CI
+covers fmt/check/clippy/test, headless UI, complete Windows ZIP and Arch package
+lifecycle, synthetic media and real two-account HTTP/WebSocket/private uploads/
+decoded playback/SFU. Hosted head `59b55ab` did not complete that matrix: Integration
+failed its legacy fixture build, Windows timed out in release, and the Arch runner
+ran out of disk. Artifact quota is a distinct publication blocker. Revised hosted
+results are pending; [runtime evidence](../../client/docs/verification/rust-native-runtime.md)
+is the source of truth. Retaining a legacy test is not proof of native parity.
+
 Product requirements survive removal of a React/Electron implementation. Current status is based on the supplied sources and must be updated with executable evidence, not inferred from Rust compilation.
 
 | Requirement | Classification at discovery | Tasks | Acceptance boundary |

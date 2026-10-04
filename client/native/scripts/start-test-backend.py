@@ -10,8 +10,8 @@ ports={name:port() for name in ['POSTGRES_HOST_PORT','REDIS_HOST_PORT','MINIO_HO
 project='orbitchat-rust-'+secrets.token_hex(5)
 environment=os.environ.copy();environment.update(DISABLE_TELEMETRY='1',POSTGRES_PASSWORD=secrets.token_hex(32),MINIO_ROOT_PASSWORD=secrets.token_hex(32),LIVEKIT_API_SECRET=secrets.token_hex(32),LIVEKIT_API_KEY='rustfixture',POSTGRES_USER='rust_fixture',POSTGRES_DB='rust_fixture',MINIO_ROOT_USER='rust_fixture')
 environment.update({name:str(value) for name,value in ports.items()})
-output=root/'client/native/artifacts/backend-test';output.mkdir(parents=True,exist_ok=True)
-arguments=argparse.ArgumentParser();arguments.add_argument('--repair-owned-rtc',action='store_true');arguments.add_argument('--rtc-bind-ip',default='127.0.0.1');args=arguments.parse_args()
+arguments=argparse.ArgumentParser();arguments.add_argument('--repair-owned-rtc',action='store_true');arguments.add_argument('--rtc-bind-ip',default='127.0.0.1');arguments.add_argument('--output',default=str(root/'client/native/artifacts/backend-test'));arguments.add_argument('--wait',action='store_true');args=arguments.parse_args()
+output=Path(args.output).resolve();output.relative_to(root/'client/native/artifacts');output.mkdir(parents=True,exist_ok=True)
 rtc_address=ipaddress.ip_address(args.rtc_bind_ip)
 if not (rtc_address.is_loopback or rtc_address.is_private):raise SystemExit('Fixture RTC binding must remain on a local or private test interface')
 if args.repair_owned_rtc:
@@ -30,8 +30,9 @@ if args.repair_owned_rtc:
 ports['LIVEKIT_RTC_TCP_PORT']=port();ports['LIVEKIT_RTC_UDP_PORT']=port(True)
 override=output/'compose.native.json'
 override.write_text(json.dumps({'services':{'api':{'environment':{'ORBITCHAT_ALLOWED_ORIGINS':'["orbitchat://app"]','ORBITCHAT_AUTH_RATE_LIMIT_ATTEMPTS':'100','ORBITCHAT_LIVEKIT_PUBLIC_URL':f'ws://127.0.0.1:{ports["LIVEKIT_HOST_PORT"]}'}},'livekit':{'command':['--dev','--bind','0.0.0.0','--node-ip',str(rtc_address)],'environment':{'LIVEKIT_CONFIG':f'rtc:\n  tcp_port: {ports["LIVEKIT_RTC_TCP_PORT"]}\n  udp_port: {ports["LIVEKIT_RTC_UDP_PORT"]}\n  use_external_ip: false\nlogging:\n  level: info\n'},'ports':[f'{rtc_address}:{ports["LIVEKIT_RTC_TCP_PORT"]}:{ports["LIVEKIT_RTC_TCP_PORT"]}/tcp',f'{rtc_address}:{ports["LIVEKIT_RTC_UDP_PORT"]}:{ports["LIVEKIT_RTC_UDP_PORT"]}/udp']}}}),encoding='utf-8')
-command=['docker','compose','-p',project,'-f',str(root/'compose.yaml'),'-f',str(override),'up','-d']+(['--no-deps','livekit'] if args.repair_owned_rtc else ['--build'])
-subprocess.run(command,cwd=root,env=environment,check=True)
 public={'project':project,'api':f'http://127.0.0.1:{ports["API_HOST_PORT"]}/api/v1/','media':f'ws://127.0.0.1:{ports["LIVEKIT_HOST_PORT"]}','storage':f'http://127.0.0.1:{ports["MINIO_HOST_PORT"]}','ports':ports}
 (output/'owner.json').write_text(json.dumps(public,indent=2),encoding='utf-8')
+command=['docker','compose','-p',project,'-f',str(root/'compose.yaml'),'-f',str(override),'up','-d']+(['--no-deps','livekit'] if args.repair_owned_rtc else ['--build'])
+if args.wait:command+=['--wait','--wait-timeout','180']
+subprocess.run(command,cwd=root,env=environment,check=True)
 print(json.dumps(public))

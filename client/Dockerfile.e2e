@@ -72,8 +72,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl \
     && chown root:root /app/node_modules/electron/dist/chrome-sandbox \
     && chmod 4755 /app/node_modules/electron/dist/chrome-sandbox
 USER node
-ENV VITE_SERVICE_MODE=real VITE_API_BASE_URL=http://127.0.0.1:18000/api/v1/
-RUN npm run build \
+ENV VITE_SERVICE_MODE=real VITE_API_BASE_URL=http://127.0.0.1:18000/api/v1/ \
+    VITE_PUBLIC_CONNECT_ORIGINS_JSON='["wss://media.orbitchat.example"]'
+RUN npm run clean && node node_modules/vite/bin/vite.js build --mode integration && npm run build:electron \
     && openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
       -subj /CN=media.orbitchat.example -addext subjectAltName=DNS:media.orbitchat.example \
       -keyout /tmp/media.key -out /tmp/media.crt

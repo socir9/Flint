@@ -23,7 +23,8 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   webServer: {
-    command: "npm run build:renderer && npx vite preview --host 127.0.0.1 --port 5174 --strictPort",
+    command:
+      "npx vite build --mode integration && npx vite preview --mode integration --host 127.0.0.1 --port 5174 --strictPort",
     env: { ...process.env, VITE_API_BASE_URL: apiBaseUrl, VITE_SERVICE_MODE: "real" },
     url: "http://127.0.0.1:5174",
     reuseExistingServer: false,

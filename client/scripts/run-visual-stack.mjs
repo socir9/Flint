@@ -25,6 +25,7 @@ const env = {
   MINIO_ROOT_USER: "orbitchat_visual",
   API_HOST_PORT: "18000",
   MINIO_HOST_PORT: "19000",
+  VITE_PUBLIC_CONNECT_ORIGINS_JSON: '["wss://media.orbitchat.example"]',
 };
 // Desktop hosts may set this for their own Node helpers; Electron must launch as Electron.
 delete env.ELECTRON_RUN_AS_NODE;
@@ -231,9 +232,18 @@ try {
       VITE_SERVICE_MODE: "real",
       VITE_API_BASE_URL: "http://127.0.0.1:18000/api/v1/",
     });
-    await run("cmd.exe", ["/d", "/s", "/c", "npm run build"], {
-      cwd: path.join(repository, "client"),
-    });
+    await run(
+      "cmd.exe",
+      [
+        "/d",
+        "/s",
+        "/c",
+        "npm run clean && npx vite build --mode integration && npm run build:electron",
+      ],
+      {
+        cwd: path.join(repository, "client"),
+      },
+    );
     await run(
       process.execPath,
       [

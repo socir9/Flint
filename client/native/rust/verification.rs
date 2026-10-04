@@ -160,9 +160,34 @@ pub async fn real_api(config: &std::path::Path) -> Result<(), Box<dyn std::error
             return Err("Voice material byte count changed through real storage".into());
         }
         use sha2::{Digest, Sha256};
-        if format!("{:x}", Sha256::digest(received)) != recorded.checksum {
+        if format!("{:x}", Sha256::digest(&received)) != recorded.checksum {
             return Err("Voice checksum changed through real storage".into());
         }
+        let received_voice = directory.path().join("received.ogg");
+        tokio::fs::write(&received_voice, &received).await?;
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            use crate::media::pipeline::Playback;
+            let player = Playback::open(&received_voice, true, Arc::new(|_| {}))?;
+            player.play()?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while (player.duration() == 0 || player.position() == 0)
+                && std::time::Instant::now() < deadline
+            {
+                if let Some(error) = player.error() {
+                    return Err(error);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if player.duration() == 0 || player.position() == 0 {
+                return Err("Second-client voice playback did not decode or advance".into());
+            }
+            player.seek(player.duration() / 2)?;
+            player.volume(0.25);
+            player.pause()?;
+            println!("PASS: second-client native voice decode, position, duration, seek and pause");
+            Ok(())
+        })
+        .await??;
         println!(
             "VERIFY: private native MP4 upload, second-client download and actual decoded frames"
         );

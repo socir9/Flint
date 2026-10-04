@@ -1,5 +1,14 @@
 # OrbitChat Rust + Slint implementation plan
 
+PR #121-only CI work: see [the CI repair plan](../../client/docs/verification/pr121-ci-plan.md).
+Hosted head `59b55ab` failed Integration before tests (production-mode HTTP fixture),
+Windows during cold release compilation at the 60-minute job limit, and Arch because
+the runner exhausted disk (check-run annotation). Artifact quota is separate.
+The repaired canonical matrix and native two-account fixtures are being verified;
+no new product features, production changes, artifact cleanup or merge are authorized.
+PR #121 remains DRAFT. Legacy coverage is removed only after equivalent required
+Rust/Slint coverage executes; broader accessibility/updater/Wayland gaps stay explicit.
+
 2026-10-04 continuation: API, realtime, application and native multimedia have
 moved into the single Rust crate. See
 [runtime evidence](../../client/docs/verification/rust-native-runtime.md) and

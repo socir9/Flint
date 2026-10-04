@@ -1,0 +1,42 @@
+// Native Rust against owned Windows services. No Electron/browser/media devices.
+import { startWindowsServices } from "../../scripts/windows-services.mjs";
+import { redact } from "../../../.github/scripts/test-evidence.mjs";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+const repository = path.resolve(import.meta.dirname, "../../..");
+const native = path.join(repository, "client/native");
+const evidence = path.join(native, "artifacts/windows-backend", randomBytes(5).toString("hex"));
+await mkdir(evidence, { recursive: true });
+const env = { ...process.env, DISABLE_TELEMETRY: "1",
+  POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
+  MINIO_ROOT_PASSWORD: randomBytes(32).toString("hex"),
+  LIVEKIT_API_SECRET: randomBytes(32).toString("hex"),
+  LIVEKIT_API_KEY: "rustfixture", MINIO_ROOT_USER: "orbitchat_visual",
+  ORBITCHAT_ALLOWED_ORIGINS: '["orbitchat://app"]',
+};
+function run(command, args, { cwd = repository, allowFailure = false, quiet = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, windowsHide: true,
+      stdio: quiet ? "ignore" : ["ignore", "pipe", "pipe"] });
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) stream?.on("data", (chunk) => {
+      const safe = redact(String(chunk), env); output = (output + safe).slice(-1024 * 1024);
+      process.stdout.write(safe);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => code === 0 || allowFailure ? resolve(output) : reject(new Error(`Owned test command exited ${code}`)));
+  });
+}
+const services = await startWindowsServices({ repository, evidence, env, run, nativeRust: true });
+try {
+  const config = path.join(evidence, "owner.json");
+  await writeFile(config, JSON.stringify({ api: "http://127.0.0.1:18000/api/v1/",
+    media: "ws://127.0.0.1:17880", storage: "http://127.0.0.1:19000" }));
+  const binary = path.join(env.CARGO_TARGET_DIR ?? path.join(native, "target"), "release/orbitchat.exe");
+  for (const action of ["--verify-api", "--verify-live-ui"]) await run(binary, [action, config], { cwd: native });
+} finally {
+  await services.stop();
+}

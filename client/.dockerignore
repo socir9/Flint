@@ -8,3 +8,7 @@ test-results
 *.log
 
 **/node_modules
+native/target
+native/artifacts
+native/rust/graphify-out
+native/.serena

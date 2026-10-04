@@ -9,6 +9,7 @@ import time
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", default="artifacts/verification.json")
+parser.add_argument("--feature-matrix", action="store_true", help="Also lint non-shipped optional feature configurations")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
@@ -21,14 +22,17 @@ commands = [
     ["cargo", "check", "--workspace", "--locked"],
     ["cargo", "test", "--workspace", "--locked"],
     ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
-    ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],
-    ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "desktop", "--locked", "--", "-D", "warnings"],
     ["node", "--test", "tests/theme-contract.test.mjs"],
     ["cargo", "build", "--release", "--locked"],
     [str(binary), "--verify-ui"],
     [str(binary), "--build-info"],
     [str(binary), "--verify-media"],
 ]
+if args.feature_matrix:
+    commands[4:4] = [
+        ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],
+        ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "desktop", "--locked", "--", "-D", "warnings"],
+    ]
 entries = []
 report = Path(args.output)
 report.parent.mkdir(parents=True, exist_ok=True)
