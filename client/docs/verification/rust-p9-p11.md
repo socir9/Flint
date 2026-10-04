@@ -191,6 +191,32 @@ label (ffb824e). That label does not identify A5 source; capture manifests inclu
 actual input/binary hashes. These intermediate records do not certify the final
 release/package matrix. Upload retry/account cache coverage remains active work.
 
+## A6 private image retry and session isolation
+
+A real HTTP/Slint regression exposed absent thumbnail error/retry state, reuse
+of private pixels across a coalesced account change, and profile pixels/identity
+remaining in the view after logout. Those failures are retained in a6-red-linux.
+The final cache test now verifies one failed GET, twelve passive redraw requests
+without extra GETs, one explicit successful retry and a new authorized GET after
+session invalidation. The initial combined test's last count failure depended on
+the earlier missing retry; its final form checks the session fetch independently.
+
+View caches now belong to the account/epoch. Logout clears profile identity and
+pixels; the worker clears its bounded cache when the account token is cancelled,
+including while idle. Avatar masks and uncropped thumbnails are retained under
+separate roles. A same-asset regression proves that redraw preserves both images
+and the ready state. Failed prefetch is bounded and cannot loop after its 128-item
+failure budget; explicit activation can retry. The thumbnail has keyboard and
+accessibility button semantics, explicit loading/error text and contain scaling.
+
+Windows passed all 30 Rust tests, strict Clippy and debug build; Arch passed the
+controller regression, strict Clippy, build and actual UX. The final extended
+role test also passed on Arch in the first command of a7-upload-red-linux.log;
+the later upload test belongs to A7. Before/after images and both new states were
+opened at all three requested resolutions on both platforms. Aspect ratios and
+loading/error text are visible inside bounded tiles. These are intermediate
+local checks; final release/package/service matrices are still Batch F.
+
 ## Test Evidence
 
 ```json
@@ -453,10 +479,61 @@ release/package matrix. Upload retry/account cache coverage remains active work.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/media-ui-red2-linux.log; playback-eos-red-linux.log; media-engine-ui-linux.log",
       "reason": "Loading, cancellation, visible error and stale-image regressions plus EOS replay and accurate seek reproduced. Corrected runs passed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked",
+      "environment": "Local native toolchain; isolated HTTP fixture and actual headless Slint model; no physical device or host desktop service",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a6-windows-tests.log; a6-windows-clippy.log; a6-windows-build.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open before/after images and thumbnail-loading/thumbnail-error PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual Slint software rendering, viewed with view_image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-thumbnails/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux",
+      "environment": "Local native toolchain; isolated HTTP fixture and actual headless Slint model; no physical device or host desktop service",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a6-green-linux.json; a6-green-linux.log; a7-upload-red-linux.log (first command only)"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open before/after images and thumbnail-loading/thumbnail-error PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual Slint software rendering, viewed with view_image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-thumbnails/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture",
+      "environment": "Local Arch before cache/presentation corrections",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a6-red-linux.log",
+      "reason": "Missing thumbnail retry/state and cross-session view-cache/profile clearing regressions. Final corrected runs pass."
     }
   ],
   "limitations": [
-    "A1-A5 verified scope is recorded above. Upload/cache UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A6 verified scope is recorded above. Upload retry, remaining P9 desktop acceptance, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."

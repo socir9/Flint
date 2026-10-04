@@ -4,7 +4,7 @@ export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
 export struct EmojiChoice { glyph: string, label: string }
-export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string }
+export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
 
 // Uses the same font selection and Label as actual chat content.
 export component GlyphProbe inherits Window {
@@ -294,11 +294,13 @@ export component OrbitChat inherits Window {
                                         }
                                         if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
                                         content := Label { text: message.content; wrap: word-wrap; overflow: clip; }
-                                        if message.thumbnail-key != "": Rectangle {
+                                        if message.thumbnail-key != "": InteractiveRow {
                                             height: 150px; preferred-width: 300px; max-width: 300px; min-width: 80px; horizontal-stretch: 0; background: Theme.surface; border-radius: 8px; clip: true;
-                                            if message.thumbnail.width > 0: Image { source: message.thumbnail; image-fit: contain; }
-                                            if message.thumbnail.width == 0: Label { text: "Image preview pending · click to retry"; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
-                                            TouchArea { clicked => { root.media-action("attachment:image/",message.thumbnail-key,"Image"); } }
+                                            interactive: root.background-interactive;
+                                            accessible-label: message.thumbnail.width > 0 ? "Open image preview" : "Retry image preview";
+                                            if message.thumbnail.width > 0: Image { width: parent.width; height: parent.height; source: message.thumbnail; image-fit: contain; }
+                                            if message.thumbnail.width == 0: Label { text: message.thumbnail-state == "error" ? "Image unavailable · activate to retry" : "Loading image…"; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+                                            clicked => { root.media-action(message.thumbnail.width > 0 ? "attachment:image/" : "retry-image",message.thumbnail-key,"Image"); }
                                         }
                                         if message.status != "": Label { text: message.status; color: Theme.muted; font-size: 11px; }
                                     }

@@ -28,6 +28,22 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 pub fn apply(app: &OrbitChat, scene: &str) {
     match scene {
         "emoji-picker" => app.invoke_open_emoji(),
+        "thumbnail-loading" | "thumbnail-error" => {
+            app.set_messages(ModelRc::new(VecModel::from(vec![MessageRow {
+                id: "synthetic-private-image".into(),
+                author: "Synthetic sender".into(),
+                content: "Private image attachment".into(),
+                time: "20:36".into(),
+                thumbnail_key: "synthetic-image".into(),
+                thumbnail_state: if scene.ends_with("error") {
+                    "error"
+                } else {
+                    "loading"
+                }
+                .into(),
+                ..Default::default()
+            }])));
+        }
         "avatars" | "images" | "emoji" => {
             let rows: Vec<_> = [(32, 128), (128, 32), (64, 64)]
                 .into_iter()

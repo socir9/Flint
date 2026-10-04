@@ -95,9 +95,10 @@ impl MediaPresentation {
         let commands_copy = commands.clone();
         let weak_ui = app.as_weak();
         app.on_media_action(move |action, id, kind| {
-            if action == "cache-image" {
+            if action == "cache-image" || action == "retry-image" {
                 if let Ok(id) = id.parse::<Uuid>() {
-                    let _ = image_sender.try_send((id, session_api.epoch()));
+                    let _ =
+                        image_sender.try_send((id, session_api.epoch(), action == "retry-image"));
                 }
                 return;
             }
@@ -1098,7 +1099,7 @@ fn decode_image(bytes: Vec<u8>, width: u32, height: u32) -> Result<Frame, String
 }
 
 async fn image_worker(
-    mut receiver: mpsc::Receiver<(Uuid, u64)>,
+    mut receiver: mpsc::Receiver<(Uuid, u64, bool)>,
     weak: slint::Weak<OrbitChat>,
     api: Arc<ApiClient>,
     stop: CancellationToken,
@@ -1109,21 +1110,36 @@ async fn image_worker(
     let mut failed = std::collections::HashSet::new();
     let mut account = api.epoch();
     loop {
-        let request = tokio::select! {_=stop.cancelled()=>break,value=receiver.recv()=>value};
-        let Some((id, epoch)) = request else { break };
+        let account_cancel = api.cancel_token().await;
         if account != api.epoch() {
             cache.clear();
             order.clear();
             failed.clear();
             account = api.epoch();
         }
-        if epoch != account || failed.contains(&id) {
+        let request = tokio::select! {
+            _=stop.cancelled()=>break,
+            _=account_cancel.cancelled()=>continue,
+            value=receiver.recv()=>value
+        };
+        let Some((id, epoch, retry)) = request else {
+            break;
+        };
+        if epoch != account || api.epoch() != epoch {
+            continue;
+        }
+        if retry {
+            failed.remove(&id);
+        }
+        if !retry && (failed.contains(&id) || (failed.len() >= 128 && !cache.contains_key(&id))) {
+            thumbnail_state(&weak, &api, id, epoch, "error");
             continue;
         }
         let frame = if let Some(frame) = cache.get(&id) {
             frame.clone()
         } else {
-            let result = tokio::select! {_=stop.cancelled()=>break,value=api.download(id,25*1024*1024)=>value};
+            thumbnail_state(&weak, &api, id, epoch, "loading");
+            let result = tokio::select! {_=stop.cancelled()=>break,_=account_cancel.cancelled()=>continue,value=api.download(id,25*1024*1024)=>value};
             let frame = match result {
                 Ok(bytes) => tokio::task::spawn_blocking(move || decode_image(bytes, 256, 256))
                     .await
@@ -1135,6 +1151,7 @@ async fn image_worker(
                 if failed.len() < 128 {
                     failed.insert(id);
                 }
+                thumbnail_state(&weak, &api, id, epoch, "error");
                 continue;
             };
             if api.epoch() != epoch {
@@ -1187,6 +1204,7 @@ async fn image_worker(
                     }
                     if row.thumbnail_key == key {
                         row.thumbnail = image.clone();
+                        row.thumbnail_state = "ready".into();
                         changed = true
                     }
                     if changed {
@@ -1196,4 +1214,30 @@ async fn image_worker(
             }
         });
     }
+}
+
+fn thumbnail_state(
+    weak: &slint::Weak<OrbitChat>,
+    api: &Arc<ApiClient>,
+    id: Uuid,
+    epoch: u64,
+    state: &'static str,
+) {
+    use slint::Model;
+    let current = api.clone();
+    let key = id.to_string();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if current.epoch() != epoch {
+            return;
+        }
+        let model = app.get_messages();
+        for index in 0..model.row_count() {
+            if let Some(mut row) = model.row_data(index)
+                && row.thumbnail_key == key
+            {
+                row.thumbnail_state = state.into();
+                model.set_row_data(index, row);
+            }
+        }
+    });
 }

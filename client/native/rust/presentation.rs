@@ -219,15 +219,17 @@ pub fn start_with_api(
 }
 pub fn workspace(app: &OrbitChat, state: &Workspace) {
     let previous_scope = app.get_scope_id();
-    let images = existing_images(app);
-    app.set_session_key(
-        state
-            .user
-            .as_ref()
-            .map(|user| format!("{}:{}", user.id, state.epoch))
-            .unwrap_or_default()
-            .into(),
-    );
+    let session = state
+        .user
+        .as_ref()
+        .map(|user| format!("{}:{}", user.id, state.epoch))
+        .unwrap_or_default();
+    let images = if !session.is_empty() && app.get_session_key() == session {
+        existing_images(app)
+    } else {
+        UiImages::default()
+    };
+    app.set_session_key(session.into());
     app.set_authenticated(state.user.is_some());
     app.set_busy(state.busy);
     app.set_error(state.error.clone().into());
@@ -239,8 +241,13 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .avatar_storage_id
             .map(|id| id.to_string())
             .unwrap_or_default();
-        app.set_user_avatar(images.get(&key).cloned().unwrap_or_default());
+        app.set_user_avatar(images.avatars.get(&key).cloned().unwrap_or_default());
         app.set_user_avatar_key(key.into());
+    } else {
+        app.set_username("".into());
+        app.set_user_initials("".into());
+        app.set_user_avatar(Default::default());
+        app.set_user_avatar_key("".into());
     }
     app.set_server_id(
         state
@@ -272,7 +279,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .profiles
             .get(&id)
             .and_then(|user| user.avatar_storage_id)
-            .and_then(|id| images.get(&id.to_string()))
+            .and_then(|id| images.avatars.get(&id.to_string()))
             .cloned()
             .unwrap_or_default(),
         ..Default::default()
@@ -315,7 +322,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                             .into(),
                         avatar: u
                             .avatar_storage_id
-                            .and_then(|id| images.get(&id.to_string()))
+                            .and_then(|id| images.avatars.get(&id.to_string()))
                             .cloned()
                             .unwrap_or_default(),
                         unread: state
@@ -370,7 +377,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                     .into(),
                 avatar: user
                     .and_then(|user| user.avatar_storage_id)
-                    .and_then(|id| images.get(&id.to_string()))
+                    .and_then(|id| images.avatars.get(&id.to_string()))
                     .cloned()
                     .unwrap_or_default(),
                 thumbnail_key: message
@@ -384,7 +391,14 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                     .attachments
                     .iter()
                     .find(|attachment| attachment.content_type.starts_with("image/"))
-                    .and_then(|attachment| images.get(&attachment.upload_id.to_string()))
+                    .and_then(|attachment| images.thumbnails.get(&attachment.upload_id.to_string()))
+                    .cloned()
+                    .unwrap_or_default(),
+                thumbnail_state: message
+                    .attachments
+                    .iter()
+                    .find(|attachment| attachment.content_type.starts_with("image/"))
+                    .and_then(|attachment| images.states.get(&attachment.upload_id.to_string()))
                     .cloned()
                     .unwrap_or_default(),
                 time: preferences
@@ -519,27 +533,48 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .any(|call| call.state == "accepted" || call.state == "ringing"),
     );
 }
-fn existing_images(app: &OrbitChat) -> std::collections::BTreeMap<String, slint::Image> {
-    let mut images = std::collections::BTreeMap::new();
+#[derive(Default)]
+struct UiImages {
+    avatars: std::collections::BTreeMap<String, slint::Image>,
+    thumbnails: std::collections::BTreeMap<String, slint::Image>,
+    states: std::collections::BTreeMap<String, SharedString>,
+}
+fn existing_images(app: &OrbitChat) -> UiImages {
+    let mut images = UiImages::default();
     if app.get_user_avatar().size().width > 0 {
-        images.insert(app.get_user_avatar_key().to_string(), app.get_user_avatar());
+        images
+            .avatars
+            .insert(app.get_user_avatar_key().to_string(), app.get_user_avatar());
     }
     for model in [app.get_navigation(), app.get_friends(), app.get_members()] {
         for row in model.iter() {
             if row.avatar.size().width > 0 {
-                images.insert(row.avatar_key.to_string(), row.avatar);
+                images
+                    .avatars
+                    .insert(row.avatar_key.to_string(), row.avatar);
             }
         }
     }
     for row in app.get_messages().iter() {
         if row.avatar.size().width > 0 {
-            images.insert(row.avatar_key.to_string(), row.avatar);
+            images
+                .avatars
+                .insert(row.avatar_key.to_string(), row.avatar);
         }
         if row.thumbnail.size().width > 0 {
-            images.insert(row.thumbnail_key.to_string(), row.thumbnail);
+            images
+                .thumbnails
+                .insert(row.thumbnail_key.to_string(), row.thumbnail);
+        }
+        if !row.thumbnail_key.is_empty() && images.states.len() < 128 {
+            images
+                .states
+                .insert(row.thumbnail_key.to_string(), row.thumbnail_state);
         }
     }
-    images.into_iter().take(32).collect()
+    images.avatars = images.avatars.into_iter().take(32).collect();
+    images.thumbnails = images.thumbnails.into_iter().take(32).collect();
+    images
 }
 pub fn request_images(app: &OrbitChat, state: &Workspace) {
     if state.user.is_none() {
@@ -551,16 +586,19 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
         .profiles
         .values()
         .filter_map(|user| user.avatar_storage_id)
+        .chain(state.user.as_ref().and_then(|user| user.avatar_storage_id))
+        .filter(|id| !images.avatars.contains_key(&id.to_string()))
         .chain(state.messages.iter().flat_map(|message| {
             message
                 .attachments
                 .iter()
                 .filter(|attachment| attachment.content_type.starts_with("image/"))
                 .map(|attachment| attachment.upload_id)
+                .filter(|id| !images.thumbnails.contains_key(&id.to_string()))
         }))
     {
         let key = id.to_string();
-        if !images.contains_key(&key) && requested.insert(id) {
+        if requested.insert(id) {
             app.invoke_media_action("cache-image".into(), key.into(), "".into());
         }
         if requested.len() >= 32 {

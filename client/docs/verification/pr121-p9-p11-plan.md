@@ -144,7 +144,10 @@ are outside deletion scope.
 - A5 complete: 30 Rust tests on Windows and Arch, strict Clippy, actual UI/media
   and inspected three-size screenshots passed. Loading/cancellation/error/stale
   image, EOF replay and accurate seek regressions are fixed. Upload retry and
-  account cache isolation are the next bounded acceptance checks.
+  account cache isolation followed in A6.
+- A6 complete: explicit thumbnail retry, bounded passive requests, immediate
+  cache cancellation and separate avatar/thumbnail roles; Windows/Arch actual
+  model tests and three-size visual inspection passed. A7 upload retry is active.
 - Heavy platform builds are serialized after an observed Windows LLVM OOM.
   Keep Windows Cargo jobs at 1 while constrained. Use debug/test iterations;
   full optimized release/package matrices are reserved for completed batches and

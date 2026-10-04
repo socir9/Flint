@@ -6,7 +6,7 @@ use axum::{
 };
 use orbitchat::network::{api::ApiClient, endpoints::Endpoints, vault::MemoryVault};
 use slint::{
-    ComponentHandle,
+    ComponentHandle, Model, ModelRc, VecModel,
     platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     platform::{Platform, WindowAdapter},
 };
@@ -49,20 +49,29 @@ struct Fixture {
     audio: Arc<Vec<u8>>,
     slow: Arc<AtomicUsize>,
     fast: Arc<AtomicUsize>,
+    retry: Arc<AtomicUsize>,
     release: Arc<tokio::sync::Notify>,
 }
-async fn content(Path(id): Path<String>, State(state): State<Fixture>) -> Vec<u8> {
+async fn content(
+    Path(id): Path<String>,
+    State(state): State<Fixture>,
+) -> (axum::http::StatusCode, Vec<u8>) {
+    use axum::http::StatusCode;
     if id.ends_with('1') {
         state.slow.fetch_add(1, Ordering::SeqCst);
         state.release.notified().await;
     } else if id.ends_with('2') {
         state.fast.fetch_add(1, Ordering::SeqCst);
     } else if id.ends_with('4') {
-        return state.audio.as_ref().clone();
+        return (StatusCode::OK, state.audio.as_ref().clone());
+    } else if id.ends_with('5') {
+        if state.retry.fetch_add(1, Ordering::SeqCst) == 0 {
+            return (StatusCode::SERVICE_UNAVAILABLE, Vec::new());
+        }
     } else {
-        return b"deliberately damaged image".to_vec();
+        return (StatusCode::OK, b"deliberately damaged image".to_vec());
     }
-    state.png.as_ref().clone()
+    (StatusCode::OK, state.png.as_ref().clone())
 }
 
 #[test]
@@ -94,6 +103,7 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         audio: Arc::new(std::fs::read(record.path).unwrap()),
         slow: Default::default(),
         fast: Default::default(),
+        retry: Default::default(),
         release: Default::default(),
     };
     let router = Router::new()
@@ -125,8 +135,12 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         .unwrap(),
     );
     let (commands, _received) = tokio::sync::mpsc::channel(32);
-    let media =
-        crate::media_presentation::MediaPresentation::bind_synthetic(&app, api, commands, &runtime);
+    let media = crate::media_presentation::MediaPresentation::bind_synthetic(
+        &app,
+        api.clone(),
+        commands,
+        &runtime,
+    );
     app.show().unwrap();
     window.set_size(slint::PhysicalSize::new(800, 600));
     let pump = |condition: &dyn Fn() -> bool, timeout: Duration| {
@@ -282,6 +296,147 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         &|| !app.get_media_open() && app.get_dialog_title().is_empty() && !app.get_recording(),
         Duration::from_secs(2)
     ));
+    let image_id = uuid::Uuid::from_u128(5).to_string();
+    app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
+        id: "private-image".into(),
+        thumbnail_key: image_id.clone().into(),
+        ..Default::default()
+    }])));
+    app.invoke_media_action("cache-image".into(), image_id.clone().into(), "".into());
+    if !pump(
+        &|| app.get_messages().row_data(0).unwrap().thumbnail_state == "error",
+        Duration::from_secs(2),
+    ) {
+        failures.push("failed thumbnail did not expose an explicit retry state");
+    }
+    for _ in 0..12 {
+        app.invoke_media_action("cache-image".into(), image_id.clone().into(), "".into());
+    }
+    pump(&|| false, Duration::from_millis(200));
+    if fixture.retry.load(Ordering::SeqCst) != 1 {
+        failures.push("passive redraws retried a failed thumbnail without user intent");
+    }
+    app.invoke_media_action("retry-image".into(), image_id.clone().into(), "".into());
+    if !pump(
+        &|| {
+            app.get_messages()
+                .row_data(0)
+                .unwrap()
+                .thumbnail
+                .size()
+                .width
+                > 0
+        },
+        Duration::from_secs(2),
+    ) {
+        failures.push("explicit thumbnail retry did not fetch and fill the actual row");
+    }
+    let pixels =
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&[9, 80, 120, 255], 1, 1);
+    let old_image = slint::Image::from_rgba8(pixels);
+    app.set_user_avatar(old_image.clone());
+    app.set_user_avatar_key(image_id.clone().into());
+    app.set_session_key("old-account:0".into());
+    let user = orbitchat::network::models::User {
+        id: uuid::Uuid::from_u128(99),
+        display_name: "New account".into(),
+        avatar_storage_id: Some(uuid::Uuid::from_u128(5)),
+        ..Default::default()
+    };
+    crate::presentation::workspace(
+        &app,
+        &orbitchat::application::Workspace {
+            user: Some(user),
+            epoch: 1,
+            ..Default::default()
+        },
+    );
+    if app.get_user_avatar().size().width != 0 {
+        failures.push("coalesced account transition reused the previous account's image");
+    }
+    app.set_user_avatar(old_image);
+    crate::presentation::workspace(&app, &Default::default());
+    if app.get_user_avatar().size().width != 0
+        || !app.get_user_avatar_key().is_empty()
+        || !app.get_username().is_empty()
+    {
+        failures.push("logout retained private profile pixels or identity in the view");
+    }
+    let fetched_before_logout = fixture.retry.load(Ordering::SeqCst);
+    runtime.block_on(api.invalidate());
+    app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
+        id: "new-session-image".into(),
+        thumbnail_key: image_id.clone().into(),
+        ..Default::default()
+    }])));
+    app.invoke_media_action("cache-image".into(), image_id.into(), "".into());
+    if !pump(
+        &|| {
+            fixture.retry.load(Ordering::SeqCst) == fetched_before_logout + 1
+                && app
+                    .get_messages()
+                    .row_data(0)
+                    .unwrap()
+                    .thumbnail
+                    .size()
+                    .width
+                    > 0
+        },
+        Duration::from_secs(2),
+    ) {
+        failures.push("image cache crossed a session epoch or failed to reauthorize the new fetch");
+    }
+    // One authorized image can serve both roles; preserve the distinct transforms.
+    let raw = slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(2, 1));
+    let avatar = slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(1, 1));
+    let asset = uuid::Uuid::from_u128(5);
+    let user = orbitchat::network::models::User {
+        id: uuid::Uuid::from_u128(99),
+        avatar_storage_id: Some(asset),
+        ..Default::default()
+    };
+    app.set_session_key(format!("{}:1", user.id).into());
+    app.set_user_avatar_key(asset.to_string().into());
+    app.set_user_avatar(avatar);
+    app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
+        thumbnail_key: asset.to_string().into(),
+        thumbnail: raw,
+        thumbnail_state: "ready".into(),
+        ..Default::default()
+    }])));
+    let message = serde_json::from_value(serde_json::json!({
+        "id":uuid::Uuid::from_u128(71), "created_at":"2026-10-04T12:00:00Z",
+        "attachments":[{"id":asset,"upload_id":asset,"filename":"fixture.png","content_type":"image/png","size":1}]
+    })).unwrap();
+    crate::presentation::workspace(
+        &app,
+        &orbitchat::application::Workspace {
+            user: Some(user),
+            epoch: 1,
+            messages: vec![message],
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        app.get_user_avatar().size().width,
+        1,
+        "uncropped thumbnail was reused as an avatar"
+    );
+    assert_eq!(
+        app.get_messages()
+            .row_data(0)
+            .unwrap()
+            .thumbnail
+            .size()
+            .width,
+        2,
+        "avatar transform replaced its original attachment"
+    );
+    assert_eq!(
+        app.get_messages().row_data(0).unwrap().thumbnail_state,
+        "ready",
+        "redraw lost thumbnail state"
+    );
     runtime.block_on(media.shutdown());
     server.abort();
     app.hide().unwrap();
