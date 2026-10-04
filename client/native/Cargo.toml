@@ -6,6 +6,10 @@ rust-version = "1.92"
 publish = false
 build = "build.rs"
 
+[workspace]
+members = ["update-core"]
+resolver = "3"
+
 [features]
 default = ["gpu", "media"]
 desktop = ["slint/backend-winit", "slint/accessibility", "slint/system-tray", "slint/unstable-winit-030", "dep:zbus", "dep:windows"]

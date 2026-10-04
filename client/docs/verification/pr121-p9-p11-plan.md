@@ -177,11 +177,9 @@ are outside deletion scope.
   Clippy, headless notification gates and owned-service API/RTC/UI. Linux also
   passes actual notification protocol/failure cleanup on a private bus. Windows
   physical toast/shortcut operations remain NOT RUN.
-- Batch B is next: native updater; no real feed, private key or production update. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
-  Windows and Linux backends (requires system-tray feature); use that maintained
-  boundary instead of introducing a second GUI toolkit. No host-shell test is
-  authorized. Native Linux registration can be exercised on an owned private
-  D-Bus session in Docker; Windows OS-shell acceptance remains NOT RUN.
+- B1 complete: signed native schema, floor, download/recovery and bounded archives;
+  17 tests and strict Clippy pass on Windows and local Arch. See rust-updater.md.
+  B2 platform install/rollback/UI/package handoff remains in progress.
 - Heavy platform builds are serialized after an observed Windows LLVM OOM.
   Keep Windows Cargo jobs at 1 while constrained. Use debug/test iterations;
   full optimized release/package matrices are reserved for completed batches and
