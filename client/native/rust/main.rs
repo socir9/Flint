@@ -44,10 +44,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("--verify-api") {
         let config = args
             .get(1)
-            .ok_or("--verify-api requires owned backend configuration")?;
-        return tokio::runtime::Runtime::new()?.block_on(orbitchat::verification::real_api(
-            std::path::Path::new(config),
-        ));
+            .ok_or("--verify-api requires owned backend configuration")?
+            .clone();
+        // The debug SDK's nested RTC polling exhausts the Windows executable's
+        // 1 MiB main stack. Give this owned synthetic acceptance task an explicit
+        // bounded stack, without altering the shipped UI/worker configuration.
+        return std::thread::Builder::new()
+            .name("native-api-verification".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || -> Result<(), String> {
+                tokio::runtime::Runtime::new()
+                    .map_err(|error| error.to_string())?
+                    .block_on(orbitchat::verification::real_api(std::path::Path::new(
+                        &config,
+                    )))
+                    .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "Native API verification thread panicked")?
+            .map_err(Into::into);
     }
     #[cfg(feature = "media")]
     if args.first().map(String::as_str) == Some("--verify-media") {

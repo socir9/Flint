@@ -8,6 +8,10 @@ import path from "node:path";
 
 const repository = path.resolve(import.meta.dirname, "../../..");
 const native = path.join(repository, "client/native");
+const profile = process.env.ORBITCHAT_NATIVE_PROFILE ?? "release";
+if (!["release", "debug"].includes(profile)) throw new Error("Native profile must be release or debug");
+const verification = process.env.ORBITCHAT_NATIVE_VERIFY ?? "all";
+if (!["all", "api", "ui"].includes(verification)) throw new Error("Native verification must be all, api or ui");
 const evidence = path.join(native, "artifacts/windows-backend", randomBytes(5).toString("hex"));
 await mkdir(evidence, { recursive: true });
 const env = { ...process.env, DISABLE_TELEMETRY: "1",
@@ -35,8 +39,9 @@ try {
   const config = path.join(evidence, "owner.json");
   await writeFile(config, JSON.stringify({ api: "http://127.0.0.1:18000/api/v1/",
     media: "ws://127.0.0.1:17880", storage: "http://127.0.0.1:19000" }));
-  const binary = path.join(env.CARGO_TARGET_DIR ?? path.join(native, "target"), "release/orbitchat.exe");
-  for (const action of ["--verify-api", "--verify-live-ui"]) await run(binary, [action, config], { cwd: native });
+  const binary = path.join(env.CARGO_TARGET_DIR ?? path.join(native, "target"), profile, "orbitchat.exe");
+  const actions = verification === "api" ? ["--verify-api"] : verification === "ui" ? ["--verify-live-ui"] : ["--verify-api", "--verify-live-ui"];
+  for (const action of actions) await run(binary, [action, config], { cwd: native });
 } finally {
   await services.stop();
 }

@@ -113,7 +113,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         .find(|row| row.title == "rust-ui")
         .unwrap()
         .id;
-    app.invoke_select_scope(channel);
+    app.invoke_select_scope(channel.clone());
     pump(&|| !app.get_scope_id().is_empty() && !app.get_busy() && app.get_can_send())?;
     app.invoke_focus_composer();
     assert!(
@@ -133,7 +133,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     pump(&|| app.get_messages().row_count() == 1 && !app.get_busy())?;
     assert!(app.get_draft().is_empty());
     let message = app.get_messages().row_data(0).unwrap().id;
-    app.invoke_message_action(message, "menu".into());
+    app.invoke_message_action(message.clone(), "menu".into());
     pump(&|| app.get_dialog_kind() == "message")?;
     app.invoke_dialog_action("Pin".into());
     pump(&|| {
@@ -141,10 +141,89 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
             .row_data(0)
             .is_some_and(|row| row.status.contains("Pinned"))
     })?;
+    for index in 0..12 {
+        app.invoke_send(format!("Later synthetic history message {index}").into());
+        pump(&|| app.get_messages().row_count() == index + 2 && !app.get_busy())?;
+    }
+    let pin_capture =
+        std::path::Path::new("artifacts/pin-live").join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&pin_capture)?;
+    app.invoke_focus_composer();
+    for character in "Unsent pin draft".chars() {
+        let text: SharedString = character.to_string().into();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    }
+    capture_window_views(&window, &pin_capture, "before-open-pin")?;
     app.invoke_action("pins".into());
-    pump(&|| app.get_dialog_kind() == "pins" && app.get_dialog_rows().row_count() > 0)?;
+    pump(&|| {
+        app.get_dialog_kind() == "pins"
+            && !app.get_dialog_title().is_empty()
+            && app.get_dialog_rows().row_count() > 0
+    })?;
     app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
     pump(&|| app.get_dialog_title().is_empty() && !app.get_busy())?;
+    capture_window_views(&window, &pin_capture, "after-open-pin")?;
+    println!("PIN VIEWS: {}", pin_capture.display());
+    if app
+        .get_messages()
+        .row_data(app.get_messages().row_count() - 1)
+        .is_none_or(|row| row.id != message)
+    {
+        return Err(
+            "Opening a pin left the target above the visible history instead of revealing it"
+                .into(),
+        );
+    }
+    assert_eq!(
+        app.get_draft(),
+        "Unsent pin draft",
+        "pin navigation lost the draft"
+    );
+    app.invoke_action("latest-messages".into());
+    pump(&|| {
+        app.get_history_focus().is_empty()
+            && app.get_messages().row_count() == 13
+            && !app.get_busy()
+    })?;
+    assert_eq!(app.get_draft(), "Unsent pin draft");
+    app.invoke_select_scope(channel.clone());
+    app.invoke_action("pins".into());
+    pump(&|| {
+        app.get_dialog_kind() == "pins"
+            && !app.get_dialog_title().is_empty()
+            && app.get_dialog_rows().row_count() == 1
+    })?;
+    app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
+    pump(&|| {
+        app.get_dialog_title().is_empty() && app.get_history_focus() == message && !app.get_busy()
+    })?;
+    app.invoke_message_action(message.clone(), "menu".into());
+    pump(&|| app.get_dialog_kind() == "message" && !app.get_dialog_title().is_empty())?;
+    app.invoke_dialog_action("Unpin".into());
+    pump(&|| {
+        app.get_dialog_title().is_empty()
+            && app
+                .get_messages()
+                .iter()
+                .any(|row| row.id == message && !row.status.contains("Pinned"))
+    })?;
+    capture_window_views(&window, &pin_capture, "after-unpin")?;
+    app.invoke_action("pins".into());
+    pump(&|| {
+        app.get_dialog_kind() == "pins"
+            && !app.get_dialog_title().is_empty()
+            && app.get_dialog_rows().row_count() == 0
+    })?;
+    app.invoke_close_dialog();
+    app.invoke_select_scope(channel);
+    app.invoke_action("pins".into());
+    pump(&|| {
+        app.get_dialog_kind() == "pins"
+            && !app.get_dialog_title().is_empty()
+            && app.get_dialog_rows().row_count() == 0
+    })?;
+    app.invoke_close_dialog();
     app.invoke_preference_open();
     app.invoke_preference_command("Toggle 24-hour clock".into());
     app.invoke_close_dialog();
@@ -175,8 +254,30 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         .block_on(presentation.application.shutdown());
     drop(writer);
     println!(
-        "PASS: real headless Slint register/auth/session, Rust worker + WebSocket, community/channel, keyboard send, pin/panel/jump, persisted clock presentation and rendered snapshot; synthetic fixture only"
+        "PASS: real headless Slint register/auth/session, Rust worker + WebSocket, community/channel, keyboard send, pin/reveal/unpin/reentry with draft preservation, persisted clock presentation and rendered snapshots; synthetic fixture only"
     );
+    Ok(())
+}
+
+#[cfg(feature = "desktop")]
+fn capture_window_views(
+    window: &MinimalSoftwareWindow,
+    directory: &std::path::Path,
+    phase: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (width, height) in [(800, 600), (1280, 800), (1920, 1080)] {
+        window.set_size(slint::PhysicalSize::new(width, height));
+        slint::platform::update_timers_and_animations();
+        let pixels = window.take_snapshot()?;
+        image::save_buffer(
+            directory.join(format!("{phase}-{width}x{height}.png")),
+            pixels.as_bytes(),
+            pixels.width(),
+            pixels.height(),
+            image::ColorType::Rgba8,
+        )?;
+    }
+    window.set_size(slint::PhysicalSize::new(1280, 800));
     Ok(())
 }
 

@@ -89,6 +89,37 @@ pub async fn real_api(config: &std::path::Path) -> Result<(), Box<dyn std::error
     if pins.items.is_empty() {
         return Err("Canonical pin was not visible to second client".into());
     }
+    for client in [&first, &second] {
+        let refreshed: Message = client.get(&format!("messages/{}", sent.id)).await?;
+        let reopened: Page<Value> = client.get(&format!("{}/pins", scope.path())).await?;
+        if !refreshed.is_pinned
+            || !reopened
+                .items
+                .iter()
+                .any(|pin| pin["message_id"] == sent.id.to_string())
+        {
+            return Err("Pinned message did not survive canonical reentry on both accounts".into());
+        }
+    }
+    let _: Value = first
+        .mutate(
+            reqwest::Method::DELETE,
+            &format!("messages/{}/pin", sent.id),
+            None,
+        )
+        .await?;
+    for client in [&first, &second] {
+        let refreshed: Message = client.get(&format!("messages/{}", sent.id)).await?;
+        let reopened: Page<Value> = client.get(&format!("{}/pins", scope.path())).await?;
+        if refreshed.is_pinned
+            || reopened
+                .items
+                .iter()
+                .any(|pin| pin["message_id"] == sent.id.to_string())
+        {
+            return Err("Unpin did not update both canonical message and reopened panel".into());
+        }
+    }
     let edited: Message = first
         .mutate(
             reqwest::Method::PATCH,

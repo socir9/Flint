@@ -53,6 +53,7 @@ export component OrbitChat inherits Window {
     in property <string> sidebar-title: "OrbitChat";
     in property <string> conversation-title: "Friends";
     in property <string> scope-id;
+    in property <string> history-focus;
     in property <string> server-id;
     in property <[NavRow]> servers;
     in property <[string]> server-actions;
@@ -270,7 +271,12 @@ export component OrbitChat inherits Window {
                     spacing: 0px;
                     VerticalLayout {
                         spacing: 8px;
-                        if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Load earlier messages"; enabled: !root.busy; clicked => { root.load-earlier(); } }
+                        if root.scope-id != "": ActionButton {
+                            interactive: root.background-interactive;
+                            text: root.history-focus != "" ? "Back to latest messages" : "Load earlier messages";
+                            enabled: !root.busy;
+                            clicked => { if root.history-focus != "" { root.action("latest-messages"); root.scroll-to-bottom(); } else { root.load-earlier(); } }
+                        }
                         timeline := ListView {
                             visible: root.scope-id != "" && root.messages.length > 0;
                             private property <int> revision: root.scroll-revision;

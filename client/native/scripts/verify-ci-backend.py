@@ -10,6 +10,8 @@ root = Path(__file__).resolve().parents[3]
 native = root / "client/native"
 parser = argparse.ArgumentParser()
 parser.add_argument("--image", default="orbitchat-slint-arch")
+parser.add_argument("--profile", choices=["debug", "release"], default="release",
+                    help="Use a prebuilt local profile; release remains the acceptance default")
 args = parser.parse_args()
 output = native / "artifacts/backend-ci" / secrets.token_hex(5)
 owner_path = output / "owner.json"
@@ -28,7 +30,8 @@ try:
                "-w", "/workspace/client/native", "-e", "CARGO_TARGET_DIR=/build",
                "-e", "DISABLE_TELEMETRY=1", args.image,
                "python", "scripts/verify-backend-linux.py", "--owner",
-               "/workspace/" + owner_path.relative_to(root).as_posix()]
+               "/workspace/" + owner_path.relative_to(root).as_posix(),
+               "--binary", f"/build/{args.profile}/orbitchat"]
     subprocess.run(command, check=True)
 finally:
     # Stop only fixture-labelled containers created by this invocation; retain

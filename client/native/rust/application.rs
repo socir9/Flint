@@ -22,6 +22,7 @@ pub struct Workspace {
     pub scope: Option<Scope>,
     pub server: Option<Uuid>,
     pub messages: Vec<Message>,
+    pub history_focus: Option<Uuid>,
     pub profiles: HashMap<Uuid, User>,
     pub next_cursor: Option<String>,
     pub connection: String,
@@ -269,6 +270,7 @@ impl Worker {
                 (self.notify)(Update::CloseDialog);
             }
             Command::SelectServer(server) => {
+                self.state.history_focus = None;
                 self.save_draft();
                 self.state.server = server;
                 self.state.scope = None;
@@ -302,6 +304,7 @@ impl Worker {
                 }
             }
             Command::SelectScope(scope) => {
+                self.state.history_focus = None;
                 self.stop_typing();
                 self.save_draft();
                 self.state.scope = Some(scope);
@@ -576,8 +579,16 @@ impl Worker {
             self.state.messages.push(message)
         }
         self.state.messages.sort_by_key(|m| (m.created_at, m.id));
-        if self.state.messages.len() > 512 {
-            self.state.messages.drain(..self.state.messages.len() - 512);
+        while self.state.messages.len() > 512 {
+            // Keep the explicitly revealed message while live traffic advances
+            // the bounded history. Returning to latest clears the focus.
+            let index = usize::from(
+                self.state
+                    .messages
+                    .first()
+                    .is_some_and(|row| Some(row.id) == self.state.history_focus),
+            );
+            self.state.messages.remove(index);
         }
         Ok(())
     }
@@ -728,6 +739,10 @@ impl Worker {
     }
     async fn action(&mut self, action: &str) -> Result<(), ApiError> {
         match action {
+            "latest-messages" => {
+                self.state.history_focus = None;
+                self.messages(false).await?;
+            }
             "friends" => self.bootstrap().await?,
             "requests" => {
                 let page: Page<Value> = self.api.get("friends/requests").await?;
@@ -1565,6 +1580,7 @@ impl Worker {
                     self.state.next_cursor = None;
                 }
                 self.merge(message).await?;
+                self.state.history_focus = Some(id);
             }
             _ => {}
         }
@@ -1577,6 +1593,28 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::network::{endpoints::Endpoints, vault::MemoryVault};
+    #[tokio::test]
+    async fn live_history_stays_bounded_without_evicting_revealed_message() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        worker.state.history_focus = Some(Uuid::from_u128(1));
+        for id in 1..=600 {
+            let message=serde_json::from_value(json!({"id":Uuid::from_u128(id),"created_at":"2026-10-04T00:00:00Z","content":"Synthetic bounded history"})).unwrap();
+            worker.merge(message).await.unwrap();
+        }
+        assert_eq!(worker.state.messages.len(), 512);
+        assert_eq!(worker.state.messages[0].id, Uuid::from_u128(1));
+        assert_eq!(
+            worker.state.messages.last().unwrap().id,
+            Uuid::from_u128(600)
+        );
+    }
     #[tokio::test]
     async fn notification_replay_barrier_and_message_identity_survive_reconnect() {
         let api = Arc::new(

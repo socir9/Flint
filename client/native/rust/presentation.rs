@@ -185,6 +185,9 @@ pub fn start_with_api(
     let weak = app.as_weak();
     app.on_dialog_row(move |value| {
         if let Some(app) = weak.upgrade() {
+            if matches!(app.get_dialog_kind().as_str(), "pins" | "search") {
+                app.invoke_scroll_to_bottom();
+            }
             if app.get_dialog_kind() == "screen-picker" {
                 app.invoke_media_action("share-source".into(), value, "screen".into());
                 return;
@@ -359,8 +362,19 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
         clock_24h: app.get_clock_24h(),
         ..Default::default()
     };
-    let messages = state
-        .messages
+    let focus = state
+        .history_focus
+        .and_then(|id| state.messages.iter().position(|row| row.id == id));
+    let visible_messages = focus
+        .map(|index| &state.messages[index.saturating_sub(2)..=index])
+        .unwrap_or(&state.messages);
+    app.set_history_focus(
+        focus
+            .map(|index| state.messages[index].id.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    let messages = visible_messages
         .iter()
         .map(|message| {
             let user = message.author_id.and_then(|id| state.profiles.get(&id));

@@ -293,6 +293,41 @@ metadata observation found automatic Client run 37230948010, Integration run
 were not inspected, awaited or used. HOSTED_CI: AUTO-TRIGGERED, NOT USED AS
 VALIDATION SOURCE. No manual workflow invocation occurred.
 
+## A10 pin context and faster local service acceptance
+
+The actual live UI first failed on both platforms: selecting an older pinned
+message left the timeline showing later messages. The saved before PNGs show the
+target offscreen. The view now presents the selected canonical message with up
+to two preceding cached messages and an explicit Back to latest messages action.
+The canonical cache stays ordered and bounded at 512, retaining the explicitly
+revealed target while live traffic advances it. Scope changes/latest navigation
+clear the focused view. No API/transport or server change was needed.
+
+The extended service checks pass on Windows and Arch: both accounts see canonical
+pin/unpin state after reopening; actual Slint clicks reveal the old target, return
+to latest, unpin, reopen the panel and reenter the channel while keeping the
+unsent draft. Before/after-open/after-unpin PNGs were opened at all three sizes on
+both OSes. A 600-message regression verifies that focused retention stays bounded.
+Each OS passed 39 Rust tests, strict Clippy and debug build, followed by actual
+owned-service API/RTC/live-UI acceptance. Final decoded receiver counters were
+149760 nonzero PCM samples/56 distinct frames on Windows and 151680/53 on Arch.
+These are intermediate debug checks, not Batch F release/package acceptance.
+
+The local service drivers now optionally use a prebuilt debug binary; the default
+remains release with both API and UI checks. Windows can select api/ui for a
+focused local diagnosis; the acceptance default remains all. 21 workflow/service
+contract tests passed after these changes.
+
+The first Windows debug full API run failed independently before the pin UI:
+main-thread stack overflow (exit 3221225725) during RTC verification. PE headers
+show a 1048576-byte main-stack reserve in both existing debug and release files;
+the historical optimized release passed. A diagnostic large-futures Clippy run
+reported no lint. The owned --verify-api task now runs on an explicitly bounded
+8 MiB thread, leaving normal UI startup unchanged. The focused debug API rerun
+passed (155520 PCM samples/61 distinct frames), then the final combined debug
+API/UI run also passed. Failed logs are preserved separately from pin failures;
+none of these failures concern hosted artifacts or quota.
+
 ## Test Evidence
 
 ```json
@@ -750,10 +785,93 @@ VALIDATION SOURCE. No manual workflow invocation occurred.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/a9-dpi-red-linux.log",
       "reason": "Logout failed to suppress the sound action; the added authenticated-view guard passes the rerun. DPI assertions passed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; scripts/verify-windows-api.ps1",
+      "environment": "Local native toolchain; 39 Rust tests; prebuilt debug executable, owned service fixtures; Windows ORBITCHAT_NATIVE_PROFILE=debug ORBITCHAT_NATIVE_VERIFY=all; no physical devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a10-windows-tests.log; a10-windows-clippy.log; a10-windows-build.log; a10-pins-green-windows.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open before-fix and corrected after-open-pin/after-unpin live Slint screenshots at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual native client against controlled local backend; target/draft/Back to latest action visible and pin label removed after unpin",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/pin-live/91ac6c44-68cc-44b2-88b4-7b4ddcbded54"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "orbitchat --verify-live-ui <owned configuration>",
+      "environment": "Initial local older-pin regression before focused-history fix",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a10-pins-red-windows-ui.log",
+      "reason": "Opening a pin left the target above the visible history. Preserved PNGs confirm it; corrected runs pass."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; python client/native/scripts/verify-ci-backend.py --profile debug",
+      "environment": "Local native toolchain; 39 Rust tests; prebuilt debug executable, owned service fixtures; Windows ORBITCHAT_NATIVE_PROFILE=debug ORBITCHAT_NATIVE_VERIFY=all; no physical devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a10-pins-green-linux.json; a10-pins-green-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open before-fix and corrected after-open-pin/after-unpin live Slint screenshots at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual native client against controlled local backend; target/draft/Back to latest action visible and pin label removed after unpin",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/pin-live/d11cd3dd-db8b-42cc-a494-cb37fb130f22"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "orbitchat --verify-live-ui <owned configuration>",
+      "environment": "Initial local older-pin regression before focused-history fix",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a10-pins-red-linux.log",
+      "reason": "Opening a pin left the target above the visible history. Preserved PNGs confirm it; corrected runs pass."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "scripts/verify-windows-api.ps1",
+      "environment": "First local debug profile API/RTC run on the executable main stack",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a10-pins-red-windows.log",
+      "reason": "Main-thread stack overflow during RTC verification, exit 3221225725. Fixed bounded verification thread passes both focused and combined reruns."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node --test client/scripts/workflow-contract.test.mjs client/scripts/windows-services.test.mjs",
+      "environment": "Local Node, static/mocked driver and ownership contracts",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/debug-profile-final-contracts.log; 21/21"
     }
   ],
   "limitations": [
-    "A1-A9 verified scope is recorded above. Native desktop adapters, remaining pin/media acceptance, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A10 verified scope is recorded above. Native desktop adapters, remaining media UX acceptance, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",

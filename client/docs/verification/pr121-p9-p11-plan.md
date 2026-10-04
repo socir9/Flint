@@ -160,7 +160,11 @@ are outside deletion scope.
 - A9 complete: actual 100/150/200% DPI/Unicode/modal focus and mute/DND/epoch/
   logout action gates pass on both OSes. Actual About/profile DPI images were
   opened at the three logical sizes. OS IME/monitor hotplug remains NOT RUN.
-- Next: finish pin acceptance and desktop notification/tray
+- A10 complete: live old-pin reveal/unpin/reentry/draft preservation and bounded
+  focused history pass on Windows and Arch. Both pass 39 Rust tests plus actual
+  owned-service API/RTC/UI. Local debug drivers avoid repeated optimized builds;
+  the Windows API diagnostic uses a bounded 8 MiB stack after reproduced overflow.
+- Next: finish remaining voice-send/retry interaction and desktop notification/tray
   adapters. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
   Windows and Linux backends (requires system-tray feature); use that maintained
   boundary instead of introducing a second GUI toolkit. No host-shell test is
