@@ -5,6 +5,14 @@ export { Theme }
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
 export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string }
 
+// Uses the same font selection and Label as actual chat content.
+export component GlyphProbe inherits Window {
+    width: 128px; height: 80px; background: #000000;
+    default-font-family: Theme.font-family;
+    in-out property <string> glyph;
+    Label { width: root.width; height: root.height; text: root.glyph; font-size: 32px; color: #ffffff; horizontal-alignment: center; }
+}
+
 export component OrbitChat inherits Window {
     init => { Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark; }
     title: "OrbitChat";
@@ -13,7 +21,7 @@ export component OrbitChat inherits Window {
     min-width: 640px;
     min-height: 480px;
     background: Theme.canvas;
-    default-font-family: "Inter";
+    default-font-family: Theme.font-family;
     default-font-size: 14px;
     in property <bool> authenticated: false;
     in-out property <bool> clock-24h: true;

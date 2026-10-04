@@ -26,6 +26,7 @@ commands = [
     ["cargo", "build", "--release", "--locked"],
     [str(binary), "--verify-ui"],
     [str(binary), "--verify-ux"],
+    [str(binary), "--verify-fonts"],
     [str(binary), "--build-info"],
     [str(binary), "--verify-media"],
 ]

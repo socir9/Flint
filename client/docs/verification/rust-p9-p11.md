@@ -123,6 +123,27 @@ all 26 Rust tests and strict Clippy; actual headless UI/UX checks also passed.
 U01's synthetic proportion/cropping acceptance is now PASS; physical GPU and
 unmeasured device rendering remain outside that claim.
 
+## A3 font fallback acceptance
+
+A glyph-only actual Slint regression reproduced zero ink for penguin, party and
+skin-tone emoji on Linux. Merely importing an outline font did not change the
+fallback chain. Making an emoji font the primary font rendered the emoji but
+visibly damaged ordinary spacing/digits; that experiment was rejected after
+opening its images. The final bootstrap uses Slint's supported primary/fallback
+chain: Inter, Noto Emoji outlines and Noto Sans JP. Unmodified font bytes are
+pinned by upstream commit, Git blob and SHA-256, with OFL notices in both packages.
+
+The three fonts are embedded, exposed through a newly owned temporary directory
+before any application threads/platform exist, and removed at process exit.
+No host font installation or persistent font settings are changed. A hash/cleanup
+unit test passed. Latin, digit, five emoji/skin-tone and three CJK glyphs produced
+actual, distinct non-placeholder pixels on Windows and Arch. Actual emoji/chat/
+settings scenes were captured; before/after emoji images were opened at all three
+sizes on both OSes. Text spacing, 24-hour timestamps, Polish and CJK text remain
+readable. A copy of the Arch binary also passed outside the source tree with
+font environment overrides removed. Release ZIP/pacman acceptance remains in
+Batch F; installed/extracted verification scripts now include the glyph check.
+
 ## Test Evidence
 
 ```json
@@ -232,10 +253,61 @@ unmeasured device rendering remain outside that claim.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/a2-avatar-arch.json and a2-avatar-arch.log",
       "reason": "New chunks_exact_to_as_chunks lint in the new avatar tests/checker; corrected and passed in the preserved rerun."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "/build/debug/orbitchat --verify-fonts",
+      "environment": "First local Slint software glyph probe before the fallback fix",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/font-red-linux.log",
+      "reason": "Three emoji glyphs had zero rendered ink. Import-only and visually poor primary-emoji-font experiments are also preserved, not treated as final acceptance."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; orbitchat --verify-fonts",
+      "environment": "Local native debug toolchain, actual software-rendered glyphs; 27 Rust tests including embedded-font hashes and temporary-file cleanup; complete invocation/environment in retained logs",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a3-windows-tests.log; a3-windows-clippy.log; font-embedded-windows.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; orbitchat --verify-fonts",
+      "environment": "Local native debug toolchain, actual software-rendered glyphs; 27 Rust tests including embedded-font hashes and temporary-file cleanup; complete invocation/environment in retained logs",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/font-embedded-linux.log; font-clean-linux.json; font-clean-linux.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open and inspect emoji screenshots at 800x600, 1280x800 and 1920x1080 before and after the font fallback change",
+      "environment": "Actual headless Slint PNGs; no physical screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-font-embedded/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open and inspect emoji screenshots at 800x600, 1280x800 and 1920x1080 before and after the font fallback change",
+      "environment": "Actual headless Slint PNGs; no physical screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-font-embedded/linux"
     }
   ],
   "limitations": [
-    "A1 focus/keyboard/modal layout and A2 synthetic avatar pixels are verified. Emoji, media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1 focus/modal layout, A2 avatar pixels and A3 font fallback are verified. Emoji picker, media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."

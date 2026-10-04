@@ -42,6 +42,14 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         for file in files:
             shutil.copy2(file, destination / file.name)
         inventory.append({"name": package["name"], "version": package["version"], "license": package.get("license"), "files": sorted(p.name for p in destination.iterdir())})
+    for font in ["Inter", "NotoEmoji", "NotoSansJP"]:
+        font_license = license_root / font
+        font_license.mkdir()
+        shutil.copy2(root / f"assets/fonts/{font}-OFL.txt", font_license / "OFL.txt")
+        shutil.copy2(root / f"assets/fonts/{font}-source.json", font_license / "source.json")
+        source = json.loads((font_license / "source.json").read_text())
+        inventory.append({"name": font, "version": "git-" + source["upstream_commit"],
+                          "license": "OFL-1.1", "files": ["OFL.txt", "source.json"]})
     (license_root / "inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
     webrtc_notices=list(binary.parents[1].glob('**/out/livekit_webrtc/**/LICENSE.md'))
     if not webrtc_notices:raise SystemExit('Resolved libwebrtc third-party license bundle is required')

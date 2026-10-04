@@ -397,6 +397,47 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+pub fn verify_fonts() -> Result<(), Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone())))?;
+    let probe = crate::GlyphProbe::new()?;
+    probe.show()?;
+    window.set_size(slint::PhysicalSize::new(128, 80));
+    probe.set_glyph("\u{10ffff}".into());
+    let missing = window.take_snapshot()?;
+    let missing_hash = Sha256::digest(missing.as_bytes());
+    let mut failures = Vec::new();
+    let mut hashes = std::collections::BTreeSet::new();
+    for glyph in ["A", "2", "😀", "🐧", "🎉", "❤️", "👍🏽", "日", "本", "語"] {
+        probe.set_glyph(glyph.into());
+        let pixels = window.take_snapshot()?;
+        let ink = pixels
+            .as_bytes()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 32 || p[1] > 32 || p[2] > 32)
+            .count();
+        let hash = Sha256::digest(pixels.as_bytes());
+        if ink < 30 || hash == missing_hash || !hashes.insert(hash.to_vec()) {
+            failures.push(glyph);
+        }
+        println!(
+            "{}",
+            serde_json::json!({"glyph":glyph,"actual_ink_pixels":ink,"missing_glyph_match":hash==missing_hash})
+        );
+    }
+    probe.hide()?;
+    if !failures.is_empty() {
+        return Err(
+            format!("Missing or substituted actual Slint emoji glyphs: {failures:?}").into(),
+        );
+    }
+    println!("PASS: actual Slint Latin, digits, emoji, skin-tone and CJK glyph pixels");
+    Ok(())
+}
+
 pub fn seed(app: &OrbitChat) {
     app.set_authenticated(true);
     app.set_username("Synthetic test account".into());

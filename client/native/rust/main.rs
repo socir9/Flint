@@ -1,3 +1,4 @@
+mod fonts;
 #[cfg(feature = "gpu")]
 mod gpu_probe;
 mod headless;
@@ -13,6 +14,24 @@ slint::include_modules!();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let needs_fonts = args.first().is_none_or(|arg| {
+        matches!(
+            arg.as_str(),
+            "--renderer"
+                | "--snapshot"
+                | "--verify-ui"
+                | "--verify-ux"
+                | "--verify-live-ui"
+                | "--verify-fonts"
+                | "--gpu-probe"
+        )
+    });
+    // SAFETY: no platform, UI, runtime or worker has been created at this point.
+    let _fonts = if needs_fonts {
+        Some(unsafe { fonts::prepare_before_threads()? })
+    } else {
+        None
+    };
     #[cfg(feature = "desktop")]
     if args.first().map(String::as_str) == Some("--verify-live-ui") {
         return headless::verify_live(std::path::Path::new(
@@ -58,6 +77,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if args.first().map(String::as_str) == Some("--verify-avatar-pixels") {
         return ux_pixels::check_png(args.get(1).ok_or("Avatar PNG path required")?);
+    }
+    if args.first().map(String::as_str) == Some("--verify-fonts") {
+        return headless::verify_fonts();
     }
     if args.first().map(String::as_str) == Some("--snapshot") {
         let output = args.get(1).ok_or("--snapshot requires a PNG path")?;
