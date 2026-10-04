@@ -97,22 +97,60 @@ pub fn apply(app: &OrbitChat, scene: &str) {
             }
             app.invoke_focus_dialog();
         }
-        "image" | "audio" | "video" | "media-loading" | "media-error" => {
+        value
+            if value.starts_with("image")
+                || value.starts_with("video")
+                || matches!(value, "audio" | "media-loading" | "media-error") =>
+        {
+            let kind = if value.starts_with("image") {
+                "image"
+            } else if value.starts_with("video") {
+                "video"
+            } else {
+                "audio"
+            };
+            let loading = value.ends_with("loading");
+            let error = value.ends_with("error");
+            let (width, height) = if value.ends_with("portrait") {
+                (360, 640)
+            } else if value.ends_with("square") {
+                (360, 360)
+            } else {
+                (640, 320)
+            };
             app.set_media_open(true);
-            app.set_media_status(
-                match scene {
-                    "image" => "Private image preview — synthetic 640 × 320",
-                    "audio" => "Voice note — synthetic playback state",
-                    "video" => "Video — synthetic decoded frame",
-                    "media-loading" => "Loading authorized media…",
-                    _ => "Cannot decode this media. Unsupported or damaged file.",
+            app.set_media_kind(kind.into());
+            app.set_media_state(
+                if loading {
+                    "loading"
+                } else if error {
+                    "error"
+                } else if kind == "image" {
+                    "ready"
+                } else {
+                    "paused"
                 }
                 .into(),
             );
-            if scene == "image" || scene == "video" {
-                app.set_media_image(picture(640, 320));
+            app.set_media_error(
+                if error {
+                    "This file is unsupported or damaged. Choose another file."
+                } else {
+                    ""
+                }
+                .into(),
+            );
+            app.set_media_status(if loading || error {
+                "Media preview".into()
+            } else if kind == "audio" {
+                "Synthetic voice note".into()
+            } else {
+                format!("{kind} preview — synthetic {width} × {height}").into()
+            });
+            if kind != "audio" && !loading && !error {
+                app.set_media_image(picture(width, height));
             }
-            if scene == "audio" || scene == "video" {
+            if kind != "image" && !loading && !error {
                 app.set_media_duration(180_000.);
                 app.set_media_position(41_000.);
                 app.set_media_volume(0.6);

@@ -90,6 +90,14 @@ export component OrbitChat inherits Window {
     in property <bool> uploading: false;
     in property <float> input-level;
     in property <string> media-status;
+    in property <string> media-kind: "audio";
+    in property <string> media-state: "idle";
+    in property <string> media-error;
+    pure function playback-time(milliseconds: float) -> string {
+        let seconds = floor(max(0, milliseconds) / 1000);
+        let remainder = mod(seconds, 60);
+        return floor(seconds / 60) + ":" + (remainder < 10 ? "0" : "") + remainder;
+    }
     in property <float> media-duration;
     in-out property <float> media-position;
     in-out property <float> media-volume: 1;
@@ -454,10 +462,15 @@ export component OrbitChat inherits Window {
         background: Theme.overlay;
         TouchArea { clicked => { root.media-action("close-player", "", ""); } }
         Rectangle {
-            x: 16px; y: 16px; width: root.width - 32px; height: root.height - 32px;
+            width: root.media-kind == "audio" ? min(680px, root.width - 32px) : root.width - 32px;
+            height: root.media-kind == "audio" ? min(300px, root.height - 32px) : root.height - 32px;
+            x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
             background: Theme.surface; border-radius: 12px;
+            TouchArea { }
             media-input := FocusScope {
               init => { self.focus(); }
+              focus-on-click: false;
+              focus-on-tab-navigation: false;
               capture-key-pressed(event) => {
                 if event.text == Key.Escape { root.media-action("close-player", "", ""); return accept; }
                 return reject;
@@ -465,17 +478,42 @@ export component OrbitChat inherits Window {
               VerticalLayout {
                 padding: 16px; spacing: 10px;
                 HorizontalLayout {
+                    height: 36px;
                     Label { text: root.media-status; horizontal-stretch: 1; }
                     ActionButton { text: "X"; width: 36px; accessible-label: "Close media preview"; clicked => { root.media-action("close-player", "", ""); } }
                 }
-                Image { source: root.media-image; image-fit: contain; horizontal-stretch: 1; vertical-stretch: 1; }
-                HorizontalLayout {
-                    spacing: 10px;
-                    ActionButton { text: "Play"; clicked => { root.media-action("play", "", ""); } }
-                    ActionButton { text: "Pause"; clicked => { root.media-action("pause", "", ""); } }
-                    Label { text: round(root.media-position / 1000) + " / " + round(root.media-duration / 1000) + " s"; }
-                    Slider { accessible-label: "Playback position"; value <=> root.media-position; minimum: 0; maximum: max(1, root.media-duration); changed(value) => { root.media-action("seek:" + round(value), "", ""); } }
-                    Slider { accessible-label: "Playback volume"; value <=> root.media-volume; minimum: 0; maximum: 1; changed(value) => { root.media-action("volume:" + value, "", ""); } }
+                if root.media-error != "": Label { text: root.media-error; color: Theme.error; wrap: word-wrap; }
+                if root.media-kind == "audio": Label {
+                    text: root.media-state == "loading" ? "Loading audio…" : root.media-state == "playing" ? "Playing" : root.media-state == "error" ? "Playback unavailable" : "Paused";
+                    color: Theme.secondary;
+                }
+                if root.media-kind != "audio": Rectangle {
+                    vertical-stretch: 1; min-height: 40px;
+                    Image { width: parent.width; height: parent.height; source: root.media-image; image-fit: contain; }
+                    if root.media-image.width == 0: Label {
+                        text: root.media-state == "loading" ? "Loading media…" : root.media-state == "error" ? "Preview unavailable" : "Press Play to start";
+                        horizontal-alignment: center; color: Theme.muted;
+                    }
+                }
+                if root.media-kind != "image": VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 10px; height: 36px;
+                        ActionButton { text: "Play"; width: 64px; enabled: root.media-state == "paused"; clicked => { root.media-action("play", "", ""); } }
+                        ActionButton { text: "Pause"; width: 64px; enabled: root.media-state == "playing"; clicked => { root.media-action("pause", "", ""); } }
+                        Label { text: root.playback-time(root.media-position) + " / " + (root.media-duration > 0 ? root.playback-time(root.media-duration) : "–:––"); horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px; height: 28px;
+                        Label { text: "Position"; width: 60px; color: Theme.secondary; }
+                        Slider { horizontal-stretch: 1; enabled: root.media-duration > 0 && (root.media-state == "paused" || root.media-state == "playing"); accessible-label: "Playback position"; value <=> root.media-position; minimum: 0; maximum: max(1, root.media-duration); changed(value) => { root.media-action("seek:" + round(value), "", ""); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px; height: 28px;
+                        Label { text: "Volume"; width: 60px; color: Theme.secondary; }
+                        Slider { horizontal-stretch: 1; enabled: root.media-state == "paused" || root.media-state == "playing"; accessible-label: "Playback volume"; value <=> root.media-volume; minimum: 0; maximum: 1; changed(value) => { root.media-action("volume:" + value, "", ""); } }
+                        Label { width: 44px; text: round(root.media-volume * 100) + "%"; horizontal-alignment: right; }
+                    }
                 }
               }
             }

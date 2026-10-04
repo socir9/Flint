@@ -162,6 +162,35 @@ sizes on both OSes; all six glyphs and the close button are visible and bounded.
 The before composer images remain preserved. Both platforms passed Rust tests,
 strict Clippy, actual UX and glyph checks. No transport architecture changed.
 
+## A5 media acceptance
+
+Actual HTTP/controller tests reproduced missing loading state, blocked cancellation,
+hidden errors and stale preview images. Native GStreamer tests additionally
+reproduced replay-after-EOS and coarse Ogg seek failures. The bounded fixes now
+cancel promptly, clear stale pixels, report errors inside the preview, remain
+paused on attachment open, seek accurately and restart at EOF. The real UI test
+also drives volume, play/pause/position and synthetic recording finalization,
+preview and cancellation; no physical source/output is opened.
+
+Windows and Arch passed all 30 Rust tests, strict Clippy, debug build, actual UX
+and synthetic media. Arch also passed the UI acceptance command. The first new
+Arch Clippy check failed on the Rust 1.99 is_multiple_of lint; the correction and
+successful rerun are retained. Earlier failing fixtures (an incorrect expected
+thumbnail width and a callback race) remain in the logs, distinguished from the
+four product regressions and native seek/EOS failures.
+
+Actual audio/image/video/loading/error PNGs were opened on both platforms at
+800x600, 1280x800 and 1920x1080. Controls, error text and close buttons remain
+visible; image previews have no playback controls; audio uses a compact panel.
+Arch portrait/square video PNGs at all three sizes retain their aspect ratio;
+real 180x320 and 240x240 native codec tests decoded multiple frames. Historical
+before images are preserved beside the new after-media-final directories.
+
+The reused Arch invocation retained an old ORBITCHAT_SOURCE_SHA environment
+label (ffb824e). That label does not identify A5 source; capture manifests include
+actual input/binary hashes. These intermediate records do not certify the final
+release/package matrix. Upload retry/account cache coverage remains active work.
+
 ## Test Evidence
 
 ```json
@@ -373,10 +402,61 @@ strict Clippy, actual UX and glyph checks. No transport architecture changed.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/after-emoji-verified/linux; baseline after-font-embedded/linux"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux; orbitchat --verify-media",
+      "environment": "Local native debug toolchain; owned HTTP fixture, Slint software window and synchronized synthetic GStreamer sink; 30 Rust tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a5-windows-tests.log; a5-windows-clippy.log; a5-windows-build.log; a5-windows-ux.log; a5-windows-media.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open actual before/after audio, image and video PNGs plus loading/error states at 800x600, 1280x800 and 1920x1080",
+      "environment": "Headless Slint software PNGs opened with view_image; no host screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-media-final/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-ux; orbitchat --verify-media",
+      "environment": "Local native debug toolchain; owned HTTP fixture, Slint software window and synchronized synthetic GStreamer sink; 30 Rust tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a5-media-linux.log; a5-media-linux-rerun.json; a5-media-linux-rerun.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open actual before/after audio, image and video PNGs plus loading/error states at 800x600, 1280x800 and 1920x1080",
+      "environment": "Headless Slint software PNGs opened with view_image; no host screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-media-final/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture; cargo test --locked --lib playback_tests -- --nocapture",
+      "environment": "Initial local actual HTTP/Slint/native GStreamer regressions before fixes",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/media-ui-red2-linux.log; playback-eos-red-linux.log; media-engine-ui-linux.log",
+      "reason": "Loading, cancellation, visible error and stale-image regressions plus EOS replay and accurate seek reproduced. Corrected runs passed."
     }
   ],
   "limitations": [
-    "A1 focus/modal layout, A2 avatar pixels, A3 font fallback and A4 emoji picker are verified. Media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A5 verified scope is recorded above. Upload/cache UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."

@@ -1,5 +1,10 @@
 # Rust native runtime acceptance — 2026-10-04
 
+Current work has advanced to the explicitly requested P9–P11 batches. See
+[the active plan](pr121-p9-p11-plan.md) and [current regression/visual evidence](rust-p9-p11.md).
+The CI-only and earlier native acceptance records below are preserved history;
+the final cleaned-source matrices have not yet been run for this continuation.
+
 ## Current validation policy: local only
 
 The user's latest instruction supersedes hosted final-matrix execution. Build,

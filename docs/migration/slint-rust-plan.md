@@ -1,5 +1,13 @@
 # OrbitChat Rust + Slint implementation plan
 
+**Current continuation: P9 → P10 → P11, from `6d7f816`.** The user now authorizes
+the missing UX/updater work, comparable local measurements and evidence-gated
+legacy removal. The earlier CI-only/no-new-features sections below are historical.
+Follow [the current small-batch plan](../../client/docs/verification/pr121-p9-p11-plan.md)
+and [in-progress local evidence](../../client/docs/verification/rust-p9-p11.md).
+No hosted validation, physical-device access without operator approval, production
+operation or automatic merge is authorized.
+
 **Current instruction, 2026-10-04: local validation only.** All active native
 Windows, Arch/Docker, packaging and integration checks run in the local workspace.
 Hosted results below are history, not the validation source for this continuation.
@@ -42,16 +50,16 @@ moved into the single Rust crate. See
 below is historical. Broader hardware/updater/storage/cleanup acceptance is not
 declared complete by this runtime transfer.
 
-| Batch | Concrete result | Source / files | Acceptance | Status |
-| --- | --- | --- | --- | --- |
-| R3-01 | HTTPS/session/cookie/refresh/logout | Latest request; network/API/vault/tests | Concurrent 401, scoped cookies, old-account cancellation, real login | Implemented; executed Windows/Linux |
-| R3-02 | WebSocket and account reset | Prompt §9; realtime/application | Reconnect/after/ACK/dedup/cancel; current call intent required | Implemented; executed |
-| R3-03 | Rust chat and Slint worker | §8/9, U02/U11/U13; application/presentation/UI | Real headless register/channel/key-send/pin/panel/jump/clock | Implemented; executed |
-| R5-01 | Final voice file and private upload | §10B, U03; media/API | Actual Ogg/Opus bytes/hash through storage to second client | Implemented; synthetic acceptance |
-| R5-02 | Native playback and file UI | §10F, U07/U08/U10 | Decode/duration/seek/pause/volume, private MP4/PNG | Implemented; WebM backend limitation recorded |
-| R6-01 | Real SDK voice/video data | §10C/D; RTC/publisher | Dummy ADM PCM and distinct decoded RGBA at actual receiver | Executed; physical devices NOT RUN |
-| R7-01 | Devices/camera/sharing/cleanup | §10A/D/E; native media presentation | User actions, source choice, permission failure, bounded callbacks | Implemented; physical/portal/hotplug acceptance pending |
-| R10-01 | Complete native distributions | Latest request; packaging/CI/scripts | ZIP without SDK; Arch install/media/GPU/ldd/remove | Verification in runtime report |
+| Batch  | Concrete result                     | Source / files                                 | Acceptance                                                           | Status                                                  |
+| ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| R3-01  | HTTPS/session/cookie/refresh/logout | Latest request; network/API/vault/tests        | Concurrent 401, scoped cookies, old-account cancellation, real login | Implemented; executed Windows/Linux                     |
+| R3-02  | WebSocket and account reset         | Prompt §9; realtime/application                | Reconnect/after/ACK/dedup/cancel; current call intent required       | Implemented; executed                                   |
+| R3-03  | Rust chat and Slint worker          | §8/9, U02/U11/U13; application/presentation/UI | Real headless register/channel/key-send/pin/panel/jump/clock         | Implemented; executed                                   |
+| R5-01  | Final voice file and private upload | §10B, U03; media/API                           | Actual Ogg/Opus bytes/hash through storage to second client          | Implemented; synthetic acceptance                       |
+| R5-02  | Native playback and file UI         | §10F, U07/U08/U10                              | Decode/duration/seek/pause/volume, private MP4/PNG                   | Implemented; WebM backend limitation recorded           |
+| R6-01  | Real SDK voice/video data           | §10C/D; RTC/publisher                          | Dummy ADM PCM and distinct decoded RGBA at actual receiver           | Executed; physical devices NOT RUN                      |
+| R7-01  | Devices/camera/sharing/cleanup      | §10A/D/E; native media presentation            | User actions, source choice, permission failure, bounded callbacks   | Implemented; physical/portal/hotplug acceptance pending |
+| R10-01 | Complete native distributions       | Latest request; packaging/CI/scripts           | ZIP without SDK; Arch install/media/GPU/ldd/remove                   | Verification in runtime report                          |
 
 Commits reference the runtime report through `Test-Evidence:`. Backend/production
 stay unchanged. No subagents, automatic review service, merge, branch removal or
@@ -82,43 +90,43 @@ Spec: the user's attached completion brief (2026-10-03), `docs/PRODUCT_REQUIREME
 
 Each task uses reproduce/missing-feature evidence → regression test → implementation → executed verification → inspection if UI → evidence → small commit. One primary task at a time. Commit references and exact checks are added to the verification report.
 
-| ID | Source | Concrete result | Dependencies | Scoped files | Acceptance / visual check | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| P0-01 | brief §1/3 | Source checkpoint; isolated migration branch | none | source backup outside Git, this plan | Copy manifest; original status retained | Verified; source commits 072a0e2 / 40fff57 |
-| P0-02 | §16 | Rust compiles supplied UI; headless before screenshots | P0-01 | native/Cargo*, build.rs, rust/headless.rs, main.rs | cargo check; actual 800×600, 1280×800, 1920×1080 PNG inspection | Verified on Windows and Arch; actual images inspected |
-| P1-01 | U06 | Shared neutral dark tokens; clear interaction states | P0-02 | native/ui/widgets.slint, app.slint | Contrast/state tests and BEFORE/AFTER images | Verified; 3 theme tests and real GPU pixels |
-| P1-02 | §6 | Dark/light/navy preference restored before show | P1-01 | native/rust/preferences.rs, main.rs | Restart, missing/corrupt/legacy preferences | Verified; 5 preference tests and real callbacks |
-| P2-01 | U01/U09 | Contained image avatars and profile close/focus | P1 | native/ui, rust/profile.rs | Portrait/landscape fixtures; Escape; long names; 800×600 | Partial: generic X/Escape; image/profile path pending |
-| P2-02 | U02 | Context-aware composer focus and preserved drafts | P1 | native/ui/app.slint, rust/app.rs | First key/IME/modal/search/PTT regressions | Partial: tested composer/modal; IME/PTT/full scope path pending |
-| P2-03 | U04/U13 | Accurate About and persistent clock format | P1-02 | native/rust/preferences.rs, presentation.rs, ui | Midnight/noon, restart and popup screenshots | Partial: About and clock preference/formatter; all-view timestamps pending |
-| P3-01 | §9 | Contract-based login/register and bootstrap | P0 | native/rust/api.rs, models.rs, app.rs | Local fixture and isolated real backend | Pending |
-| P3-02 | §9 | Single-flight refresh, logout epoch, secure session vault | P3-01 | native/rust/auth.rs, api.rs | Concurrent 401, logout race, keyring restart | Pending |
-| P3-03 | §9 | WS heartbeat/reconnect/replay/dedup/account reset | P3-02 | native/rust/realtime.rs | Protocol fixture, gap/reconnect/late-result tests | Pending |
-| P3-04 | §9 | DM/channel text send with retained draft and nonce | P3-01/03 | native/rust/app.rs, messages.rs | Two-client send, duplicate prevention, scope changes | Pending |
-| P4-01 | U07/§11 | Authorized bounded image preview/cache | P3-02 | native/rust/attachments.rs, ui | Limits, decode bombs, cancelled sessions, pixel inspection | Pending |
-| P4-02 | U11 | Pin/unpin realtime and reveal old message | P3-04 | native/rust/messages.rs, ui | Two clients, scope permissions, pagination | Pending |
-| P4-03 | §9 | Reply/edit/delete/reaction/search/read/typing | P3-04 | native/rust/messages.rs, realtime.rs, ui | Positive/negative permission and two-client flows | Pending |
-| P4-04 | §9 | Friends/communities/invites/roles/moderation | P3 | native/rust/community.rs, ui | Existing contract permission matrix, no backend rewrite | Pending |
-| P5-01 | §10A | Device selection/restore/hotplug/local test cleanup | P3 | native/rust/media/devices.rs, ui | Virtual devices only; no publication from mic test | Pending |
-| P5-02 | U03 | Recording finalization with real MIME/bytes/hash/time | P5-01 | native/rust/media/recording.rs | Synthetic finalized audio; cancel/cleanup | Pending |
-| P5-03 | U03 | Final voice upload/retry without duplicate message | P5-02/P3-04 | native/rust/attachments.rs, ui | Exact metadata, second-client decode | Pending |
-| P5-04 | U10 | Native audio playback/seek/volume/loading/error | P5-03 | native/rust/media/playback.rs, ui | Synthetic signal measurement and player pixels | Pending |
-| P6-01 | §10C | DM ringing/accept/reject/cancel/busy/end state | P3-03/P5 | native/rust/media/calls.rs, ui | Generation races, one action/attempt, two clients | Pending |
-| P6-02 | §10C | Real LiveKit send/receive/rejoin/mute | P6-01 | native/rust/media/livekit.rs | Signal measured at synthetic receiver on both OSes | Pending |
-| P7-01 | §10D | Camera preview and remote changing frames | P6 | native/rust/media/video.rs, ui | Virtual cameras, receiver frame hashes | Pending |
-| P7-02 | §10E | Windows capture selection/cancel/cleanup | P6 | native/rust/media/windows_capture.rs | Isolated Windows environment | Pending |
-| P7-03 | §10E | Wayland portal/PipeWire selection/cancel/cleanup | P6 | native/rust/media/linux_capture.rs | Isolated Wayland installed-package test | Pending |
-| P7-04 | §10G/H | Bounded frame bridge and truthful diagnostics | P7-01 | native/rust/media/frames.rs, diagnostics.rs | Queue bounds, actual codec vs capability, no-call state | Pending |
-| P8-01 | U08/#117 | Authorized video upload/cancel/retry | P4/P5 | native/rust/attachments.rs | Two clients, exact checksum/MIME | Pending |
-| P8-02 | U08 | Native video seek/volume/time/unsupported codec | P8-01 | native/rust/media/playback.rs, ui | Real synthetic decoded frames, licenses recorded | Pending |
-| P9-01 | U05 | Deduplicated notification sound and DND/mute | P3/P5 | native/rust/notifications.rs | Synthetic output measurement; reconnect dedup | Pending |
-| P9-02 | §12 | Native tray lifecycle and private notifications | P9-01 | native/rust/desktop.rs | Isolated OS tests, explicit quit cleanup | Pending |
-| P9-03 | additional | Linux emoji/focus/Escape/outside-click/a11y | P2 | native/ui, packaging | Actual glyph and interaction screenshots | Pending |
-| P10-01 | §12 | Signed manifest/staging/hash/rollback/handoff | P3 | native/rust/updater.rs | Tampered manifest, version/size/hash failures; no publishing | Pending |
-| P10-02 | user/#17 | Windows and Arch GPU builds/packages/CI | P1 | native/packaging, client workflow | Actual local builds, archive/package verification; GPU coverage explicit | Windows static-CRT and Arch build/package/install checks verified; hosted CI/clean-machine acceptance pending |
-| P10-03 | U12 | Comparable startup/CPU/RAM/media measurements | P6–10 | native/scripts, verification report | OS-native metrics, method and limitations | Pending |
-| P11-01 | §13/14 | Archive current issues and map legacy files | P0 | migration archive, native docs | Live MCP issue/PR states and successor links | Verified archive/tracker #120; 164 legacy candidates retained |
-| P11-02 | §13/19 | Remove only proven migrated legacy runtime | P2–10 | manifest-enumerated client files/workflows | Parity gates, full regression/packaging; no main merge | Pending |
+| ID     | Source     | Concrete result                                           | Dependencies | Scoped files                                       | Acceptance / visual check                                                | Status                                                                                                        |
+| ------ | ---------- | --------------------------------------------------------- | ------------ | -------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| P0-01  | brief §1/3 | Source checkpoint; isolated migration branch              | none         | source backup outside Git, this plan               | Copy manifest; original status retained                                  | Verified; source commits 072a0e2 / 40fff57                                                                    |
+| P0-02  | §16        | Rust compiles supplied UI; headless before screenshots    | P0-01        | native/Cargo*, build.rs, rust/headless.rs, main.rs | cargo check; actual 800×600, 1280×800, 1920×1080 PNG inspection          | Verified on Windows and Arch; actual images inspected                                                         |
+| P1-01  | U06        | Shared neutral dark tokens; clear interaction states      | P0-02        | native/ui/widgets.slint, app.slint                 | Contrast/state tests and BEFORE/AFTER images                             | Verified; 3 theme tests and real GPU pixels                                                                   |
+| P1-02  | §6         | Dark/light/navy preference restored before show           | P1-01        | native/rust/preferences.rs, main.rs                | Restart, missing/corrupt/legacy preferences                              | Verified; 5 preference tests and real callbacks                                                               |
+| P2-01  | U01/U09    | Contained image avatars and profile close/focus           | P1           | native/ui, rust/profile.rs                         | Portrait/landscape fixtures; Escape; long names; 800×600                 | Partial: generic X/Escape; image/profile path pending                                                         |
+| P2-02  | U02        | Context-aware composer focus and preserved drafts         | P1           | native/ui/app.slint, rust/app.rs                   | First key/IME/modal/search/PTT regressions                               | Partial: tested composer/modal; IME/PTT/full scope path pending                                               |
+| P2-03  | U04/U13    | Accurate About and persistent clock format                | P1-02        | native/rust/preferences.rs, presentation.rs, ui    | Midnight/noon, restart and popup screenshots                             | Partial: About and clock preference/formatter; all-view timestamps pending                                    |
+| P3-01  | §9         | Contract-based login/register and bootstrap               | P0           | native/rust/api.rs, models.rs, app.rs              | Local fixture and isolated real backend                                  | Pending                                                                                                       |
+| P3-02  | §9         | Single-flight refresh, logout epoch, secure session vault | P3-01        | native/rust/auth.rs, api.rs                        | Concurrent 401, logout race, keyring restart                             | Pending                                                                                                       |
+| P3-03  | §9         | WS heartbeat/reconnect/replay/dedup/account reset         | P3-02        | native/rust/realtime.rs                            | Protocol fixture, gap/reconnect/late-result tests                        | Pending                                                                                                       |
+| P3-04  | §9         | DM/channel text send with retained draft and nonce        | P3-01/03     | native/rust/app.rs, messages.rs                    | Two-client send, duplicate prevention, scope changes                     | Pending                                                                                                       |
+| P4-01  | U07/§11    | Authorized bounded image preview/cache                    | P3-02        | native/rust/attachments.rs, ui                     | Limits, decode bombs, cancelled sessions, pixel inspection               | Pending                                                                                                       |
+| P4-02  | U11        | Pin/unpin realtime and reveal old message                 | P3-04        | native/rust/messages.rs, ui                        | Two clients, scope permissions, pagination                               | Pending                                                                                                       |
+| P4-03  | §9         | Reply/edit/delete/reaction/search/read/typing             | P3-04        | native/rust/messages.rs, realtime.rs, ui           | Positive/negative permission and two-client flows                        | Pending                                                                                                       |
+| P4-04  | §9         | Friends/communities/invites/roles/moderation              | P3           | native/rust/community.rs, ui                       | Existing contract permission matrix, no backend rewrite                  | Pending                                                                                                       |
+| P5-01  | §10A       | Device selection/restore/hotplug/local test cleanup       | P3           | native/rust/media/devices.rs, ui                   | Virtual devices only; no publication from mic test                       | Pending                                                                                                       |
+| P5-02  | U03        | Recording finalization with real MIME/bytes/hash/time     | P5-01        | native/rust/media/recording.rs                     | Synthetic finalized audio; cancel/cleanup                                | Pending                                                                                                       |
+| P5-03  | U03        | Final voice upload/retry without duplicate message        | P5-02/P3-04  | native/rust/attachments.rs, ui                     | Exact metadata, second-client decode                                     | Pending                                                                                                       |
+| P5-04  | U10        | Native audio playback/seek/volume/loading/error           | P5-03        | native/rust/media/playback.rs, ui                  | Synthetic signal measurement and player pixels                           | Pending                                                                                                       |
+| P6-01  | §10C       | DM ringing/accept/reject/cancel/busy/end state            | P3-03/P5     | native/rust/media/calls.rs, ui                     | Generation races, one action/attempt, two clients                        | Pending                                                                                                       |
+| P6-02  | §10C       | Real LiveKit send/receive/rejoin/mute                     | P6-01        | native/rust/media/livekit.rs                       | Signal measured at synthetic receiver on both OSes                       | Pending                                                                                                       |
+| P7-01  | §10D       | Camera preview and remote changing frames                 | P6           | native/rust/media/video.rs, ui                     | Virtual cameras, receiver frame hashes                                   | Pending                                                                                                       |
+| P7-02  | §10E       | Windows capture selection/cancel/cleanup                  | P6           | native/rust/media/windows_capture.rs               | Isolated Windows environment                                             | Pending                                                                                                       |
+| P7-03  | §10E       | Wayland portal/PipeWire selection/cancel/cleanup          | P6           | native/rust/media/linux_capture.rs                 | Isolated Wayland installed-package test                                  | Pending                                                                                                       |
+| P7-04  | §10G/H     | Bounded frame bridge and truthful diagnostics             | P7-01        | native/rust/media/frames.rs, diagnostics.rs        | Queue bounds, actual codec vs capability, no-call state                  | Pending                                                                                                       |
+| P8-01  | U08/#117   | Authorized video upload/cancel/retry                      | P4/P5        | native/rust/attachments.rs                         | Two clients, exact checksum/MIME                                         | Pending                                                                                                       |
+| P8-02  | U08        | Native video seek/volume/time/unsupported codec           | P8-01        | native/rust/media/playback.rs, ui                  | Real synthetic decoded frames, licenses recorded                         | Pending                                                                                                       |
+| P9-01  | U05        | Deduplicated notification sound and DND/mute              | P3/P5        | native/rust/notifications.rs                       | Synthetic output measurement; reconnect dedup                            | Pending                                                                                                       |
+| P9-02  | §12        | Native tray lifecycle and private notifications           | P9-01        | native/rust/desktop.rs                             | Isolated OS tests, explicit quit cleanup                                 | Pending                                                                                                       |
+| P9-03  | additional | Linux emoji/focus/Escape/outside-click/a11y               | P2           | native/ui, packaging                               | Actual glyph and interaction screenshots                                 | Pending                                                                                                       |
+| P10-01 | §12        | Signed manifest/staging/hash/rollback/handoff             | P3           | native/rust/updater.rs                             | Tampered manifest, version/size/hash failures; no publishing             | Pending                                                                                                       |
+| P10-02 | user/#17   | Windows and Arch GPU builds/packages/CI                   | P1           | native/packaging, client workflow                  | Actual local builds, archive/package verification; GPU coverage explicit | Windows static-CRT and Arch build/package/install checks verified; hosted CI/clean-machine acceptance pending |
+| P10-03 | U12        | Comparable startup/CPU/RAM/media measurements             | P6–10        | native/scripts, verification report                | OS-native metrics, method and limitations                                | Pending                                                                                                       |
+| P11-01 | §13/14     | Archive current issues and map legacy files               | P0           | migration archive, native docs                     | Live MCP issue/PR states and successor links                             | Verified archive/tracker #120; 164 legacy candidates retained                                                 |
+| P11-02 | §13/19     | Remove only proven migrated legacy runtime                | P2–10        | manifest-enumerated client files/workflows         | Parity gates, full regression/packaging; no main merge                   | Pending                                                                                                       |
 
 ## Ledger
 
@@ -139,7 +147,6 @@ Each task uses reproduce/missing-feature evidence → regression test → implem
 
 - Hosted native Arch verification completed, then artifact quota blocked upload. Hosted Windows Rust matrix completed; Cargo metadata ANSI decoding broke packaging and was fixed with explicit UTF-8, reproduced with Python UTF-8 mode disabled. Local corrected package/extracted binary passed. Legacy updater failures are separate and unchanged from integration.
 
-
 ## Hosted CI result for PR #121 (45544e6)
 
 Canonical Windows and Arch jobs in Client run 37197834906 completed SUCCESS.
@@ -153,7 +160,6 @@ failed closed. Wider retained legacy parity/security/UI requirements are still
 FAIL/BLOCKED. No historical artifacts or production state were changed.
 PR #121 remains DRAFT, not ready, with no merge recommendation. See the
 [runtime evidence](../../client/docs/verification/rust-native-runtime.md).
-
 
 ## Final tested CI source: 0edb29b
 

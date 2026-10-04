@@ -1,5 +1,11 @@
 # Rust/Slint requirements map
 
+The active P9–P11 continuation audits U01–U13 and fills missing software behavior.
+Current initial statuses, failing-before/passing-after regressions and remaining
+batches are in [P9–P11 evidence](../../client/docs/verification/rust-p9-p11.md).
+Earlier CI-only results below remain historical; they are not final acceptance
+of the new changes. All builds/tests remain local and PR #121 stays draft.
+
 **Current acceptance source: local process execution only (2026-10-04).**
 `HOSTED_CI: NOT USED FOR VALIDATION`. Windows uses the local Rust/MSVC/GStreamer
 toolchain; Arch and independent service integration use owned local containers.
@@ -24,39 +30,39 @@ ran out of disk. Artifact quota is a distinct publication blocker. Revised hoste
 results are pending; [runtime evidence](../../client/docs/verification/rust-native-runtime.md)
 is the source of truth. Retaining a legacy test is not proof of native parity.
 
-| CI requirement | Replacement and current evidence |
-| --- | --- |
-| Windows native package/start | Four actual native process suites; intermediate hosted `b5f00b6` all passed, upload hit quota |
-| Arch native package/lifecycle/render | Actual Cargo/UI/media/pacman/CPU-Vulkan checks; local full API/RTC wrapper passed; intermediate hosted service setup failed unavailable `minio/mc` |
-| Real service integration | Existing 9 HTTP/WS/private storage/permission/media scenarios retained; corrected fixture passed locally; final hosted result pending |
-| Artifact provenance | Independent required native Windows/Linux API gate checks process commands, SHA, run attempt, job and package artifact; missing publication fails closed |
-| Legacy format-only CI | Four NSIS/AppImage/deb package/install jobs retired after native replacements executed |
-| Remaining legacy requirements | Accessibility, updater/signing, single-instance, broader two-client UI/device/PTT, installed Wayland and physical GPU gates retained; no new features implemented |
+| CI requirement                       | Replacement and current evidence                                                                                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows native package/start         | Four actual native process suites; intermediate hosted `b5f00b6` all passed, upload hit quota                                                                     |
+| Arch native package/lifecycle/render | Actual Cargo/UI/media/pacman/CPU-Vulkan checks; local full API/RTC wrapper passed; intermediate hosted service setup failed unavailable `minio/mc`                |
+| Real service integration             | Existing 9 HTTP/WS/private storage/permission/media scenarios retained; corrected fixture passed locally; final hosted result pending                             |
+| Artifact provenance                  | Independent required native Windows/Linux API gate checks process commands, SHA, run attempt, job and package artifact; missing publication fails closed          |
+| Legacy format-only CI                | Four NSIS/AppImage/deb package/install jobs retired after native replacements executed                                                                            |
+| Remaining legacy requirements        | Accessibility, updater/signing, single-instance, broader two-client UI/device/PTT, installed Wayland and physical GPU gates retained; no new features implemented |
 
 Product requirements survive removal of a React/Electron implementation. Current status is based on the supplied sources and must be updated with executable evidence, not inferred from Rust compilation.
 
-| Requirement | Classification at discovery | Tasks | Acceptance boundary |
-| --- | --- | --- | --- |
-| U01 avatar proportions | Missing actual image avatar in Slint | P2-01/P4-01 | Portrait/landscape/square pixels |
-| U02 composer focus | Unverified in supplied UI | P2-02 | No stolen focus, first-key/draft/IME tests |
-| U03 voice notes | Missing Rust implementation | P5-02/03 | Final file and second-client decode |
-| U04 About/updates spacing | Missing native About | P2-03/P10-01 | Accurate Rust/Slint text/legal data |
-| U05 sound | Missing native notification engine | P9-01 | Actual synthetic output, mute/DND/dedup |
-| U06 neutral dark | Confirmed navy tokens in supplied UI | P1-01/02 | Neutral full UI, contrast, persistence before show |
-| U07 previews | Missing native authorized preview | P4-01 | Private fetch, cache/decode bounds |
-| U08 video attachment | Missing native end-to-end flow | P8-01/02 | Upload/second-client playback/seek/errors |
-| U09 profile X | Unverified generic modal; no Rust profile | P2-01 | Escape/focus/long name/small window |
-| U10 native audio player | Missing Rust player | P5-04 | Real engine playback state |
-| U11 pins | TS API wiring only, Rust missing | P4-02 | Two-client canonical state/reveal |
-| U12 RAM | No comparable Rust measurements | P10-03 | Windows/Linux same scenario, OS metrics |
-| U13 24h clock | Missing explicit native preference | P2-03 | Persistent formatting, API timestamps unchanged |
-| Linux emoji and picker | Unverified/missing | P9-03 | Actual glyphs, Escape/outside-click |
-| Auth/realtime/chat | TypeScript partial; Rust missing | P3-01–04 | Real contract/session/reconnect/nonce |
-| Roles/friends/moderation | TypeScript partial; Rust missing | P4-04 | Backend permission contract unchanged |
-| Native devices/calls/capture | Partial TS Linux media; Rust missing | P5–7 | Two clients/synthetic signal/frames, per-OS execution |
-| Windows + Arch AMD/Intel | No Rust packages at discovery | P10-02 | Native binaries/packages; hardware results separate |
-| Secure updater | Electron reference remains | P10-01 | Signed manifest, trusted keys, hash/size/rollback |
-| Legacy removal | Unsafe before native parity | P11-01/02 | Manifest and transferred acceptance requirements |
+| Requirement                  | Classification at discovery               | Tasks        | Acceptance boundary                                   |
+| ---------------------------- | ----------------------------------------- | ------------ | ----------------------------------------------------- |
+| U01 avatar proportions       | Missing actual image avatar in Slint      | P2-01/P4-01  | Portrait/landscape/square pixels                      |
+| U02 composer focus           | Unverified in supplied UI                 | P2-02        | No stolen focus, first-key/draft/IME tests            |
+| U03 voice notes              | Missing Rust implementation               | P5-02/03     | Final file and second-client decode                   |
+| U04 About/updates spacing    | Missing native About                      | P2-03/P10-01 | Accurate Rust/Slint text/legal data                   |
+| U05 sound                    | Missing native notification engine        | P9-01        | Actual synthetic output, mute/DND/dedup               |
+| U06 neutral dark             | Confirmed navy tokens in supplied UI      | P1-01/02     | Neutral full UI, contrast, persistence before show    |
+| U07 previews                 | Missing native authorized preview         | P4-01        | Private fetch, cache/decode bounds                    |
+| U08 video attachment         | Missing native end-to-end flow            | P8-01/02     | Upload/second-client playback/seek/errors             |
+| U09 profile X                | Unverified generic modal; no Rust profile | P2-01        | Escape/focus/long name/small window                   |
+| U10 native audio player      | Missing Rust player                       | P5-04        | Real engine playback state                            |
+| U11 pins                     | TS API wiring only, Rust missing          | P4-02        | Two-client canonical state/reveal                     |
+| U12 RAM                      | No comparable Rust measurements           | P10-03       | Windows/Linux same scenario, OS metrics               |
+| U13 24h clock                | Missing explicit native preference        | P2-03        | Persistent formatting, API timestamps unchanged       |
+| Linux emoji and picker       | Unverified/missing                        | P9-03        | Actual glyphs, Escape/outside-click                   |
+| Auth/realtime/chat           | TypeScript partial; Rust missing          | P3-01–04     | Real contract/session/reconnect/nonce                 |
+| Roles/friends/moderation     | TypeScript partial; Rust missing          | P4-04        | Backend permission contract unchanged                 |
+| Native devices/calls/capture | Partial TS Linux media; Rust missing      | P5–7         | Two clients/synthetic signal/frames, per-OS execution |
+| Windows + Arch AMD/Intel     | No Rust packages at discovery             | P10-02       | Native binaries/packages; hardware results separate   |
+| Secure updater               | Electron reference remains                | P10-01       | Signed manifest, trusted keys, hash/size/rollback     |
+| Legacy removal               | Unsafe before native parity               | P11-01/02    | Manifest and transferred acceptance requirements      |
 
 The referenced `obritchatfix(1).md` and earlier dated full prompt were not found in this checkout or current attachment directory. The explicit U01–U13 list in the supplied brief is authoritative until those files become available. No historical issue is automatically considered closed/fixed.
 
@@ -66,20 +72,20 @@ The executable's API/session/realtime/application/media runtime is now Rust.
 Reference TypeScript is not shipped or used by either native build. Current evidence
 is in [native runtime acceptance](../../client/docs/verification/rust-native-runtime.md).
 
-| Requirement | Current implementation and acceptance boundary |
-| --- | --- |
-| Auth/realtime | Rust HTTPS/cookies/protected-store adapter, serialized refresh, immediate invalidation, nonce retry rules, heartbeat/reconnect/cursor/ACK/dedup; real fixture and transport tests |
-| Chat/friends/permissions | Rust DMs/channels/messages/replies/edit/delete/reactions/search/pins/friendships and capability/role/moderation API adapters; real core chat acceptance, narrower role/moderation coverage |
-| U01/U07 | Private PNG profile flow and dimensions verified; bounded thumbnail/preview decoding and Slint cover/contain implemented. Full proportion/DPI/error UI matrix pending |
-| U02/U09 | Asynchronous real Slint register/channel/key-send/modal/pin flow. IME, global PTT and physical accessibility NOT RUN |
-| U03/U10 | Native final Ogg/Opus, actual bytes/hash, private upload and receiver bytes, real engine duration/seek/volume/pause; preview/retry/cancel implemented. Physical microphone/speaker NOT RUN |
-| U04/U06/U13 | Rust/Slint About, neutral theme and saved settings; actual chat changes between 12h/24h |
-| U05 | Rust tone, saved sound/DND, durable dedup and initial-replay suppression; synthetic PCM signal checked. Physical notification output NOT RUN |
-| U08 | Native selection/upload/player; private MP4/VP9 reaches second-client decoder. Backend rejects generated WebM MIME; no validation bypass |
-| Native RTC | Official Rust SDK, user-intent guards, device/source choice, camera/desktop paths, cleanup and bounded frame bridge. Actual SFU PCM/distinct RGBA; physical devices/portal and complete tile/hotplug UX pending |
-| U12 | Bounded caches/observers/queues and coalesced UI updates. Comparable OS RAM measurement not executed |
-| Windows/Arch AMD/Intel | Both native builds/packages; actual Windows AMD Vulkan and Arch CPU Vulkan are distinct results. Intel/Linux physical GPU NOT RUN |
-| Updater/legacy removal | Native signed updates not configured; reference sources/CI preserved until broader acceptance/signing/hardware gates pass |
+| Requirement              | Current implementation and acceptance boundary                                                                                                                                                                  |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth/realtime            | Rust HTTPS/cookies/protected-store adapter, serialized refresh, immediate invalidation, nonce retry rules, heartbeat/reconnect/cursor/ACK/dedup; real fixture and transport tests                               |
+| Chat/friends/permissions | Rust DMs/channels/messages/replies/edit/delete/reactions/search/pins/friendships and capability/role/moderation API adapters; real core chat acceptance, narrower role/moderation coverage                      |
+| U01/U07                  | Private PNG profile flow and dimensions verified; bounded thumbnail/preview decoding and Slint cover/contain implemented. Full proportion/DPI/error UI matrix pending                                           |
+| U02/U09                  | Asynchronous real Slint register/channel/key-send/modal/pin flow. IME, global PTT and physical accessibility NOT RUN                                                                                            |
+| U03/U10                  | Native final Ogg/Opus, actual bytes/hash, private upload and receiver bytes, real engine duration/seek/volume/pause; preview/retry/cancel implemented. Physical microphone/speaker NOT RUN                      |
+| U04/U06/U13              | Rust/Slint About, neutral theme and saved settings; actual chat changes between 12h/24h                                                                                                                         |
+| U05                      | Rust tone, saved sound/DND, durable dedup and initial-replay suppression; synthetic PCM signal checked. Physical notification output NOT RUN                                                                    |
+| U08                      | Native selection/upload/player; private MP4/VP9 reaches second-client decoder. Backend rejects generated WebM MIME; no validation bypass                                                                        |
+| Native RTC               | Official Rust SDK, user-intent guards, device/source choice, camera/desktop paths, cleanup and bounded frame bridge. Actual SFU PCM/distinct RGBA; physical devices/portal and complete tile/hotplug UX pending |
+| U12                      | Bounded caches/observers/queues and coalesced UI updates. Comparable OS RAM measurement not executed                                                                                                            |
+| Windows/Arch AMD/Intel   | Both native builds/packages; actual Windows AMD Vulkan and Arch CPU Vulkan are distinct results. Intel/Linux physical GPU NOT RUN                                                                               |
+| Updater/legacy removal   | Native signed updates not configured; reference sources/CI preserved until broader acceptance/signing/hardware gates pass                                                                                       |
 
 ## First milestone evidence
 
@@ -89,7 +95,6 @@ is in [native runtime acceptance](../../client/docs/verification/rust-native-run
 - U13: persistent preference and 24h/12h formatter verified; native chat timestamps in every view are not migrated yet.
 - Windows/Arch: native GPU builds and Arch installed-package tests executed; AMD Windows hardware verified, Intel and Linux physical hardware not verified.
 - U01/U03/U05/U07/U08/U10/U11/U12 and remaining app/session/media/updater requirements remain explicit migration work, not closed by compilation.
-
 
 ## Hosted CI result for PR #121 (45544e6)
 
@@ -104,7 +109,6 @@ failed closed. Wider retained legacy parity/security/UI requirements are still
 FAIL/BLOCKED. No historical artifacts or production state were changed.
 PR #121 remains DRAFT, not ready, with no merge recommendation. See the
 [runtime evidence](../../client/docs/verification/rust-native-runtime.md).
-
 
 ## Final tested CI source: 0edb29b
 

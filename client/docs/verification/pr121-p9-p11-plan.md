@@ -138,6 +138,18 @@ are outside deletion scope.
 
 ## Execution ledger
 
+- Local commits `af5e8db` (A1 focus/modal), `ffb824e` (A2 avatar pixels),
+  `850fc0b` (A3 embedded font fallback) and `701ffb4` (A4 native emoji picker)
+  are complete and tested. They have not been pushed yet; no hosted validation.
+- A5 complete: 30 Rust tests on Windows and Arch, strict Clippy, actual UI/media
+  and inspected three-size screenshots passed. Loading/cancellation/error/stale
+  image, EOF replay and accurate seek regressions are fixed. Upload retry and
+  account cache isolation are the next bounded acceptance checks.
+- Heavy platform builds are serialized after an observed Windows LLVM OOM.
+  Keep Windows Cargo jobs at 1 while constrained. Use debug/test iterations;
+  full optimized release/package matrices are reserved for completed batches and
+  final acceptance (a cold Windows optimized rebuild took about 17 minutes).
+
 - Initial read-only graph query used the existing 3342-node legacy Graphify index;
   it predates native Rust and is not evidence of current native relationships.
 - Current Slint inspection shows missing keyboard activation on clickable rows,

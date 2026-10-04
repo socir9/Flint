@@ -8,6 +8,10 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
+#[path = "playback_tests.rs"]
+mod playback_tests;
+
 pub fn initialize() -> Result<(), String> {
     static INITIALIZED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
     INITIALIZED
@@ -109,20 +113,27 @@ impl Playback {
         sink.set_property("sync", true);
         pipeline.set_property("uri", url.as_str());
         pipeline.set_property("video-sink", sink.upcast::<gst::Element>());
-        pipeline.set_property(
-            "audio-sink",
-            element(if synthetic_output {
-                "fakesink"
-            } else {
-                "autoaudiosink"
-            })?,
-        );
-        pipeline
+        let audio = element(if synthetic_output {
+            "fakesink"
+        } else {
+            "autoaudiosink"
+        })?;
+        if synthetic_output {
+            audio.set_property("sync", true);
+        }
+        pipeline.set_property("audio-sink", audio);
+        let player = Self { pipeline };
+        player
+            .pipeline
             .set_state(gst::State::Paused)
             .map_err(|_| "Could not open media")?;
-        Ok(Self { pipeline })
+        Ok(player)
     }
     pub fn play(&self) -> Result<(), String> {
+        let duration = self.duration();
+        if duration > 0 && self.position() >= duration {
+            self.seek(0)?;
+        }
         self.pipeline
             .set_state(gst::State::Playing)
             .map(|_| ())
@@ -137,13 +148,29 @@ impl Playback {
     pub fn seek(&self, milliseconds: u64) -> Result<(), String> {
         self.pipeline
             .seek_simple(
-                gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
+                gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
                 gst::ClockTime::from_mseconds(milliseconds),
             )
             .map_err(|_| "This media cannot seek".into())
     }
     pub fn volume(&self, value: f64) {
-        self.pipeline.set_property("volume", value.clamp(0., 1.));
+        if value.is_finite() {
+            self.pipeline.set_property("volume", value.clamp(0., 1.));
+        }
+    }
+    pub fn volume_value(&self) -> f64 {
+        self.pipeline.property("volume")
+    }
+    pub fn ready(&self) -> bool {
+        matches!(
+            self.pipeline.current_state(),
+            gst::State::Paused | gst::State::Playing
+        )
+    }
+    pub fn playing(&self) -> bool {
+        let duration = self.duration();
+        self.pipeline.current_state() == gst::State::Playing
+            && !(duration > 0 && self.position() >= duration)
     }
     pub fn position(&self) -> u64 {
         self.pipeline
@@ -397,13 +424,27 @@ pub fn verify_synthetic() -> Result<(), String> {
 }
 
 pub fn synthetic_video(path: &Path) -> Result<(), String> {
+    synthetic_video_dimensions(path, 320, 180)
+}
+fn synthetic_video_dimensions(path: &Path, width: u32, height: u32) -> Result<(), String> {
+    if !(16..=1920).contains(&width)
+        || !(16..=1920).contains(&height)
+        || !width.is_multiple_of(2)
+        || !height.is_multiple_of(2)
+    {
+        return Err("Synthetic video dimensions must be bounded even values".into());
+    }
     initialize()?;
     let format = if path.extension().and_then(|value| value.to_str()) == Some("mp4") {
-        "videotestsrc num-buffers=45 ! video/x-raw,width=320,height=180,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! vp9enc deadline=1 ! vp9parse ! mp4mux ! filesink name=output"
+        format!(
+            "videotestsrc num-buffers=45 ! video/x-raw,width={width},height={height},framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! vp9enc deadline=1 ! vp9parse ! mp4mux ! filesink name=output"
+        )
     } else {
-        "videotestsrc num-buffers=45 ! video/x-raw,width=320,height=180,framerate=30/1 ! videoconvert ! vp8enc deadline=1 ! webmmux ! filesink name=output"
+        format!(
+            "videotestsrc num-buffers=45 ! video/x-raw,width={width},height={height},framerate=30/1 ! videoconvert ! vp8enc deadline=1 ! webmmux ! filesink name=output"
+        )
     };
-    let pipeline = gst::parse::launch(format)
+    let pipeline = gst::parse::launch(&format)
         .map_err(|_| "Synthetic video encoder unavailable")?
         .downcast::<gst::Pipeline>()
         .map_err(|_| "Synthetic video pipeline failed")?;

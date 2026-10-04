@@ -30,10 +30,13 @@ pub struct MediaPresentation {
 }
 #[derive(Default)]
 struct Session {
+    synthetic_output: bool,
     call: Option<Call>,
     camera: Option<Publisher>,
     screen: Option<Publisher>,
     player: Option<Playback>,
+    player_error: Option<String>,
+    playback_volume: Option<f64>,
     recording: Option<Recording>,
     file: Option<tempfile::TempPath>,
     muted: bool,
@@ -63,6 +66,24 @@ impl MediaPresentation {
         commands: mpsc::Sender<Command>,
         runtime: &tokio::runtime::Runtime,
     ) -> Self {
+        Self::bind_with_output(app, api, commands, runtime, false)
+    }
+    #[cfg(test)]
+    pub fn bind_synthetic(
+        app: &OrbitChat,
+        api: Arc<ApiClient>,
+        commands: mpsc::Sender<Command>,
+        runtime: &tokio::runtime::Runtime,
+    ) -> Self {
+        Self::bind_with_output(app, api, commands, runtime, true)
+    }
+    fn bind_with_output(
+        app: &OrbitChat,
+        api: Arc<ApiClient>,
+        commands: mpsc::Sender<Command>,
+        runtime: &tokio::runtime::Runtime,
+        synthetic_output: bool,
+    ) -> Self {
         let (sender, receiver) = mpsc::channel(32);
         let (image_sender, image_receiver) = mpsc::channel(32);
         let tx = sender.clone();
@@ -85,6 +106,14 @@ impl MediaPresentation {
                     token.cancel();
                 }
                 return;
+            }
+            if action == "close-player" || action == "cancel-context" {
+                if let Ok(token) = operation.lock() {
+                    token.cancel();
+                }
+                if let Some(app) = weak_ui.upgrade() {
+                    clear_player_view(&app);
+                }
             }
             if action == "logout" || action == "logout-all" {
                 if let Ok(token) = operation.lock() {
@@ -132,7 +161,11 @@ impl MediaPresentation {
             commands,
             active,
             stop.clone(),
-            preferences,
+            Session {
+                preferences,
+                synthetic_output,
+                ..Default::default()
+            },
         ));
         Self {
             sender,
@@ -280,12 +313,8 @@ async fn run(
     commands: mpsc::Sender<Command>,
     active: Arc<Mutex<CancellationToken>>,
     stop: CancellationToken,
-    preferences: orbitchat::preferences::Preferences,
+    mut state: Session,
 ) {
-    let mut state = Session {
-        preferences,
-        ..Default::default()
-    };
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -302,8 +331,12 @@ async fn run(
                 if let Some(error)=screen_error&&let Some(screen)=state.screen.take(){screen.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_sharing_screen(false);app.set_local_video_visible(false);app.set_error(error.into());});}
                 if let Some(test)=&state.mic_test{let level=test.level();let _=weak.upgrade_in_event_loop(move|app|app.set_input_level(level));}
                 if let Some(player)=&state.player{
-                    let position=player.position() as f32;let duration=player.duration() as f32;let error=player.error();
-                    let _=weak.upgrade_in_event_loop(move|app|{app.set_media_position(position);app.set_media_duration(duration);if let Some(error)=error{app.set_error(error.into());}});
+                    let position=player.position() as f32;let duration=player.duration() as f32;
+                    if let Some(error)=player.error(){state.player_error=Some(error);}
+                    let error=state.player_error.clone();let volume=player.volume_value() as f32;
+                    let phase=if error.is_some(){"error"}else if player.playing(){"playing"}else if player.ready(){"paused"}else{"loading"};
+                    let current=api.clone();let epoch=api.epoch();let generation=state.player_generation.clone();let stamp=generation.load(Ordering::SeqCst);
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_media_position(position);app.set_media_duration(duration);app.set_media_volume(volume);app.set_media_state(phase.into());if let Some(error)=error{app.set_media_error(error.into());}});
                 }
                 continue
             },
@@ -338,9 +371,24 @@ async fn run(
         if let Err(error) = result
             && api.epoch() == epoch
         {
+            let preview = preview_kind(&action).is_some() || action == "Preview recording";
+            if preview && cancel.is_cancelled() {
+                continue;
+            }
             let retry = state.retry.is_some();
+            let current = api.clone();
             let _ = weak.upgrade_in_event_loop(move |app| {
-                app.set_error(error.into());
+                if current.epoch() != epoch || (preview && cancel.is_cancelled()) {
+                    return;
+                }
+                if preview {
+                    app.set_media_error(error.into());
+                    app.set_media_state("error".into());
+                    app.set_media_image(Default::default());
+                    app.set_media_open(true);
+                } else {
+                    app.set_error(error.into());
+                }
                 app.set_uploading(false);
                 if retry {
                     crate::presentation::dialog(
@@ -363,6 +411,28 @@ async fn run(
     state.recording.take();
     state.record_file.take();
     state.finalized.take();
+}
+
+fn clear_player_view(app: &OrbitChat) {
+    app.set_media_open(false);
+    app.set_media_image(Default::default());
+    app.set_media_position(0.);
+    app.set_media_duration(0.);
+    app.set_media_state("idle".into());
+    app.set_media_error("".into());
+}
+
+fn preview_kind(action: &str) -> Option<&'static str> {
+    let mime = action.strip_prefix("attachment:")?;
+    if mime.starts_with("image/") {
+        Some("image")
+    } else if mime.starts_with("audio/") {
+        Some("audio")
+    } else if mime.starts_with("video/") {
+        Some("video")
+    } else {
+        None
+    }
 }
 
 fn show(weak: &slint::Weak<OrbitChat>, value: Dialog) {
@@ -483,6 +553,26 @@ async fn media_action(
     cancel: CancellationToken,
 ) -> Result<(), String> {
     let (action, id, kind, epoch) = event;
+    if state.synthetic_output
+        && !(preview_kind(action).is_some()
+            || action.starts_with("seek:")
+            || action.starts_with("volume:")
+            || matches!(
+                action,
+                "record-voice"
+                    | "Preview recording"
+                    | "Send recording"
+                    | "Cancel recording"
+                    | "Cancel upload"
+                    | "Retry upload"
+                    | "cancel-context"
+                    | "close-player"
+                    | "play"
+                    | "pause"
+            ))
+    {
+        return Err("Physical device actions are disabled in synthetic verification".into());
+    }
     match action {
         "notify" => {
             tokio::task::spawn_blocking(orbitchat::media::pipeline::notification)
@@ -687,9 +777,10 @@ async fn media_action(
             });
         }
         "record-voice" => {
+            let synthetic = state.synthetic_output;
             if let Some(recording) = state.recording.take() {
                 state.finalized = Some(
-                    tokio::task::spawn_blocking(move || recording.finalize(false))
+                    tokio::task::spawn_blocking(move || recording.finalize(synthetic))
                         .await
                         .map_err(|_| "Recording finalization failed")??,
                 );
@@ -707,7 +798,7 @@ async fn media_action(
                 let device = state.preferences.input_device.clone();
                 state.recording = Some(
                     tokio::task::spawn_blocking(move || {
-                        Recording::start(destination, false, device.as_deref())
+                        Recording::start(destination, synthetic, device.as_deref())
                     })
                     .await
                     .map_err(|_| "Recording could not start")??,
@@ -719,9 +810,10 @@ async fn media_action(
         "Preview recording" => {
             let record = state.finalized.as_ref().ok_or("No finalized recording")?;
             state.player_generation.fetch_add(1, Ordering::SeqCst);
+            state.player_error = None;
             state.player = Some(Playback::open(
                 &record.path,
-                false,
+                state.synthetic_output,
                 frames(
                     weak.clone(),
                     api.clone(),
@@ -730,10 +822,18 @@ async fn media_action(
                     FrameTarget::Player,
                 ),
             )?);
+            state
+                .player
+                .as_ref()
+                .unwrap()
+                .volume(state.playback_volume.unwrap_or(1.));
             state.player.as_ref().unwrap().play()?;
             let _ = weak.upgrade_in_event_loop(|app| {
                 app.set_media_image(Default::default());
                 app.set_media_status("Voice preview".into());
+                app.set_media_kind("audio".into());
+                app.set_media_state("loading".into());
+                app.set_media_error("".into());
                 app.set_media_open(true);
             });
         }
@@ -750,6 +850,13 @@ async fn media_action(
             upload(state, weak, api, commands, cancel).await?;
         }
         "Cancel recording" | "Cancel upload" | "cancel-context" => {
+            if action == "cancel-context" {
+                state.player_generation.fetch_add(1, Ordering::SeqCst);
+                state.player.take();
+                state.file.take();
+                state.player_error = None;
+                let _ = weak.upgrade_in_event_loop(|app| clear_player_view(&app));
+            }
             state.recording.take();
             state.finalized.take();
             state.record_file.take();
@@ -811,10 +918,8 @@ async fn media_action(
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player.take();
             state.file.take();
-            let _ = weak.upgrade_in_event_loop(|app| {
-                app.set_media_open(false);
-                app.set_media_image(Default::default());
-            });
+            state.player_error = None;
+            let _ = weak.upgrade_in_event_loop(|app| clear_player_view(&app));
         }
         "play" => {
             if let Some(player) = &state.player {
@@ -856,7 +961,28 @@ async fn media_action(
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player.take();
             state.file.take();
+            state.player_error = None;
             let upload = id.parse::<Uuid>().map_err(|_| "Invalid attachment")?;
+            let preview = preview_kind(value);
+            if let Some(media_kind) = preview {
+                let title = kind.to_owned();
+                let current = api.clone();
+                let operation = cancel.clone();
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    if current.epoch() != epoch || operation.is_cancelled() {
+                        return;
+                    }
+                    app.set_media_image(Default::default());
+                    app.set_media_position(0.);
+                    app.set_media_duration(0.);
+                    app.set_media_error("".into());
+                    app.set_media_kind(media_kind.into());
+                    app.set_media_status(title.into());
+                    app.set_media_state("loading".into());
+                    app.set_dialog_title("".into());
+                    app.set_media_open(true);
+                });
+            }
             let bytes = api
                 .download(upload, 100 * 1024 * 1024)
                 .await
@@ -902,13 +1028,30 @@ async fn media_action(
                 tokio::fs::write(&file, &bytes)
                     .await
                     .map_err(|_| "Private media staging failed")?;
-                state.player = Some(Playback::open(&file, false, callback)?);
+                state.player = Some(Playback::open(&file, state.synthetic_output, callback)?);
+                state
+                    .player
+                    .as_ref()
+                    .unwrap()
+                    .volume(state.playback_volume.unwrap_or(1.));
                 state.file = Some(file);
-                state.player.as_ref().unwrap().play()?;
+                // Opening an attachment is a preview. Playback starts only on Play.
             }
             let title = kind.to_owned();
+            let current = api.clone();
             let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch || cancel.is_cancelled() {
+                    return;
+                }
                 app.set_media_status(title.into());
+                app.set_media_state(
+                    if preview == Some("image") {
+                        "ready"
+                    } else {
+                        "loading"
+                    }
+                    .into(),
+                );
                 app.set_media_open(true);
                 app.set_dialog_title("".into());
             });
@@ -919,8 +1062,13 @@ async fn media_action(
             }
         }
         value if value.starts_with("volume:") => {
+            let volume: f64 = value[7..].parse().map_err(|_| "Invalid volume")?;
+            if !volume.is_finite() {
+                return Err("Invalid volume".into());
+            }
+            state.playback_volume = Some(volume.clamp(0., 1.));
             if let Some(player) = &state.player {
-                player.volume(value[7..].parse().map_err(|_| "Invalid volume")?)
+                player.volume(volume)
             }
         }
         _ => {}
