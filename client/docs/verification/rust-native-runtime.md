@@ -16,6 +16,43 @@ or private object storage in that acceptance.
 The optional no-default/desktop-only configurations remain available through
 `python scripts/verify.py --feature-matrix`; neither is an additional shipped client.
 
+## Final hosted process verification (0edb29b)
+
+The tested runtime/workflow source is `0edb29b425b4f5a9e68adc588e0672621c959dd6`.
+Both native jobs completed SUCCESS in [Client run 37201991361](https://github.com/socir9/OrbitChat/actions/runs/37201991361):
+[Windows 111435414700](https://github.com/socir9/OrbitChat/actions/runs/37201991361/job/111435414700)
+passed all four quality/package/extracted-start/API-RTC suites (154560 nonzero PCM
+samples, 58 distinct decoded frames), and
+[Arch 111435414732](https://github.com/socir9/OrbitChat/actions/runs/37201991361/job/111435414732)
+passed the complete Cargo/Slint/pacman install-start-uninstall/media/API matrix
+(152640 PCM samples, 59 distinct frames; 1024000 CPU-Vulkan pixels, 1204 colors).
+Arch finished with 11 GB free. All counts came from actual receiver/render assertions.
+
+[Integration run 37201991423](https://github.com/socir9/OrbitChat/actions/runs/37201991423)
+passed 9/9 service tests and Compose validation. Native and Integration upload logs
+explicitly report artifact-storage quota. Their separate required publication/proof
+gates therefore remain BLOCKED/FAIL; tests are not relabeled as failures or proof.
+Windows/Linux legacy machine evidence and platform/release aggregates stay fail-closed.
+
+Quota-only legacy job failures: Linux renderer 5/5, Linux Electron 4/4 and Windows
+hidden Electron 4/4 had successful process tests and failed only publication.
+Genuine retained legacy failures remain: Windows full coverage run had one UI
+heading failure (534/535); Linux dependency audit failed after successful protected
+endpoint smoke; Windows visual/media snapshots, Linux packaged-runtime readiness
+and the old installed Wayland package scenario still fail. These are not removed,
+not blamed on quota and not repaired by adding product features in this task.
+The Windows short-TEMP updater issue and Linux sandbox/display harness issue were
+corrected and verified separately. Optional physical GPU is SKIPPED because no
+explicit hardware run was requested/available; CPU Vulkan does not imply AMD/Intel.
+
+Arch cache publication emitted tar permission-denied warnings for native third-party
+headers and did not save the cache. This is a cache optimization limitation, separate
+from successful build/test/package/start and from artifact-storage quota. No broad
+permission weakening or historical cache/artifact deletion was used to hide it.
+
+The following commit only records these results; no runtime, test or workflow change
+follows this verified source. PR #121 remains DRAFT. Ready: NO. Merge: NO.
+
 ## Workflow semantic validation follow-up
 
 Head `8b96b384ae15c87c967eea99f0ff08958c5f49b6` was rejected before any Client
@@ -173,6 +210,39 @@ and the official GitHub MCP bridge are described in the earlier migration report
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "pwsh -NoProfile -File scripts/verify-windows.ps1; python scripts/package.py windows; python scripts/verify-windows-package.py; pwsh -NoProfile -File scripts/verify-windows-api.ps1 (each executed by its configured Node evidence wrapper)",
+      "environment": "Hosted windows-2022/Rust 1.98.0; source 0edb29b425b4f5a9e68adc588e0672621c959dd6",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Job 111435414700 actual logs and SUCCESS; PCM 154560/video distinct 58; artifact upload blocked quota",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37201991361/job/111435414700"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "node .github/scripts/test-evidence.mjs run client/native/artifacts/evidence/arch-platform.json -- python client/native/scripts/run-arch-ci.py",
+      "environment": "Hosted ubuntu-24.04/owned Arch; source 0edb29b425b4f5a9e68adc588e0672621c959dd6; full package lifecycle/API/RTC/CPU rendering",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Job 111435414732 logs and SUCCESS; PCM 152640/video distinct 59; 1024000 pixels; upload quota",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37201991361/job/111435414732"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "node .github/scripts/test-evidence.mjs run client/artifacts/integration-process.json -- node client/scripts/run-visual-stack.mjs",
+      "environment": "Hosted ubuntu-24.04; source 0edb29b425b4f5a9e68adc588e0672621c959dd6; real owned services/browser fixture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Job 111435415218 SUCCESS; 9/9 tests; publication blocked quota",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37201991423/job/111435415218"
+    },
     {
       "platform": "Windows",
       "kind": "automated",

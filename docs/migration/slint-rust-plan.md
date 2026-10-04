@@ -138,3 +138,18 @@ failed closed. Wider retained legacy parity/security/UI requirements are still
 FAIL/BLOCKED. No historical artifacts or production state were changed.
 PR #121 remains DRAFT, not ready, with no merge recommendation. See the
 [runtime evidence](../../client/docs/verification/rust-native-runtime.md).
+
+
+## Final tested CI source: 0edb29b
+
+Client run 37201991361 completed both native Windows and Arch jobs SUCCESS,
+including Cargo quality, actual Slint/native media, package/extracted or installed
+startup, private uploads/voice/video playback and actual decoded SFU assertions.
+Windows receiver: 154560 PCM samples/58 distinct frames. Arch: 152640/59 and
+1024000 CPU-Vulkan pixels. Integration run 37201991423 passed 9/9 and Compose.
+Artifact quota blocks separate required publication/proof gates; legacy coverage/
+audit/UI/device/Wayland failures remain explicit. Three legacy execution jobs
+failed publication only (renderer 5/5, Linux Electron 4/4, Windows hidden Electron
+4/4). Physical AMD/Intel/Linux hardware is not inferred from CPU rendering.
+PR #121 stays DRAFT; ready and merge recommendation are NO. The final report-only
+commit does not change the runtime/workflow source validated in these runs.
