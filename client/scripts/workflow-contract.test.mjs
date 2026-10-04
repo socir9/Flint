@@ -9,6 +9,44 @@ const policy = JSON.parse(
 );
 const read = (file) => readFileSync(new URL(file, root), "utf8");
 const expression = (value) => "$" + "{{ " + value + " }}";
+test("native checks and publication evidence are distinct required gates", () => {
+  const nativePolicy = JSON.parse(read(".github/scripts/native-client-evidence-policy.json"));
+  const proof = workflow.jobs["native-machine-evidence"];
+  assert.ok(proof, "Native process/artifact proof must be required independently");
+  assert.equal(proof.strategy["fail-fast"], false);
+  assert.equal(proof.permissions.actions, "read");
+  for (const [id, required] of [
+    ["rust-windows", "windows-required"],
+    ["rust-arch", "linux-required"],
+  ]) {
+    assert.ok(workflow.jobs[required].needs.includes(id));
+    assert.ok(workflow.jobs[required].needs.includes("native-machine-evidence"));
+    const job = workflow.jobs[id];
+    assert.equal(job["continue-on-error"], undefined);
+    const uploads = job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    assert.equal(uploads.length, 1);
+    assert.equal(
+      uploads[0]["continue-on-error"],
+      true,
+      "Publication failure is checked by the separate proof gate",
+    );
+    assert.equal(uploads[0].with["if-no-files-found"], "error");
+    assert.ok(job.outputs["publication"]);
+    for (const step of job.steps.filter((step) => step.run?.includes("test-evidence.mjs run"))) {
+      assert.equal(
+        step["continue-on-error"],
+        undefined,
+        "No failed native process may be tolerated",
+      );
+      assert.ok(step.env.ORBITCHAT_EVIDENCE_SUITE);
+      const platform = id === "rust-windows" ? "win32" : "linux";
+      assert.deepEqual(
+        JSON.parse(nativePolicy[platform][0].commands[step.env.ORBITCHAT_EVIDENCE_SUITE][0]),
+        step.run.split(" -- ").at(-1).split(/\s+/u),
+      );
+    }
+  }
+});
 test("Arch package job independently gates Linux and uploads only compiled release files", () => {
   const job = workflow.jobs["arch-package"];
   assert.ok(workflow.jobs["linux-required"].needs.includes("arch-package"));
@@ -29,17 +67,14 @@ test("ordinary client CI retains evidence packaging without release signing cred
   assert.doesNotMatch(source, /secrets\.WIN_CSC|sign_windows|dist:win:signed/);
   assert.equal(pkg.scripts["dist:win:signed"], undefined);
   assert.ok(pkg.scripts["contracts:install"]);
-  const packaging = workflow.jobs["windows-package"].steps.find(
-    (step) => step.env?.ORBITCHAT_EVIDENCE_SUITE === "packaging",
+  const packaging = workflow.jobs["rust-windows"].steps.find(
+    (step) => step.env?.ORBITCHAT_EVIDENCE_SUITE === "native-package",
   );
   assert.equal(packaging.if, undefined);
-  assert.equal(packaging.env.WIN_CSC_LINK, "");
-  assert.equal(packaging.env.WIN_CSC_KEY_PASSWORD, "");
+  assert.equal(packaging.env.WIN_CSC_LINK, undefined);
+  assert.equal(packaging.env.WIN_CSC_KEY_PASSWORD, undefined);
   assert.match(packaging.run, /test-evidence\.mjs run/);
-  assert.deepEqual(
-    policy.win32.find((entry) => entry.id === "windows-package").commands.packaging,
-    [JSON.stringify(["cmd", "/d", "/s", "/c", "npm", "run", "dist:win"])],
-  );
+  assert.match(packaging.run, /-- python scripts\/package\.py windows$/u);
 });
 function verify(w, p) {
   assert.equal(w.concurrency["cancel-in-progress"], false);
@@ -50,7 +85,17 @@ function verify(w, p) {
   for (const [platform, entries] of Object.entries(p)) {
     const label = platform === "win32" ? "windows" : "linux";
     const other = label === "windows" ? "linux" : "windows";
-    assert.ok(entries.length >= 6);
+    const retained =
+      platform === "win32"
+        ? ["windows-quality", "windows-electron", "visual-two-account-windows", "windows-media"]
+        : [
+            "linux-quality",
+            "renderer-e2e",
+            "electron-e2e",
+            "visual-two-account-linux",
+            "linux-media",
+          ];
+    assert.deepEqual(entries.map((entry) => entry.id).sort(), retained.sort());
     const gate = w.jobs[label + "-machine-evidence"];
     assert.equal(gate.permissions.actions, "read");
     assert.match(
@@ -200,41 +245,24 @@ test("GPU job requires explicit render device and cannot be silently skipped on 
   assert.match(workflow.jobs["release-ready"].steps[0].run, /GPU.*success/);
   assert.match(read("client/scripts/package-graphical-smoke.mjs"), /assertRenderProfile\(profile,/);
 });
-test("only isolated installer jobs build opt-in smoke packages and never upload them as releases", () => {
-  const windowsInstaller = workflow.jobs["windows-installer"];
-  const linuxSmoke = workflow.jobs["linux-package-smoke"];
-  const windowsBuild = windowsInstaller.steps.find((step) =>
-    step.name?.includes("opt-in packaged startup-smoke"),
-  );
-  const linuxBuild = linuxSmoke.steps.find((step) =>
-    step.name?.includes("opt-in packaged startup-smoke"),
-  );
-  assert.equal(windowsInstaller.needs, undefined);
-  assert.equal(linuxSmoke.needs, undefined);
-  assert.equal(windowsBuild.env.ORBITCHAT_PACKAGE_STARTUP_SMOKE, "1");
-  assert.equal(linuxBuild.env.ORBITCHAT_PACKAGE_STARTUP_SMOKE, "1");
-  assert.match(windowsBuild.run, /npm run dist:win/);
-  assert.match(linuxBuild.run, /npm run dist:linux/);
-  assert.ok(
-    !windowsInstaller.steps.some((step) => step.uses?.startsWith("actions/download-artifact@")),
-  );
-  assert.ok(!linuxSmoke.steps.some((step) => step.uses?.startsWith("actions/download-artifact@")));
-  for (const [job, artifactName] of [
-    [windowsInstaller, "windows-x64-installer-"],
-    [linuxSmoke, "linux-x64-installed-"],
-  ]) {
-    const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
-    assert.match(upload.with.name, new RegExp(artifactName));
-    assert.doesNotMatch(upload.with.path, /dist\/(?:windows|linux)/);
+test("canonical native packages replace obsolete installer gates; protected signing guards remain", () => {
+  for (const id of ["windows-package", "linux-package", "windows-installer", "linux-package-smoke"])
+    assert.equal(workflow.jobs[id], undefined);
+  for (const id of ["rust-windows", "rust-arch"]) {
+    assert.equal(workflow.jobs[id].env?.ORBITCHAT_PACKAGE_STARTUP_SMOKE, undefined);
+    assert.ok(
+      workflow.jobs[id].steps.every(
+        (step) => step.env?.ORBITCHAT_PACKAGE_STARTUP_SMOKE === undefined,
+      ),
+    );
   }
-  for (const job of [
-    workflow.jobs["windows-package"],
-    workflow.jobs["linux-package"],
-    workflow.jobs["arch-package"],
-  ]) {
-    assert.equal(job.env?.ORBITCHAT_PACKAGE_STARTUP_SMOKE, undefined);
-    assert.ok(job.steps.every((step) => step.env?.ORBITCHAT_PACKAGE_STARTUP_SMOKE === undefined));
-  }
+  assert.match(read("client/native/scripts/verify-portable-runtime.py"), /archive\.testzip/);
+  assert.match(read("client/native/scripts/verify-portable-runtime.py"), /Unbundled dependency/);
+  assert.match(read("client/native/scripts/verify-arch.sh"), /pacman -U --noconfirm/);
+  assert.match(
+    read("client/native/scripts/verify-arch.sh"),
+    /pacman -R --noconfirm orbitchat-rust/,
+  );
   const signingText = read(".github/workflows/windows-release-signing.yml");
   const signing = yaml.load(signingText);
   assert.doesNotMatch(signingText, /ORBITCHAT_PACKAGE_STARTUP_SMOKE/);
@@ -253,42 +281,6 @@ test("only isolated installer jobs build opt-in smoke packages and never upload 
   assert.match(releaseGuard, /packageStartupSmokeBuildId = null/);
   assert.match(releaseGuard, /dist\/win-unpacked\/resources\/orbitchat-package-startup-smoke/);
   assert.match(releaseGuard, /publisherName: OrbitChat/);
-  const windowsSmoke = read("client/scripts/windows-installer-smoke.ps1");
-  assert.match(windowsSmoke, /package-startup-smoke\.mjs/);
-  assert.match(windowsSmoke, /finally\s*\{/);
-  assert.match(windowsSmoke, /Remove-Item -LiteralPath \$actualRoot -Recurse -Force/);
-  assert.match(windowsSmoke, /FileAttributes\]::ReparsePoint/);
-  assert.match(
-    windowsSmoke,
-    /currentUninstaller\.Attributes -band \[IO\.FileAttributes\]::ReparsePoint/,
-  );
-  assert.match(windowsSmoke, /GetDirectoryName\(\$uninstallerPath\)/);
-  const smoke = read("client/scripts/linux-package-smoke.sh");
-  assert.ok(!smoke.includes("\r"), "Linux lifecycle shell script must use LF endings");
-  for (const fragment of [
-    "--appimage-extract",
-    "sudo apt-get install",
-    "sudo apt-get remove",
-    "trap cleanup EXIT",
-    "package-startup-smoke.mjs",
-    "orbitchat-package-startup-smoke",
-  ])
-    assert.ok(smoke.includes(fragment));
-  const pkg = JSON.parse(read("client/package.json"));
-  assert.ok(pkg.scripts["dist:win"].includes("--win"));
-  assert.ok(pkg.scripts["dist:linux"].includes("--linux"));
-  assert.deepEqual(
-    policy.win32.find((entry) => entry.id === "windows-installer").commands[
-      "build-opt-in-startup-smoke-package"
-    ],
-    [JSON.stringify(["cmd", "/d", "/s", "/c", "npm", "run", "dist:win"])],
-  );
-  assert.deepEqual(
-    policy.linux.find((entry) => entry.id === "linux-package-smoke").commands[
-      "build-opt-in-startup-smoke-packages"
-    ],
-    [JSON.stringify(["npm", "run", "dist:linux"])],
-  );
 });
 
 test("Windows visual and media use native real services on the standard runner", () => {
@@ -313,8 +305,21 @@ test("service integration shares isolated TLS media and sanitized cleanup orches
   const integration = yaml.load(read(".github/workflows/integration.yml"));
   const job = integration.jobs["real-stack-e2e"];
   assert.equal(job.env.ORBITCHAT_E2E_SUITE, "integration");
-  assert.ok(job.steps.some((step) => step.run === "node client/scripts/run-visual-stack.mjs"));
-  assert.ok(job.steps.some((step) => step.with?.path === "client/artifacts/visual-stack/*/public"));
+  assert.ok(
+    job.steps.some(
+      (step) =>
+        step.run?.includes("test-evidence.mjs run") &&
+        step.run.endsWith("-- node client/scripts/run-visual-stack.mjs"),
+    ),
+  );
+  assert.ok(
+    job.steps.some((step) => step.with?.path?.includes("client/artifacts/visual-stack/*/public")),
+  );
+  assert.ok(integration.jobs["integration-evidence"].needs.includes("real-stack-e2e"));
+  assert.equal(
+    job.steps.find((step) => step.id === "integration-artifact")["continue-on-error"],
+    true,
+  );
   assert.ok(!job.steps.some((step) => step.run?.includes("--env-file .env.example up")));
   const smoke = read("client/scripts/linux-package-smoke.sh");
   assert.ok(

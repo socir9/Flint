@@ -1,0 +1,18 @@
+{
+  "win32": [{
+    "id": "rust-windows", "name": "Rust Slint Windows build and headless UI",
+    "suites": ["native-quality-runtime", "native-package", "native-installed-start", "native-api-rtc"],
+    "commands": {
+      "native-quality-runtime": ["[\"pwsh\",\"-NoProfile\",\"-File\",\"scripts/verify-windows.ps1\"]"],
+      "native-package": ["[\"python\",\"scripts/package.py\",\"windows\"]"],
+      "native-installed-start": ["[\"python\",\"scripts/verify-windows-package.py\"]"],
+      "native-api-rtc": ["[\"pwsh\",\"-NoProfile\",\"-File\",\"scripts/verify-windows-api.ps1\"]"]
+    }, "artifacts": []
+  }],
+  "linux": [{
+    "id": "rust-arch", "name": "Rust Slint Arch build install and offscreen WGPU",
+    "suites": ["native-platform"],
+    "commands": {"native-platform": ["[\"python\",\"client/native/scripts/run-arch-ci.py\"]"]},
+    "artifacts": []
+  }]
+}

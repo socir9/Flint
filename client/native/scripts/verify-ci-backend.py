@@ -17,10 +17,9 @@ target = Path(os.environ.get("ORBITCHAT_NATIVE_TARGET", root / ".tmp/native-ci/t
 target_volume = os.environ.get("ORBITCHAT_NATIVE_TARGET_VOLUME")
 target_mount = f"type=volume,source={target_volume},target=/build" if target_volume else f"type=bind,source={target},target=/build"
 container = "orbitchat-rust-acceptance-" + output.name
-gateway = json.loads(subprocess.check_output(["docker", "network", "inspect", "bridge"], text=True))[0]["IPAM"]["Config"][0]["Gateway"]
 try:
     subprocess.run(["python", str(native / "scripts/start-test-backend.py"),
-                    "--output", str(output), "--rtc-bind-ip", gateway, "--wait"], check=True)
+                    "--output", str(output), "--rtc-internal", "--wait"], check=True)
     owner = json.loads(owner_path.read_text())
     command = ["docker", "run", "--rm", "--init", "--name", container,
                "--network", "container:" + owner["project"] + "-api-1",

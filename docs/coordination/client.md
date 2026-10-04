@@ -478,3 +478,17 @@ MCP gateway response rather than OrbitChat; backend refresh-cookie/CORS and publ
 endpoints remain unresolved. Automatic port/firewall management is not implemented in this
 client-owned branch; no router or host firewall was changed. See [CR-015](client-contract-requests.md)
 and the [DDNS verification report](../../client/docs/verification/ddns-production-endpoint.md).
+
+
+## 2026-10-04 — PR #121 native CI repair
+
+CI-only continuation, with no new product features or backend/production changes.
+Native Windows/Arch process checks and artifact publication now have distinct
+required gates. Four obsolete NSIS/AppImage/deb package/install jobs were replaced
+after actual native local lifecycle checks. Remaining broader legacy
+accessibility/updater/device/Wayland/security coverage is retained.
+The test-only MinIO image is built from the official SHA-256-verified historical
+release; root Compose remains unchanged. See
+[the runtime/CI report](../../client/docs/verification/rust-native-runtime.md) and
+[the complete legacy mapping](../../client/docs/verification/rust-ci-legacy-map.md).
+PR #121 remains draft while final hosted results/publication/parity are incomplete.

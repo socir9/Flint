@@ -9,6 +9,15 @@ ran out of disk. Artifact quota is a distinct publication blocker. Revised hoste
 results are pending; [runtime evidence](../../client/docs/verification/rust-native-runtime.md)
 is the source of truth. Retaining a legacy test is not proof of native parity.
 
+| CI requirement | Replacement and current evidence |
+| --- | --- |
+| Windows native package/start | Four actual native process suites; intermediate hosted `b5f00b6` all passed, upload hit quota |
+| Arch native package/lifecycle/render | Actual Cargo/UI/media/pacman/CPU-Vulkan checks; local full API/RTC wrapper passed; intermediate hosted service setup failed unavailable `minio/mc` |
+| Real service integration | Existing 9 HTTP/WS/private storage/permission/media scenarios retained; corrected fixture passed locally; final hosted result pending |
+| Artifact provenance | Independent required native Windows/Linux API gate checks process commands, SHA, run attempt, job and package artifact; missing publication fails closed |
+| Legacy format-only CI | Four NSIS/AppImage/deb package/install jobs retired after native replacements executed |
+| Remaining legacy requirements | Accessibility, updater/signing, single-instance, broader two-client UI/device/PTT, installed Wayland and physical GPU gates retained; no new features implemented |
+
 Product requirements survive removal of a React/Electron implementation. Current status is based on the supplied sources and must be updated with executable evidence, not inferred from Rust compilation.
 
 | Requirement | Classification at discovery | Tasks | Acceptance boundary |

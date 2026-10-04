@@ -16,7 +16,60 @@ or private object storage in that acceptance.
 The optional no-default/desktop-only configurations remain available through
 `python scripts/verify.py --feature-matrix`; neither is an additional shipped client.
 
-## PR #121 CI repair checkpoint
+## PR #121 CI matrix and legacy retirement
+
+Canonical CI has one Windows and one Arch native job, plus a two-platform
+GitHub API evidence gate. Test commands never continue on error. Only package/
+evidence upload can continue, and its separate required publication gate fails
+closed. This exposes quota as BLOCKED while preserving native process outcomes.
+New artifacts retain three days; no historical GitHub artifact is deleted.
+
+Four obsolete package-format jobs and their machine-policy entries were retired:
+`windows-package`, `linux-package`, `windows-installer`, `linux-package-smoke`.
+Native replacements have actually passed locally, including fresh ZIP extraction
+and pacman install/start/uninstall. See [every legacy job and its coverage](rust-ci-legacy-map.md).
+Retained accessibility, updater, single-instance, visual/device/PTT, Wayland and
+optional physical GPU gates have incomplete native equivalence and remain enabled.
+
+Hosted intermediate head `b5f00b6a7242d60e3946b931307579e122e35bbc`:
+
+- [Windows native job](https://github.com/socir9/OrbitChat/actions/runs/37194455413/job/111413301944)
+  completed all four native process suites successfully, including 148320 decoded
+  nonzero PCM samples and 58 distinct video frames. Only artifact upload failed
+  with the explicit storage-quota error; the cache post-step was consequently skipped.
+- [Arch native job](https://github.com/socir9/OrbitChat/actions/runs/37194455413/job/111413301946)
+  completed Cargo/UI/media/package/install/render/uninstall, then failed the service
+  fixture because Docker Hub denied `minio/mc`. Upload also hit quota. Final runner
+  disk had 889 MB free (99% used), so disk pressure remained a material concern.
+- [Integration job](https://github.com/socir9/OrbitChat/actions/runs/37194455376/job/111413301747)
+  failed pulling `minio/minio`, before service tests; upload quota is separate.
+
+The test-only storage override now builds the official historical MinIO Linux
+release with SHA-256 `7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f`;
+its bucket initializer uses the unchanged backend's real MinIO SDK. Root Compose,
+backend CI and production images are unchanged. Linux synthetic RTC stays entirely
+inside the owned test network, with loopback signaling/storage relays; it does not
+bind Docker Desktop's internal bridge IP as a Windows host interface. On fresh
+GitHub-hosted Linux only, unused preinstalled Android/Haskell SDKs are removed to
+reserve build space; test artifacts, caches and historical results are preserved.
+
+Final local process verification before the next hosted run: Windows's four
+native suites exited 0; Arch's complete outer wrapper exited 0; service integration
+exited 0 with 9/9 tests; evidence/workflow/service contracts passed 53/53.
+Latest synthetic SFU counters: Windows 149760 samples/56 distinct frames, Arch
+153120 samples/59 distinct frames. All media outputs are synthetic/dummy/fakesink.
+A local Arch makepkg attempt emitted fakeroot diagnostics but returned 0 and passed
+actual pacman install/start/dependency/uninstall checks; this is not hidden as a
+hosted result. Normal visible desktop startup and physical Intel/Linux GPU/device/
+portal behavior remain outside these headless checks.
+
+Latest local Windows ZIP: 38591750 bytes, SHA-256
+`0880bc2dfbfe07334cd09d935ce3747e7f0261eadabbfca9d9b2cd007d48a669`.
+Latest Arch package: 28519355 bytes, SHA-256
+`1dfa6c300935953844d6cf969bcfb93782d212a30b3ae3ac7865e8923945078a`.
+The next hosted revision is NOT RUN at this checkpoint. PR #121 remains DRAFT.
+
+## Historical first CI repair checkpoint
 
 The completed hosted runs on `59b55abbd39b06af3152e62f0f2d2b23aba91937`
 failed for different reasons. Integration
@@ -71,6 +124,46 @@ and the official GitHub MCP bridge are described in the earlier migration report
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust.json -- pwsh -NoProfile -File scripts/verify-windows.ps1; node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-package.json -- python scripts/package.py windows; node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-portable.json -- python scripts/verify-windows-package.py; node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-api.json -- pwsh -NoProfile -File scripts/verify-windows-api.ps1; python scripts/prepare-ci-artifact.py windows",
+      "environment": "Windows 11 Rust 1.98.0; owned native services; actual ZIP extraction; no physical media or visible GUI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/evidence/windows-rust*.json; ci-upload/windows; PCM 149760/video distinct frames 56"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "ORBITCHAT_NATIVE_TARGET_VOLUME=orbitchat-rust-ci-target-pr121-20261004 ORBITCHAT_NATIVE_CARGO_VOLUME=orbitchat-rust-ci-cargo-pr121-20261004 node .github/scripts/test-evidence.mjs run client/native/artifacts/evidence/arch-platform.json -- python client/native/scripts/run-arch-ci.py; python client/native/scripts/prepare-ci-artifact.py arch",
+      "environment": "Arch Rust 1.99.0 in Docker Desktop Linux; owned volume caches; canonical zero-debug/incremental CI settings; internal fixture RTC",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/evidence/arch-platform.json; ci-upload/arch; PCM 153120/video distinct frames 59"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_VISUAL_PLATFORM=linux ORBITCHAT_E2E_SUITE=integration node .github/scripts/test-evidence.mjs run client/artifacts/integration-process.json -- node client/scripts/run-visual-stack.mjs",
+      "environment": "Owned Linux services/browser fixture; verified official MinIO release image and real SDK bucket creation",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/artifacts/integration-process.json; client/artifacts/visual-stack/4a7b0b37f6/public; 9/9 tests"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node --test .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs client/scripts/workflow-contract.test.mjs client/scripts/windows-services.test.mjs",
+      "environment": "Windows Node 22.16.0; actual negative/positive provenance and workflow tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/ci-diagnostics/contracts-stage2-green.log; 53/53"
+    },
     {
       "platform": "Linux",
       "kind": "automated",
@@ -323,11 +416,11 @@ and the official GitHub MCP bridge are described in the earlier migration report
 }
 ```
 
-## Final local artifacts
+## Historical 59b55ab local artifacts
 
-| Platform | Artifact                                                                                              |    Bytes | SHA-256                                                            |
-| -------- | ----------------------------------------------------------------------------------------------------- | -------: | ------------------------------------------------------------------ |
-| Windows  | `client/native/artifacts/distribution/windows/OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip` | 38591569 | `c0fc736d1d5522f395a4d5e8ec3cad6b1ee2f4ed566affff283a670398fc1c26` |
-| Arch     | `client/native/artifacts/distribution/arch/orbitchat-rust-0.1.0-2-x86_64.pkg.tar.zst`                 | 28532481 | `4c3cc5bc41dd928c0d18174c21cda73b94cab4bf4cc77a1d53f828cd8cdc22cb` |
+| Platform | Artifact                                                                                                                  |    Bytes | SHA-256                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------- | -------: | ------------------------------------------------------------------ |
+| Windows  | `client/native/artifacts/checkpoints/59b55ab/distribution/windows/OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip` | 38591569 | `c0fc736d1d5522f395a4d5e8ec3cad6b1ee2f4ed566affff283a670398fc1c26` |
+| Arch     | `client/native/artifacts/checkpoints/59b55ab/distribution/arch/orbitchat-rust-0.1.0-2-x86_64.pkg.tar.zst`                 | 28532481 | `4c3cc5bc41dd928c0d18174c21cda73b94cab4bf4cc77a1d53f828cd8cdc22cb` |
 
 The complete Windows ZIP passed real extracted native UI/media without the SDK. The Arch package passed install, native media, offscreen CPU WGPU, dependency inspection and removal. The final synthetic SFU counters are sampled after observers are drained. Windows AMD hardware rendered 1024000 actual offscreen pixels through Vulkan; Intel was not available. The earlier source-only package checkpoints remain on disk.

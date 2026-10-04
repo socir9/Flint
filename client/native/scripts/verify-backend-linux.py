@@ -11,9 +11,12 @@ class Relay(socketserver.BaseRequestHandler):
             selector.register(self.request,selectors.EVENT_READ,remote);selector.register(remote,selectors.EVENT_READ,self.request)
             while True:
                 for key,_ in selector.select(10):
-                    data=key.fileobj.recv(65536)
-                    if not data:return
-                    key.data.sendall(data)
+                    try:
+                        data=key.fileobj.recv(65536)
+                        if not data:return
+                        key.data.sendall(data)
+                    except (ConnectionResetError,BrokenPipeError):
+                        return  # Normal peer close while drained RTC observers disconnect.
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address=True
     daemon_threads=True

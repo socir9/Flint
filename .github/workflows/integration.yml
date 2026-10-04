@@ -27,6 +27,9 @@ jobs:
     name: Real two-user service integration
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      tests: ${{ steps.integration-tests.outcome }}
+      publication: ${{ steps.integration-artifact.outcome }}
     env:
       CI: "1"
       DISABLE_TELEMETRY: "1"
@@ -38,12 +41,38 @@ jobs:
         with:
           node-version: 22.23.1
       - name: Run real HTTP, WebSocket, storage, refresh, and two-user flow
-        run: node client/scripts/run-visual-stack.mjs
+        id: integration-tests
+        run: node .github/scripts/test-evidence.mjs run client/artifacts/integration-process.json -- node client/scripts/run-visual-stack.mjs
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: real-service-integration
       - name: Upload sanitized integration evidence
+        id: integration-artifact
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: integration-e2e-evidence
-          path: client/artifacts/visual-stack/*/public
+          path: |
+            client/artifacts/visual-stack/*/public
+            client/artifacts/integration-process.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
+  integration-evidence:
+    name: Integration tests and publication required
+    runs-on: ubuntu-24.04
+    if: ${{ always() }}
+    needs: [real-stack-e2e]
+    steps:
+      - name: Keep test failures distinct from publication blockers
+        env:
+          TESTS: ${{ needs.real-stack-e2e.outputs.tests }}
+          PUBLICATION: ${{ needs.real-stack-e2e.outputs.publication }}
+        run: |
+          if [ "$TESTS" != success ]; then
+            echo '::error::Service integration did not pass. Inspect the test step; publication quota cannot explain a failing test.'
+            exit 1
+          fi
+          if [ "$PUBLICATION" != success ]; then
+            echo '::error::BLOCKED: service tests passed, but sanitized evidence publication failed. Inspect upload logs for its exact reason. Historical artifacts are retained.'
+            exit 1
+          fi

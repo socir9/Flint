@@ -32,6 +32,13 @@ delete env.ELECTRON_RUN_AS_NODE;
 const secrets = [env.POSTGRES_PASSWORD, env.MINIO_ROOT_PASSWORD, env.LIVEKIT_API_SECRET];
 const image = `orbitchat-visual:${runId}`;
 const override = path.join(evidence, "compose.visual.yaml");
+const storageOverride = path.join(evidence, "compose.storage.json");
+const storageServices = JSON.parse(
+  await readFile(path.join(repository, "client/scripts/test-storage-services.json"), "utf8"),
+);
+storageServices.services.minio.image = `${project}-storage`;
+storageServices.services["minio-init"].image = `${project}-storage-init`;
+await writeFile(storageOverride, JSON.stringify(storageServices));
 const targetPlatform = process.env.ORBITCHAT_VISUAL_PLATFORM ?? process.platform;
 if (!["linux", "win32"].includes(targetPlatform))
   throw new Error("Visual platform must be linux or win32");
@@ -175,6 +182,8 @@ const compose = [
   "compose.yaml",
   "-f",
   override,
+  "-f",
+  storageOverride,
 ];
 let nativeServices;
 let fontState;

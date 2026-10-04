@@ -9,6 +9,17 @@ no new product features, production changes, artifact cleanup or merge are autho
 PR #121 remains DRAFT. Legacy coverage is removed only after equivalent required
 Rust/Slint coverage executes; broader accessibility/updater/Wayland gaps stay explicit.
 
+The next CI revision retires four format-specific jobs after actual native local
+package/lifecycle verification: Windows NSIS package/install and Linux AppImage/deb
+package/install. Canonical Windows/Arch process checks have a separate two-platform
+GitHub API evidence gate; quota blocks publication without changing test outcomes.
+Intermediate hosted `b5f00b6` completed every Windows native suite (upload quota only),
+and Arch build/package/start but failed pulling `minio/mc`. Test-only storage now
+uses a SHA-256-verified official historical release and the real backend SDK; no
+backend/production source or Compose default changed. Local revised Windows, Arch
+and 9-test service integration all completed; final hosted revision is pending.
+See [the complete legacy inventory](../../client/docs/verification/rust-ci-legacy-map.md).
+
 2026-10-04 continuation: API, realtime, application and native multimedia have
 moved into the single Rust crate. See
 [runtime evidence](../../client/docs/verification/rust-native-runtime.md) and

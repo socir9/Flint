@@ -25,12 +25,12 @@ GitHub Actions, disposable Compose and Arch containers.
 ## Tasks
 
 - [x] Diagnose completed Integration/Windows jobs and the Arch check-run annotation.
-- [ ] Reduce native build duplication and disk use; retain canonical quality checks.
-- [ ] Run native Windows and Arch packaged startup and synthetic API/RTC acceptance.
-- [ ] Repair the legacy integration fixture's production-mode/loopback mismatch without
+- [x] Reduce native build duplication and disk use; retain canonical quality checks.
+- [x] Run native Windows and Arch packaged startup and synthetic API/RTC acceptance locally.
+- [x] Repair the legacy integration fixture's production-mode/loopback mismatch without
       weakening production HTTPS validation or removing existing service tests.
-- [ ] Map all legacy jobs and signing jobs; retire only equivalent implementation gates.
-- [ ] Update evidence policy/contracts and preserve fail-closed artifact verification.
+- [x] Map all legacy jobs and signing jobs; retire only equivalent implementation gates.
+- [x] Update evidence policy/contracts and preserve fail-closed artifact verification.
 - [ ] Execute local checks and hosted final matrix; update the three requested reports.
 - [ ] Publish reviewable commits to PR #121 and report final head/status while draft.
 
