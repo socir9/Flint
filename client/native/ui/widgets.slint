@@ -30,6 +30,7 @@ export component ActionButton inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> selected: false;
     in property <bool> enabled: true;
+    in property <bool> interactive: true;
     callback clicked();
     min-width: 36px;
     min-height: 36px;
@@ -37,9 +38,10 @@ export component ActionButton inherits Rectangle {
     background: !enabled ? Theme.surface : touch.pressed ? Theme.pressed : primary ? Theme.accent : selected || touch.has-hover ? Theme.hover : Theme.control;
     accessible-role: button;
     accessible-label: text;
-    accessible-action-default => { if root.enabled { root.clicked(); } }
+    accessible-enabled: enabled && interactive;
+    accessible-action-default => { if root.enabled && root.interactive { root.clicked(); } }
     focus := FocusScope {
-        enabled: root.enabled;
+        enabled: root.enabled && root.interactive;
         key-pressed(event) => {
             if event.text == "\n" || event.text == " " { root.clicked(); return accept; }
             return reject;
@@ -55,7 +57,30 @@ export component ActionButton inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    touch := TouchArea { enabled: root.enabled; clicked => { focus.focus(); root.clicked(); } }
+    touch := TouchArea { enabled: root.enabled && root.interactive; clicked => { focus.focus(); root.clicked(); } }
+}
+
+// A row has the same keyboard and accessibility contract as a button, while its
+// content remains ordinary Slint layout children.
+export component InteractiveRow inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> interactive: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-enabled: enabled && interactive;
+    accessible-action-default => { if root.enabled && root.interactive { root.clicked(); } }
+    border-width: keyboard.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+    keyboard := FocusScope {
+        enabled: root.enabled && root.interactive;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { enabled: root.enabled && root.interactive; clicked => { keyboard.focus(); root.clicked(); } }
+    @children
 }
 
 export component Label inherits Text {

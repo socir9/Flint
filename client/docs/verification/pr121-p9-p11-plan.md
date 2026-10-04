@@ -1,0 +1,147 @@
+# PR #121 P9–P11 implementation plan
+
+> Execute inline with `superpowers:executing-plans`; no subagents. Small tested
+> batches A–F. The user's new brief authorizes the missing UX/updater work and
+> supersedes the prior CI-only restriction. Preserve all earlier local evidence.
+
+**Goal:** finish missing native UX and signed-update behavior, measure release
+resource use, transfer required coverage, remove only proven obsolete client
+items, then pass the final local matrix twice from the resulting source tree.
+
+**Architecture:** extend the existing Slint view, presentation callbacks and Rust
+application/media engines. Add bounded desktop and updater modules at their
+native boundaries. No API/realtime/media architecture replacement without a
+failing local regression that requires one. Keep backend contracts unchanged.
+
+**Tech stack:** Slint 1.18.1/Rust, existing GStreamer/LiveKit, local MSVC and owned
+Arch/Compose fixtures; existing process-evidence scripts. GitHub MCP is metadata
+and publication only, never a build/test environment.
+
+**Spec:** user attachment `1682dcf6-7745-4355-b7e8-3e2f37921646/Wklejony tekst.txt`
+and original U01–U13 definitions in attachment
+`e1392224-e0cd-4b5a-8396-789ea25e93e4/Wklejony tekst.txt`, sections 6–7.
+Starting head: `6d7f8163316ea5ee9a8a95697362147ce4eb25ae`.
+
+## Global constraints
+
+- Local-only builds/tests. Never dispatch/retry workflows or push to probe CI.
+- PR #121 stays draft; no automatic merge or production operation.
+- No physical devices, host screen/audio/notifications or visible host GUI.
+  Unavailable physical acceptance is NOT RUN, never inferred from synthetic media.
+- BEFORE → implement → AFTER → open actual Slint PNGs → inspect pixels, at
+  800×600, 1280×800 and 1920×1080 for each changed screen. Keep every prior image.
+- Preserve signed metadata/trusted public keys/hash/size/version floor/staging/
+  interruption recovery/rollback/platform handoff. Never embed a private signing
+  key or publish a production update. Test keys are isolated synthetic fixtures.
+- Map each legacy item's requirement, replacement, actual local test, status and
+  SAFE TO DELETE before removal. Backend tests/Docker, Compose, storage/SFU/AV,
+  shared contracts and deployment/signing security requirements remain protected.
+- Do not claim resource improvements from language choice. Keep RSS/private/
+  shared-memory metrics distinct, record build identity/duration/cache conditions
+  and local Docker versus native-OS limitations.
+
+## Review focus
+
+- Small windows, long names and larger text must retain visible close controls
+  and reachable content; modal/media/emoji focus cannot escape to the composer.
+- Authenticated image/media failures, cancellation and retry cannot leak data,
+  reuse an old account's cache or silently discard a prepared upload.
+- Notifications must obey sound/mute/DND and durable deduplication; reconnect
+  and the initial history replay cannot replay sounds.
+- Hostile update metadata/archive paths, links/reparse points and interrupted
+  writes cannot execute or replace unverified payloads, or lower the version floor.
+- Cleanup requires equivalent security/behavior coverage, not just similar names
+  or a successful native build.
+
+## Batch A — UX audit and missing P9 behavior
+
+Files: `client/native/ui/{app,widgets}.slint`,
+`client/native/rust/{headless,presentation,settings,preferences,media_presentation}.rs`,
+new focused native UX/desktop test modules as needed, and the verification report.
+Existing API/media functions are consumed unchanged unless a regression proves a defect.
+
+- [x] Confirm source/worktree ownership, original requirements and existing tests.
+- [x] Render 12 original Windows snapshots: chat/login/settings/About × three
+      sizes into `client/native/artifacts/p9-20261004/before/windows`; all exited 0.
+- [ ] Complete the U01–U13 status audit with test and visual evidence per item.
+- [ ] Extend actual headless UI scenarios/assertions for avatar aspect/cropping,
+      private-image states, profile names/X, player state, keyboard/Tab/Escape, emoji,
+      text scale and DPI. Capture every newly exercised original scene before fixes.
+- [ ] Reproduce missing behavior in tests, then make bounded UI/callback fixes.
+- [ ] Finish notification/tray integration with owned isolated test adapters and
+      explicit limitations for OS-shell/device acceptance that cannot run safely.
+- [ ] Capture/inspect after-images at all three sizes; run Windows/Arch tests.
+- [ ] Commit the independently verified UX changes with Test-Evidence trailers.
+
+## Batch B — native updater
+
+Files: new `client/native/rust/updater/` modules for signed metadata, safe staging
+and platform handoff; `lib.rs`, native settings/presentation hooks, Rust tests and
+packaging only where necessary. Consume the current Electron updater as a security
+contract reference; never invoke Electron as the replacement implementation.
+
+- [ ] Audit existing manifest/distribution/version-floor/staging and signing contracts.
+- [ ] Specify native states and trust boundary in the report before implementation.
+- [ ] Tests first: valid update, invalid signature, hash/size mismatch, downgrade,
+      corrupt archive, interrupted staging, symlink/reparse attack and rollback.
+- [ ] Implement verified atomic staging/recovery and explicit Windows/Linux
+      handoff, disabled without configured trusted keys/feed; no production publication.
+- [ ] Run security and integration tests on both local platforms; inspect any
+      changed updater UI before/after at the three required sizes; commit separately.
+
+## Batch C — performance and platform evidence
+
+Files: focused native benchmark driver and local measurement script/report.
+Consume actual release builds, the existing Slint controller and owned service
+fixtures; do not substitute fabricated workload counters for process execution.
+
+- [ ] Establish comparable cold-start, idle, active-chat, large-history, image,
+      audio, video, voice-call and video-call release scenarios.
+- [ ] Measure RAM categories, CPU, startup, useful GPU data, duration and exact
+      executable hash on Windows and Arch; preserve raw samples and summarize limits.
+- [ ] Record Intel, Linux physical GPU, physical audio/camera/hotplug and
+      Wayland portal/PipeWire as executed evidence or explicit NOT RUN.
+- [ ] Fix only measured regressions/leaks with tests; commit measurement tooling
+      and evidence independently.
+
+## Batch D — legacy coverage mapping
+
+Files: `client/docs/verification/rust-ci-legacy-map.md` and migration reports.
+
+- [ ] Enumerate every legacy runtime/test/package/dependency/workflow item.
+- [ ] Record REQUIREMENT PROVIDED, RUST/SLINT REPLACEMENT, LOCAL TEST, STATUS and
+      SAFE TO DELETE YES/NO per item; transfer security requirements before marking YES.
+- [ ] Run missing equivalent tests; review consumer references before removal.
+
+## Batch E — bounded legacy removal
+
+Files: only items marked YES in the completed map; client-owned workflow and
+package/test orchestration references. Server/shared/protected deployment files
+are outside deletion scope.
+
+- [ ] Remove obsolete TS prototype separately after proving no consumers remain.
+- [ ] Remove eligible React/Electron runtime, tests and dependencies in small,
+      independently tested commits; retain every item still marked NO with a reason.
+- [ ] Validate workflow syntax/contracts locally. Preserve Compose/API/security.
+- [ ] Verify native production packages exclude Electron/React/Vite/Node/browser
+      WebRTC/MediaRecorder/audio/video elements/application JavaScript.
+
+## Batch F — final acceptance
+
+- [ ] Freeze final source and retain earlier reports/packages.
+- [ ] Windows complete local matrix run 1 and run 2: PASS.
+- [ ] Arch complete local matrix run 1 and run 2: PASS.
+- [ ] Integration complete local matrix run 1 and run 2: PASS.
+- [ ] Validate report structure, source hashes and ownership-safe cleanup.
+- [ ] Push ready small commits, update draft PR through MCP, record automatic CI
+      metadata only, and provide the user's complete final status report. No merge.
+
+## Execution ledger
+
+- Initial read-only graph query used the existing 3342-node legacy Graphify index;
+  it predates native Rust and is not evidence of current native relationships.
+- Current Slint inspection shows missing keyboard activation on clickable rows,
+  no emoji picker, no media-overlay Escape/focus trap, and unbounded modal content
+  competing with a large AboutSlint badge. Each will be pinned by a real regression
+  before its implementation is changed. Existing native audio/video/API acceptance
+  remains the starting point, not a replacement target.

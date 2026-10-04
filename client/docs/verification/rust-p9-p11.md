@@ -1,0 +1,185 @@
+# PR #121 P9–P11 local execution
+
+Starting source: `6d7f8163316ea5ee9a8a95697362147ce4eb25ae`.
+Execution policy: LOCAL_VALIDATION only; no hosted build/test invocation.
+Plan and full acceptance checklist: [P9–P11 plan](pr121-p9-p11-plan.md).
+This report is in progress; unexecuted acceptance is never promoted to PASS.
+
+## Initial U01–U13 audit
+
+Statuses below identify the complete requirement, not merely whether code exists.
+Earlier native core evidence is retained in [local validation](rust-local-validation.md).
+P9-specific additions are verified separately before any final status is changed.
+
+| Requirement               | Initial status | Existing evidence and missing acceptance                                                                                                                    |
+| ------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U01 avatars               | FAIL           | Private PNG bytes/dimensions work, but actual software-rendered image avatars are square; renderer-independent masking and aspect/pixel checks are required |
+| U02 composer focus        | FAIL           | First key/draft/one-send tests pass, but new actual Tab test escapes the modal and types into the background composer                                       |
+| U03 voice notes           | PARTIAL        | Finalized Ogg/Opus/private upload/receiver decode pass; UI preview/retry/cancel and failure-path acceptance need expansion                                  |
+| U04 About                 | PARTIAL        | Correct Rust/Slint/legal content exists; large badge competes with content and needs bounded scrollable layout at small sizes                               |
+| U05 notification sound    | PARTIAL        | Native tone and mute/DND gates exist; end-to-end event dedup/signal and desktop integration require explicit tests                                          |
+| U06 neutral dark mode     | PASS           | Neutral tokens, contrast/theme preferences and actual Slint snapshots pass; changed screens will be rechecked                                               |
+| U07 image preview         | PARTIAL        | Authorized bounded decoding/cache and thumbnail/large image exist; failure/loading distinction and image-specific viewer controls incomplete                |
+| U08 video upload/playback | PARTIAL        | Private MP4/VP9 receiver decoding and native seek/volume pass; complete upload/player UI cancellation/error behavior pending                                |
+| U09 profile modal/X       | FAIL           | Long-name close/layout matrix pending; shared dialog Tab/Escape regression reproduced                                                                       |
+| U10 audio player          | FAIL           | Real native playback state exists, but media overlay leaks typing and does not handle Escape; loading/error controls need verification                      |
+| U11 pins                  | PARTIAL        | Core pin/menu/reveal works against actual services; keyboard row activation fails and full native unpin/reentry/two-client acceptance needs explicit checks |
+| U12 RAM                   | NOT RUN        | Comparable release scenario samples are Batch C; no memory improvement is claimed                                                                           |
+| U13 24-hour time          | PASS           | Persistent preference and actual live chat redraw verified; API timestamps remain unchanged                                                                 |
+
+Additional P9 audit: notification OS adapter/tray and emoji picker are missing;
+clickable navigation/dialog/member/friend rows lack equivalent keyboard activation.
+Basic button semantics and Slint's accessibility feature exist, but a full
+accessible-label/keyboard/DPI pass and isolated adapter checks remain to be done.
+Physical devices, hotplug, Intel, physical Linux GPU and host desktop services
+remain NOT RUN without the operator's explicit approval.
+
+## Batch A regression record
+
+Before changing UI, 12 original release snapshots were captured successfully under
+`client/native/artifacts/p9-20261004/before/windows`: chat, login, settings and
+About at 800×600, 1280×800 and 1920×1080. The settings/About images were opened at
+all three sizes; baseline files are retained, never blindly rewritten.
+
+The test-only headless harness then added actual keyboard-event tests and richer
+synthetic view data, with UI source still byte-identical to the starting head.
+Local Windows `native-cargo.ps1 -CargoArguments @('build','--locked')` exited 0.
+`native-cargo.ps1 -CommandArguments @('target/debug/orbitchat.exe','--verify-ux')`
+exited 1, recording five failures in `artifacts/p9-20261004/ux-before.log`:
+
+- Modal Tab traversal leaks typing to the background composer.
+- Escape fails after focus escapes the modal.
+- Media overlay leaks typing to the composer.
+- Escape does not invoke media close.
+- Conversation rows cannot be activated by Tab/Enter.
+
+The fixes use the existing Slint 1.18.1 FocusScope, explicit background interaction
+gates and keyboard activation on interactive rows. Local re-execution of
+`--verify-ux` now exits 0 for all five original regressions. No API, realtime or
+media transport redesign was needed. Pinned Slint compiler/runtime sources were
+checked for focus/keyboard semantics. Native PopupWindow was considered, but
+retaining the current overlay preserves nested voice-preview state and lifecycle;
+see the [official popup reference](https://docs.slint.dev/latest/docs/slint/reference/window/popupwindow/)
+and [keyboard reference](https://docs.slint.dev/latest/docs/slint/reference/keyboard-input/focusscope/).
+
+The extended 33 original screenshots all rendered before UI changes. Pixel
+inspection of `emoji-800x600.png` exposed another real defect: image avatars are
+square despite the declared border radius. The pinned software renderer's
+`combine_clip` ignores its `_radius` argument. U01 is therefore FAIL until native
+image presentation supplies renderer-independent round masking and its pixels
+are verified. This is a display transform, not a new media architecture.
+
+The first concurrent Windows quality run failed during `cargo test` with the
+primary diagnostic `rustc-LLVM ERROR: out of memory` / `Allocation failed` and
+exit 101. The later E0463/missing Slint types and STATUS_STACK_BUFFER_OVERRUN are
+secondary compiler-crash diagnostics, not proof of missing source definitions.
+The failed log/manifests are preserved. Heavy platform builds are now serialized;
+the Windows retry uses `CARGO_BUILD_JOBS=1` without host memory/pagefile changes.
+The serial retry completed with exit 0: fmt/check/22 Rust tests/Clippy/three theme
+tests/release/actual UI/new UX regressions/build-info/synthetic media all passed.
+Arch's complete quality/release/UI/UX/media matrix exited 0 in 414.453s.
+
+Issue #117 was read through GitHub MCP and remains open. Its video requirements
+also include no unsolicited audible autoplay, repeated-open cleanup, bounded
+authorized content fetching and idempotent retry. Those remain explicit A2/C
+acceptance cases; the issue is not closed by earlier core upload/decode checks.
+
+Linux's new actual `emoji` screenshots (all three sizes) were opened. The penguin,
+party and skin-tone glyphs disappear with the present software font fallback;
+font packages alone have not established emoji support. Preserve these as the
+before-images for the native font/emoji fix.
+
+## A1 verified scope
+
+Background controls are excluded from keyboard interaction while a dialog or
+media overlay is active. Navigation/friend/member/dialog rows have native button
+semantics and Tab/Enter activation; fields, close buttons and media sliders have
+explicit accessible names. Dialog content scrolls below a fixed close header;
+AboutSlint has bounded height and audio controls have readable spacing. Media
+Escape uses the existing close action. The five original regressions pass on
+Windows and Arch. This is one small UX batch, not completion of all P9–P11 work.
+
+Actual 800×600/1280×800/1920×1080 settings, About, long-name profile and audio
+screenshots were opened and compared before/after. Close buttons remain visible,
+text stays inside the modal, attribution remains present, and player controls no
+longer run together. Other prepared scenes retain initial states for the next
+batches. Snapshot capture itself does not claim visual inspection.
+
+## Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "scripts/native-cargo.ps1 -CommandArguments @('target/debug/orbitchat.exe','--verify-ux')",
+      "environment": "Local Windows; original Slint view plus test-only harness",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/ux-before.log",
+      "reason": "Five actual keyboard/focus regressions reproduced before the UI fix."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node ../../.github/scripts/test-evidence.mjs run artifacts/p9-20261004/a1-windows.json -- pwsh -NoProfile -File scripts/verify-windows.ps1",
+      "environment": "Local Windows; four Cargo jobs concurrently with Arch release build",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a1-windows.log and a1-windows.json",
+      "reason": "rustc-LLVM out of memory during cargo test; secondary crate/type errors followed the compiler crash. Historical failed evidence is preserved."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node ../../.github/scripts/test-evidence.mjs run artifacts/p9-20261004/a1-windows-serial.json -- pwsh -NoProfile -File scripts/verify-windows.ps1",
+      "environment": "Local Windows; cwd client/native; private MSVC/GStreamer; CARGO_BUILD_JOBS=1, CARGO_INCREMENTAL=0, CARGO_PROFILE_DEV_DEBUG=0, CARGO_PROFILE_TEST_DEBUG=0; heavy platform builds serialized",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a1-windows-serial.json and a1-windows-serial.log; 22 Rust tests, 3 theme tests, release, UI/UX and synthetic native media"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python scripts/verify.py --output artifacts/p9-20261004/a1-arch-details.json",
+      "environment": "Owned local orbitchat-slint-arch container; cwd /workspace/client/native; CARGO_TARGET_DIR=/build, persistent owned target/cargo volumes, clang, no host display or media devices; full docker command in manifest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a1-arch.json, a1-arch-details.json and a1-arch.log; complete quality/release/UI/UX/media exit 0"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open actual settings, settings-about, profile and audio PNGs at 800x600, 1280x800 and 1920x1080, compare BEFORE and AFTER pixels",
+      "environment": "Local headless Slint PNGs opened with view_image; no host screen capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/before/windows and after-focus/windows; visible close controls, bounded About/legal content, readable player spacing"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open emoji-800x600.png, emoji-1280x800.png and emoji-1920x1080.png",
+      "environment": "Actual Slint software output from the owned Arch container",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-focus/linux",
+      "reason": "Penguin, party and skin-tone glyphs are missing. These are preserved before-images for subsequent font fallback work."
+    }
+  ],
+  "limitations": [
+    "Only A1 focus/keyboard/modal layout is verified here. Avatar masking, emoji, media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
+    "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
+    "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
+    "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."
+  ]
+}
+```

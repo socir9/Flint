@@ -223,6 +223,7 @@ pub fn snapshot(
     if scene.starts_with("login") {
         app.invoke_close_dialog();
     }
+    crate::ux_scenes::apply(&app, scene);
     app.show()?;
     window.set_size(slint::PhysicalSize::new(width, height));
     slint::platform::update_timers_and_animations();
@@ -309,6 +310,84 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "PASS: real Slint composer focus, first key, modal isolation, Escape, draft restoration, Enter send, busy guard, themes, preference writer shutdown/restart"
     );
+    Ok(())
+}
+
+/// Actual keyboard events against the compiled view; no network or OS devices.
+pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
+    use slint::platform::{Key, WindowEvent};
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone())))?;
+    let app = OrbitChat::new()?;
+    let directory = tempfile::tempdir()?;
+    let _writer = crate::settings::bind_with_path(&app, directory.path().join("prefs.json"))?;
+    seed(&app);
+    app.show()?;
+    window.set_size(slint::PhysicalSize::new(800, 600));
+    let key = |text: SharedString| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    let mut failures = Vec::new();
+    app.set_draft("saved draft".into());
+    app.invoke_focus_composer();
+    app.invoke_action("settings".into());
+    let _ = window.take_snapshot()?;
+    for _ in 0..80 {
+        key(Key::Tab.into());
+        key("q".into());
+    }
+    if app.get_draft() != "saved draft" {
+        failures.push("modal Tab traversal leaked typing into the background composer");
+    }
+    key(Key::Escape.into());
+    if !app.get_dialog_title().is_empty() {
+        failures.push("Escape must close the modal after repeated Tab traversal");
+    }
+    app.invoke_close_dialog();
+    app.set_draft("saved draft".into());
+    let weak = app.as_weak();
+    app.on_media_action(move |action, _, _| {
+        if action == "close-player"
+            && let Some(app) = weak.upgrade()
+        {
+            app.set_media_open(false);
+            app.invoke_focus_composer();
+        }
+    });
+    app.set_media_open(true);
+    let _ = window.take_snapshot()?;
+    key("x".into());
+    if app.get_draft() != "saved draft" {
+        failures.push("media overlay leaked typing into the background composer");
+    }
+    key(Key::Escape.into());
+    if app.get_media_open() {
+        failures.push("Escape did not invoke the media close action");
+    }
+    app.set_media_open(false);
+    app.set_draft("saved draft".into());
+    app.invoke_focus_composer();
+    // No action below may open services or a real account. Only view callbacks.
+    app.on_action(|_| {});
+    let selected = Rc::new(std::cell::Cell::new(0));
+    let observed = selected.clone();
+    app.on_select_scope(move |_| observed.set(observed.get() + 1));
+    for _ in 0..80 {
+        key(Key::Tab.into());
+        key("\n".into());
+    }
+    if selected.get() == 0 {
+        failures.push("conversation rows cannot be selected with Tab and Enter");
+    }
+    app.hide()?;
+    for failure in &failures {
+        eprintln!("FAIL: {failure}");
+    }
+    if !failures.is_empty() {
+        return Err(format!("{} actual Slint UX regressions", failures.len()).into());
+    }
+    println!("PASS: modal/media keyboard isolation, Escape, and conversation keyboard activation");
     Ok(())
 }
 

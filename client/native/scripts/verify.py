@@ -25,6 +25,7 @@ commands = [
     ["node", "--test", "tests/theme-contract.test.mjs"],
     ["cargo", "build", "--release", "--locked"],
     [str(binary), "--verify-ui"],
+    [str(binary), "--verify-ux"],
     [str(binary), "--build-info"],
     [str(binary), "--verify-media"],
 ]
