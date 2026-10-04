@@ -181,8 +181,14 @@ test("production endpoint smoke runs after the production build on both platform
       assert.match(job.steps[smokeIndex].run, /xvfb-run.*dbus-run-session/);
       assert.doesNotMatch(job.steps[smokeIndex].run, /--no-sandbox/);
     } else {
-      assert.equal(job.env.TEMP, expression("runner.temp"));
-      assert.equal(job.env.TMP, expression("runner.temp"));
+      assert.equal(job.env.TEMP, undefined);
+      assert.equal(job.env.TMP, undefined);
+      const tempSetup = job.steps.find(
+        (step) => step.name === "Use canonical test temporary directory",
+      );
+      assert.match(tempSetup.run, /TEMP=\$env:RUNNER_TEMP/);
+      assert.match(tempSetup.run, /TMP=\$env:RUNNER_TEMP/);
+      assert.match(tempSetup.run, /\$env:GITHUB_ENV/);
     }
   }
 });

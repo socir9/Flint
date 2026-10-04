@@ -16,6 +16,18 @@ or private object storage in that acceptance.
 The optional no-default/desktop-only configurations remain available through
 `python scripts/verify.py --feature-matrix`; neither is an additional shipped client.
 
+## Workflow semantic validation follow-up
+
+Head `8b96b384ae15c87c967eea99f0ff08958c5f49b6` was rejected before any Client
+job started: runner.temp was incorrectly referenced at job.env, where GitHub
+permits no runner context. This was a CI configuration error, not a native test
+failure. Verified actionlint v1.7.12 reproduced both errors (exit 1) on that exact
+historical workflow. The correction writes TEMP/TMP through GITHUB_ENV inside a
+runner step. Both corrected workflows passed actionlint semantic validation
+(exit 0), and all 53 provenance/workflow/service tests passed. The successful
+45544e6 native matrix is historical execution evidence; corrected final head
+must run again and is not promoted from a syntax check. PR remains DRAFT.
+
 ## Hosted native matrix verified on 45544e6
 
 Hosted source `45544e62f791a24fcc61830cecdcd95f65f1d03e` has completed the
@@ -506,6 +518,16 @@ and the official GitHub MCP bridge are described in the earlier migration report
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/native/artifacts/ci-diagnostics/legacy-windows-canonical-temp.log; 27/27 tests"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": ".tmp/verified-tools/actionlint/v1.7.12/actionlint.exe -shellcheck= -pyflakes= .github/workflows/client.yml .github/workflows/integration.yml",
+      "environment": "Windows; verified official release v1.7.12 ZIP SHA256 6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9; semantic validation without optional external linters",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Actionlint corrected workflow exit 0; historical 8b96b38 workflow reproduced unsupported runner context at lines 542/543 with exit 1"
     }
   ],
   "limitations": [

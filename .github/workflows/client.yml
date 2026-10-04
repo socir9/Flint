@@ -458,6 +458,10 @@ jobs:
         node-version: 22.23.1
         cache: npm
         cache-dependency-path: client/package-lock.json
+    - name: Use canonical test temporary directory
+      run: |
+        "TEMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "TMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
     - name: Validate locked dependencies
       run: npm ci --no-audit --no-fund && npm run contracts:install
     - name: Artifact export regression
@@ -539,8 +543,6 @@ jobs:
         if-no-files-found: error
         retention-days: 14
     env:
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
       ORBITCHAT_EVIDENCE_ARTIFACTS: windows-quality-${{ github.sha }}
   visual-two-account-windows:
     name: Windows two-account visual and negative regression
