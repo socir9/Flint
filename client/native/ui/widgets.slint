@@ -32,6 +32,7 @@ export component ActionButton inherits Rectangle {
     in property <bool> selected: false;
     in property <bool> enabled: true;
     in property <bool> interactive: true;
+    in property <length> font-size: 14px * Theme.scale;
     callback clicked();
     min-width: 36px;
     min-height: 36px;
@@ -53,7 +54,7 @@ export component ActionButton inherits Rectangle {
     Text {
         text: root.text;
         color: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
-        font-size: 14px * Theme.scale;
+        font-size: root.font-size;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;

@@ -27,6 +27,7 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 
 pub fn apply(app: &OrbitChat, scene: &str) {
     match scene {
+        "emoji-picker" => app.invoke_open_emoji(),
         "avatars" | "images" | "emoji" => {
             let rows: Vec<_> = [(32, 128), (128, 32), (64, 64)]
                 .into_iter()

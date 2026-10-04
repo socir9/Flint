@@ -3,6 +3,7 @@ import { Theme, ActionButton, InteractiveRow, Label, Avatar } from "widgets.slin
 export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
+export struct EmojiChoice { glyph: string, label: string }
 export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string }
 
 // Uses the same font selection and Label as actual chat content.
@@ -24,6 +25,17 @@ export component OrbitChat inherits Window {
     default-font-family: Theme.font-family;
     default-font-size: 14px;
     in property <bool> authenticated: false;
+    in property <string> session-key;
+    in-out property <bool> emoji-open: false;
+    in property <[EmojiChoice]> emoji-choices;
+    callback open-emoji();
+    callback close-emoji();
+    callback pick-emoji(string);
+    open-emoji => { if root.background-interactive && root.can-send { root.emoji-open = true; } }
+    close-emoji => { root.emoji-open = false; root.focus-composer(); }
+    changed session-key => { if root.emoji-open { root.close-emoji(); } }
+    changed scope-id => { if root.emoji-open { root.close-emoji(); } }
+    changed dialog-title => { if root.dialog-title != "" && root.emoji-open { root.close-emoji(); } }
     in-out property <bool> clock-24h: true;
     in-out property <bool> notification-sound: true;
     in-out property <bool> do-not-disturb: false;
@@ -93,8 +105,11 @@ export component OrbitChat inherits Window {
     in-out property <string> second-value;
     in property <[NavRow]> dialog-rows;
     in property <[string]> dialog-actions;
-    private property <bool> background-interactive: root.dialog-title == "" && !root.media-open;
-    changed media-open => { if root.background-interactive { root.focus-composer(); } }
+    private property <bool> background-interactive: root.dialog-title == "" && !root.media-open && !root.emoji-open;
+    changed media-open => {
+        if root.media-open && root.emoji-open { root.close-emoji(); }
+        if root.background-interactive { root.focus-composer(); }
+    }
     callback dialog-action(string);
     callback dialog-row(string);
     callback close-dialog();
@@ -322,6 +337,7 @@ export component OrbitChat inherits Window {
                                     padding: 6px; spacing: 8px;
                                     ActionButton { interactive: root.background-interactive; text: "+"; width: 36px; clicked => { root.action("attach"); } }
                                     ActionButton { interactive: root.background-interactive; text: root.recording ? "Stop" : "Voice"; enabled: !root.uploading; clicked => { root.action("record-voice"); } }
+                                    ActionButton { interactive: root.background-interactive; text: "☺"; width: 36px; font-size: 22px; accessible-label: "Add emoji"; enabled: root.can-send; clicked => { root.open-emoji(); } }
                                     if root.uploading: ActionButton { interactive: root.background-interactive; text: "Cancel " + round(root.upload-progress * 100) + "%"; clicked => { root.media-action("cancel-upload", "", ""); } }
                                     FocusScope {
                                         horizontal-stretch: 1;
@@ -462,6 +478,43 @@ export component OrbitChat inherits Window {
                     Slider { accessible-label: "Playback volume"; value <=> root.media-volume; minimum: 0; maximum: 1; changed(value) => { root.media-action("volume:" + value, "", ""); } }
                 }
               }
+            }
+        }
+    }
+    if root.emoji-open: Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { root.close-emoji(); } }
+        Rectangle {
+            width: min(360px, root.width - 32px); height: 220px;
+            x: (root.width - self.width) / 2;
+            y: max(16px, root.height - self.height - 96px);
+            background: Theme.surface; border-radius: 12px;
+            accessible-role: groupbox; accessible-label: "Emoji picker";
+            TouchArea { }
+            FocusScope {
+                init => { self.focus(); }
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if event.text == Key.Escape { root.close-emoji(); return accept; }
+                    return reject;
+                }
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    HorizontalLayout {
+                        height: 36px;
+                        Label { text: "Emoji"; font-weight: 700; horizontal-stretch: 1; }
+                        ActionButton { text: "X"; width: 36px; accessible-label: "Close emoji picker"; clicked => { root.close-emoji(); } }
+                    }
+                    for row in 2: HorizontalLayout {
+                        spacing: 8px;
+                        for column in 3: ActionButton {
+                            private property <EmojiChoice> choice: root.emoji-choices[row * 3 + column];
+                            text: self.choice.glyph; font-size: 26px * Theme.scale;
+                            accessible-label: "Insert " + self.choice.label;
+                            clicked => { root.pick-emoji(self.choice.glyph); }
+                        }
+                    }
+                }
             }
         }
     }

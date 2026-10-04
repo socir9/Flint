@@ -144,6 +144,24 @@ readable. A copy of the Arch binary also passed outside the source tree with
 font environment overrides removed. Release ZIP/pacman acceptance remains in
 Batch F; installed/extracted verification scripts now include the glyph check.
 
+## A4 emoji picker acceptance
+
+The native picker now uses the six existing client choices (sparkles, herb,
+dizzy, thumbs-up, heart and party), with named keyboard-accessible buttons.
+A red actual UI test first showed no picker and no insertion. Its passing version
+uses Tab/Enter to choose a glyph at the existing native caret, then checks Escape,
+outside click, account/scope cancellation, control-input rejection and full-draft
+preservation. Delivery is queued on the UI thread after focus restoration and uses
+Slint's input event API; no OS/global input or clipboard is accessed.
+
+The first screenshot fixture opened the picker before initial scope-change
+callbacks settled; opening those PNGs exposed a missing popup despite successful
+capture. The fixture now settles initial state first and fails if a requested
+picker is not actually open. Corrected picker images were opened at all three
+sizes on both OSes; all six glyphs and the close button are visible and bounded.
+The before composer images remain preserved. Both platforms passed Rust tests,
+strict Clippy, actual UX and glyph checks. No transport architecture changed.
+
 ## Test Evidence
 
 ```json
@@ -304,10 +322,61 @@ Batch F; installed/extracted verification scripts now include the glyph check.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/after-font-embedded/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "/build/debug/orbitchat --verify-ux",
+      "environment": "Initial native emoji regression with the unimplemented picker contract",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/emoji-red-linux.log",
+      "reason": "Actual picker did not open; native-caret insertion did not happen."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; orbitchat --verify-ux; orbitchat --verify-fonts",
+      "environment": "Local native platform; actual Slint input dispatch, owned synthetic state, no host GUI/devices/clipboard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a4-windows-tests.log; a4-windows-clippy.log; a4-windows-ux.log; a4-windows-fonts.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; orbitchat --verify-ux; orbitchat --verify-fonts",
+      "environment": "Local native platform; actual Slint input dispatch, owned synthetic state, no host GUI/devices/clipboard",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/emoji-checks-linux.json; emoji-checks-linux.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open before composer and corrected actual emoji-picker PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Local Slint software screenshots, inspected with view_image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-emoji-verified/windows; baseline after-font-embedded/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open before composer and corrected actual emoji-picker PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Local Slint software screenshots, inspected with view_image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/after-emoji-verified/linux; baseline after-font-embedded/linux"
     }
   ],
   "limitations": [
-    "A1 focus/modal layout, A2 avatar pixels and A3 font fallback are verified. Emoji picker, media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1 focus/modal layout, A2 avatar pixels, A3 font fallback and A4 emoji picker are verified. Media UX, notifications/tray, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change."

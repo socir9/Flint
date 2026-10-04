@@ -83,6 +83,7 @@ pub fn bind_with_path(
     app: &OrbitChat,
     path: std::path::PathBuf,
 ) -> Result<SettingsWriter, Box<dyn std::error::Error>> {
+    crate::editor::bind(app);
     let initial = match Preferences::load(&path) {
         Ok(value) => value,
         Err(_) => {

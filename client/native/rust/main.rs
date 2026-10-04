@@ -1,3 +1,4 @@
+mod editor;
 mod fonts;
 #[cfg(feature = "gpu")]
 mod gpu_probe;

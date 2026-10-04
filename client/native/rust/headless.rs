@@ -223,10 +223,14 @@ pub fn snapshot(
     if scene.starts_with("login") {
         app.invoke_close_dialog();
     }
-    crate::ux_scenes::apply(&app, scene);
     app.show()?;
     window.set_size(slint::PhysicalSize::new(width, height));
     slint::platform::update_timers_and_animations();
+    crate::ux_scenes::apply(&app, scene);
+    slint::platform::update_timers_and_animations();
+    if scene == "emoji-picker" && !app.get_emoji_open() {
+        return Err("Requested emoji picker did not remain open for the actual screenshot".into());
+    }
     let pixels = window.take_snapshot()?;
     let mut encoder = png::Encoder::new(
         BufWriter::new(File::create(path)?),
@@ -380,6 +384,83 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     if selected.get() == 0 {
         failures.push("conversation rows cannot be selected with Tab and Enter");
     }
+    app.set_draft("ab".into());
+    app.invoke_focus_composer();
+    key(Key::End.into());
+    key(Key::LeftArrow.into());
+    app.invoke_open_emoji();
+    let _ = window.take_snapshot()?;
+    if !app.get_emoji_open() {
+        failures.push("emoji picker did not open");
+    }
+    // Focus the close button, then the first actual emoji button.
+    key(Key::Tab.into());
+    key(Key::Tab.into());
+    key("\n".into());
+    slint::platform::update_timers_and_animations();
+    if app.get_draft() != "a✨b" || app.get_emoji_open() {
+        failures.push("keyboard emoji selection did not insert at the native caret and close");
+    }
+    let draft = app.get_draft();
+    app.invoke_open_emoji();
+    let _ = window.take_snapshot()?;
+    key(Key::Escape.into());
+    if app.get_emoji_open() || app.get_draft() != draft {
+        failures.push("emoji Escape must close without changing the draft");
+    }
+    app.invoke_open_emoji();
+    let _ = window.take_snapshot()?;
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(1., 1.),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(1., 1.),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    if app.get_emoji_open() {
+        failures.push("outside click did not close the emoji picker");
+    }
+    app.invoke_close_emoji();
+    let original_scope = app.get_scope_id();
+    app.invoke_open_emoji();
+    app.invoke_pick_emoji("✨".into());
+    app.set_scope_id("other-scope".into());
+    slint::platform::update_timers_and_animations();
+    if app.get_draft() != draft {
+        failures.push("deferred emoji crossed a conversation change");
+    }
+    app.set_scope_id(original_scope);
+    app.invoke_close_emoji();
+    let session = app.get_session_key();
+    app.invoke_open_emoji();
+    app.invoke_pick_emoji("✨".into());
+    app.set_session_key("another-account:2".into());
+    slint::platform::update_timers_and_animations();
+    if app.get_draft() != draft {
+        failures.push("deferred emoji crossed an account/session change");
+    }
+    app.set_session_key(session);
+    let sends = Rc::new(std::cell::Cell::new(0));
+    let observed = sends.clone();
+    app.on_send(move |_| observed.set(observed.get() + 1));
+    app.invoke_open_emoji();
+    app.invoke_pick_emoji("\n".into());
+    slint::platform::update_timers_and_animations();
+    if sends.get() != 0 || app.get_draft() != draft {
+        failures.push("unlisted emoji/control input reached the editor");
+    }
+    app.invoke_close_emoji();
+    let full_draft: SharedString = "x".repeat(4000).into();
+    app.set_draft(full_draft.clone());
+    app.invoke_open_emoji();
+    app.invoke_pick_emoji("✨".into());
+    slint::platform::update_timers_and_animations();
+    if app.get_draft() != full_draft {
+        failures.push("emoji insertion truncated an existing full draft");
+    }
+    app.set_draft(draft);
+    app.set_error("".into());
     crate::ux_scenes::apply(&app, "avatars");
     let pixels = window.take_snapshot()?;
     if let Err(error) = crate::ux_pixels::round_avatars(&pixels) {
@@ -393,7 +474,9 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     if !failures.is_empty() {
         return Err(format!("{} actual Slint UX regressions", failures.len()).into());
     }
-    println!("PASS: modal/media keyboard isolation, Escape, and conversation keyboard activation");
+    println!(
+        "PASS: modal/media isolation, keyboard navigation, native-caret emoji, Escape/outside close, context/limit guards and circular avatar pixels"
+    );
     Ok(())
 }
 
@@ -409,8 +492,12 @@ pub fn verify_fonts() -> Result<(), Box<dyn std::error::Error>> {
     let missing_hash = Sha256::digest(missing.as_bytes());
     let mut failures = Vec::new();
     let mut hashes = std::collections::BTreeSet::new();
-    for glyph in ["A", "2", "😀", "🐧", "🎉", "❤️", "👍🏽", "日", "本", "語"] {
-        probe.set_glyph(glyph.into());
+    let glyphs = ["A", "2", "😀", "🐧", "🎉", "❤️", "👍🏽", "日", "本", "語"]
+        .into_iter()
+        .chain(crate::editor::EMOJI.iter().map(|(glyph, _)| *glyph))
+        .collect::<std::collections::BTreeSet<_>>();
+    for glyph in &glyphs {
+        probe.set_glyph((*glyph).into());
         let pixels = window.take_snapshot()?;
         let ink = pixels
             .as_bytes()
@@ -420,13 +507,18 @@ pub fn verify_fonts() -> Result<(), Box<dyn std::error::Error>> {
             .filter(|p| p[0] > 32 || p[1] > 32 || p[2] > 32)
             .count();
         let hash = Sha256::digest(pixels.as_bytes());
-        if ink < 30 || hash == missing_hash || !hashes.insert(hash.to_vec()) {
-            failures.push(glyph);
+        if ink < 30 || hash == missing_hash {
+            failures.push(*glyph);
         }
+        hashes.insert(hash.to_vec());
         println!(
             "{}",
             serde_json::json!({"glyph":glyph,"actual_ink_pixels":ink,"missing_glyph_match":hash==missing_hash})
         );
+    }
+    // A monochrome skin-tone variant may intentionally share an outline.
+    if hashes.len() + 1 < glyphs.len() {
+        failures.push("repeated placeholder glyphs");
     }
     probe.hide()?;
     if !failures.is_empty() {
@@ -440,6 +532,7 @@ pub fn verify_fonts() -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn seed(app: &OrbitChat) {
     app.set_authenticated(true);
+    app.set_session_key("fixture-user:1".into());
     app.set_username("Synthetic test account".into());
     app.set_user_initials("ST".into());
     app.set_scope_id("fixture-conversation".into());

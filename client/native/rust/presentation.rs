@@ -220,6 +220,14 @@ pub fn start_with_api(
 pub fn workspace(app: &OrbitChat, state: &Workspace) {
     let previous_scope = app.get_scope_id();
     let images = existing_images(app);
+    app.set_session_key(
+        state
+            .user
+            .as_ref()
+            .map(|user| format!("{}:{}", user.id, state.epoch))
+            .unwrap_or_default()
+            .into(),
+    );
     app.set_authenticated(state.user.is_some());
     app.set_busy(state.busy);
     app.set_error(state.error.clone().into());
