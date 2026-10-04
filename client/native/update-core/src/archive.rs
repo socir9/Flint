@@ -173,7 +173,7 @@ impl Scanner<'_> {
         Ok(())
     }
 }
-fn scan<R: Read + Seek>(
+pub(crate) fn scan<R: Read + Seek>(
     reader: R,
     distribution: Distribution,
     destination: Option<&Dir>,

@@ -7,7 +7,7 @@ publish = false
 build = "build.rs"
 
 [workspace]
-members = ["update-core"]
+members = ["update-core", "update-helper"]
 resolver = "3"
 
 [features]

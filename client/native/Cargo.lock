@@ -5037,6 +5037,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orbitchat-update"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orbitchat-update-core",
+ "semver",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "orbitchat-update-core"
 version = "0.1.0"
 dependencies = [

@@ -1,6 +1,6 @@
 # PR #121 native updater — implementation and local evidence
 
-Status: B1 core complete; B2 platform handoff/UI/package integration in progress. No production feed, private signing key,
+Status: B1 core and B2 portable transactions complete; Arch handoff and UI/package integration in progress. No production feed, private signing key,
 publication or production installation is used.
 
 ## Security contract and boundaries
@@ -69,6 +69,22 @@ from a fully compromised process running as the same OS user. Interrupted/invali
 stages are retained and never offered for execution. No legacy updater is removed
 by B1, and platform installation/rollback/UI are not yet accepted.
 
+## B2: portable transactions and independent native helper
+
+22 updater tests pass on Windows and local Arch (21 core plus one real-child
+process test). Portable directory-swap fixtures retain the previous complete tree,
+recover interruption after either rename, roll back a failed health check without
+lowering the floor, reject modified/unowned files, and copy the independent helper
+outside directories being replaced. Failed candidates and prior installations are
+preserved; no recursive cleanup is performed.
+
+The Rust helper links neither Slint nor multimedia. Actual rustc-built synthetic
+child programs verify identity, UI/media command success/failure, bounded output
+and timeout cleanup. Windows additionally rejects a mismatched owner PID without
+terminating that process. Real package/Slint restart acceptance is still pending.
+The default embedded public trust file has no feed or keys; direct helper startup
+reports source-unavailable without opening a store or touching the network.
+
 ## Test Evidence
 
 ```json
@@ -101,29 +117,30 @@ by B1, and platform installation/rollback/UI are not yet accepted.
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
-      "command": "Native platform updater install/start/rollback and UI/package acceptance",
-      "environment": "Owned Windows/Arch fixtures only",
-      "result": "NOT RUN",
+      "command": "cargo test -p orbitchat-update-core -p orbitchat-update --locked -- --nocapture; cargo clippy -p orbitchat-update-core -p orbitchat-update --all-targets --locked -- -D warnings; cargo build -p orbitchat-update --locked; orbitchat-update --build-info; orbitchat-update check not-opened-because-no-trust 0.1.0",
+      "environment": "Local Windows Rust/MSVC; owned temporary directories and actual hidden native fixture children",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none - B2 remains",
-      "reason": "B1 implements core verification and staging only."
+      "artifact": "client/native/artifacts/p9-20261004/b2-windows-final.json",
+      "reason": "22 tests, strict Clippy, independent helper build/start and disabled-feed check exited 0."
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "Native platform updater install/start/rollback and UI/package acceptance",
-      "environment": "Owned Windows/Arch fixtures only",
-      "result": "NOT RUN",
+      "command": "cargo test -p orbitchat-update-core -p orbitchat-update --locked -- --nocapture; cargo clippy -p orbitchat-update-core -p orbitchat-update --all-targets --locked -- -D warnings; cargo build -p orbitchat-update --locked; orbitchat-update --build-info; orbitchat-update check not-opened-because-no-trust 0.1.0",
+      "environment": "Local owned Arch Docker; owned temporary directories and actual native fixture children",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none - B2 remains",
-      "reason": "B1 implements core verification and staging only."
+      "artifact": "client/native/artifacts/p9-20261004/b2-arch-final.json",
+      "reason": "22 tests, strict Clippy, independent helper build/start and disabled-feed check exited 0."
     }
   ],
   "limitations": [
-    "B2 platform installation/rollback/UI remain incomplete.",
-    "No real feed, update publication, production changes or hosted CI validation.",
-    "Full final-source matrices remain reserved for Batch F."
+    "Arch pacman transaction, Slint updater controls, real packaged-helper handoff and final release matrices remain incomplete.",
+    "Portable rollback tests use owned synthetic installations; no real production update or physical GUI was launched.",
+    "Public trust defaults to no configured production source or keys.",
+    "No hosted CI validation."
   ]
 }
 ```

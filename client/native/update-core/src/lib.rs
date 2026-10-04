@@ -1,7 +1,9 @@
 //! Signed native update verification and bounded filesystem transactions.
 pub mod archive;
+pub mod config;
 pub mod download;
 mod fs;
+pub mod install;
 pub mod manifest;
 pub mod store;
 mod strict_json;

@@ -34,3 +34,44 @@ pub fn sign(payload: Value) -> Vec<u8> {
 pub fn release(source: &str, data: &[u8]) -> manifest::VerifiedRelease {
     manifest::verify(&sign(payload(source, data)), &trust(source), now()).unwrap()
 }
+pub async fn staged(
+    temp: &std::path::Path,
+    data: Vec<u8>,
+) -> (
+    orbitchat_update_core::store::Store,
+    orbitchat_update_core::download::Staged,
+    Trust,
+) {
+    use axum::{Router, routing::get};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let source = format!("http://{}/native/", listener.local_addr().unwrap());
+    let now = chrono::Utc::now();
+    let mut p = payload(&source, &data);
+    p["publishedAt"] = json!((now - chrono::Duration::minutes(1)).to_rfc3339());
+    p["expiresAt"] = json!((now + chrono::Duration::days(1)).to_rfc3339());
+    let trusted = trust(&source);
+    let release = manifest::verify(&sign(p), &trusted, now).unwrap();
+    let router = Router::new().route(
+        "/native/test.zip",
+        get(move || {
+            let data = data.clone();
+            async move { data }
+        }),
+    );
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let store = orbitchat_update_core::store::Store::open(&temp.join("updates")).unwrap();
+    let staged = store
+        .download(
+            &"0.1.0".parse().unwrap(),
+            &release,
+            manifest::Distribution::WindowsZip,
+            &trusted,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    task.abort();
+    (store, staged, trusted)
+}

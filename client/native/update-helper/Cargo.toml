@@ -1,0 +1,22 @@
+[package]
+name = "orbitchat-update"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+license-file = "../../../LICENSE"
+
+[dependencies]
+orbitchat-update-core = { path = "../update-core" }
+serde_json = "1"
+semver = "=1.0.28"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
