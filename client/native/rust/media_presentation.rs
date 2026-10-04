@@ -467,6 +467,7 @@ async fn upload(
     let _ = weak.upgrade_in_event_loop(|app| {
         app.set_uploading(true);
         app.set_upload_progress(0.);
+        app.set_error("".into());
         app.set_dialog_title("".into());
     });
     let last = Arc::new(AtomicU64::new(0));

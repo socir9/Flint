@@ -2,7 +2,7 @@
 use axum::{
     Router,
     extract::{Path, State},
-    routing::get,
+    routing::{get, post},
 };
 use orbitchat::network::{api::ApiClient, endpoints::Endpoints, vault::MemoryVault};
 use slint::{
@@ -77,6 +77,65 @@ struct Fixture {
     fast: Arc<AtomicUsize>,
     retry: Arc<AtomicUsize>,
     release: Arc<tokio::sync::Notify>,
+    prepares: Arc<AtomicUsize>,
+    transfers: Arc<AtomicUsize>,
+    completions: Arc<AtomicUsize>,
+    upload_request: Arc<std::sync::Mutex<serde_json::Value>>,
+}
+async fn prepare_upload(
+    State(state): State<Fixture>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::Json<serde_json::Value> {
+    assert_eq!(body["content_type"], "audio/ogg");
+    assert_eq!(body["purpose"], "voice_message");
+    assert_eq!(
+        body["conversation_id"],
+        uuid::Uuid::from_u128(9).to_string()
+    );
+    *state.upload_request.lock().unwrap() = body;
+    let number = state.prepares.fetch_add(1, Ordering::SeqCst);
+    axum::Json(
+        serde_json::json!({"id":uuid::Uuid::from_u128(7+number as u128),"upload_url":format!("http://{}/storage",headers["host"].to_str().unwrap()),"upload_method":"POST","upload_fields":{}}),
+    )
+}
+async fn store_upload(
+    State(state): State<Fixture>,
+    body: axum::body::Bytes,
+) -> axum::http::StatusCode {
+    use sha2::{Digest, Sha256};
+    let request = state.upload_request.lock().unwrap();
+    let start = body
+        .windows(4)
+        .position(|bytes| bytes == b"\r\n\r\n")
+        .unwrap()
+        + 4;
+    let size = request["size"].as_u64().unwrap() as usize;
+    let bytes = &body[start..start + size];
+    assert!(bytes.starts_with(b"OggS"));
+    assert!(body[start + size..].starts_with(b"\r\n--"));
+    assert_eq!(
+        request["checksum_sha256"],
+        format!("{:x}", Sha256::digest(bytes))
+    );
+    state.transfers.fetch_add(1, Ordering::SeqCst);
+    axum::http::StatusCode::NO_CONTENT
+}
+async fn complete_upload(
+    Path(id): Path<String>,
+    State(state): State<Fixture>,
+) -> (axum::http::StatusCode, axum::Json<serde_json::Value>) {
+    if state.completions.fetch_add(1, Ordering::SeqCst) == 0 {
+        (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(serde_json::json!({"error":{"code":"completion_response_lost"}})),
+        )
+    } else {
+        (
+            axum::http::StatusCode::OK,
+            axum::Json(serde_json::json!({"id":id,"state":"ready","filename":"synthetic.ogg"})),
+        )
+    }
 }
 async fn content(
     Path(id): Path<String>,
@@ -131,9 +190,16 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         fast: Default::default(),
         retry: Default::default(),
         release: Default::default(),
+        prepares: Default::default(),
+        transfers: Default::default(),
+        completions: Default::default(),
+        upload_request: Default::default(),
     };
     let router = Router::new()
         .route("/api/v1/uploads/{id}/content", get(content))
+        .route("/api/v1/uploads/prepare", post(prepare_upload))
+        .route("/storage", post(store_upload))
+        .route("/api/v1/uploads/{id}/complete", post(complete_upload))
         .with_state(fixture.clone());
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
@@ -160,13 +226,19 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         )
         .unwrap(),
     );
-    let (commands, _received) = tokio::sync::mpsc::channel(32);
+    let (commands, mut received_commands) = tokio::sync::mpsc::channel(32);
     let media = crate::media_presentation::MediaPresentation::bind_synthetic(
         &app,
         api.clone(),
         commands,
         &runtime,
     );
+    let weak = app.as_weak();
+    app.on_dialog_action(move |action| {
+        if let Some(app) = weak.upgrade() {
+            crate::presentation::media_dialog_action(&app, action);
+        }
+    });
     app.show().unwrap();
     window.set_size(slint::PhysicalSize::new(800, 600));
     let pump = |condition: &dyn Fn() -> bool, timeout: Duration| {
@@ -333,6 +405,58 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     }
     app.invoke_media_action("close-player".into(), "".into(), "".into());
     app.invoke_media_action("Cancel recording".into(), "".into(), "".into());
+    let sends = Rc::new(std::cell::Cell::new(0));
+    let seen = sends.clone();
+    app.on_send(move |_| seen.set(seen.get() + 1));
+    let conversation = uuid::Uuid::from_u128(9).to_string();
+    app.set_scope_id(conversation.clone().into());
+    app.invoke_media_action(
+        "record-voice".into(),
+        conversation.clone().into(),
+        "conversation".into(),
+    );
+    assert!(pump(&|| app.get_recording(), Duration::from_secs(2)));
+    app.invoke_media_action(
+        "record-voice".into(),
+        conversation.into(),
+        "conversation".into(),
+    );
+    assert!(pump(
+        &|| !app.get_recording()
+            && !app.get_dialog_title().is_empty()
+            && app.get_dialog_kind() == "voice-preview",
+        Duration::from_secs(3)
+    ));
+    app.invoke_dialog_action("Send recording".into());
+    assert!(pump(
+        &|| !app.get_uploading()
+            && app.get_dialog_kind() == "media-upload"
+            && !app.get_dialog_title().is_empty(),
+        Duration::from_secs(3)
+    ));
+    capture_record_view(&window, "upload-error");
+    // The dialog renders root.error directly; it is not part of its description.
+    assert!(!app.get_error().is_empty());
+    assert_eq!(sends.get(), 0, "failed upload emitted Send");
+    app.invoke_dialog_action("Retry upload".into());
+    assert!(pump(
+        &|| sends.get() == 1 && !app.get_uploading(),
+        Duration::from_secs(3)
+    ));
+    capture_record_view(&window, "upload-complete");
+    if !app.get_error().is_empty() {
+        failures.push("successful voice upload retained the old failure message");
+    }
+    assert_eq!(fixture.prepares.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.transfers.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.completions.load(Ordering::SeqCst), 2);
+    assert!(
+        matches!(received_commands.try_recv().unwrap(),orbitchat::application::Command::AttachmentReady {upload,scope,epoch:0} if upload==uuid::Uuid::from_u128(7) && scope==orbitchat::network::models::Scope::Conversation(uuid::Uuid::from_u128(9)))
+    );
+    assert!(
+        received_commands.try_recv().is_err(),
+        "retry delivered duplicate attachment commands"
+    );
     let image_id = uuid::Uuid::from_u128(5).to_string();
     app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
         id: "private-image".into(),

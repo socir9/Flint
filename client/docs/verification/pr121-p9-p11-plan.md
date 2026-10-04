@@ -164,7 +164,11 @@ are outside deletion scope.
   focused history pass on Windows and Arch. Both pass 39 Rust tests plus actual
   owned-service API/RTC/UI. Local debug drivers avoid repeated optimized builds;
   the Windows API diagnostic uses a bounded 8 MiB stack after reproduced overflow.
-- Next: finish remaining voice-send/retry interaction and desktop notification/tray
+- A11 complete: real Slint voice Send/Retry callbacks, Ogg multipart byte/hash/
+  MIME/original-scope checks and exactly-one-send behavior pass on both OSes.
+  A corrected regression fixed a stale error banner after successful retry;
+  before/after PNGs were opened. Initial wrong-oracle failures are preserved.
+- Next: finish desktop notification/tray
   adapters. The pinned Slint 1.18.1 already provides SystemTrayIcon with native
   Windows and Linux backends (requires system-tray feature); use that maintained
   boundary instead of introducing a second GUI toolkit. No host-shell test is

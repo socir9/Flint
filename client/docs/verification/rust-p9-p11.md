@@ -328,6 +328,30 @@ passed (155520 PCM samples/61 distinct frames), then the final combined debug
 API/UI run also passed. Failed logs are preserved separately from pin failures;
 none of these failures concern hosted artifacts or quota.
 
+## A11 voice send/retry interaction
+
+The real Slint dialog action route is shared with the controller test, which now
+records/finalizes an Ogg file, sends it through actual loopback HTTP multipart,
+loses the first completion response, retries and emits exactly one attachment
+command plus one Send callback for the original conversation. The fixture checks
+the actual Ogg payload, byte count, SHA-256, MIME and voice purpose. Preparation
+and storage transfer each occur once; completion occurs twice for the same ID.
+Canonical receiver playback/duration remain covered by A10's actual backend tests.
+
+The initial test incorrectly required the error to be inside dialog-description.
+Opening the PNGs showed that the existing dialog already renders root.error in a
+visible label. That assertion was corrected, and no duplicate error layout was
+added. The corrected regression then found a real defect on both OSes: the old
+error banner remained after successful retry. Beginning an explicit upload attempt
+now clears the previous error. The corrected controller test, strict Clippy and
+debug build pass on both platforms. Successful-retry before/after PNGs were opened
+at all three sizes on both OSes and show the stale banner disappearing.
+
+All initial failed logs remain available, with the incorrect test oracle separated
+from the real stale-error regression. Fresh settings PNGs for the upcoming native
+desktop adapter batch were also captured and opened at all three sizes on both
+OSes before any desktop settings change.
+
 ## Test Evidence
 
 ```json
@@ -868,10 +892,72 @@ none of these failures concern hosted artifacts or quota.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/debug-profile-final-contracts.log; 21/21"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked",
+      "environment": "Actual compiled Slint dialog callbacks, native synthetic finalized Ogg, owned HTTP/multipart fixture; no physical source/output",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a11-voice-green-windows.log; a11-windows-clippy.log; a11-windows-build.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture",
+      "environment": "Corrected initial actual voice retry regression, before one-line error-state fix",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a11-voice-red2-windows.log",
+      "reason": "Successful voice upload retained the previous error banner. Earlier a11-voice-red logs instead contain an incorrect dialog-description oracle; opened PNGs disproved that original assumption."
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open successful-retry before/after PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual headless Slint controller output, viewed with view_image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/voice-send-before-complete/windows; voice-send-after/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked",
+      "environment": "Actual compiled Slint dialog callbacks, native synthetic finalized Ogg, owned HTTP/multipart fixture; no physical source/output",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a11-voice-green-linux.json; a11-voice-green-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --bin orbitchat media_ui_tests -- --nocapture",
+      "environment": "Corrected initial actual voice retry regression, before one-line error-state fix",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a11-voice-red2-linux.log",
+      "reason": "Successful voice upload retained the previous error banner. Earlier a11-voice-red logs instead contain an incorrect dialog-description oracle; opened PNGs disproved that original assumption."
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open successful-retry before/after PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Actual headless Slint controller output, viewed with view_image",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/voice-send-before-complete/linux; voice-send-after/linux"
     }
   ],
   "limitations": [
-    "A1-A10 verified scope is recorded above. Native desktop adapters, remaining media UX acceptance, updater, performance, coverage transfer and cleanup remain active work.",
+    "A1-A11 verified scope is recorded above. Native desktop adapters, updater, performance, coverage transfer and cleanup remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",

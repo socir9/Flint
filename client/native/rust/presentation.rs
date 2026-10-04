@@ -160,8 +160,7 @@ pub fn start_with_api(
     let weak = app.as_weak();
     app.on_dialog_action(move |action| {
         if let Some(app) = weak.upgrade() {
-            if app.get_dialog_kind() == "voice-preview" || app.get_dialog_kind() == "media-upload" {
-                app.invoke_media_action(action, "".into(), "".into());
+            if media_dialog_action(&app, action.clone()) {
                 return;
             }
             if app.get_dialog_kind() == "audio-devices" && action == "Refresh devices" {
@@ -214,6 +213,17 @@ pub fn start_with_api(
         application,
         runtime,
     })
+}
+pub fn media_dialog_action(app: &OrbitChat, action: SharedString) -> bool {
+    if matches!(
+        app.get_dialog_kind().as_str(),
+        "voice-preview" | "media-upload"
+    ) {
+        app.invoke_media_action(action, "".into(), "".into());
+        true
+    } else {
+        false
+    }
 }
 pub fn notify(app: &OrbitChat, event_epoch: u64, current_epoch: u64) {
     if event_epoch == current_epoch
