@@ -14,6 +14,21 @@ pub(crate) fn test_window() -> Result<Rc<MinimalSoftwareWindow>, Box<dyn std::er
     slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone())))?;
     Ok(window)
 }
+#[cfg(feature = "desktop")]
+pub(crate) type TestWindow = (
+    Rc<MinimalSoftwareWindow>,
+    std::sync::mpsc::Receiver<Box<dyn FnOnce() + Send>>,
+);
+#[cfg(feature = "desktop")]
+pub(crate) fn test_window_with_queue() -> Result<TestWindow, Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let (queue, events) = std::sync::mpsc::sync_channel(256);
+    slint::platform::set_platform(Box::new(LivePlatform {
+        window: window.clone(),
+        queue,
+    }))?;
+    Ok((window, events))
+}
 
 #[cfg(feature = "desktop")]
 struct LivePlatform {
@@ -231,6 +246,66 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
             && app.get_dialog_rows().row_count() == 0
     })?;
     app.invoke_close_dialog();
+    let target = presentation.runtime.block_on(async {
+        let channel: orbitchat::network::models::Channel = presentation
+            .application
+            .api
+            .mutate(
+                reqwest::Method::POST,
+                &format!("servers/{}/channels", app.get_server_id()),
+                Some(serde_json::json!({"name":"notice-target","type":"text"})),
+            )
+            .await?;
+        presentation
+            .application
+            .api
+            .send_message(
+                orbitchat::network::models::Scope::Channel(channel.id),
+                "Native notification target",
+                uuid::Uuid::new_v4(),
+                None,
+                &[],
+            )
+            .await
+    })?;
+    let original_scope = app.get_scope_id();
+    presentation
+        .application
+        .commands
+        .try_send(orbitchat::application::Command::RevealMessage {
+            message: target.id,
+            epoch: presentation.application.api.epoch(),
+        })?;
+    pump(&|| app.get_history_focus() == target.id.to_string() && !app.get_busy())?;
+    capture_window_views(&window, &pin_capture, "after-notification-cross-scope")?;
+    if app.get_members().row_count() == 0 {
+        return Err("Notification activation lost the current server member context".into());
+    }
+    assert!(
+        app.get_draft().is_empty(),
+        "another conversation received the previous draft"
+    );
+    app.invoke_select_scope(original_scope.clone());
+    pump(&|| {
+        app.get_scope_id() == original_scope
+            && app.get_draft() == "Unsent pin draft"
+            && !app.get_busy()
+    })?;
+    presentation
+        .application
+        .commands
+        .try_send(orbitchat::application::Command::RevealMessage {
+            message: target.id,
+            epoch: presentation.application.api.epoch().wrapping_sub(1),
+        })?;
+    app.invoke_action("pins".into());
+    pump(&|| app.get_dialog_kind() == "pins" && !app.get_dialog_title().is_empty())?;
+    assert_eq!(
+        app.get_scope_id(),
+        original_scope,
+        "stale notification command crossed its session"
+    );
+    app.invoke_close_dialog();
     app.invoke_preference_open();
     app.invoke_preference_command("Toggle 24-hour clock".into());
     app.invoke_close_dialog();
@@ -349,6 +424,15 @@ pub fn snapshot(
     slint::platform::update_timers_and_animations();
     crate::ux_scenes::apply(&app, scene);
     slint::platform::update_timers_and_animations();
+    if scene == "settings-bottom" {
+        window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(width as f32 / 2., height as f32 / 2.),
+            delta_x: 0.,
+            delta_y: -1200.,
+        });
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        slint::platform::update_timers_and_animations();
+    }
     if scene == "emoji-picker" && !app.get_emoji_open() {
         return Err("Requested emoji picker did not remain open for the actual screenshot".into());
     }
@@ -629,6 +713,10 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
         app.invoke_preference_command("Toggle close to tray".into());
         if !app.get_close_to_tray() {
             failures.push("close-to-tray preference is not wired");
+        }
+        app.invoke_preference_command("Toggle desktop notifications".into());
+        if !app.get_desktop_notifications() {
+            failures.push("desktop notification preference is not wired");
         }
         app.invoke_preference_quiet_command("Toggle do not disturb".into());
         if !app.get_do_not_disturb() {

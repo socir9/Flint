@@ -389,6 +389,66 @@ installed/extracted release checks remain Batch F. Driver contracts passed 21/21
 Reference: [Slint SystemTrayIcon](https://docs.slint.dev/latest/docs/slint/reference/window/systemtrayicon/),
 checked against the locally resolved 1.18.1 sources; no second GUI toolkit added.
 
+## A13 native notifications and P9 software checkpoint
+
+Desktop notifications are opt-in and persisted, with foreground/DND/auth/session
+gates independent of the existing native sound path. OS payloads contain only a
+generic new-message notice. Live entries are bounded, activations are consumed
+once, and logout/account change clears owned notifications. Activation rechecks
+the epoch, opens the window, preserves active modals/media/attachments and routes
+a typed message ID through the existing authorized API. Cross-channel activation
+preserves the previous draft and server context. A real service regression caught
+an initially cleared member list; the corrected flow passes on both platforms.
+
+Linux uses native freedesktop D-Bus. The private Docker fixture observed Notify
+parameters, no private text, suppress-sound, exactly-once ActionInvoked handling,
+CloseNotification, epoch invalidation, disable, missing service and bounded stop.
+Windows uses the pinned Windows SDK WinRT APIs on one owned MTA thread. On actual
+opt-in delivery it creates/updates only its AppUserModelID shortcut, rejects a
+foreign/reparse shortcut, atomically replaces an owned link, uses silent generic
+XML and unique per-instance groups, and removes its own toast handlers/history.
+The Windows adapter was compiled and linted; Windows toast/shortcut OS operations
+were NOT RUN because host-shell notification testing is not authorized. Headless
+verification starts no OS notification backend on either platform.
+
+Both platforms passed 39 Rust tests, strict Clippy, build, actual --verify-ux and
+--verify-notifications. Owned-service API/RTC/live-UI including cross-channel and
+stale-epoch routing passed. Latest receiver counters: Windows 149280 nonzero PCM
+samples/58 distinct frames; Arch 152160/60. Driver contracts passed 21/21.
+Initial missing-preference, member-context and Windows PROPVARIANT compile failures
+remain in the logs. The corrected Windows check and subsequent full run passed.
+
+Preferences use a larger bounded panel and retain scrolling at 800x600. Actual
+settings and wheel-scrolled settings-bottom PNGs were opened at all three sizes
+on both platforms; the final desktop toggle and About remain reachable with X
+fixed above the scrolling body. Earlier screenshots remain preserved.
+
+| Requirement | Software checkpoint | Scope/remaining limitation                                                                                                      |
+| ----------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| U01         | PASS                | Circular/cropped private avatars; actual pixels and aspect cases                                                                |
+| U02         | PASS                | Keyboard/first key/drafts/modal/Escape/Unicode/DPI; OS IME and physical PTT setup NOT RUN                                       |
+| U03         | PASS                | Synthetic native record/finalize/preview/send/retry/discard and actual receiver playback; CR-017 ambiguous prepare fails closed |
+| U04         | PASS                | Rust/Slint About/legal layout; native updater is Batch B                                                                        |
+| U05         | PASS                | Actual bounded PCM plus DND/mute/epoch/replay gates; physical output NOT RUN                                                    |
+| U06         | PASS                | Neutral theme contracts and inspected changed views                                                                             |
+| U07         | PASS                | Authorized thumbnails/viewer, aspect, loading/error/retry and bounded session cache                                             |
+| U08         | PASS                | Private actual MP4 upload/receiver decode, engine state/seek/volume and shared retry; physical file-picker interaction NOT RUN  |
+| U09         | PASS                | Long-name profile/close/focus/Escape at three sizes and DPI                                                                     |
+| U10         | PASS                | Native engine-derived audio controls and lifecycle                                                                              |
+| U11         | PASS                | Two-account canonical pin/unpin and actual UI reveal/reentry/draft/context checks                                               |
+| U12         | NOT RUN             | Comparable release measurements are Batch C                                                                                     |
+| U13         | PASS                | Persistent clock preference and live timestamp presentation                                                                     |
+
+P9 desktop adapters, emoji, keyboard and accessible control labels are implemented
+and covered as detailed above. Actual Windows shell/assistive-technology consumers,
+physical devices/GPUs/portal/hotplug and OS IME remain NOT RUN. This checkpoint is
+not the final cleaned-source matrix and does not yet authorize blanket legacy
+removal. P10 and B-F acceptance remain pending.
+
+References: [Windows AppUserModelID toast requirements](https://learn.microsoft.com/en-us/windows/win32/shell/enable-desktop-toast-with-appusermodelid),
+checked against resolved Windows SDK 0.62.2 sources. No Electron notification
+service, Node runtime or browser media path is used by these native adapters.
+
 ## Test Evidence
 
 ```json
@@ -1052,10 +1112,82 @@ checked against the locally resolved 1.18.1 sources; no second GUI toolkit added
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/a12-tray-red-linux.log",
       "reason": "Close-to-tray and quiet DND callbacks were missing; corrected runs pass."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-notifications; orbitchat --verify-ux; scripts/verify-windows-api.ps1",
+      "environment": "Local native toolchain, 39 Rust tests, headless notification controls with no host backend, owned backend/SFU/storage; debug profile",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a13-windows-tests.log; a13-windows-clippy.log; a13-windows-build.log; a13-windows-notifications.log; a13-windows-ux.log; a13-route-windows.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open settings and settings-bottom actual Slint PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Headless native UI; settings-bottom performs real PointerScrolled input; compared to retained A12 views",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/notifications-after/windows"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --locked; orbitchat --verify-notifications; orbitchat --verify-ux; python client/native/scripts/verify-ci-backend.py --profile debug",
+      "environment": "Local native toolchain, 39 Rust tests, headless notification controls with no host backend, owned backend/SFU/storage; debug profile",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a13-final-linux.json; a13-final-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "Open settings and settings-bottom actual Slint PNGs at 800x600, 1280x800 and 1920x1080",
+      "environment": "Headless native UI; settings-bottom performs real PointerScrolled input; compared to retained A12 views",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/notifications-after/linux"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "ORBITCHAT_ISOLATED_DESKTOP=1 dbus-run-session -- /build/debug/orbitchat --verify-notifications-system",
+      "environment": "Owned Arch container/private bus/native freedesktop service fixture; no host notification daemon",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a13-final-linux.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python client/native/scripts/verify-ci-backend.py --profile debug",
+      "environment": "Initial new notification cross-scope route against owned services",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/a13-route-linux.log",
+      "reason": "Activation cleared the existing server member context. Final service runs on both OSes pass after preserving/reloading it."
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "client",
+      "command": "Opt in to native OS notifications, receive/click a Windows toast and inspect owned shortcut registration",
+      "environment": "Physical Windows desktop shell",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none - host-shell operation not authorized",
+      "reason": "The task forbids host desktop notifications/visible GUIs; compiled WinRT code is not claimed as physical shell acceptance."
     }
   ],
   "limitations": [
-    "A1-A12 verified scope is recorded above. Native notification adapters, updater, performance, coverage transfer and cleanup remain active work.",
+    "P9 software checkpoint is detailed above. Native signed updater, release resource measurements, per-item legacy coverage transfer/cleanup and all final matrices remain active work.",
     "No physical devices or host desktop services are used. Actual assistive-technology consumers, Intel and physical Linux GPU remain NOT RUN.",
     "Final package/install/API/integration matrices twice from the final cleaned source tree are Batch F, not established by these intermediate quality tests.",
     "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch/retry or production change.",

@@ -22,8 +22,8 @@ with zipfile.ZipFile(archive_path) as archive:
         for name in list(environment):
             if name.startswith(('GST_','SYSTEM_DEPS_','ORBITCHAT_','SLINT_')):environment.pop(name)
         environment.update(DISABLE_TELEMETRY='1',PATH=str(destination)+os.pathsep+str(Path(os.environ['SystemRoot'])/'System32'),GST_REGISTRY=str(destination/'test-registry.bin'),GST_PLUGIN_SYSTEM_PATH_1_0=str(destination/'lib/gstreamer-1.0'))
-        for action in ['--build-info','--verify-ui','--verify-ux','--verify-fonts','--verify-tray','--verify-media']:
+        for action in ['--build-info','--verify-ui','--verify-ux','--verify-fonts','--verify-tray','--verify-notifications','--verify-media']:
             subprocess.run([str(destination/'orbitchat.exe'),action],cwd=destination,env=environment,check=True)
-        summary={'source':'local-process','platform':'windows','complete_package':True,'dll_count':len(packaged),'checks':['PE normal/delay imports','no JS/Python runtime','extracted build-info','extracted headless UI','extracted keyboard/avatar regressions','extracted Latin/emoji/CJK glyph pixels','extracted desktop controls without host shell','extracted synthetic Opus/video playback and PCM meter'],'exit_code':0}
+        summary={'source':'local-process','platform':'windows','complete_package':True,'dll_count':len(packaged),'checks':['PE normal/delay imports','no JS/Python runtime','extracted build-info','extracted headless UI','extracted keyboard/avatar regressions','extracted Latin/emoji/CJK glyph pixels','extracted desktop controls without host shell','extracted notification/session gates without OS backend','extracted synthetic Opus/video playback and PCM meter'],'exit_code':0}
         (root/'artifacts/portable-verification.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
 print('PASS: complete portable Rust package, actual native UI and media without the development SDK')

@@ -12,6 +12,8 @@ mod media_presentation;
 #[cfg(all(test, feature = "desktop", feature = "media"))]
 mod media_ui_tests;
 #[cfg(feature = "desktop")]
+mod notifications;
+#[cfg(feature = "desktop")]
 mod presentation;
 mod settings;
 mod ux_pixels;
@@ -32,6 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "--verify-fonts"
                 | "--verify-tray"
                 | "--verify-tray-system"
+                | "--verify-notifications"
                 | "--gpu-probe"
         )
     });
@@ -104,6 +107,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("--verify-tray-system") {
         return desktop_system::verify();
     }
+    #[cfg(feature = "desktop")]
+    if args.first().map(String::as_str) == Some("--verify-notifications") {
+        return notifications::verify();
+    }
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    if args.first().map(String::as_str) == Some("--verify-notifications-system") {
+        return notifications::verify_system();
+    }
     if args.first().map(String::as_str) == Some("--verify-ux") {
         return headless::verify_ux();
     }
@@ -151,8 +162,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = slint::quit_event_loop();
             }),
         )?;
+        let notifications = notifications::Notifications::start(
+            &app,
+            presentation.application.api.clone(),
+            presentation.application.commands.clone(),
+            &presentation.runtime,
+        )?;
         app.run()?;
         drop(tray);
+        presentation.runtime.block_on(notifications.shutdown());
         #[cfg(feature = "media")]
         presentation.runtime.block_on(media.shutdown());
         presentation

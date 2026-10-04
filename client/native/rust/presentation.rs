@@ -79,8 +79,18 @@ pub fn start_with_api(
                     app.invoke_media_action(action.into(), id.to_string().into(), kind.into())
                 }
                 Update::Download { .. } | Update::ProfileImage { .. } => {}
-                Update::Notification { epoch } => {
+                Update::Notification { epoch, message } => {
                     notify(&app, epoch, api.epoch());
+                    if epoch == api.epoch()
+                        && app.get_authenticated()
+                        && app.get_desktop_notifications()
+                        && !app.get_do_not_disturb()
+                    {
+                        app.invoke_desktop_notification(
+                            message.to_string().into(),
+                            epoch.to_string().into(),
+                        );
+                    }
                 }
             }
         });

@@ -28,6 +28,7 @@ commands = [
     [str(binary), "--verify-ux"],
     [str(binary), "--verify-fonts"],
     [str(binary), "--verify-tray"],
+    [str(binary), "--verify-notifications"],
     [str(binary), "--build-info"],
     [str(binary), "--verify-media"],
 ]

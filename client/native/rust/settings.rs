@@ -34,6 +34,7 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     app.set_notification_sound(preferences.notification_sound);
     app.set_do_not_disturb(preferences.do_not_disturb);
     app.set_close_to_tray(preferences.close_to_tray);
+    app.set_desktop_notifications(preferences.desktop_notifications);
     app.set_input_device(preferences.input_device.clone().unwrap_or_default().into());
     app.set_output_device(preferences.output_device.clone().unwrap_or_default().into());
     app.set_camera_device(preferences.camera_device.clone().unwrap_or_default().into());
@@ -44,7 +45,7 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
     app.set_dialog_title("Appearance and preferences".into());
     app.set_dialog_description(
         format!(
-            "Theme: {:?} · Clock: {} · Text: {:.0}%\nSound: {} · Do not disturb: {} · Close to tray: {}",
+            "Theme: {:?} · Clock: {} · Text: {:.0}%\nSound: {} · Do not disturb: {} · Close to tray: {}\nDesktop notifications: {}",
             preferences.theme,
             if preferences.clock_24h {
                 "24-hour"
@@ -55,6 +56,7 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
             if preferences.notification_sound { "on" } else { "off" },
             if preferences.do_not_disturb { "on" } else { "off" },
             if preferences.close_to_tray { "on" } else { "off" },
+            if preferences.desktop_notifications { "on" } else { "off" },
         )
         .into(),
     );
@@ -72,6 +74,7 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
             "Toggle notification sound",
             "Toggle do not disturb",
             "Toggle close to tray",
+            "Toggle desktop notifications",
             "About OrbitChat",
         ]
         .map(SharedString::from)
@@ -97,6 +100,9 @@ fn change_preference(
         "Toggle notification sound" => value.notification_sound = !value.notification_sound,
         "Toggle do not disturb" => value.do_not_disturb = !value.do_not_disturb,
         "Toggle close to tray" => value.close_to_tray = !value.close_to_tray,
+        "Toggle desktop notifications" => {
+            value.desktop_notifications = !value.desktop_notifications
+        }
         _ => return,
     }
     apply(app, &value);

@@ -8,7 +8,7 @@ build = "build.rs"
 
 [features]
 default = ["gpu", "media"]
-desktop = ["slint/backend-winit", "slint/accessibility", "slint/system-tray", "slint/unstable-winit-030", "dep:zbus"]
+desktop = ["slint/backend-winit", "slint/accessibility", "slint/system-tray", "slint/unstable-winit-030", "dep:zbus", "dep:windows"]
 gpu = ["desktop", "slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30", "dep:wgpu", "dep:pollster"]
 media = ["dep:livekit", "dep:libwebrtc", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-audio", "dep:gstreamer-video"]
 
@@ -43,6 +43,7 @@ gstreamer-video = { version = "0.25", features = ["v1_24"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "=3.6.3", features = ["windows-native"] }
+windows = { version = "=0.62.2", optional = true, features = ["Foundation", "Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }

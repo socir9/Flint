@@ -69,6 +69,7 @@ pub enum Update {
     },
     Notification {
         epoch: u64,
+        message: Uuid,
     },
 }
 pub enum Command {
@@ -104,6 +105,10 @@ pub enum Command {
         epoch: u64,
     },
     SessionCleared,
+    RevealMessage {
+        message: Uuid,
+        epoch: u64,
+    },
 }
 pub struct Application {
     pub api: Arc<ApiClient>,
@@ -268,6 +273,14 @@ impl Worker {
                 self.call_intent = None;
                 self.last_typing = None;
                 (self.notify)(Update::CloseDialog);
+            }
+            Command::RevealMessage { message, epoch } => {
+                if self.state.user.is_some()
+                    && self.state.epoch == epoch
+                    && self.api.epoch() == epoch
+                {
+                    self.reveal_message(message).await?;
+                }
             }
             Command::SelectServer(server) => {
                 self.state.history_focus = None;
@@ -648,6 +661,7 @@ impl Worker {
                                     }
                                     (self.notify)(Update::Notification {
                                         epoch: self.state.epoch,
+                                        message: message.id,
                                     });
                                 }
                                 let current = self.state.scope.is_some_and(|scope| {
@@ -1568,23 +1582,81 @@ impl Worker {
                 });
                 return Ok(());
             }
-            "search" | "pins" => {
-                let message: Message = self.api.get(&format!("messages/{id}")).await?;
-                self.state.scope = Some(if let Some(channel) = message.channel_id {
-                    Scope::Channel(channel)
-                } else {
-                    Scope::Conversation(message.direct_conversation_id.unwrap())
-                });
-                if !self.state.messages.iter().any(|row| row.id == id) {
-                    self.state.messages.clear();
-                    self.state.next_cursor = None;
-                }
-                self.merge(message).await?;
-                self.state.history_focus = Some(id);
-            }
+            "search" | "pins" => self.reveal_message(id).await?,
             _ => {}
         }
         (self.notify)(Update::CloseDialog);
+        Ok(())
+    }
+
+    async fn reveal_message(&mut self, id: Uuid) -> Result<(), ApiError> {
+        let message: Message = self.api.get(&format!("messages/{id}")).await?;
+        let scope = message
+            .channel_id
+            .map(Scope::Channel)
+            .or_else(|| message.direct_conversation_id.map(Scope::Conversation))
+            .ok_or_else(|| ApiError::local("scope", "The message has no conversation"))?;
+        if self.state.scope != Some(scope) {
+            if !self.state.uploads.is_empty() {
+                return Err(ApiError::local(
+                    "draft",
+                    "Send or remove the current attachments before opening another conversation",
+                ));
+            }
+            let server = if let Scope::Channel(channel) = scope {
+                let channel: Channel = self.api.get(&format!("channels/{channel}")).await?;
+                Some(channel.server_id)
+            } else {
+                None
+            };
+            let members = if self.state.server != server {
+                let users = if let Some(server) = server {
+                    let page: Page<Value> =
+                        self.api.get(&format!("servers/{server}/members")).await?;
+                    page.items
+                        .into_iter()
+                        .filter_map(|item| {
+                            serde_json::from_value::<User>(item["user"].clone()).ok()
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                Some(users)
+            } else {
+                None
+            };
+            self.stop_typing();
+            self.save_draft();
+            self.state.scope = Some(scope);
+            self.state.server = server;
+            self.state.messages.clear();
+            self.state.next_cursor = None;
+            self.state.reply = None;
+            self.state.typing.clear();
+            if let Some(members) = members {
+                for user in &members {
+                    self.state.profiles.insert(user.id, user.clone());
+                }
+                self.state.members = members;
+                self.state.capabilities = Value::Null;
+            }
+            self.state.channels.clear();
+            self.state.draft = self
+                .state
+                .user
+                .as_ref()
+                .and_then(|user| self.drafts.get(&(user.id, scope)))
+                .cloned()
+                .unwrap_or_default();
+            self.bootstrap().await?;
+        }
+        if !self.state.messages.iter().any(|row| row.id == id) {
+            self.state.messages.clear();
+            self.state.next_cursor = None;
+        }
+        self.merge(message).await?;
+        self.state.history_focus = Some(id);
         Ok(())
     }
 }

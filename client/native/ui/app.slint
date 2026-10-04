@@ -61,11 +61,15 @@ export component OrbitChat inherits Window {
     in-out property <bool> notification-sound: true;
     in-out property <bool> do-not-disturb: false;
     in-out property <bool> close-to-tray: false;
+    in-out property <bool> desktop-notifications: false;
+    callback desktop-notification(string, string);
+    callback notifications-state-changed();
+    changed desktop-notifications => { root.notifications-state-changed(); }
     callback preference-quiet-command(string);
     callback desktop-state-changed();
     callback tray-action(string);
-    changed authenticated => { root.desktop-state-changed(); }
-    changed do-not-disturb => { root.desktop-state-changed(); }
+    changed authenticated => { root.desktop-state-changed(); root.notifications-state-changed(); }
+    changed do-not-disturb => { root.desktop-state-changed(); root.notifications-state-changed(); }
     changed call-status => { root.desktop-state-changed(); }
     changed microphone-on => { root.desktop-state-changed(); }
     in-out property <string> input-device;
@@ -441,7 +445,7 @@ export component OrbitChat inherits Window {
         TouchArea { clicked => { root.close-dialog(); } }
         Rectangle {
             x: max(16px, (root.width - self.width) / 2); y: max(16px, (root.height - self.height) / 2);
-            width: min(600px, root.width - 32px); height: min(560px, root.height - 32px);
+            width: min(600px, root.width - 32px); height: min(root.dialog-kind == "settings" ? 640px : 560px, root.height - 32px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
             TouchArea { }
             popup-input := FocusScope {
