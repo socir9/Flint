@@ -402,8 +402,16 @@ jobs:
       run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-12.json -- npm run build
       env:
         ORBITCHAT_EVIDENCE_SUITE: production-build
+    - name: Prepare owned headless display and preserve the Electron sandbox
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends xvfb dbus-x11
+        node node_modules/electron/install.js
+        sudo chown root:root node_modules/electron/dist/chrome-sandbox
+        sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+        test "$(stat -c '%u:%g:%a' node_modules/electron/dist/chrome-sandbox)" = 0:0:4755
     - name: Hidden production-renderer DDNS endpoint smoke
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-production-endpoint.json -- npm run test:e2e:electron:production-endpoint
+      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-production-endpoint.json -- xvfb-run --auto-servernum dbus-run-session -- npm run test:e2e:electron:production-endpoint
       env:
         ORBITCHAT_EVIDENCE_SUITE: production-endpoint-smoke
         ORBITCHAT_E2E_PRODUCTION_RENDERER: '1'
@@ -531,6 +539,8 @@ jobs:
         if-no-files-found: error
         retention-days: 14
     env:
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
       ORBITCHAT_EVIDENCE_ARTIFACTS: windows-quality-${{ github.sha }}
   visual-two-account-windows:
     name: Windows two-account visual and negative regression

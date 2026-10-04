@@ -74,3 +74,18 @@ is in [native runtime acceptance](../../client/docs/verification/rust-native-run
 - U13: persistent preference and 24h/12h formatter verified; native chat timestamps in every view are not migrated yet.
 - Windows/Arch: native GPU builds and Arch installed-package tests executed; AMD Windows hardware verified, Intel and Linux physical hardware not verified.
 - U01/U03/U05/U07/U08/U10/U11/U12 and remaining app/session/media/updater requirements remain explicit migration work, not closed by compilation.
+
+
+## Hosted CI result for PR #121 (45544e6)
+
+Canonical Windows and Arch jobs in Client run 37197834906 completed SUCCESS.
+Windows: fmt/check/clippy/22 Rust tests/theme/native runtime, complete ZIP/extracted
+start, real API/RTC (154560 PCM samples, 62 distinct video frames). Arch: same
+quality/runtime, pacman install/start/uninstall, CPU Vulkan pixels, private
+voice/video playback and RTC (150720 samples, 61 distinct frames). Integration
+run 37197834917 passed 9/9 service tests and Compose config. Artifact upload
+quota blocked both native and Integration publication; independent proof gates
+failed closed. Wider retained legacy parity/security/UI requirements are still
+FAIL/BLOCKED. No historical artifacts or production state were changed.
+PR #121 remains DRAFT, not ready, with no merge recommendation. See the
+[runtime evidence](../../client/docs/verification/rust-native-runtime.md).

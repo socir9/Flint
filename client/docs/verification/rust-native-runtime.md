@@ -16,6 +16,43 @@ or private object storage in that acceptance.
 The optional no-default/desktop-only configurations remain available through
 `python scripts/verify.py --feature-matrix`; neither is an additional shipped client.
 
+## Hosted native matrix verified on 45544e6
+
+Hosted source `45544e62f791a24fcc61830cecdcd95f65f1d03e` has completed the
+canonical process matrix. [Client run 37197834906](https://github.com/socir9/OrbitChat/actions/runs/37197834906)
+remains FAILURE because required publication/parity gates are not green.
+
+| Area                                                                                                 | Actual hosted result                                                                                              | Evidence                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Windows Cargo fmt/check/test/all-target all-feature clippy; theme; release; headless UI/native media | PASS, canonical process exit 0; 15 unit + 7 HTTP/WS + 3 theme tests                                               | [Windows native job 111423261681](https://github.com/socir9/OrbitChat/actions/runs/37197834906/job/111423261681), completed SUCCESS |
+| Windows complete ZIP, DLL closure, extracted build-info/UI/media startup without SDK                 | PASS, package and portable verifier exited 0                                                                      | Same native job, separate process suites                                                                                            |
+| Windows real two-account HTTP/WS/private voice/video/PNG playback and SFU                            | PASS; 154560 nonzero decoded PCM samples, 62 decoded frames/distinct hashes; actual live Slint worker also passed | Same native job, native-api-rtc suite                                                                                               |
+| Arch Cargo/UI/media/release/pacman install/start/ldd/notices/uninstall                               | PASS, full outer native wrapper exited 0                                                                          | [Arch native job 111423261802](https://github.com/socir9/OrbitChat/actions/runs/37197834906/job/111423261802), completed SUCCESS    |
+| Arch real HTTP/WS/private uploads/received voice and MP4 playback/SFU                                | PASS; 150720 nonzero PCM samples, 61 decoded frames/distinct hashes                                               | Same native job; owned internal RTC network                                                                                         |
+| Arch rendering                                                                                       | PASS, llvmpipe LLVM 23.1.1 CPU Vulkan; 1024000 actual pixels, 1204 colors; actual_hardware=false                  | Same native job; physical AMD/Intel is NOT RUN                                                                                      |
+| Service Integration and Compose                                                                      | PASS; 9/9 real service tests and Compose config exited 0                                                          | [Integration run 37197834917](https://github.com/socir9/OrbitChat/actions/runs/37197834917), process job 111423261643 SUCCESS       |
+| Native package/evidence publication                                                                  | BLOCKED: explicit artifact storage quota in both native upload logs                                               | Native test jobs stay SUCCESS, independent proof gates fail closed                                                                  |
+| Integration evidence publication                                                                     | BLOCKED: explicit quota; required publication job FAIL                                                            | Integration job 111423943455; source tests passed                                                                                   |
+| Native machine evidence                                                                              | BLOCKED by missing publication, not failed native tests                                                           | Jobs 111431992900 (win32), 111431992939 (linux); no PR text promoted to proof                                                       |
+| Legacy/release readiness                                                                             | FAIL/BLOCKED; wider legacy requirements retained                                                                  | Stable Windows/Linux required and release-ready checks remain fail-closed                                                           |
+
+The Arch runner had 11 GB free at completion (86% used), rather than the prior
+889 MB. Only unused preinstalled SDKs on the fresh hosted runner were removed;
+no historical artifact, source checkpoint, test result or production data was deleted.
+Windows native cache saved successfully after the process tests. No native job
+was cancelled. Both produced complete packages before publication failed.
+
+Retained legacy failures are real and distinct: Windows updater fixtures used a
+short TEMP alias rejected by existing redirection security; Linux production
+endpoint smoke lacked correctly owned SUID sandbox setup (and an isolated display);
+visual baselines/media/installed Wayland still require native equivalence. CI-only
+follow-up uses runner.temp on Windows and preserves root:root/4755 sandbox plus
+owned Xvfb/D-Bus on Linux. Local updater tests passed 27/27 and the isolated Linux
+endpoint smoke passed 1/1. Product behavior and security validation are unchanged.
+
+PR #121 stays DRAFT. Ready to mark ready: NO. Merge recommendation: NO. Publication
+proof and retained migration parity are not satisfied by native test success.
+
 ## PR #121 CI matrix and legacy retirement
 
 Canonical CI has one Windows and one Arch native job, plus a two-platform
@@ -124,6 +161,63 @@ and the official GitHub MCP bridge are described in the earlier migration report
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust.json -- pwsh -NoProfile -File scripts/verify-windows.ps1; node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-package.json -- python scripts/package.py windows; node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-portable.json -- python scripts/verify-windows-package.py; node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-api.json -- pwsh -NoProfile -File scripts/verify-windows-api.ps1",
+      "environment": "GitHub windows-2022; Rust 1.98.0; source 45544e62f791a24fcc61830cecdcd95f65f1d03e; all four process suites completed",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Job 111423261681 logs and successful job status; artifact publication blocked quota",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37197834906/job/111423261681"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "node .github/scripts/test-evidence.mjs run client/native/artifacts/evidence/arch-platform.json -- python client/native/scripts/run-arch-ci.py",
+      "environment": "GitHub ubuntu-24.04/Arch Rust 1.99.0; source 45544e62f791a24fcc61830cecdcd95f65f1d03e; full native matrix including RTC and package lifecycle",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Job 111423261802 logs/status; CPU Vulkan 1024000 pixels; SFU samples 150720/distinct video 61; upload quota",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37197834906/job/111423261802"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "node .github/scripts/test-evidence.mjs run client/artifacts/integration-process.json -- node client/scripts/run-visual-stack.mjs",
+      "environment": "GitHub ubuntu-24.04; source 45544e62f791a24fcc61830cecdcd95f65f1d03e; owned real services/browser; 9 tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Job 111423261643 logs/status; sanitized upload blocked quota",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37197834917/job/111423261643"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node .github/scripts/verify-machine-evidence.mjs win32 machine-evidence .github/scripts/native-client-evidence-policy.json verified-native.json",
+      "environment": "Hosted required gate; publication prerequisite failed before verifier could run",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "Job 111431992900; missing native publication",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37197834906/job/111431992900",
+      "reason": "Explicit artifact storage quota blocks delivery; the independent required gate fails closed"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node .github/scripts/verify-machine-evidence.mjs linux machine-evidence .github/scripts/native-client-evidence-policy.json verified-native.json",
+      "environment": "Hosted required gate; publication prerequisite failed before verifier could run",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "Job 111431992939; missing native publication",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/37197834906/job/111431992939",
+      "reason": "Explicit artifact storage quota blocks delivery; the independent required gate fails closed"
+    },
     {
       "platform": "Windows",
       "kind": "automated",
@@ -402,6 +496,16 @@ and the official GitHub MCP bridge are described in the earlier migration report
       "artifact": "https://github.com/socir9/OrbitChat/actions/runs/37160294927",
       "ci": "https://github.com/socir9/OrbitChat/actions/runs/37160294927",
       "reason": "Hosted run completed with failure. Previously observed artifact-storage quota and legacy updater checks are not silently treated as green; new runtime run is recorded after push."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node client/node_modules/vitest/vitest.mjs run --root client tests/unit/update-controller-flow.test.ts tests/unit/update-download.test.ts tests/unit/update-version-floor.test.ts",
+      "environment": "Windows Node 22.16.0; TEMP/TMP set to owned canonical .tmp/pr121-canonical-temp; fixture/environment correction only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/ci-diagnostics/legacy-windows-canonical-temp.log; 27/27 tests"
     }
   ],
   "limitations": [

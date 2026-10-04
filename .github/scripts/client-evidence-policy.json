@@ -168,7 +168,7 @@
           "[\"npm\",\"run\",\"build\"]"
         ],
         "production-endpoint-smoke": [
-          "[\"npm\",\"run\",\"test:e2e:electron:production-endpoint\"]"
+          "[\"xvfb-run\",\"--auto-servernum\",\"dbus-run-session\",\"--\",\"npm\",\"run\",\"test:e2e:electron:production-endpoint\"]"
         ],
         "dependency-audit": [
           "[\"npm\",\"audit\",\"--audit-level=high\"]"

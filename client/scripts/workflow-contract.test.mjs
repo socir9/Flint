@@ -142,7 +142,9 @@ function verify(w, p) {
         for (const step of steps) {
           const line = step.run.split("\n").find((l) => l.includes("test-evidence.mjs run"));
           const args = line
-            .split(" -- ")[1]
+            .split(" -- ")
+            .slice(1)
+            .join(" -- ")
             .replaceAll(expression("github.sha"), "{sha}")
             .trim()
             .split(/\s+/);
@@ -169,6 +171,19 @@ test("production endpoint smoke runs after the production build on both platform
     assert.ok(buildIndex >= 0 && smokeIndex > buildIndex);
     assert.equal(job.steps[smokeIndex].env.ORBITCHAT_E2E_PRODUCTION_RENDERER, "1");
     assert.match(job.steps[smokeIndex].run, /test:e2e:electron:production-endpoint/);
+    if (platform === "linux") {
+      const setup = job.steps.findIndex(
+        (step) => step.name === "Prepare owned headless display and preserve the Electron sandbox",
+      );
+      assert.ok(setup >= 0 && setup < smokeIndex);
+      assert.match(job.steps[setup].run, /sudo chown root:root/);
+      assert.match(job.steps[setup].run, /sudo chmod 4755/);
+      assert.match(job.steps[smokeIndex].run, /xvfb-run.*dbus-run-session/);
+      assert.doesNotMatch(job.steps[smokeIndex].run, /--no-sandbox/);
+    } else {
+      assert.equal(job.env.TEMP, expression("runner.temp"));
+      assert.equal(job.env.TMP, expression("runner.temp"));
+    }
   }
 });
 test("platform required checks have stable names and release readiness requires both", () => {

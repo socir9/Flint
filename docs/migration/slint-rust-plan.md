@@ -123,3 +123,18 @@ Each task uses reproduce/missing-feature evidence → regression test → implem
 - Final Windows static-CRT matrix and portable PE/extraction/start checks passed. Packaged native executable has no unbundled VC runtime dependency. Windows and Arch artifact hashes are in the verification report.
 
 - Hosted native Arch verification completed, then artifact quota blocked upload. Hosted Windows Rust matrix completed; Cargo metadata ANSI decoding broke packaging and was fixed with explicit UTF-8, reproduced with Python UTF-8 mode disabled. Local corrected package/extracted binary passed. Legacy updater failures are separate and unchanged from integration.
+
+
+## Hosted CI result for PR #121 (45544e6)
+
+Canonical Windows and Arch jobs in Client run 37197834906 completed SUCCESS.
+Windows: fmt/check/clippy/22 Rust tests/theme/native runtime, complete ZIP/extracted
+start, real API/RTC (154560 PCM samples, 62 distinct video frames). Arch: same
+quality/runtime, pacman install/start/uninstall, CPU Vulkan pixels, private
+voice/video playback and RTC (150720 samples, 61 distinct frames). Integration
+run 37197834917 passed 9/9 service tests and Compose config. Artifact upload
+quota blocked both native and Integration publication; independent proof gates
+failed closed. Wider retained legacy parity/security/UI requirements are still
+FAIL/BLOCKED. No historical artifacts or production state were changed.
+PR #121 remains DRAFT, not ready, with no merge recommendation. See the
+[runtime evidence](../../client/docs/verification/rust-native-runtime.md).
