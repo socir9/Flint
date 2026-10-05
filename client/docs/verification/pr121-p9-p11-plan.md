@@ -204,3 +204,13 @@ are outside deletion scope.
 - C1: real API/WS/private-media and separate RTC-peer benchmark driver passes
   all nine debug smoke cases on Windows/Arch. Sampling is bounded and raw records
   retained. Release package validation and three-run measurements remain next.
+
+## 2026-10-05 checkpoint
+
+- B5 Windows and Arch Release package/start acceptance PASS. Linux executable
+  replacement restart regression fixed; renderer option preserved. See updater report.
+- C Release Windows: 27/27 measured workloads PASS; Arch 27/27 also PASS.
+- D coverage map committed. E removed 23 replaced prototype files and relocated
+  the durable-draft reference/test unchanged; remaining NO rows remain required.
+- F next: final Windows matrix twice, Arch matrix twice, Integration twice.
+  These final runs are next; no final PASS yet. No hosted CI is a validation source.

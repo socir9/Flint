@@ -1,6 +1,6 @@
 # PR #121 local Release performance
 
-Status: C1 measurement driver verified; Release measurements NOT RUN yet.
+Status: 27/27 Release workloads PASS on Windows and 27/27 on local Arch/Docker. Raw samples and build identities are retained.
 
 ## Method
 
@@ -50,6 +50,49 @@ native decoded frames. Both OSes use actual changing frames/PCM assertions, not
 signalling-only success. These debug values are workload verification, not Release
 performance measurements.
 
+## C2 Release observations
+
+Three fresh-process runs per scenario, 10 seconds sampled per run (0.1-second
+sampling). The following are medians across each run's median memory sample and
+CPU interval. CPU is percentage of one logical CPU. These are the first ten
+seconds after the workload is ready, not a claim of long-term steady-state load.
+
+| Scenario       | Windows WS MiB | Windows private commit MiB | Windows CPU % | Arch RSS MiB | Arch PSS MiB | Arch private resident MiB | Arch CPU % |
+| -------------- | -------------: | -------------------------: | ------------: | -----------: | -----------: | ------------------------: | ---------: |
+| cold-start     |           69.9 |                       31.5 |          18.9 |         56.2 |         54.3 |                      53.3 |        0.0 |
+| idle           |           75.6 |                       32.7 |          11.8 |         62.8 |         60.9 |                      59.9 |        0.6 |
+| active-chat    |           75.9 |                       33.1 |          19.7 |         62.6 |         60.8 |                      59.7 |        7.0 |
+| large-history  |           77.5 |                       34.6 |           0.8 |         64.5 |         62.5 |                      61.4 |        0.6 |
+| image-preview  |           85.0 |                       41.2 |          11.5 |         83.6 |         81.6 |                      80.6 |        0.2 |
+| audio-playback |           85.9 |                       39.1 |           9.0 |         73.3 |         71.4 |                      70.4 |        3.3 |
+| video-playback |          130.5 |                      104.2 |          18.0 |        108.1 |        106.1 |                     105.0 |       13.2 |
+| voice-call     |           91.7 |                       39.5 |          13.6 |         78.5 |         62.8 |                      48.9 |        5.8 |
+| video-call     |          125.1 |                       72.7 |          33.4 |        114.0 |         95.5 |                      78.8 |       23.8 |
+
+Fresh-process cold-start to first rendered frame: Windows **98.4 ms** median;
+Arch **73.7 ms** median. Startup values for every scenario and all raw points are
+in each scenario JSON. The fresh-process filesystem cache was not flushed.
+
+Windows host: build 26300, 16 logical CPUs, Rust 1.98/MSVC. Arch: glibc 2.44 on
+owned local WSL2/Docker kernel 6.18.33.2, 6 visible logical CPUs, Rust 1.99. These
+OS/runtime/CPU-budget differences prevent a causal platform-speed ranking.
+GPU utilization is N/A for this software-rendered workload; CPU WGPU correctness
+is verified separately, not interpreted as physical GPU performance/support.
+
+- windows: binary SHA256 `f9527a9833664bf4483c0c9c2b9b32a9c549e273e2fc1a86a765a38d8a58b044`, source checkpoint `3c6a28b54d38cc0318e2c98525411f59c43aa24d`.
+- arch: binary SHA256 `bff69b39f518620ff855f9730b7d427062e3ad3e564edf9c1828ad2ad1201ce6`, source checkpoint `0495c2997e741ab353d0c76ad1f862359c606784`.
+
+Windows was built at `3c6a28b`; Arch includes the later updater restart-only fix.
+That fix is outside the measured benchmark code paths. Both record complete source
+input hashes and binary identities. The final validation packages are a separate
+post-cleanup checkpoint. No Electron baseline was measured, so these observations
+do not establish that Rust is faster/lighter than the former client.
+
+Artifacts: `client/native/artifacts/p9-20261004/c2-release-{windows,arch}/manifest.json`,
+per-run scenario JSON/stdout/stderr and derived `c2-release-summary.json`. Only the
+primary native PID is included. Every run exited 0 and passed workload assertions;
+voice/video require actual remote nonzero PCM and changing decoded frame hashes.
+
 ## Test Evidence
 
 ```json
@@ -82,29 +125,31 @@ performance measurements.
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
-      "command": "measure-native.py --seconds 10 --repetitions 3 with Release native binary and owned backend",
-      "environment": "Local Windows or owned Arch Docker",
-      "result": "NOT RUN",
+      "command": "ORBITCHAT_NATIVE_PROFILE=release ORBITCHAT_NATIVE_VERIFY=benchmark ORBITCHAT_BENCHMARK_SECONDS=10 ORBITCHAT_BENCHMARK_REPETITIONS=3; scripts/verify-windows-api.ps1",
+      "environment": "Local Release binary, controlled backend/MinIO/LiveKit, headless software Slint, synthetic media, separate unmeasured RTC peer",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none - Release build and measurements pending",
-      "reason": "Only debug smoke verification has executed."
+      "artifact": "client/native/artifacts/p9-20261004/c2-release-windows/manifest.json",
+      "reason": "27/27 real workloads exited 0, all raw samples retained, actual PCM/video assertions passed."
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "measure-native.py --seconds 10 --repetitions 3 with Release native binary and owned backend",
-      "environment": "Local Windows or owned Arch Docker",
-      "result": "NOT RUN",
+      "command": "python client/native/scripts/verify-ci-backend.py --profile release --benchmark-output artifacts/p9-20261004/c2-release-arch --benchmark-seconds 10 --benchmark-repetitions 3",
+      "environment": "Local Release binary, controlled backend/MinIO/LiveKit, headless software Slint, synthetic media, separate unmeasured RTC peer",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none - Release build and measurements pending",
-      "reason": "Only debug smoke verification has executed."
+      "artifact": "client/native/artifacts/p9-20261004/c2-release-arch/manifest.json",
+      "reason": "27/27 real workloads exited 0, all raw samples retained, actual PCM/video assertions passed."
     }
   ],
   "limitations": [
-    "Release measurements and packages remain pending.",
-    "No physical devices, host desktop, GPU measurements or hosted CI validation.",
-    "No cross-runtime performance claim is supported."
+    "Different OS/compiler/CPU budgets; working set/RSS and private commit/PSS are distinct metrics.",
+    "No Electron baseline or faster/lighter claim.",
+    "No physical GPU/devices/host compositor/tray/toast included; no cache flush.",
+    "Final post-cleanup packages/matrices are recorded separately.",
+    "No hosted CI validation."
   ]
 }
 ```
