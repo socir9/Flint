@@ -75,6 +75,7 @@ mod controller {
         store: PathBuf,
         install: PathBuf,
         pid: u32,
+        restart_args: Vec<std::ffi::OsString>,
     }
     impl Runner for NativeRunner {
         fn run(&self, request: Request, cancel: CancellationToken) -> Pending {
@@ -82,6 +83,7 @@ mod controller {
             let store = self.store.clone();
             let install = self.install.clone();
             let pid = self.pid;
+            let restart_args = self.restart_args.clone();
             Box::pin(async move {
                 let installing = matches!(request, Request::Install { .. });
                 let mut command = if cfg!(target_os = "linux") && installing {
@@ -120,7 +122,8 @@ mod controller {
                                 .arg(&store)
                                 .arg(stage.to_string())
                                 .arg(install)
-                                .arg(pid.to_string());
+                                .arg(pid.to_string())
+                                .args(restart_args);
                         } else {
                             command
                                 .arg("apply-arch")
@@ -266,14 +269,19 @@ mod controller {
         } else {
             "orbitchat-update"
         });
-        app.on_update_exit(|| {
+        let restart_args: Vec<_> = std::env::args_os().skip(1).collect();
+        #[cfg(target_os = "linux")]
+        let (restart_path, restart_options, weak) = (exe, restart_args.clone(), app.as_weak());
+        app.on_update_exit(move || {
             #[cfg(target_os = "linux")]
-            if let Ok(exe) = std::env::current_exe() {
-                let _ = std::process::Command::new(exe)
+            if let Err(error) = std::process::Command::new(&restart_path)
+                    .args(&restart_options)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
-                    .spawn();
+                    .spawn() {
+                if let Some(app)=weak.upgrade(){app.set_update_status(format!("Update installed, but restart failed: {error}. The current window remains open.").into());}
+                return;
             }
             let _ = slint::quit_event_loop();
         });
@@ -285,6 +293,7 @@ mod controller {
                 store,
                 install,
                 pid: std::process::id(),
+                restart_args,
             }),
         ))
     }
@@ -439,6 +448,7 @@ mod controller {
                 store: temp.path().join("updates"),
                 install: temp.path().into(),
                 pid: std::process::id(),
+                restart_args: vec![],
             }),
         );
         app.invoke_preference_command("About OrbitChat".into());

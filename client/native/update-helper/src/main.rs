@@ -167,6 +167,7 @@ async fn run(args: Vec<String>) -> Result<()> {
                 {
                     let helper = transaction.stage_helper()?;
                     let pid = argument(&args, 4)?;
+                    let restart_args = process::restart_arguments(&args[5..])?;
                     let mut command = std::process::Command::new(helper);
                     command.args([
                         "apply-windows",
@@ -178,6 +179,7 @@ async fn run(args: Vec<String>) -> Result<()> {
                         pid,
                         "restart",
                     ]);
+                    command.args(restart_args);
                     process::hidden(&mut command);
                     let mut child = command
                         .stdin(std::process::Stdio::null())
@@ -236,6 +238,7 @@ async fn run(args: Vec<String>) -> Result<()> {
                     let mut command = std::process::Command::new(
                         transaction.install_path().join("orbitchat.exe"),
                     );
+                    command.args(process::restart_arguments(&args[5..])?);
                     process::hidden(&mut command);
                     command
                         .stdin(std::process::Stdio::null())

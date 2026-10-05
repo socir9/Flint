@@ -1,6 +1,6 @@
 # PR #121 native updater — implementation and local evidence
 
-Status: B1-B4 core, handoff and Slint controls pass local debug acceptance. Release package acceptance remains pending. No production feed, private signing key,
+Status: native updater core/control and Windows/Arch Release package acceptance pass locally. Final post-cleanup matrices remain pending. No production feed, private signing key,
 publication or production installation is used.
 
 ## Security contract and boundaries
@@ -160,6 +160,36 @@ and adds the guarded transaction test before package installation. These release
 package changes are statically checked here; their actual release build/package/
 install acceptance is the next checkpoint, not claimed by B4 debug results.
 
+## B5: Release packages and restart correctness
+
+The Windows Release matrix, ZIP construction and fresh extraction/start all exited
+0 (`b5-windows-package.json`). The clean runtime used only package/System32 PATH,
+verified managed-file hashes and started the updater copied outside the install
+alongside its CRT set. Actual Slint UI/UX/fonts/tray/notification/updater and synthetic
+media gates passed. Previous packages and reports were copied to the owned
+`p10-before-release-20261005` archive before replacement.
+
+Arch passed the Release quality/UI matrix, makepkg, pacman install, installed
+UI/fonts/updater/media, actual private SNI/notification protocol tests, ldd,
+software Vulkan/WGPU rendering and uninstall (`b5-arch-release-package.json`).
+It also reran the real synthetic pacman update/rollback/interruption fixture.
+Previous Arch packages/reports remain in `p10-before-arch-release-20261005`.
+
+A controlled native executable replacement reproduced Linux `current_exe()`
+returning a `(deleted)` path after package replacement. The UI now retains the
+startup path before installation; a second native-process fixture successfully
+restarted the replacement through that saved path. On spawn failure the current
+window remains open. Restart also preserves the existing gpu/software renderer
+choice on both OSes; the helper accepts only those existing renderer arguments.
+Its updated process tests (2) and strict Windows/Arch Clippy pass. Current workspace
+count is 62 regular tests; the guarded Arch package test is separate.
+
+The Windows Release performance run uses the already-verified `3c6a28b` binary;
+the subsequent restart-only fix is outside all measured benchmark paths. The exact
+binary hashes remain the measurement identities. Final matrix packages will be
+rebuilt from the cleaned final tree. No actual production feed/update/GUI restart
+or signing-key publication was performed.
+
 ## Test Evidence
 
 ```json
@@ -286,13 +316,46 @@ install acceptance is the next checkpoint, not claimed by B4 debug results.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/b4-script-contracts.log",
       "reason": "21 existing driver contract tests and all four Python syntax checks exited 0."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python scripts/verify.py --output artifacts/p9-20261004/b5-windows-verification.json; python scripts/package.py windows; python scripts/verify-portable-runtime.py",
+      "environment": "Local native Windows/MSVC or owned Arch Docker; no host devices/UI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b5-windows-package.json",
+      "reason": "All three complete process stages exited 0: Release matrix, ZIP and clean runtime/helper/managed hash checks."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python artifacts/p9-20261004/restart-path-fixed-fixture.py && bash scripts/verify-arch.sh",
+      "environment": "Local native Windows/MSVC or owned Arch Docker; no host devices/UI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b5-arch-release-package.json",
+      "reason": "Saved-path native restart, 62 regular tests, Release build, actual updater fixture, package/install/start/protocols/CPU WGPU/ldd/uninstall all exited 0."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test -p orbitchat-update --lib --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "environment": "Local native Windows/MSVC or owned Arch Docker; no host devices/UI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b5-restart-windows.log",
+      "reason": "2 actual-child/renderer-argument process tests and strict Clippy exited 0."
     }
   ],
   "limitations": [
-    "Release helper inclusion, clean-package runtime and final matrices after cleanup remain pending.",
-    "Windows/Arch updater transitions use owned synthetic installations and mock UI handoff; no actual production update or host GUI restart occurred.",
-    "Public trust defaults to no production source or keys. No real update published.",
-    "Physical OS permission dialogs, assistive consumers and hardware acceptance remain NOT RUN.",
+    "Final Windows/Arch/Integration matrices twice from the final cleaned tree remain pending.",
+    "Full update transactions use owned synthetic native installations; production feed and OS GUI restart were not exercised.",
+    "Public trust defaults to no production feed or keys; no real update or signature was published.",
+    "Physical permission dialogs, assistive consumers and hardware acceptance remain NOT RUN.",
     "No hosted CI validation."
   ]
 }

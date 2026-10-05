@@ -16,6 +16,19 @@ pub fn hidden(command: &mut Command) {
     #[cfg(not(windows))]
     let _ = command;
 }
+/// Only the already-supported renderer choice can cross an update restart.
+pub fn restart_arguments(args: &[String]) -> Result<&[String]> {
+    match args {
+        [] => Ok(args),
+        [flag, value] if flag == "--renderer" && matches!(value.as_str(), "gpu" | "software") => {
+            Ok(args)
+        }
+        _ => Err(Error::new(
+            "arguments",
+            "Unsupported native restart arguments",
+        )),
+    }
+}
 /// Every child is owned by this invocation; only its own timed-out child can be
 /// killed. Capture is bounded and no shell or inherited stdin is used.
 pub fn output(command: &mut Command, timeout: Duration) -> Result<Vec<u8>> {
@@ -182,6 +195,23 @@ pub fn wait_owner_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn renderer_choice_survives_restart_without_accepting_other_commands() {
+        for mode in ["gpu", "software"] {
+            let args = vec!["--renderer".to_string(), mode.to_string()];
+            let mut command = Command::new("owned-native-fixture");
+            command.args(restart_arguments(&args).unwrap());
+            assert_eq!(
+                command
+                    .get_args()
+                    .map(|arg| arg.to_str().unwrap())
+                    .collect::<Vec<_>>(),
+                vec!["--renderer", mode]
+            );
+        }
+        assert!(restart_arguments(&[]).is_ok());
+        assert!(restart_arguments(&["--verify-api".into(), "outside".into()]).is_err());
+    }
     fn fixture(root: &Path) -> std::path::PathBuf {
         let source = root.join("fixture.rs");
         std::fs::write(&source,r#"
