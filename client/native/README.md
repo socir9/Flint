@@ -1,39 +1,42 @@
-# OrbitChat native development client
+# OrbitChat Rust + Slint desktop client
 
-**2026-10-04: Rust/Cargo is the active native entry point. API, protected sessions, WebSocket and multimedia have moved to Rust. Read [Rust client build and verification](docs/RUST_CLIENT.md) and [executed native runtime evidence](../docs/verification/rust-native-runtime.md). The TypeScript/Node instructions below are preserved historical reference; they do not describe the new executable. Physical-device, updater and broader parity/legacy-removal gates remain separate.**
+Rust/Cargo is the canonical client runtime. HTTP/session state, WebSocket,
+multimedia, UI controls and the native updater are Rust code with a Slint UI.
+Windows ZIP and Arch pacman packages contain no Electron, React, Vite, Node,
+browser media stack or application JavaScript.
 
-Slint 1.18.1 with TypeScript in a single Node process. Electron remains the supported reference client. **This migration is not feature-complete and is not ready to replace Electron.**
+Read [build and runtime guidance](docs/RUST_CLIENT.md),
+[local runtime evidence](../docs/verification/rust-native-runtime.md),
+[updater evidence](../docs/verification/rust-updater.md) and
+[performance methodology/results](../docs/verification/rust-performance.md).
 
-The native presentation calls `NativeController`, which uses the existing API client, realtime implementation, models, workspace reducer, optimistic reconciliation, drafts, typing throttle and upload reducer. There is no hidden Chromium process or local HTTP/IPC bridge. Native LiveKit media loads only when joining a call.
-
-## Build and run
-
-Use Node 22.12–22.x. The parent client dependencies provide TypeScript and shared development dependencies; install those if absent, then:
-
-```sh
-cd client/native
-npm ci
-npm run typecheck
-npm run build
-npm start
-```
-
-Normal launch connects to the existing hosted API at `https://ghostdrive.zapto.org/api/v1/`. Set `NODE_ENV=development` explicitly to use the local backend at `http://127.0.0.1:8000/api/v1/`. `ORBITCHAT_API_BASE_URL` overrides the endpoint; normal launches require HTTPS. `ORBITCHAT_PUBLIC_CONNECT_ORIGINS_JSON` supplies the existing media allowlist configuration. No credentials are embedded and no mock fallback occurs on network failure.
-
-The OS keyring stores session cookies. If protected storage is unavailable, login can remain in memory but persistence is unavailable. Drafts use a separate `orbitchat-native/preferences.json` under the platform data directory, overridable with `ORBITCHAT_NATIVE_DATA_DIR`; writes are batched for 300 ms and flushed on orderly shutdown. Electron storage is not altered or imported.
-
-Linux file dialogs require `zenity`; the experimental Linux audio driver requires `pw-cat` and a working PipeWire session. Windows file dialogs use PowerShell's system file dialog, but have not been run on Windows. Native microphone/playback is currently Linux-only. Camera, screen capture and recordings are unfinished. Direct-call signaling is shared with Electron and fixture-tested; real two-account calls are unverified.
-
-## Verification
+Use the existing local scripts; all build/test/package work in this PR is local.
+Windows requires the local Rust/MSVC toolchain and prepared GStreamer SDK.
+Linux acceptance uses the owned Arch Docker environment. Do not point verification
+or benchmark commands at production services or physical devices.
 
 ```sh
-npm test
-npm run check:ui
-npm run smoke -- /path/to/Xvfb
+cargo fmt --all -- --check
+cargo check --workspace --locked
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo build --workspace --release --locked
 ```
 
-The smoke script requires Xvfb and ImageMagick's `import`. It creates its own display and never uses the host display or real microphone. It uses deterministic mock data, tests login/send and actual Slint composer keyboard input, creates a community/channel/invitation through presentation callbacks, captures `artifacts/native-smoke.png`, records a short idle sample, and checks shutdown. These are fixture tests, not live backend or media verification.
+On Windows, run Cargo through `scripts/native-cargo.ps1` to provide the native SDK
+paths. `scripts/verify.py` runs the full native quality/UI/media matrix;
+`scripts/package.py windows|arch` packages both the application and independent
+updater helper. Canonical package/service acceptance is documented in the linked
+reports. A default build has no configured production update feed or keys.
 
-`ORBITCHAT_SMOKE_BACKEND` can select an installed renderer. The tested 1.18.1 Linux binary supports FemtoVG but **does not include the software renderer**: requesting it logs a fallback. The Slint development binary is deliberately not a dependency.
+The obsolete Slint/TypeScript runtime, its npm manifest/dependencies and redundant
+build/tests have been removed. The native theme/contrast development test remains
+JavaScript tooling; it is not shipped in the client. Historical ignored artifacts,
+compiled prototype output and node_modules have not been deleted.
 
-See [migration inspection, verification, and remaining gates](../docs/SLINT_MIGRATION.md) before using this client for real data or removing Electron.
+Broader Electron/React **reference tests** remain outside this directory because
+some required coverage has not yet transferred. The persisted-draft prototype
+fixture was retained under `client/tests/fixtures/native-legacy-preferences.ts`
+with an executed Vitest regression. It does not imply persistent Rust drafts.
+See the [per-item coverage map](../docs/verification/rust-ci-legacy-map.md) for
+precise retained requirements, physical acceptance limits and cleanup decisions.

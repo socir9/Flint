@@ -71,8 +71,64 @@ No backend/Compose/API/security requirement or historical artifact is discarded.
 
 ## Execution status
 
-This inventory is prepared before cleanup. Only the TypeScript prototype runtime
-and its redundant tooling are eligible in this continuation; the durable-storage
-reference must first be relocated into the existing legacy test harness. No newly
-listed source has been removed yet. Final source/package/runtime and twice-per-
-platform validation will be recorded after the eligible cleanup.
+The eligible TypeScript prototype runtime/tooling was removed after the source map
+was committed. `storage.ts` was relocated unchanged to
+`client/tests/fixtures/native-legacy-preferences.ts`; the new
+`client/tests/unit/native-legacy-storage.test.ts` preserves coalescing, no premature
+write and restart persistence. It exited 0 under the existing legacy Vitest harness.
+The retained fixture is explicitly not Rust acceptance.
+
+`client/native/artifacts/p9-20261004/e1-removed-prototype.json` lists every removed
+tracked file. The native theme test and all Rust/UI/assets/packaging/service/evidence
+scripts remain. No ignored node_modules, dist, screenshots, packages, volumes or
+historical artifacts were deleted. Remaining NO rows and all backend/integration/
+signing/security gates remain in place. Final post-cleanup matrices are pending.
+
+## Cleanup Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node node_modules/vitest/vitest.mjs run tests/unit/native-legacy-storage.test.ts",
+      "environment": "Local existing legacy client test harness; owned temporary storage only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/e1-retained-storage.log",
+      "reason": "Retained storage requirement passed before removing prototype runtime/tooling; this is not a Rust persistence claim."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node --test client/native/tests/theme-contract.test.mjs client/scripts/workflow-contract.test.mjs client/scripts/windows-services.test.mjs",
+      "environment": "Local Node development tooling, no application runtime or host UI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/e1-contracts.log",
+      "reason": "24 native-theme/workflow/service-driver assertions passed after cleanup."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "Final post-cleanup native/Integration matrices",
+      "environment": "Owned local Arch Docker and service fixtures",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none - Batch F pending",
+      "reason": "No final post-cleanup claim is made by this static inventory/cleanup checkpoint."
+    }
+  ],
+  "limitations": [
+    "Remaining NO rows retain their code/test/security gates.",
+    "No historical artifacts, backend files or production resources were removed.",
+    "Final Windows/Arch/Integration matrices twice remain pending.",
+    "HOSTED_CI is not used for validation."
+  ]
+}
+```
