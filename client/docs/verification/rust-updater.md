@@ -1,6 +1,6 @@
 # PR #121 native updater — implementation and local evidence
 
-Status: native updater core/control and Windows/Arch Release package acceptance pass locally. Final post-cleanup matrices remain pending. No production feed, private signing key,
+Status: native updater core/control and Windows/Arch Release package acceptance pass locally. Final post-cleanup Windows/Arch/Integration matrices passed twice at df91dd8; see rust-final-local.md. No production feed, private signing key,
 publication or production installation is used.
 
 ## Security contract and boundaries
@@ -204,7 +204,7 @@ endpoint set, then releases only that fixture network. It retains stopped
 containers, volumes and reports. Three guard tests cover empty/exact ownership,
 foreign/active rejection and invalid project rejection. The checks are part of the
 canonical native matrix. Earlier final attempts (including the failure) remain in
-`artifacts/final-20261005`; all six final matrices will restart under a fresh
+`artifacts/final-20261005`; all six final matrices were rerun successfully under a fresh
 `final-20261005-networkfix` series from the corrected source. This was a local
 fixture network-pool failure, not a client test failure or GitHub artifact quota.
 
@@ -392,7 +392,7 @@ fixture network-pool failure, not a client test failure or GitHub artifact quota
     }
   ],
   "limitations": [
-    "Final Windows/Arch/Integration matrices twice from the final cleaned tree remain pending.",
+    "Final Windows/Arch/Integration matrices passed twice from df91dd8; rust-final-local.md contains the final process evidence.",
     "Full update transactions use owned synthetic native installations; production feed and OS GUI restart were not exercised.",
     "Public trust defaults to no production feed or keys; no real update or signature was published.",
     "Physical permission dialogs, assistive consumers and hardware acceptance remain NOT RUN.",

@@ -1,5 +1,11 @@
 # PR #121 P9–P11 implementation plan
 
+Final bounded local acceptance: Windows 2/2 PASS, Arch 2/2 PASS, Integration 2/2
+PASS on `df91dd8`. P9 software scope, P10 updater, 27 Release cases per OS and
+eligible D/E cleanup have executed. Remaining NO coverage rows/physical acceptance
+are explicit in the coverage map. See [final report](rust-final-local.md).
+The chronological checklist below preserves prior checkpoints, not pending final runs.
+
 > Execute inline with `superpowers:executing-plans`; no subagents. Small tested
 > batches A–F. The user's new brief authorizes the missing UX/updater work and
 > supersedes the prior CI-only restriction. Preserve all earlier local evidence.
@@ -212,5 +218,6 @@ are outside deletion scope.
 - C Release Windows: 27/27 measured workloads PASS; Arch 27/27 also PASS.
 - D coverage map committed. E removed 23 replaced prototype files and relocated
   the durable-draft reference/test unchanged; remaining NO rows remain required.
-- F next: final Windows matrix twice, Arch matrix twice, Integration twice.
-  These final runs are next; no final PASS yet. No hosted CI is a validation source.
+- F complete: Windows/Arch/Integration each passed twice on df91dd8 after the
+  owned empty-network teardown fix. Failed prior attempts remain preserved.
+  No hosted CI is a validation source.

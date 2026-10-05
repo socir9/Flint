@@ -8,9 +8,9 @@ client, integration and protected signing workflows; 111 legacy runtime files,
 
 Local process evidence is authoritative. An old test PASS never proves a native
 replacement. The latest P9 application checks and P10 updater checks are in
-[rust-p9-p11.md](rust-p9-p11.md) and [rust-updater.md](rust-updater.md). Intermediate
-workspace coverage is 61 Rust tests per OS plus actual Slint/control/API/media and
-owned Arch pacman fixtures. The final cleaned-source matrix is still pending.
+[rust-p9-p11.md](rust-p9-p11.md) and [rust-updater.md](rust-updater.md). Current
+workspace coverage is 62 Rust tests per OS plus actual Slint/control/API/media and
+owned Arch pacman fixtures. The final cleaned-source matrix passes twice per target at df91dd8; see [final local evidence](rust-final-local.md).
 
 ## Job inventory
 
@@ -82,7 +82,7 @@ The retained fixture is explicitly not Rust acceptance.
 tracked file. The native theme test and all Rust/UI/assets/packaging/service/evidence
 scripts remain. No ignored node_modules, dist, screenshots, packages, volumes or
 historical artifacts were deleted. Remaining NO rows and all backend/integration/
-signing/security gates remain in place. Final post-cleanup matrices are pending.
+signing/security gates remain in place. Final Windows/Arch/Integration matrices passed twice at df91dd8; see rust-final-local.md.
 
 ## Test Evidence
 
@@ -116,18 +116,18 @@ signing/security gates remain in place. Final post-cleanup matrices are pending.
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "Final post-cleanup native/Integration matrices",
+      "command": "python client/native/artifacts/p9-20261004/f-final-networkfix.py arch 1; python client/native/artifacts/p9-20261004/f-final-networkfix.py arch 2; python client/native/artifacts/p9-20261004/f-final-networkfix.py integration 1; python client/native/artifacts/p9-20261004/f-final-networkfix.py integration 2",
       "environment": "Owned local Arch Docker and service fixtures",
-      "result": "NOT RUN",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none - Batch F pending",
-      "reason": "No final post-cleanup claim is made by this static inventory/cleanup checkpoint."
+      "artifact": "client/native/artifacts/final-20261005-networkfix/summary.json",
+      "reason": "Post-cleanup Arch and Integration passed twice on df91dd8; final report also records Windows twice."
     }
   ],
   "limitations": [
     "Remaining NO rows retain their code/test/security gates.",
     "No historical artifacts, backend files or production resources were removed.",
-    "Final Windows/Arch/Integration matrices twice remain pending.",
+    "Final Windows/Arch/Integration matrices passed twice; physical/NO coverage rows remain explicitly unverified.",
     "HOSTED_CI is not used for validation."
   ]
 }

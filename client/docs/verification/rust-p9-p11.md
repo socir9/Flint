@@ -1,5 +1,10 @@
 # PR #121 P9–P11 local execution
 
+Current final local acceptance is [recorded separately](rust-final-local.md):
+Windows/Arch/Integration PASS twice on `df91dd8`. U12 has 27 Release measurements
+per OS; see [performance evidence](rust-performance.md). The historical A1-A13
+checkpoints below retain their original chronology and failed-before evidence.
+
 Starting source: `6d7f8163316ea5ee9a8a95697362147ce4eb25ae`.
 Execution policy: LOCAL_VALIDATION only; no hosted build/test invocation.
 Plan and full acceptance checklist: [P9–P11 plan](pr121-p9-p11-plan.md).
@@ -436,14 +441,14 @@ fixed above the scrolling body. Earlier screenshots remain preserved.
 | U09         | PASS                | Long-name profile/close/focus/Escape at three sizes and DPI                                                                     |
 | U10         | PASS                | Native engine-derived audio controls and lifecycle                                                                              |
 | U11         | PASS                | Two-account canonical pin/unpin and actual UI reveal/reentry/draft/context checks                                               |
-| U12         | NOT RUN             | Comparable release measurements are Batch C                                                                                     |
+| U12         | PASS                | Nine scenarios, three Release runs per OS; distinct OS RAM categories and no comparative runtime claim                          |
 | U13         | PASS                | Persistent clock preference and live timestamp presentation                                                                     |
 
 P9 desktop adapters, emoji, keyboard and accessible control labels are implemented
 and covered as detailed above. Actual Windows shell/assistive-technology consumers,
 physical devices/GPUs/portal/hotplug and OS IME remain NOT RUN. This checkpoint is
 not the final cleaned-source matrix and does not yet authorize blanket legacy
-removal. P10 and B-F acceptance remain pending.
+removal. P10 and final local B-F results are now recorded in rust-updater.md and rust-final-local.md; broader retained parity remains open.
 
 References: [Windows AppUserModelID toast requirements](https://learn.microsoft.com/en-us/windows/win32/shell/enable-desktop-toast-with-appusermodelid),
 checked against resolved Windows SDK 0.62.2 sources. No Electron notification

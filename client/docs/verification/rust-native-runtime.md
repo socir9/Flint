@@ -1,4 +1,47 @@
-# Rust native runtime acceptance — 2026-10-04
+# Rust native runtime acceptance — 2026-10-05
+
+## Current P9–P11 local acceptance
+
+**Validated code: `df91dd8087708869cd14fdd410205aeba2d0e9b5`. LOCAL_VALIDATION: PASS — Windows 2/2,
+Arch 2/2, Integration 2/2.** The six final matrices ran after eligible cleanup.
+Windows: 67.844s / 65.687s. Arch: 95.656s / 93.672s. Integration: 9/9 tests in
+120.688s / 101.703s. Quality, 62 regular Rust tests, native Slint/control/media,
+Release packages, clean package/install/start/uninstall and actual two-account
+HTTP/WS/private uploads/voice/video/SFU PCM-frame assertions executed locally.
+Arch additionally exercised private D-Bus/Xvfb protocols and CPU Vulkan/WGPU.
+
+[Final exact commands, process manifests, package hashes and limitations](rust-final-local.md).
+Report-only commits after this code checkpoint do not change executable/test inputs.
+The earlier failed final attempt is preserved: local Docker subnet-pool exhaustion
+prevented a backend fixture, then exact-owner empty-network cleanup was fixed and
+all six matrices were rerun. No historical artifacts or volumes were deleted.
+
+P9 U01–U11/U13 software and headless/synthetic acceptance PASS. U12 now has
+[27 Release measurements per OS](rust-performance.md); metrics remain separately labelled and
+support no faster/lighter-than-Electron claim. P10 native signed updater and its
+independent helper pass local security/transaction/UI/package tests; no production
+feed/key or real update was published. Both native packages have no Electron,
+React, Vite, Node, browser media element/runtime or application JavaScript payload.
+
+[Coverage-gated legacy cleanup](rust-ci-legacy-map.md) removed 23 replaced TypeScript prototype
+runtime/tooling files and native npm runtime dependencies. The durable-draft
+reference/test was relocated and retained. Broader React/Electron reference code,
+remaining profile/moderation/device/portal/signing gates, backend, server tests,
+Compose, contracts and deployment/security coverage remain where equivalence is NO.
+
+Intel Windows, physical Linux GPU, physical microphone/camera/output, hotplug,
+host Wayland portal/PipeWire, physical Windows shell/assistive consumers/IME:
+**NOT RUN**. Software/synthetic evidence does not establish physical support.
+
+**HOSTED_CI: AUTO-TRIGGERED, NOT USED AS VALIDATION SOURCE.** No workflow dispatch,
+rerun, hosted build/test validation or artifact deletion was used. GitHub was used
+for PR metadata, historical/automatic metadata observation and ready-commit push.
+No production restart, migration, Caddy, firewall or router change occurred.
+
+PR #121 remains **DRAFT**. Ready to mark Ready: **NO**. Merge recommendation: **NO**
+while the explicitly retained broader parity/platform/signing acceptance is open.
+
+## Historical checkpoints (not the current validation result)
 
 Current work has advanced to the explicitly requested P9–P11 batches. See
 [the active plan](pr121-p9-p11-plan.md) and [current regression/visual evidence](rust-p9-p11.md).
