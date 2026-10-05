@@ -1,4 +1,3 @@
-#[cfg(windows)]
 use orbitchat_update::process;
 use orbitchat_update_core::{
     Error, Result, config, download,
@@ -28,7 +27,31 @@ async fn run(args: Vec<String>) -> Result<()> {
     if action == "--build-info" {
         println!(
             "{}",
-            serde_json::json!({"name":"OrbitChat native updater","runtime":"Rust","javascript_runtime":false,"source_configured":config::embedded()?.is_some()})
+            serde_json::json!({"name":"OrbitChat native updater","version":env!("CARGO_PKG_VERSION"),"runtime":"Rust","javascript_runtime":false,"source_configured":config::embedded()?.is_some(),"update_profile":config::profile()?.as_str(),"update_trust_identity":config::identity()?,"update_trust_public":config::public()?})
+        );
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if action == "capture-context" {
+        if args.len() != 5 {
+            return Err(Error::new("context", "Invalid context reader arguments"));
+        }
+        let pid = argument(&args, 1)?
+            .parse()
+            .map_err(|_| Error::new("context", "Invalid invoking process"))?;
+        let uid = argument(&args, 2)?
+            .parse()
+            .map_err(|_| Error::new("context", "Invalid invoking user"))?;
+        let context = process::read_invoking_context(
+            pid,
+            uid,
+            process::user_profile(argument(&args, 3)?)?,
+            Path::new(argument(&args, 4)?),
+        )?;
+        println!(
+            "{}",
+            serde_json::to_string(&context)
+                .map_err(|_| Error::new("context", "Invalid context output"))?
         );
         return Ok(());
     }
@@ -46,6 +69,7 @@ async fn run(args: Vec<String>) -> Result<()> {
                 .parse()
                 .map_err(|_| Error::new("version", "Invalid installed version"))?;
             let store = Store::open(store_path)?;
+            store.cleanup_partial_staging(&trust)?;
             store.raise_floor(&current)?;
             let cancel = tokio_util::sync::CancellationToken::new();
             let release = download::fetch(&trust, &cancel).await?;
@@ -95,13 +119,31 @@ async fn run(args: Vec<String>) -> Result<()> {
             }
         }
         #[cfg(target_os = "linux")]
-        "apply-arch" => {
+        "apply-arch" | "handoff-arch" => {
+            if action == "apply-arch" {
+                return Err(Error::new(
+                    "startup",
+                    "Use the acknowledged independent handoff; completion requires actual application startup",
+                ));
+            }
             use orbitchat_update_core::pacman::{Manager, Transaction};
             let uid = std::env::var("PKEXEC_UID")
                 .map_err(|_| Error::new("privilege", "Launch the installed helper through pkexec"))?
                 .parse()
                 .map_err(|_| Error::new("privilege", "Invalid invoking user"))?;
             let store = Store::open_for_handoff(store_path, uid)?;
+            let owner_pid: u32 = argument(&args, 4)?
+                .parse()
+                .map_err(|_| Error::new("process", "Invalid owner PID"))?;
+            let profile = process::user_profile(argument(&args, 5)?)?;
+            let context = process::capture_restart_context(
+                owner_pid,
+                uid,
+                profile,
+                store_path
+                    .parent()
+                    .ok_or_else(|| Error::new("context", "Missing profile directory"))?,
+            )?;
             let mut manager = orbitchat_update::arch::Pacman;
             let installed = manager.installed()?;
             let candidate = store.staged(
@@ -126,6 +168,126 @@ async fn run(args: Vec<String>) -> Result<()> {
                 &trust,
                 &mut manager,
             )?;
+            transaction.save_restart_context(&context)?;
+            if action == "handoff-arch" {
+                use std::os::unix::fs::MetadataExt;
+                let pid: u32 = argument(&args, 4)?
+                    .parse()
+                    .map_err(|_| Error::new("process", "Owner PID required"))?;
+                if std::fs::metadata(format!("/proc/{pid}"))?.uid() != uid {
+                    return Err(Error::new(
+                        "process",
+                        "Owner process does not belong to invoking user",
+                    ));
+                }
+                let (_, gid) = process::authenticated_user(uid, None)?;
+                let profile = process::user_profile(argument(&args, 5)?)?;
+                let restart = process::restart_arguments(&args[6..])?;
+                let path = transaction.path().to_path_buf();
+                let mut command = std::process::Command::new(std::env::current_exe()?);
+                command
+                    .arg("finish-arch")
+                    .arg(store_path)
+                    .arg(&path)
+                    .arg(pid.to_string())
+                    .arg(uid.to_string())
+                    .arg(gid.to_string())
+                    .arg(profile)
+                    .args(restart);
+                drop(transaction);
+                drop(store);
+                let mut child = command
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()?;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+                loop {
+                    if Transaction::helper_ready_at(&path, child.id())? {
+                        break;
+                    }
+                    if child.try_wait()?.is_some() {
+                        return Err(Error::new(
+                            "handoff",
+                            "Independent Arch updater exited before acknowledging; OrbitChat remains open",
+                        ));
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err(Error::new(
+                            "handoff",
+                            "Independent Arch updater did not acknowledge; OrbitChat remains open",
+                        ));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                println!(
+                    "{}",
+                    serde_json::json!({"status":"prepared","transaction":path})
+                );
+                return Ok(());
+            }
+            let phase = transaction.apply(&trust, &mut manager)?;
+            println!(
+                "{}",
+                serde_json::json!({"status":phase,"transaction":transaction.path()})
+            );
+        }
+        #[cfg(target_os = "linux")]
+        "finish-arch" => {
+            let uid: u32 = argument(&args, 4)?
+                .parse()
+                .map_err(|_| Error::new("privilege", "Invalid invoking user"))?;
+            let gid: u32 = argument(&args, 5)?
+                .parse()
+                .map_err(|_| Error::new("privilege", "Invalid invoking group"))?;
+            if std::env::var("PKEXEC_UID").ok().as_deref() != Some(&uid.to_string()) {
+                return Err(Error::new(
+                    "privilege",
+                    "Independent helper has no authenticated invoking user",
+                ));
+            }
+            process::authenticated_user(uid, Some(gid))?;
+            let _store = Store::open_for_handoff(store_path, uid)?;
+            let profile = process::user_profile(argument(&args, 6)?)?.to_string();
+            use std::os::unix::fs::MetadataExt;
+            let pid: u32 = argument(&args, 3)?
+                .parse()
+                .map_err(|_| Error::new("process", "Invalid owner PID"))?;
+            if std::fs::metadata(format!("/proc/{pid}"))?.uid() != uid {
+                return Err(Error::new(
+                    "process",
+                    "Owner process does not belong to authenticated update user",
+                ));
+            }
+            let mut transaction = orbitchat_update_core::pacman::Transaction::open(
+                Path::new(argument(&args, 2)?),
+                &trust,
+            )?;
+            let context = transaction.restart_context()?;
+            if context.uid != uid
+                || context.gid != gid
+                || context.profile != profile
+                || context.profile_directory
+                    != store_path
+                        .parent()
+                        .ok_or_else(|| Error::new("context", "Missing profile directory"))?
+            {
+                return Err(Error::new(
+                    "context",
+                    "Saved user context does not match handoff",
+                ));
+            }
+            if context.owner_pid != pid {
+                return Err(Error::new("context", "Saved owner process mismatch"));
+            }
+            process::wait_context_owner_ready(&context, || {
+                transaction.acknowledge_helper(std::process::id())
+            })?;
+            let mut manager = orbitchat_update::arch::LifecyclePacman {
+                context,
+                args: process::restart_arguments(&args[7..])?.to_vec(),
+                previous: transaction.previous_version(),
+            };
             let phase = transaction.apply(&trust, &mut manager)?;
             println!(
                 "{}",
@@ -134,6 +296,17 @@ async fn run(args: Vec<String>) -> Result<()> {
         }
         #[cfg(target_os = "linux")]
         "recover-arch" => {
+            let uid: u32 = std::env::var("PKEXEC_UID")
+                .map_err(|_| {
+                    Error::new(
+                        "privilege",
+                        "Launch recovery through the installed pkexec helper",
+                    )
+                })?
+                .parse()
+                .map_err(|_| Error::new("privilege", "Invalid recovery user"))?;
+            let _store = Store::open_for_handoff(store_path, uid)?;
+            let (_, gid) = process::authenticated_user(uid, None)?;
             let id: uuid::Uuid = argument(&args, 2)?
                 .parse()
                 .map_err(|_| Error::new("stage", "Invalid recovery identifier"))?;
@@ -141,9 +314,28 @@ async fn run(args: Vec<String>) -> Result<()> {
                 &Path::new("/var/lib/orbitchat-native-updates").join(id.to_string()),
                 &trust,
             )?;
+            let context = transaction.restart_context()?;
+            if context.uid != uid
+                || context.gid != gid
+                || context.profile != process::user_profile(argument(&args, 3)?)?
+                || context.profile_directory
+                    != store_path
+                        .parent()
+                        .ok_or_else(|| Error::new("context", "Missing recovery profile"))?
+            {
+                return Err(Error::new(
+                    "context",
+                    "Saved recovery context does not match authenticated user",
+                ));
+            }
+            let mut manager = orbitchat_update::arch::LifecyclePacman {
+                context,
+                args: process::restart_arguments(&args[4..])?.to_vec(),
+                previous: transaction.previous_version(),
+            };
             println!(
                 "{}",
-                serde_json::json!({"status":transaction.recover(&trust,&mut orbitchat_update::arch::Pacman)?})
+                serde_json::json!({"status":transaction.recover(&trust,&mut manager)?})
             );
         }
         "recover-staging" => {
@@ -160,11 +352,23 @@ async fn run(args: Vec<String>) -> Result<()> {
                 .parse()
                 .map_err(|_| Error::new("stage", "Invalid stage identifier"))?;
             let staged = store.staged(id, &trust, chrono_now())?;
+            PortableTransaction::recover_for_install(Path::new(argument(&args, 3)?), &trust)?;
             let transaction =
                 PortableTransaction::prepare(&staged, Path::new(argument(&args, 3)?), &trust)?;
+            let transaction_path = transaction.path().to_path_buf();
             if action == "handoff-windows" {
                 #[cfg(windows)]
                 {
+                    orbitchat_update_core::authority::verify_windows_package(
+                        &transaction.install_path(),
+                    )?;
+                    orbitchat_update_core::authority::verify_windows_package(
+                        &transaction.path().join("new"),
+                    )?;
+                    process::package_health(
+                        &transaction.path().join("new"),
+                        &transaction.release_version(&trust)?,
+                    )?;
                     let helper = transaction.stage_helper()?;
                     let pid = argument(&args, 4)?;
                     let restart_args = process::restart_arguments(&args[5..])?;
@@ -181,6 +385,10 @@ async fn run(args: Vec<String>) -> Result<()> {
                     ]);
                     command.args(restart_args);
                     process::hidden(&mut command);
+                    // The independent helper acquires the installation lock before
+                    // acknowledging. Never wait while holding its lock ourselves.
+                    drop(transaction);
+                    process::prevent_stdio_inheritance()?;
                     let mut child = command
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
@@ -188,7 +396,7 @@ async fn run(args: Vec<String>) -> Result<()> {
                         .spawn()?;
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
                     loop {
-                        if transaction.helper_ready(child.id())? {
+                        if PortableTransaction::helper_ready_at(&transaction_path, child.id())? {
                             break;
                         }
                         if child.try_wait()?.is_some() {
@@ -211,7 +419,7 @@ async fn run(args: Vec<String>) -> Result<()> {
             }
             println!(
                 "{}",
-                serde_json::json!({"status":"prepared","transaction":transaction.path()})
+                serde_json::json!({"status":"prepared","transaction":transaction_path})
             );
         }
         "apply-windows" => {
@@ -231,14 +439,47 @@ async fn run(args: Vec<String>) -> Result<()> {
                 )?;
                 let store = Store::open(store_path)?;
                 let version = transaction.release_version(&trust)?;
-                let phase = transaction.apply(&trust, &store, |root| {
-                    process::health(&root.join("orbitchat.exe"), &version)
-                })?;
-                if args.get(4).map(String::as_str) == Some("restart") {
+                let restart = args.get(4).map(String::as_str) == Some("restart");
+                let restart_args = process::restart_arguments(&args[5.min(args.len())..])?;
+                orbitchat_update_core::authority::verify_windows_package(
+                    &transaction.path().join("new"),
+                )?;
+                let identity = process::package_health(&transaction.path().join("new"), &version)?;
+                let applied = transaction.apply(&trust, &store, |root| {
+                    if !restart {
+                        return Err(Error::new(
+                            "startup",
+                            "A real application restart is required to complete installation",
+                        ));
+                    }
+                    process::start_and_confirm(
+                        transaction_path,
+                        root,
+                        restart_args,
+                        &version,
+                        &identity,
+                    )
+                });
+                let phase = match applied {
+                    Ok(phase) => phase,
+                    Err(error) => {
+                        transaction.record_failure(&error)?;
+                        transaction.recover()?
+                    }
+                };
+                // A failed candidate is stopped before rollback. Restart the
+                // verified old package only after restoring its complete tree.
+                if restart && phase == orbitchat_update_core::install::Phase::RolledBack {
                     let mut command = std::process::Command::new(
                         transaction.install_path().join("orbitchat.exe"),
                     );
-                    command.args(process::restart_arguments(&args[5..])?);
+                    let mut old_args = restart_args.to_vec();
+                    if config::profile()? == config::Profile::Fixture
+                        && old_args.first().map(String::as_str) == Some("--fixture-update")
+                    {
+                        old_args[0] = "--fixture-recovered".into();
+                    }
+                    command.args(old_args);
                     process::hidden(&mut command);
                     command
                         .stdin(std::process::Stdio::null())
@@ -256,6 +497,92 @@ async fn run(args: Vec<String>) -> Result<()> {
             let mut transaction =
                 PortableTransaction::open(Path::new(argument(&args, 2)?), &trust)?;
             println!("{}", serde_json::json!({"status":transaction.recover()?}));
+        }
+        "recover-windows-auto" => {
+            println!(
+                "{}",
+                serde_json::json!({"recovered":PortableTransaction::recover_for_install(Path::new(argument(&args,2)?),&trust)?})
+            );
+        }
+        #[cfg(windows)]
+        "handoff-recovery-windows" => {
+            let install = Path::new(argument(&args, 2)?);
+            let Some(path) = PortableTransaction::interrupted_for_install(install, &trust)? else {
+                println!("{}", serde_json::json!({"status":"no-recovery"}));
+                return Ok(());
+            };
+            let transaction = PortableTransaction::open(&path, &trust)?;
+            orbitchat_update_core::authority::verify_windows_package(install)?;
+            let helper = transaction.stage_recovery_helper()?;
+            let restart_args = process::restart_arguments(&args[4..])?;
+            let mut command = std::process::Command::new(helper);
+            command
+                .arg("recover-owner-windows")
+                .arg(store_path)
+                .arg(&path)
+                .arg(argument(&args, 3)?)
+                .args(restart_args);
+            process::hidden(&mut command);
+            drop(transaction);
+            process::prevent_stdio_inheritance()?;
+            let mut child = command
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+            loop {
+                if PortableTransaction::helper_ready_at(&path, child.id())? {
+                    break;
+                }
+                if child.try_wait()?.is_some() {
+                    return Err(Error::new(
+                        "recovery",
+                        "Independent recovery helper exited before acknowledging",
+                    ));
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(Error::new(
+                        "recovery",
+                        "Independent recovery helper did not acknowledge",
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            println!(
+                "{}",
+                serde_json::json!({"status":"recovery-prepared","transaction":path})
+            );
+        }
+        #[cfg(windows)]
+        "recover-owner-windows" => {
+            let mut transaction =
+                PortableTransaction::open(Path::new(argument(&args, 2)?), &trust)?;
+            let pid = argument(&args, 3)?
+                .parse()
+                .map_err(|_| Error::new("recovery", "Invalid owner PID"))?;
+            process::wait_owner_ready(
+                pid,
+                &transaction.install_path().join("orbitchat.exe"),
+                || transaction.acknowledge_helper(std::process::id()),
+            )?;
+            transaction.recover()?;
+            orbitchat_update_core::authority::verify_windows_package(&transaction.install_path())?;
+            let mut restart = process::restart_arguments(&args[4..])?.to_vec();
+            if config::profile()? == config::Profile::Fixture
+                && restart.first().map(String::as_str) == Some("--fixture-update")
+            {
+                restart[0] = "--fixture-recovered".into();
+            }
+            let mut command =
+                std::process::Command::new(transaction.install_path().join("orbitchat.exe"));
+            process::hidden(&mut command);
+            command
+                .args(restart)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()?;
         }
         _ => return Err(Error::new("arguments", "Unknown native updater command")),
     }

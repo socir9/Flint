@@ -240,12 +240,14 @@ pub(crate) fn scan<R: Read + Seek>(
                         | "usr/share"
                         | "usr/share/applications"
                         | "usr/share/licenses"
+                        | "usr/share/orbitchat-rust"
                 ) || matches!(
                     path,
                     "usr/bin/orbitchat-rust"
                         | "usr/bin/orbitchat-update"
                         | "usr/share/applications/orbitchat-rust.desktop"
                         | "usr/share/licenses/orbitchat-rust"
+                        | "usr/share/orbitchat-rust/build-identity.json"
                 ) || path.starts_with("usr/share/licenses/orbitchat-rust/");
                 if !allowed {
                     return Err(archive_error(

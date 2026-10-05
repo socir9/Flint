@@ -101,6 +101,16 @@ fn tar_entry(path: &str, kind: tar::EntryType) -> Vec<u8> {
 fn pacman_archive_rejects_hooks_other_packages_and_links() {
     assert!(
         archive::inspect(
+            Cursor::new(tar_entry(
+                "usr/share/orbitchat-rust/build-identity.json",
+                tar::EntryType::Regular
+            )),
+            Distribution::LinuxPacman
+        )
+        .is_ok()
+    );
+    assert!(
+        archive::inspect(
             Cursor::new(tar_entry("usr/bin/orbitchat-rust", tar::EntryType::Regular)),
             Distribution::LinuxPacman
         )
@@ -109,6 +119,7 @@ fn pacman_archive_rejects_hooks_other_packages_and_links() {
     for (path, kind) in [
         (".INSTALL", tar::EntryType::Regular),
         ("usr/bin/other", tar::EntryType::Regular),
+        ("usr/share/orbitchat-rust/other", tar::EntryType::Regular),
         ("usr/bin/orbitchat-rust", tar::EntryType::Symlink),
         ("usr/bin/orbitchat-rust", tar::EntryType::Link),
     ] {

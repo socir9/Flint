@@ -3,7 +3,8 @@ $ErrorActionPreference='Stop'
 $env:DISABLE_TELEMETRY='1'
 $nativeRoot=Split-Path -Parent $PSScriptRoot
 $repoRoot=Split-Path -Parent (Split-Path -Parent $nativeRoot)
-$gstRoot=Join-Path $repoRoot '.tmp/native-deps/gstreamer'
+$gstRoot=if([string]::IsNullOrWhiteSpace($env:ORBITCHAT_GSTREAMER_SDK)){Join-Path $repoRoot '.tmp/native-deps/gstreamer'}else{[IO.Path]::GetFullPath($env:ORBITCHAT_GSTREAMER_SDK)}
+$env:ORBITCHAT_GSTREAMER_SDK=$gstRoot
 if(-not(Test-Path -LiteralPath (Join-Path $gstRoot 'lib/gstreamer-1.0.lib'))){throw 'Prepare the official GStreamer SDK archives with prepare-gstreamer-windows.py first'}
 $env:PATH=(Join-Path $gstRoot 'bin')+';'+$env:PATH
 $env:GST_PLUGIN_SYSTEM_PATH_1_0=Join-Path $gstRoot 'lib/gstreamer-1.0'

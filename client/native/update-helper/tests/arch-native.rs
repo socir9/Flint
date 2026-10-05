@@ -25,7 +25,7 @@ fn fixture_package(root: &Path, version: &str, fail: bool) -> PathBuf {
     std::fs::create_dir(&build).unwrap();
     for (name, identity) in [("app", "OrbitChat"), ("helper", "OrbitChat native updater")] {
         let info =
-            json!({"name":identity,"runtime":"Rust","javascript_runtime":false,"version":version})
+            json!({"name":identity,"runtime":"Rust","javascript_runtime":false,"version":version,"update_profile":"fixture","update_trust_identity":"a".repeat(64)})
                 .to_string();
         let source = format!(
             r#"fn main(){{let args:Vec<_>=std::env::args().collect();match args.get(1).map(String::as_str){{Some("--build-info")=>println!("{{}}",{info:?}),Some("--verify-ui")=>{{}},Some("--verify-media")=>{{if {fail}{{std::process::exit(9)}}}},_=>std::process::exit(8)}}}}"#

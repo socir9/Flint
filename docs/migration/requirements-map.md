@@ -1,5 +1,23 @@
 # Rust/Slint requirements map
 
+## Production release continuation - 2026-10-05
+
+Rust/Slint remains canonical; the 08e1889 acceptance below is historical after
+these release/updater changes. Production PFX/certificate and Ed25519 material
+are unavailable by operator confirmation. No substitute production PFX exists.
+The canonical local flow, public configuration, signing/key rotation, atomic
+publication, startup/rollback recovery and actual native two-version acceptance
+are documented in [native production release](../../client/docs/verification/rust-production-release.md).
+
+HOSTED_CI: NOT USED FOR VALIDATION. The final clean-source Windows x2, Arch x2
+and Integration x2 receipts are written to
+`client/native/artifacts/production-final-20261005/{platform}-{run}/manifest.json`;
+actual updater receipts use `updater-final-windows` and `updater-final-arch`.
+Only recorded process exits determine PASS; the final PR report binds them to
+the exact merged HEAD. Physical device/Intel/Linux physical GPU/Wayland and real
+production certificate acceptance remain distinct from controlled software tests.
+
+
 ## Final migration readiness phase
 
 **LOCAL_VALIDATION: PASS - Windows 2/2, Arch 2/2, Integration 2/2.**

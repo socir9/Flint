@@ -7,7 +7,7 @@ publish = false
 build = "build.rs"
 
 [workspace]
-members = ["update-core", "update-helper"]
+members = ["update-core", "update-helper", "release-tool"]
 resolver = "3"
 
 [features]
@@ -17,6 +17,7 @@ gpu = ["desktop", "slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30", "dep:
 media = ["dep:livekit", "dep:libwebrtc", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-audio", "dep:gstreamer-video"]
 
 [dependencies]
+orbitchat-update-core = { path = "update-core" }
 slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "image-default-formats"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

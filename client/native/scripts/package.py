@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,22 +15,44 @@ import importlib.util
 
 parser = argparse.ArgumentParser()
 parser.add_argument("platform", choices=["windows", "arch"])
+parser.add_argument("--profile", choices=["debug", "release"], default="release")
+parser.add_argument("--output", type=Path, help="New controlled native/artifacts output directory")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
-output = root / "artifacts/distribution" / args.platform
+output = (args.output.resolve() if args.output else root / "artifacts/distribution" / args.platform)
+if not output.resolve().is_relative_to((root / "artifacts").resolve()):
+    raise SystemExit("Package output must remain in native/artifacts")
 output.mkdir(parents=True, exist_ok=True)
-binary = Path(os.environ.get("CARGO_TARGET_DIR", root / "target")) / "release" / ("orbitchat.exe" if args.platform == "windows" else "orbitchat")
+binary = Path(os.environ.get("CARGO_TARGET_DIR", root / "target")) / args.profile / ("orbitchat.exe" if args.platform == "windows" else "orbitchat")
 if not binary.is_file():
     raise SystemExit("Build the release binary before packaging")
 helper = binary.with_name("orbitchat-update.exe" if args.platform == "windows" else "orbitchat-update")
 if not helper.is_file():
     raise SystemExit("Build the independent native updater before packaging (cargo build --workspace --release --locked)")
+query_env = os.environ.copy()
+if args.platform == "windows":
+    query_sdk = Path(os.environ.get('ORBITCHAT_GSTREAMER_SDK', root.parents[1]/'.tmp/native-deps/gstreamer'))
+    query_redist = Path(os.environ.get('ORBITCHAT_VC_REDIST', 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT'))
+    query_env['PATH'] = str(query_sdk/'bin') + os.pathsep + str(query_redist) + os.pathsep + query_env.get('PATH', '')
+identity = json.loads(subprocess.check_output([str(binary), "--build-info"], text=True, env=query_env))
+helper_identity = json.loads(subprocess.check_output([str(helper), "--build-info"], text=True, env=query_env))
+if (identity.get("name") != "OrbitChat" or identity.get("runtime") != "Rust" or
+        identity.get("javascript_runtime") is not False or not isinstance(identity.get("version"), str) or
+        helper_identity.get("name") != "OrbitChat native updater" or helper_identity.get("runtime") != "Rust" or
+        helper_identity.get("version") != identity["version"] or
+        helper_identity.get("update_profile") != identity.get("update_profile") or
+        helper_identity.get("update_trust_identity") != identity.get("update_trust_identity")):
+    raise SystemExit("Actual native application/helper release identities do not match")
+version = identity["version"]
+if not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?', version):
+    raise SystemExit("Actual native release version is invalid")
 metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version=1"], text=True, encoding="utf-8"))
 with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
     stage = Path(temporary)
     shutil.copy2(binary, stage / binary.name)
     shutil.copy2(helper, stage / helper.name)
+    (stage / 'build-identity.json').write_text(json.dumps({'application': identity, 'helper': helper_identity}, indent=2), encoding='utf-8')
     shutil.copy2(root.parents[1] / "LICENSE", stage / "LICENSE")
     shutil.copy2(root / "packaging/THIRD-PARTY-NOTICES.md", stage / "THIRD-PARTY-NOTICES.md")
     inventory = []
@@ -41,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         source = Path(package["manifest_path"]).parent
         files = [p for p in source.iterdir() if p.is_file() and p.name.lower().startswith(("license", "copying", "notice", "copyright"))]
         files += [p for p in (source / "LICENSES").glob("*") if p.is_file()]
-        if package["name"] in {"orbitchat-update-core", "orbitchat-update"}:
+        if package["name"] in {"orbitchat-update-core", "orbitchat-update", "orbitchat-release"}:
             files.append(root.parents[1] / "LICENSE")
         destination = license_root / (package["name"] + "-" + package["version"])
         destination.mkdir()
@@ -66,13 +89,12 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         redist=Path(os.environ.get('ORBITCHAT_VC_REDIST','C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT'))
         spec=importlib.util.spec_from_file_location('package_media',root/'scripts/package-media-windows.py');media=importlib.util.module_from_spec(spec);spec.loader.exec_module(media)
         dlls,plugins=media.bundle(stage,sdk,redist)
-        version=next(package["version"] for package in metadata["packages"] if package["name"]=="orbitchat")
         owned_files=[{"path":file.relative_to(stage).as_posix(),"size":file.stat().st_size,
                       "sha256":hashlib.sha256(file.read_bytes()).hexdigest(),"executable":False}
                      for file in sorted(stage.rglob("*")) if file.is_file()]
         (stage/"native-install.json").write_text(json.dumps({"schema":1,"name":"OrbitChat","runtime":"Rust",
                                                           "version":version,"files":owned_files},indent=2),encoding="utf-8")
-        artifact = output / "OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip"
+        artifact = output / f"OrbitChat-Rust-{version}-native-runtime-windows-x86_64.zip"
         pending = artifact.with_suffix(".zip.tmp")
         with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
             for file in stage.rglob("*"):
@@ -83,10 +105,10 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         shutil.copy2(root / "packaging/orbitchat-rust.desktop", stage / "orbitchat-rust.desktop")
         with tarfile.open(stage / "licenses.tar", "w") as archive:
             archive.add(license_root, arcname="licenses")
-        inputs = ["orbitchat", "orbitchat-update", "orbitchat-rust.desktop", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses.tar"]
+        inputs = ["orbitchat", "orbitchat-update", "build-identity.json", "orbitchat-rust.desktop", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses.tar"]
         checksums = "sha256sums=(" + " ".join("'" + hashlib.sha256((stage / name).read_bytes()).hexdigest() + "'" for name in inputs) + ")"
         template = (root / "packaging/PKGBUILD").read_text()
-        (stage / "PKGBUILD").write_text(template.replace("sha256sums=()", checksums), encoding="utf-8")
+        (stage / "PKGBUILD").write_text(template.replace("sha256sums=()", checksums).replace("pkgver=0.1.0", "pkgver=" + version), encoding="utf-8")
         # This temporary directory is the sole package staging directory; no repo or host ownership changes.
         subprocess.run(["chown", "-R", "nobody:nobody", str(stage)], check=True)
         stage.chmod(0o755)

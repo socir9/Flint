@@ -1,18 +1,21 @@
 """Run the official GitHub MCP server with transient Git credential-helper auth.
 
 No credentials are written to disk, printed, or stored in MCP configuration.
-Repository calls are restricted to OrbitChat; merge/review/closure tools are excluded.
+Repository calls are restricted to OrbitChat. The explicitly authorized merge
+is only PR121 -> integration with exact expected HEAD; only tracker120 may close.
 """
 import argparse
 import json
 import os
+import re
+from pathlib import Path
 import subprocess
 import sys
 
 OWNER = "socir9"
 REPO = "OrbitChat"
 IMAGE = "ghcr.io/github/github-mcp-server@sha256:7aaeeec9ae4fe9a736d100c1ff0798f3c219b5009e05f5d3945fcacb13cc196b"
-ALLOWED_TOOLS = {"issue_read", "issue_write", "search_issues", "search_pull_requests", "list_pull_requests", "pull_request_read", "create_pull_request", "update_pull_request", "actions_list", "actions_get", "get_job_logs"}
+ALLOWED_TOOLS = {"issue_read", "issue_write", "search_issues", "search_pull_requests", "list_pull_requests", "pull_request_read", "create_pull_request", "update_pull_request", "actions_list", "actions_get", "get_job_logs", "merge_pull_request", "add_issue_comment", "get_commit"}
 
 
 class GitHubMcp:
@@ -57,10 +60,31 @@ class GitHubMcp:
     def call(self, name, arguments):
         if name not in ALLOWED_TOOLS:
             raise ValueError("Tool is outside the migration allowlist")
-        if name == "issue_write" and arguments.get("state") == "closed":
-            raise ValueError("This checkpoint does not close historical issues")
         if arguments.get("owner", OWNER) != OWNER or arguments.get("repo", REPO) != REPO:
             raise ValueError("Only the authorized OrbitChat repository is allowed")
+        if name == "merge_pull_request":
+            if (arguments.get("pullNumber") != 121 or arguments.get("merge_method") != "merge"
+                    or not isinstance(arguments.get("expectedHeadSha"), str)
+                    or not re.fullmatch(r"[0-9a-f]{40}",arguments["expectedHeadSha"])):
+                raise ValueError("Only the explicitly authorized expected-head PR121 merge is allowed")
+            pr = self.call("pull_request_read", {"owner": OWNER, "repo": REPO, "pullNumber": 121, "method": "get"})[0]
+            if (pr.get("base", {}).get("ref") != "integration" or pr.get("head", {}).get("sha") != arguments["expectedHeadSha"]
+                    or pr.get("draft") is not False or pr.get("merged") is True
+                    or pr.get("mergeable_state") not in {"clean","unstable","has_hooks","blocked"}):
+                raise ValueError("PR121 target/head/readiness/mergeability preflight failed")
+            # MCP's PR projection omits GitHub's mergeable boolean. Prove the
+            # exact advertised trees merge locally; the GitHub merge API still
+            # enforces its own expected-head/protection checks without bypass.
+            base=pr.get("base",{}).get("sha","")
+            if not re.fullmatch(r"[0-9a-f]{40}",base):raise ValueError("Target commit missing")
+            check=subprocess.run(["git","merge-tree","--write-tree",base,arguments["expectedHeadSha"]],cwd=Path(__file__).resolve().parents[3],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            if check.returncode:raise ValueError("Exact PR/target trees are not locally mergeable")
+        if name == "issue_write" and arguments.get("state") == "closed":
+            if arguments.get("issue_number") != 120:
+                raise ValueError("Only the explicitly scoped completed migration tracker may close")
+            pr = self.call("pull_request_read", {"owner": OWNER, "repo": REPO, "pullNumber": 121, "method": "get"})[0]
+            if pr.get("merged") is not True or pr.get("base", {}).get("ref") != "integration":
+                raise ValueError("Migration tracker closure requires the authorized completed merge")
         result = self.request("tools/call", {"name": name, "arguments": arguments})
         if result.get("isError"):
             raise RuntimeError("Official MCP tool returned an error")

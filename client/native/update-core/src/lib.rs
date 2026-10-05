@@ -1,10 +1,28 @@
 //! Signed native update verification and bounded filesystem transactions.
 pub mod archive;
+pub mod authority;
 pub mod config;
 pub mod download;
 mod fs;
 pub mod install;
 pub mod manifest;
+/// Reuse the same no-follow/permission boundary for publication, not a second
+/// path-based filesystem implementation.
+pub mod release_fs {
+    use crate::Result;
+    pub fn open(path: &std::path::Path, create: bool) -> Result<cap_std::fs::Dir> {
+        crate::fs::open_root(path, create)
+    }
+    pub fn sync(dir: &cap_std::fs::Dir) -> Result<()> {
+        crate::fs::sync_dir(dir)
+    }
+    pub fn options() -> cap_std::fs::OpenOptions {
+        crate::fs::options()
+    }
+    pub fn check(dir: &cap_std::fs::Dir, name: &str, directory: bool) -> Result<()> {
+        crate::fs::check_entry(dir, name, directory)
+    }
+}
 #[cfg(target_os = "linux")]
 pub mod pacman;
 pub mod store;

@@ -26,6 +26,7 @@ pub(crate) fn test_window_with_queue() -> Result<TestWindow, Box<dyn std::error:
     slint::platform::set_platform(Box::new(LivePlatform {
         window: window.clone(),
         queue,
+        quit: None,
     }))?;
     Ok((window, events))
 }
@@ -34,12 +35,19 @@ pub(crate) fn test_window_with_queue() -> Result<TestWindow, Box<dyn std::error:
 struct LivePlatform {
     window: Rc<MinimalSoftwareWindow>,
     queue: std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>,
+    quit: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 #[cfg(feature = "desktop")]
-struct QueueProxy(std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>);
+struct QueueProxy(
+    std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>,
+    Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+);
 #[cfg(feature = "desktop")]
 impl slint::platform::EventLoopProxy for QueueProxy {
     fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+        if let Some(quit) = &self.1 {
+            quit.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(())
     }
     fn invoke_from_event_loop(
@@ -57,8 +65,21 @@ impl Platform for LivePlatform {
         Ok(self.window.clone())
     }
     fn new_event_loop_proxy(&self) -> Option<Box<dyn slint::platform::EventLoopProxy>> {
-        Some(Box::new(QueueProxy(self.queue.clone())))
+        Some(Box::new(QueueProxy(self.queue.clone(), self.quit.clone())))
     }
+}
+#[cfg(feature = "desktop")]
+pub(crate) fn fixture_window()
+-> Result<(TestWindow, std::sync::Arc<std::sync::atomic::AtomicBool>), Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let (queue, events) = std::sync::mpsc::sync_channel(256);
+    let quit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    slint::platform::set_platform(Box::new(LivePlatform {
+        window: window.clone(),
+        queue,
+        quit: Some(quit.clone()),
+    }))?;
+    Ok(((window, events), quit))
 }
 
 #[cfg(feature = "desktop")]
@@ -82,6 +103,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     slint::platform::set_platform(Box::new(LivePlatform {
         window: window.clone(),
         queue,
+        quit: None,
     }))?;
     let app = OrbitChat::new()?;
     let directory = tempfile::tempdir()?;

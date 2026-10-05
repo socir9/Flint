@@ -515,3 +515,14 @@ outside local PASS/FAIL. No workflow dispatch or retry, production operation,
 contract change, feature work or further legacy removal is part of this step.
 See [local commands and evidence](../../client/docs/verification/rust-local-validation.md).
 PR #121 remains draft; broader legacy parity gaps still apply.
+
+## 2026-10-05 — Native release/updater continuation
+
+User explicitly authorized production release tooling and conditional PR121 merge
+to integration, replacing the earlier no-merge/draft instruction. Production
+credentials are unavailable; all builds/tests remain local. No backend contract,
+production service, router, firewall or Caddy change. Native transactions now
+serialize installations and require actual restarted app readiness before Complete;
+Windows has startup recovery and Arch uses authenticated polkit/pacman handoff.
+The existing signing boundary now feeds the canonical local signed metadata/atomic
+publication operation. See [release operations/evidence](../../client/docs/verification/rust-production-release.md).

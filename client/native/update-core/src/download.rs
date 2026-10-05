@@ -385,6 +385,12 @@ impl Store {
             else {
                 continue;
             };
+            if result.len() >= 256 {
+                return Err(Error::new(
+                    "stage",
+                    "Too many staging records; evidence retained",
+                ));
+            }
             let status = self.staged(id, trust, now);
             result.push(Recovery {
                 id,
@@ -395,5 +401,96 @@ impl Store {
             });
         }
         Ok(result)
+    }
+    /// Reclaim incomplete download bytes only after a signed manifest and exact
+    /// owned metadata identify the directory. Unknown files/links are preserved.
+    pub fn cleanup_partial_staging(&self, trust: &Trust) -> Result<Vec<Uuid>> {
+        let mut removed = Vec::new();
+        let mut scanned = 0;
+        for entry in self.dir.entries()? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|s| Uuid::parse_str(s).ok()) else {
+                continue;
+            };
+            scanned += 1;
+            if scanned > 256 {
+                return Err(Error::new(
+                    "stage",
+                    "Too many staging records; evidence retained",
+                ));
+            }
+            if fs::check_entry(&self.dir, &name, true).is_err() {
+                continue;
+            }
+            let dir = self.dir.open_dir_nofollow(&name)?;
+            let owned = (|| -> Result<()> {
+                for child in dir.entries()? {
+                    let name = child?.file_name();
+                    let Some(name) = name.to_str() else {
+                        return Err(Error::new("stage", "Unknown staging contents"));
+                    };
+                    if !matches!(
+                        name,
+                        "manifest.json" | "stage.json" | "package.part" | "recovery.json"
+                    ) {
+                        return Err(Error::new("stage", "Unknown staging contents"));
+                    }
+                    fs::check_entry(&dir, name, false)?;
+                }
+                let stage: StageMetadata =
+                    serde_json::from_slice(&fs::read_file(&dir, "stage.json", 1024)?)
+                        .map_err(|_| Error::new("stage", "Invalid stage metadata"))?;
+                if stage.schema != 1 {
+                    return Err(Error::new("stage", "Invalid stage schema"));
+                }
+                let bytes = fs::read_file(&dir, "manifest.json", manifest::MAX_MANIFEST as u64)?;
+                let value: serde_json::Value = serde_json::from_slice(&bytes)
+                    .map_err(|_| Error::new("stage", "Invalid staged manifest"))?;
+                let published = value["payload"]["publishedAt"]
+                    .as_str()
+                    .ok_or_else(|| Error::new("stage", "Missing signed publication date"))?
+                    .parse()
+                    .map_err(|_| Error::new("stage", "Invalid signed publication date"))?;
+                let release = manifest::verify(&bytes, trust, published)?;
+                if !release
+                    .payload()
+                    .artifacts
+                    .contains_key(&stage.distribution)
+                {
+                    return Err(Error::new("stage", "Missing staged artifact"));
+                }
+                fs::check_entry(&dir, "package.part", false)?;
+                Ok(())
+            })();
+            if owned.is_err() {
+                continue;
+            }
+            let mut file = dir.open_with("package.part", fs::options().read(true))?;
+            let size = file.metadata()?.len();
+            if size > manifest::MAX_ARTIFACT {
+                continue;
+            }
+            let mut digest = Sha256::new();
+            let mut buffer = [0; 65536];
+            let mut read = 0;
+            loop {
+                let count = file.read(&mut buffer)?;
+                if count == 0 {
+                    break;
+                }
+                read += count as u64;
+                if read > manifest::MAX_ARTIFACT {
+                    return Err(Error::new("stage", "Partial download exceeds bound"));
+                }
+                digest.update(&buffer[..count]);
+            }
+            drop(file);
+            fs::atomic_write(&dir,"recovery.json",&serde_json::to_vec(&serde_json::json!({"schema":1,"id":id,"result":"recognized-partial-removed","bytes":read,"sha256":format!("{:x}",digest.finalize())})).map_err(|e|Error::new("stage",e.to_string()))?)?;
+            dir.remove_file("package.part")?;
+            fs::sync_dir(&dir)?;
+            removed.push(id);
+        }
+        Ok(removed)
     }
 }

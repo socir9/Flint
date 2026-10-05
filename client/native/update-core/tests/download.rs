@@ -219,3 +219,42 @@ async fn manifest_fetch_is_bounded_and_verifies_actual_response() {
     assert_eq!(release.payload().release_version.to_string(), "0.2.0");
     task.abort();
 }
+#[tokio::test]
+async fn cleanup_removes_only_recognized_partial_bytes_and_preserves_operator_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(&temp.path().join("updates")).unwrap();
+    let source = "https://updates.invalid/native/";
+    let id = uuid::Uuid::new_v4();
+    let stage = temp.path().join("updates").join(id.to_string());
+    std::fs::create_dir(&stage).unwrap();
+    std::fs::write(
+        stage.join("manifest.json"),
+        current_release(source).envelope(),
+    )
+    .unwrap();
+    std::fs::write(
+        stage.join("stage.json"),
+        b"{\"schema\":1,\"distribution\":\"windows-zip\"}",
+    )
+    .unwrap();
+    std::fs::write(stage.join("package.part"), b"truncated").unwrap();
+    std::fs::write(stage.join("operator.txt"), b"preserve").unwrap();
+    assert!(
+        store
+            .cleanup_partial_staging(&trust(source))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        std::fs::read(stage.join("package.part")).unwrap(),
+        b"truncated"
+    );
+    std::fs::remove_file(stage.join("operator.txt")).unwrap();
+    assert_eq!(
+        store.cleanup_partial_staging(&trust(source)).unwrap(),
+        vec![id]
+    );
+    assert!(!stage.join("package.part").exists());
+    assert!(stage.join("recovery.json").is_file());
+    assert!(stage.join("manifest.json").is_file());
+}

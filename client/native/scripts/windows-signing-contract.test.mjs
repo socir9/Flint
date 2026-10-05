@@ -41,14 +41,18 @@ test("native release signs both executables in a credential-isolated job", () =>
   );
   assert.equal(credentialSteps.length, 1);
   const signing = credentialSteps[0].run;
-  assert.match(signing, /@\('orbitchat\.exe', 'orbitchat-update\.exe'\)/);
+  const canonical = readFileSync(new URL("client/native/scripts/windows-authenticode-sign.ps1", root), "utf8").replace(/\r\n/g,"\n");
+  assert.ok(signing.replace(/\r\n/g,"\n").includes(canonical.slice(canonical.indexOf("$ErrorActionPreference='Stop'"))), "workflow credential step must use the exact canonical signer body");
+  assert.match(signing, /@\('orbitchat\.exe',\s*'orbitchat-update\.exe'\)/);
   assert.match(signing, /\/fd SHA256 \/td SHA256 \/tr/);
   assert.match(signing, /\$LASTEXITCODE -ne 0/);
   assert.match(signing, /finally\s*\{/);
-  assert.match(signing, /Remove-Item -LiteralPath \$certificatePath/);
+  assert.match(signing, /SetEnvironmentVariable\(\$key,\$null,'Process'\)/);
+  assert.doesNotMatch(signing, /\/p\s+\$env:/);
+  assert.match(signing, /\$ownedKey\.Key\.Delete\(\)/);
   assert.match(
     signing,
-    /GetNameInfo\(\[Security\.Cryptography\.X509Certificates\.X509NameType\]::SimpleName, \$false\) -cne 'OrbitChat'/,
+    /GetNameInfo\(\[Security\.Cryptography\.X509Certificates\.X509NameType\]::SimpleName,\s*\$false\) -cne \$policy\.name/,
   );
   assert.match(scripts(signer), /unsigned_archive_sha256/);
   assert.match(scripts(signer), /inventory_sha256/);
@@ -88,7 +92,8 @@ test("native packaging uses same-run unsigned and signed artifacts without crede
     ["windows-unsigned-application", "windows-signed-application"],
   );
   assert.match(scripts(packager), /repack-signed-windows\.py/);
-  assert.match(scripts(packager), /native-release-provenance\.ps1 -Mode final/);
+  assert.match(scripts(packager), /native-release-provenance\.ps1.*-Mode\s+final/s);
+  assert.match(scripts(packager), /-PublicTrust unsigned-input\/public-update-trust\.json/);
   assert.match(scripts(packager), /-SignedManifest/);
   assert.match(scripts(packager), /-UnsignedArchive/);
   const upload = packager.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
@@ -132,6 +137,7 @@ with zipfile.ZipFile(archive,'w') as z:
 manifest={'schema':3,'runtime':'Rust','stage':'unsigned','repository':'fixture/OrbitChat','commit':'a'*40,'ref':'refs/heads/main','run_id':'12','run_attempt':'3','archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'inventory_sha256':hashlib.sha256(inventory).hexdigest(),'executables':{name:{'size':len(files[name]),'sha256':hashlib.sha256(files[name]).hexdigest()} for name in ['orbitchat.exe','orbitchat-update.exe']}}
 if case.startswith('origin:'):manifest[case.split(':')[1]]='different-run'
 (stage/'UNSIGNED_PROVENANCE.json').write_text(json.dumps(manifest),encoding='utf-8')
+(stage/'public-update-trust.json').write_text(json.dumps({'profile':'production','source':'https://updates.example/native/','keys':{'fixture':'public-key-placeholder'},'windowsPublisher':{'name':'OrbitChat','thumbprints':['A'*40],'requireTimestamp':True}}),encoding='utf-8')
 `;
 const verifyInline = workflow.jobs["sign-application"].steps.find(
   (step) => step.run && step.env?.EXPECTED_REPOSITORY,

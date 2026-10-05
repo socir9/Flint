@@ -6,15 +6,16 @@ arch=('x86_64')
 url='https://github.com/socir9/OrbitChat'
 license=('custom:OrbitChat')
 options=('!debug')
-depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'wayland' 'vulkan-icd-loader' 'noto-fonts-emoji' 'dbus' 'glib2' 'libjpeg-turbo' 'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad')
-optdepends=('vulkan-radeon: Vulkan driver for AMD GPUs' 'vulkan-intel: Vulkan driver for Intel GPUs' 'vulkan-swrast: Software Vulkan implementation' 'xdg-desktop-portal: Wayland screen sharing consent' 'pipewire: Wayland screen stream transport' 'pipewire-pulse: Microphone recording and local playback' 'gnome-keyring: Protected session storage through Secret Service' 'polkit: Elevated native update handoff through pkexec')
-source=('orbitchat' 'orbitchat-update' 'orbitchat-rust.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'wayland' 'vulkan-icd-loader' 'noto-fonts-emoji' 'dbus' 'glib2' 'libjpeg-turbo' 'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'polkit' 'util-linux')
+optdepends=('vulkan-radeon: Vulkan driver for AMD GPUs' 'vulkan-intel: Vulkan driver for Intel GPUs' 'vulkan-swrast: Software Vulkan implementation' 'xdg-desktop-portal: Wayland screen sharing consent' 'pipewire: Wayland screen stream transport' 'pipewire-pulse: Microphone recording and local playback' 'gnome-keyring: Protected session storage through Secret Service')
+source=('orbitchat' 'orbitchat-update' 'build-identity.json' 'orbitchat-rust.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar')
 # Filled with actual SHA-256 values by package.py before makepkg runs.
 sha256sums=()
 
 package() {
     install -Dm755 "$srcdir/orbitchat" "$pkgdir/usr/bin/orbitchat-rust"
     install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/orbitchat-update"
+    install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/orbitchat-rust/build-identity.json"
     install -Dm644 "$srcdir/orbitchat-rust.desktop" "$pkgdir/usr/share/applications/orbitchat-rust.desktop"
     install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/orbitchat-rust/LICENSE"
     install -Dm644 "$srcdir/THIRD-PARTY-NOTICES.md" "$pkgdir/usr/share/licenses/orbitchat-rust/THIRD-PARTY-NOTICES.md"

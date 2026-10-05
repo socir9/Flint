@@ -37,7 +37,12 @@ mod controller {
     pub(crate) enum Request {
         Check,
         Download,
-        Install { stage: Uuid, rollback: Option<Uuid> },
+        Install {
+            stage: Uuid,
+            rollback: Option<Uuid>,
+        },
+        #[cfg(windows)]
+        Recovery,
     }
     #[derive(Debug, Deserialize)]
     pub(crate) struct Reply {
@@ -64,6 +69,12 @@ mod controller {
     }
     pub struct Binding {
         cancel: CancellationToken,
+        restart: Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl Binding {
+        pub fn restart_requested(&self) -> bool {
+            self.restart.load(std::sync::atomic::Ordering::SeqCst)
+        }
     }
     impl Drop for Binding {
         fn drop(&mut self) {
@@ -76,6 +87,24 @@ mod controller {
         install: PathBuf,
         pid: u32,
         restart_args: Vec<std::ffi::OsString>,
+        user_profile: String,
+    }
+    async fn bounded_output(
+        mut reader: impl tokio::io::AsyncRead + Unpin,
+    ) -> Result<Vec<u8>, String> {
+        use tokio::io::AsyncReadExt;
+        let mut bytes = Vec::new();
+        let mut buffer = [0; 4096];
+        loop {
+            let count = reader.read(&mut buffer).await.map_err(|e| e.to_string())?;
+            if count == 0 {
+                return Ok(bytes);
+            }
+            if bytes.len() + count > 65536 {
+                return Err("Unexpected updater output.".into());
+            }
+            bytes.extend_from_slice(&buffer[..count]);
+        }
     }
     impl Runner for NativeRunner {
         fn run(&self, request: Request, cancel: CancellationToken) -> Pending {
@@ -84,8 +113,19 @@ mod controller {
             let install = self.install.clone();
             let pid = self.pid;
             let restart_args = self.restart_args.clone();
+            let user_profile = self.user_profile.clone();
             Box::pin(async move {
+                #[cfg(windows)]
+                if orbitchat_update_core::config::embedded()
+                    .map_err(|e| e.to_string())?
+                    .is_some()
+                {
+                    orbitchat_update_core::authority::verify_windows_package(&install)
+                        .map_err(|e| e.to_string())?;
+                }
                 let installing = matches!(request, Request::Install { .. });
+                #[cfg(windows)]
+                let installing = installing || matches!(request, Request::Recovery);
                 let mut command = if cfg!(target_os = "linux") && installing {
                     if helper.as_path() != std::path::Path::new("/usr/bin/orbitchat-update") {
                         return Err(
@@ -103,6 +143,18 @@ mod controller {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
                 match request {
+                    #[cfg(windows)]
+                    Request::Recovery => {
+                        if !cfg!(windows) {
+                            return Err("Automatic portable recovery requires Windows.".into());
+                        }
+                        command
+                            .arg("handoff-recovery-windows")
+                            .arg(&store)
+                            .arg(install)
+                            .arg(pid.to_string())
+                            .args(restart_args);
+                    }
                     Request::Check => {
                         command
                             .arg("check")
@@ -126,14 +178,17 @@ mod controller {
                                 .args(restart_args);
                         } else {
                             command
-                                .arg("apply-arch")
+                                .arg("handoff-arch")
                                 .arg(&store)
                                 .arg(stage.to_string())
                                 .arg(
                                     rollback
                                         .ok_or("A verified rollback package is required.")?
                                         .to_string(),
-                                );
+                                )
+                                .arg(pid.to_string())
+                                .arg(user_profile)
+                                .args(restart_args);
                         }
                     }
                 }
@@ -145,17 +200,39 @@ mod controller {
                     .env("DISABLE_TELEMETRY", "1");
                 // Cancelling a download kills only our helper and leaves recoverable
                 // staging. An elevated package transaction survives UI shutdown.
-                let result = tokio::select! {biased;_=cancel.cancelled()=>return Err("Update cancelled. Partial staging is retained safely.".into()),result=tokio::time::timeout(Duration::from_secs(20*60),command.output())=>result.map_err(|_|"Update operation timed out; installation recovery data was retained.")?.map_err(|e|format!("Native updater could not start: {e}"))?};
-                if result.stdout.len() > 65536 || result.stderr.len() > 65536 {
+                command
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped());
+                let mut child = command
+                    .spawn()
+                    .map_err(|e| format!("Native updater could not start: {e}"))?;
+                let stdout = child.stdout.take().unwrap();
+                let stderr = child.stderr.take().unwrap();
+                let operation = async {
+                    // Readers stop at the hard bound; overflow aborts our helper
+                    // instead of allocating its complete output first.
+                    let (out, err) =
+                        tokio::try_join!(bounded_output(stdout), bounded_output(stderr))?;
+                    Ok::<_, String>((child.wait().await.map_err(|e| e.to_string())?, out, err))
+                };
+                let result = tokio::select! {biased;_=cancel.cancelled()=>Err("Update cancelled. Partial staging is retained safely.".into()),result=tokio::time::timeout(Duration::from_secs(20*60),operation)=>result.map_err(|_|"Update operation timed out; installation recovery data was retained.".to_string()).and_then(|r|r)};
+                let (status, out, err) = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        if !installing {
+                            let _ = child.kill().await;
+                        }
+                        return Err(error);
+                    }
+                };
+                if out.len() > 65536 || err.len() > 65536 {
                     return Err("Unexpected updater output.".into());
                 }
-                if !result.status.success() {
-                    let error: serde_json::Value =
-                        serde_json::from_slice(&result.stderr).unwrap_or_default();
+                if !status.success() {
+                    let error: serde_json::Value = serde_json::from_slice(&err).unwrap_or_default();
                     return Err(error["message"].as_str().unwrap_or("Native update failed. Existing files and recovery evidence were retained.").into());
                 }
-                serde_json::from_slice(&result.stdout)
-                    .map_err(|_| "Invalid native updater response.".into())
+                serde_json::from_slice(&out).map_err(|_| "Invalid native updater response.".into())
             })
         }
     }
@@ -219,7 +296,7 @@ mod controller {
             let installing=matches!(request,Request::Install{..});
             if installing {app.invoke_preference_command("About OrbitChat".into());}
             *current=State::Busy;drop(current);
-            present(&app,match request{Request::Check=>"Checking signed update metadata…",Request::Download=>"Downloading and verifying native packages…",Request::Install{..}=>"Preparing verified installation…"},"Please wait",true,!installing);
+            present(&app,match request{Request::Check=>"Checking signed update metadata…",Request::Download=>"Downloading and verifying native packages…",Request::Install{..}=>"Preparing verified installation…",#[cfg(windows)] Request::Recovery=>"Preparing verified installation…"},"Please wait",true,!installing);
             let token=lifetime.child_token();*active.lock().unwrap()=Some(token.clone());
             let future=runner.run(request,token);let weak=app.as_weak();let state=state.clone();let active=active.clone();
             handle.spawn(async move{
@@ -249,7 +326,10 @@ mod controller {
                 });
             });
         });
-        Binding { cancel }
+        Binding {
+            cancel,
+            restart: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
     }
     pub fn bind_native(
         app: &OrbitChat,
@@ -269,23 +349,30 @@ mod controller {
         } else {
             "orbitchat-update"
         });
-        let restart_args: Vec<_> = std::env::args_os().skip(1).collect();
-        #[cfg(target_os = "linux")]
-        let (restart_path, restart_options, weak) = (exe, restart_args.clone(), app.as_weak());
+        let mut restart_args: Vec<_> = std::env::args_os().skip(1).collect();
+        // A completed startup challenge is specific to its previous transaction;
+        // only normal bounded renderer options can cross the next update.
+        if restart_args
+            .first()
+            .is_some_and(|arg| arg == "--update-startup")
+            && restart_args.len() >= 3
+        {
+            restart_args.drain(..3);
+        }
+        if restart_args
+            .first()
+            .is_some_and(|arg| arg == "--update-ready")
+            && restart_args.len() >= 2
+        {
+            restart_args.drain(..2);
+        }
+        let restart = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let requested = restart.clone();
         app.on_update_exit(move || {
-            #[cfg(target_os = "linux")]
-            if let Err(error) = std::process::Command::new(&restart_path)
-                    .args(&restart_options)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn() {
-                if let Some(app)=weak.upgrade(){app.set_update_status(format!("Update installed, but restart failed: {error}. The current window remains open.").into());}
-                return;
-            }
+            requested.store(true, std::sync::atomic::Ordering::SeqCst);
             let _ = slint::quit_event_loop();
         });
-        Ok(bind(
+        let mut binding = bind(
             app,
             runtime,
             Arc::new(NativeRunner {
@@ -294,8 +381,282 @@ mod controller {
                 install,
                 pid: std::process::id(),
                 restart_args,
+                user_profile: std::env::var("ORBITCHAT_PROFILE")
+                    .unwrap_or_else(|_| "default".into()),
             }),
-        ))
+        );
+        binding.restart = restart;
+        Ok(binding)
+    }
+    #[cfg(windows)]
+    pub fn recover_before_startup(
+        install: &std::path::Path,
+        store: &std::path::Path,
+        args: Vec<std::ffi::OsString>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if !cfg!(windows) || orbitchat_update_core::config::embedded()?.is_none() {
+            return Ok(false);
+        }
+        let runner = NativeRunner {
+            helper: install.join("orbitchat-update.exe"),
+            store: store.into(),
+            install: install.into(),
+            pid: std::process::id(),
+            restart_args: args,
+            user_profile: std::env::var("ORBITCHAT_PROFILE").unwrap_or_else(|_| "default".into()),
+        };
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        let reply = runtime
+            .block_on(runner.run(Request::Recovery, CancellationToken::new()))
+            .map_err(std::io::Error::other)?;
+        match reply.status.as_str() {
+            "no-recovery" => Ok(false),
+            "recovery-prepared" => Ok(true),
+            _ => Err("Unsupported interrupted-update recovery response".into()),
+        }
+    }
+    /// Actual app/helper lifecycle using the software Slint platform. The only
+    /// fixture override is UI/process evidence; feed and keys remain compiled.
+    pub fn fixture_lifecycle(
+        config_path: &std::path::Path,
+        startup: Option<(PathBuf, Uuid)>,
+        pipe_nonce: Option<Uuid>,
+        recovered: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if orbitchat_update_core::config::profile()?
+            != orbitchat_update_core::config::Profile::Fixture
+        {
+            return Err("Offscreen update lifecycle requires compiled fixture trust".into());
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Config {
+            root: PathBuf,
+            evidence: PathBuf,
+            target_version: String,
+            #[serde(default)]
+            fail_startup_version: Option<String>,
+            #[serde(default)]
+            expect_failure: bool,
+            #[serde(default)]
+            startup_delay_ms: u64,
+        }
+        if !config_path.is_absolute() || std::fs::metadata(config_path)?.len() > 4096 {
+            return Err("Invalid owned fixture configuration".into());
+        }
+        let config: Config = serde_json::from_slice(&std::fs::read(config_path)?)?;
+        if !config.root.is_absolute()
+            || !config.evidence.is_absolute()
+            || !config_path.starts_with(&config.root)
+        {
+            return Err("Fixture configuration must remain in its owned root".into());
+        }
+        if config.fail_startup_version.as_deref() == Some(env!("CARGO_PKG_VERSION")) {
+            return Err("Deliberate fixture startup failure".into());
+        }
+        let user_profile = std::env::var("ORBITCHAT_PROFILE").unwrap_or_else(|_| "default".into());
+        #[cfg(not(target_os = "linux"))]
+        let profile_directory = orbitchat::profile::directory(
+            &config.root,
+            &user_profile,
+            "http://127.0.0.1:9/api/v1/",
+        )?;
+        #[cfg(target_os = "linux")]
+        let profile_directory = orbitchat::profile::current()?;
+        let profile = orbitchat::profile::ProfileLock::acquire(&profile_directory)?;
+        #[cfg(windows)]
+        if startup.is_none() && pipe_nonce.is_none() {
+            let exe = std::env::current_exe()?;
+            let install = exe.parent().ok_or("Missing fixture installation")?;
+            if recover_before_startup(
+                install,
+                &config.root.join("updates"),
+                vec![
+                    "--fixture-recovered".into(),
+                    config_path.as_os_str().to_owned(),
+                ],
+            )? {
+                drop(profile);
+                return Ok(());
+            }
+        }
+        let ((window, events), quit) = crate::headless::fixture_window()?;
+        let app = OrbitChat::new()?;
+        let settings =
+            crate::settings::bind_with_path(&app, profile_directory.join("preferences.json"))?;
+        let api = Arc::new(orbitchat::network::api::ApiClient::new(
+            orbitchat::network::endpoints::Endpoints::new("http://127.0.0.1:9/api/v1/", true)?,
+            Arc::new(orbitchat::network::vault::MemoryVault::default()),
+        )?);
+        let presentation = crate::presentation::start_with_api(&app, api)?;
+        app.show()?;
+        window.set_size(slint::PhysicalSize::new(1280, 800));
+        std::fs::create_dir_all(&config.evidence)?;
+        let identity = orbitchat_update_core::config::identity()?;
+        while let Ok(event) = events.try_recv() {
+            event();
+        }
+        slint::platform::update_timers_and_animations();
+        let _ = window.take_snapshot()?;
+        let receipt = |state: &str, status: &str| -> Result<(), Box<dyn std::error::Error>> {
+            std::fs::write(
+                config
+                    .evidence
+                    .join(format!("{}-{state}.json", env!("CARGO_PKG_VERSION"))),
+                serde_json::to_vec(&serde_json::json!({
+                    "fixture_trust":true,"production_signature":false,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"state":state,"status":status,"update_trust_identity":identity,"profile_lock_held":state!="exited","user_profile":user_profile,"profile_root":profile_directory
+                }))?,
+            )?;
+            Ok(())
+        };
+        // The new app has initialized the real presentation and acquired the
+        // same profile. The parent helper still owns installation serialization.
+        if let Some((path, nonce)) = startup {
+            receipt("booting", "real presentation and profile initialized")?;
+            if config.startup_delay_ms > 10000 {
+                return Err("Fixture startup delay exceeds bound".into());
+            }
+            std::thread::sleep(Duration::from_millis(config.startup_delay_ms));
+            orbitchat_update_core::install::PortableTransaction::acknowledge_startup(
+                &path,
+                nonce,
+                env!("CARGO_PKG_VERSION"),
+                &identity,
+            )?;
+            receipt("ready", "actual offscreen Slint startup acknowledged")?;
+        }
+        if let Some(nonce) = pipe_nonce {
+            receipt("booting", "real presentation and profile initialized")?;
+            if config.startup_delay_ms > 10000 {
+                return Err("Fixture startup delay exceeds bound".into());
+            }
+            std::thread::sleep(Duration::from_millis(config.startup_delay_ms));
+            println!(
+                "{}",
+                serde_json::json!({"schema":1,"nonce":nonce,"pid":std::process::id(),"version":env!("CARGO_PKG_VERSION"),"update_trust_identity":identity,"user_profile":user_profile,"profile_directory":profile_directory})
+            );
+            receipt(
+                "ready",
+                "actual unprivileged offscreen Slint startup acknowledged",
+            )?;
+        }
+        let exe = std::env::current_exe()?;
+        let install = exe
+            .parent()
+            .ok_or("Missing fixture installation")?
+            .to_path_buf();
+        let helper = install.join(if cfg!(windows) {
+            "orbitchat-update.exe"
+        } else {
+            "orbitchat-update"
+        });
+        let binding = bind(
+            &app,
+            &presentation.runtime,
+            Arc::new(NativeRunner {
+                helper,
+                store: if cfg!(target_os = "linux") {
+                    profile_directory.join("updates")
+                } else {
+                    config.root.join("updates")
+                },
+                install,
+                pid: std::process::id(),
+                restart_args: vec![
+                    "--fixture-update".into(),
+                    config_path.as_os_str().to_owned(),
+                ],
+                user_profile: user_profile.clone(),
+            }),
+        );
+        let restart = binding.restart.clone();
+        app.on_update_exit(move || {
+            restart.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = slint::quit_event_loop();
+        });
+        let pump = |condition: &dyn Fn() -> bool| -> Result<(), Box<dyn std::error::Error>> {
+            let deadline = std::time::Instant::now() + Duration::from_secs(150);
+            loop {
+                while let Ok(event) = events.try_recv() {
+                    event();
+                }
+                slint::platform::update_timers_and_animations();
+                if condition() {
+                    return Ok(());
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "Actual updater lifecycle timed out: {}",
+                        app.get_update_status()
+                    )
+                    .into());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        if !recovered && env!("CARGO_PKG_VERSION") != config.target_version {
+            app.invoke_preference_command("About OrbitChat".into());
+            for expected in ["Download", "Install…"] {
+                app.invoke_update_action("primary".into());
+                pump(&|| !app.get_update_busy())?;
+                receipt(
+                    if expected == "Download" {
+                        "checked"
+                    } else {
+                        "downloaded"
+                    },
+                    app.get_update_status().as_str(),
+                )?;
+                if app.get_update_button() != expected {
+                    if config.expect_failure {
+                        receipt("expected-failure", app.get_update_status().as_str())?;
+                        break;
+                    }
+                    return Err(format!("Actual helper failed: {}", app.get_update_status()).into());
+                }
+            }
+            if app.get_update_button() == "Install…" {
+                app.invoke_update_action("primary".into());
+                if app.get_dialog_kind() != "update-confirm" {
+                    return Err("Actual confirmation dialog was not shown".into());
+                }
+                receipt("confirmed", "actual confirmation callback")?;
+                app.invoke_update_action("confirm".into());
+                pump(&|| quit.load(std::sync::atomic::Ordering::SeqCst) || !app.get_update_busy())?;
+                if !quit.load(std::sync::atomic::Ordering::SeqCst) && !config.expect_failure {
+                    return Err(format!(
+                        "Actual handoff did not request shutdown: {}",
+                        app.get_update_status()
+                    )
+                    .into());
+                }
+            }
+        } else {
+            // Keep the genuine process alive long enough for helper confirmation;
+            // then exercise its normal presentation shutdown without host devices.
+            let until = std::time::Instant::now() + Duration::from_secs(3);
+            pump(&|| std::time::Instant::now() >= until)?;
+        }
+        let requested = binding.restart_requested();
+        drop(binding);
+        presentation
+            .runtime
+            .block_on(presentation.application.shutdown());
+        app.hide()?;
+        drop(settings);
+        drop(profile);
+        receipt(
+            "exited",
+            if requested {
+                "update owner shutdown complete; profile released"
+            } else {
+                "fixture lifecycle shutdown complete"
+            },
+        )?;
+        Ok(())
     }
     pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -321,6 +682,8 @@ mod controller {
                             assert_eq!(rollback, Some(Uuid::from_u128(2)));
                             serde_json::json!({"status":"prepared"})
                         }
+                        #[cfg(windows)]
+                        Request::Recovery => serde_json::json!({"status":"no-recovery"}),
                     };
                     Ok(serde_json::from_value(value).unwrap())
                 })
@@ -449,6 +812,7 @@ mod controller {
                 install: temp.path().into(),
                 pid: std::process::id(),
                 restart_args: vec![],
+                user_profile: "default".into(),
             }),
         );
         app.invoke_preference_command("About OrbitChat".into());
@@ -472,5 +836,9 @@ mod controller {
 }
 #[cfg(feature = "desktop")]
 pub use controller::bind_native;
+#[cfg(feature = "desktop")]
+pub use controller::fixture_lifecycle;
+#[cfg(all(feature = "desktop", windows))]
+pub use controller::recover_before_startup;
 #[cfg(feature = "desktop")]
 pub use controller::verify;

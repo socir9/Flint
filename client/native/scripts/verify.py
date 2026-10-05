@@ -41,6 +41,8 @@ commands = [
     [str(binary), "--build-info"],
     [str(binary), "--verify-media"],
 ]
+if sys.platform == "win32":
+    commands.insert(10, ["python", "scripts/test_windows_signing.py"])
 if args.feature_matrix:
     commands[4:4] = [
         ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],

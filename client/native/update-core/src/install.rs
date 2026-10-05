@@ -47,6 +47,8 @@ struct Journal {
     previous_version: semver::Version,
     phase: Phase,
     previous: Inventory,
+    #[serde(default)]
+    startup_nonce: Option<Uuid>,
 }
 pub struct PortableTransaction {
     parent: Dir,
@@ -54,6 +56,21 @@ pub struct PortableTransaction {
     path: PathBuf,
     journal: Journal,
     new_inventory: Inventory,
+    _lock: std::fs::File,
+}
+
+fn installation_lock(parent: &Dir, _name: &str) -> Result<std::fs::File> {
+    // One physical parent lock also covers Windows case/short-name aliases.
+    // Installations sharing a parent serialize conservatively.
+    let file = parent
+        .open_with(
+            ".orbitchat-install.lock",
+            fs::options().read(true).write(true).create(true),
+        )?
+        .into_std();
+    file.try_lock()
+        .map_err(|_| Error::new("busy", "Another native updater owns this installation"))?;
+    Ok(file)
 }
 
 fn hash_file(dir: &Dir, name: &str) -> Result<(u64, String)> {
@@ -210,6 +227,119 @@ fn exists(dir: &Dir, name: &str) -> Result<bool> {
 }
 
 impl PortableTransaction {
+    pub fn interrupted_for_install(install: &Path, trust: &Trust) -> Result<Option<PathBuf>> {
+        let parent_path = install
+            .parent()
+            .ok_or_else(|| Error::new("journal", "Missing installation parent"))?;
+        let name = install
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| Error::new("journal", "Missing installation name"))?;
+        let parent = fs::open_root(parent_path, false)?;
+        let mut found = None;
+        let mut scanned = 0;
+        for entry in parent.entries()? {
+            let entry = entry?;
+            let component = entry.file_name();
+            let Some(component) = component.to_str() else {
+                continue;
+            };
+            if component
+                .strip_prefix(".orbitchat-update-")
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .is_none()
+            {
+                continue;
+            }
+            scanned += 1;
+            if scanned > 256 {
+                return Err(Error::new(
+                    "journal",
+                    "Too many transaction directories; evidence retained",
+                ));
+            }
+            if fs::check_entry(&parent, component, true).is_err() {
+                continue;
+            }
+            let dir = parent.open_dir_nofollow(component)?;
+            let journal = fs::read_file(&dir, "journal.json", 8 * 1024 * 1024)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Journal>(&b).ok());
+            if journal.as_ref().is_none_or(|j| {
+                j.install_name != name || matches!(j.phase, Phase::Complete | Phase::RolledBack)
+            }) {
+                continue;
+            }
+            let path = parent_path.join(component);
+            let transaction = match Self::open(&path, trust) {
+                Ok(transaction) => transaction,
+                Err(error) if error.code == "busy" => return Err(error),
+                Err(_) => continue,
+            };
+            if found.replace(path).is_some() {
+                return Err(Error::new(
+                    "journal",
+                    "Multiple interrupted installations; preserved for operator recovery",
+                ));
+            }
+            drop(transaction);
+        }
+        Ok(found)
+    }
+    /// Discover only UUID journals naming this one installation. Malformed,
+    /// untrusted and operator directories are preserved; contention is fatal.
+    pub fn recover_for_install(install: &Path, trust: &Trust) -> Result<Vec<(PathBuf, Phase)>> {
+        let parent_path = install
+            .parent()
+            .ok_or_else(|| Error::new("journal", "Missing installation parent"))?;
+        let install_name = install
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| Error::new("journal", "Missing installation name"))?;
+        let parent = fs::open_root(parent_path, false)?;
+        let mut report = Vec::new();
+        let mut scanned = 0;
+        for entry in parent.entries()? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(id) = name.strip_prefix(".orbitchat-update-") else {
+                continue;
+            };
+            if Uuid::parse_str(id).is_err() {
+                continue;
+            }
+            scanned += 1;
+            if scanned > 256 {
+                return Err(Error::new(
+                    "journal",
+                    "Too many transaction directories; all evidence retained",
+                ));
+            }
+            if fs::check_entry(&parent, name, true).is_err() {
+                continue;
+            }
+            let dir = parent.open_dir_nofollow(name)?;
+            let journal = fs::read_file(&dir, "journal.json", 8 * 1024 * 1024)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok());
+            if journal
+                .as_ref()
+                .is_none_or(|j| j.install_name != install_name)
+            {
+                continue;
+            }
+            let path = parent_path.join(name);
+            let mut transaction = match Self::open(&path, trust) {
+                Ok(t) => t,
+                Err(error) if error.code == "busy" => return Err(error),
+                Err(_) => continue,
+            };
+            let phase = transaction.recover()?;
+            report.push((path, phase));
+        }
+        Ok(report)
+    }
     pub fn prepare(staged: &Staged, install: &Path, trust: &Trust) -> Result<Self> {
         if staged.distribution != Distribution::WindowsZip {
             return Err(Error::new(
@@ -240,6 +370,7 @@ impl PortableTransaction {
             .ok_or_else(|| Error::new("installation", "Installation basename required"))?
             .to_string();
         archive::safe_path(&install_name)?;
+        let lock = installation_lock(&parent, &install_name)?;
         let name = format!(".orbitchat-update-{}", Uuid::new_v4());
         let dir = fs::create_dir(&parent, &name)?;
         fs::atomic_write(&dir, "manifest.json", release.envelope())?;
@@ -285,8 +416,10 @@ impl PortableTransaction {
                 previous_version: previous_marker.version,
                 phase: Phase::Prepared,
                 previous,
+                startup_nonce: None,
             },
             new_inventory,
+            _lock: lock,
         };
         transaction.save()?;
         Ok(transaction)
@@ -356,11 +489,141 @@ impl PortableTransaction {
         fs::sync_dir(&self.dir)?;
         Ok(self.path.join("orbitchat-update.exe"))
     }
+    pub fn stage_recovery_helper(&self) -> Result<PathBuf> {
+        let installed = self.parent.open_dir_nofollow(&self.journal.install_name)?;
+        let current = marker(&installed)?;
+        if !matches(&installed, &self.journal.previous)?
+            && !matches(&installed, &self.new_inventory)?
+        {
+            return Err(Error::new(
+                "recovery",
+                "Unrecognized installed contents; all trees preserved",
+            ));
+        }
+        let name = format!(".recovery-{}", Uuid::new_v4());
+        let dir = fs::create_dir(&self.dir, &name)?;
+        for file in [
+            "orbitchat-update.exe",
+            "vcruntime140.dll",
+            "vcruntime140_1.dll",
+            "msvcp140.dll",
+        ] {
+            let Some(expected) = current.files.iter().find(|f| f.path == file) else {
+                if file == "orbitchat-update.exe" {
+                    return Err(Error::new("recovery", "Installed recovery helper missing"));
+                }
+                continue;
+            };
+            let mut source = installed.open_with(file, fs::options().read(true))?;
+            let mut output = dir.open_with(file, fs::options().write(true).create_new(true))?;
+            std::io::copy(&mut source, &mut output)?;
+            output.sync_all()?;
+            let (size, hash) = hash_file(&dir, file)?;
+            if size != expected.size || hash != expected.sha256 {
+                return Err(Error::new(
+                    "recovery",
+                    "Recovery helper changed during copying",
+                ));
+            }
+        }
+        fs::sync_dir(&dir)?;
+        Ok(self.path.join(name).join("orbitchat-update.exe"))
+    }
     pub fn install_path(&self) -> PathBuf {
         self.path.parent().unwrap().join(&self.journal.install_name)
     }
     pub fn state(&self) -> Phase {
         self.journal.phase
+    }
+    pub fn startup_nonce(&self) -> Result<Uuid> {
+        self.journal
+            .startup_nonce
+            .ok_or_else(|| Error::new("startup", "Transaction has no startup challenge"))
+    }
+    pub fn startup_nonce_at(path: &Path) -> Result<Uuid> {
+        let dir = fs::open_root(path, false)?;
+        let journal: Journal =
+            serde_json::from_slice(&fs::read_file(&dir, "journal.json", 8 * 1024 * 1024)?)
+                .map_err(|_| Error::new("startup", "Invalid startup transaction"))?;
+        if journal.phase != Phase::Starting {
+            return Err(Error::new("startup", "Transaction is not starting"));
+        }
+        journal
+            .startup_nonce
+            .ok_or_else(|| Error::new("startup", "Missing startup challenge"))
+    }
+    pub fn startup_ready_at(
+        path: &Path,
+        pid: u32,
+        version: &semver::Version,
+        identity: &str,
+    ) -> Result<bool> {
+        let dir = fs::open_root(path, false)?;
+        match dir.symlink_metadata("startup-ready.json") {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+            Ok(_) => {
+                let value: serde_json::Value =
+                    serde_json::from_slice(&fs::read_file(&dir, "startup-ready.json", 4096)?)
+                        .map_err(|_| Error::new("startup", "Invalid startup acknowledgment"))?;
+                Ok(value["schema"] == 1
+                    && value["pid"] == pid
+                    && value["nonce"] == Self::startup_nonce_at(path)?.to_string()
+                    && value["version"] == version.to_string()
+                    && value["update_trust_identity"] == identity)
+            }
+        }
+    }
+    pub fn startup_ready(&self, pid: u32, identity: &str) -> Result<bool> {
+        match self.dir.symlink_metadata("startup-ready.json") {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+            Ok(_) => {
+                let value: serde_json::Value =
+                    serde_json::from_slice(&fs::read_file(&self.dir, "startup-ready.json", 4096)?)
+                        .map_err(|_| Error::new("startup", "Invalid startup acknowledgment"))?;
+                Ok(value["schema"] == 1
+                    && value["pid"] == pid
+                    && value["nonce"] == self.startup_nonce()?.to_string()
+                    && value["version"]
+                        == marker(&self.parent.open_dir_nofollow(&self.journal.install_name)?)?
+                            .version
+                            .to_string()
+                    && value["update_trust_identity"] == identity)
+            }
+        }
+    }
+    /// The child cannot acquire the installation lock held by its helper. It may
+    /// only acknowledge the exact challenge after acquiring its profile and UI.
+    pub fn acknowledge_startup(
+        path: &Path,
+        nonce: Uuid,
+        version: &str,
+        identity: &str,
+    ) -> Result<()> {
+        let dir = fs::open_root(path, false)?;
+        let journal: Journal =
+            serde_json::from_slice(&fs::read_file(&dir, "journal.json", 8 * 1024 * 1024)?)
+                .map_err(|_| Error::new("startup", "Invalid startup transaction"))?;
+        let target = path
+            .parent()
+            .ok_or_else(|| Error::new("startup", "Missing startup parent"))?
+            .join(&journal.install_name);
+        let component = archive::safe_path(&journal.install_name)?;
+        if component.components().count() != 1
+            || journal.phase != Phase::Starting
+            || journal.startup_nonce != Some(nonce)
+            || std::env::current_exe()?.parent() != Some(target.as_path())
+            || marker(&fs::open_root(&target, false)?)?.version.to_string() != version
+        {
+            return Err(Error::new(
+                "startup",
+                "Startup acknowledgment does not belong to this installed process",
+            ));
+        }
+        fs::atomic_write(&dir, "startup-ready.json", &serde_json::to_vec(&serde_json::json!({
+            "schema":1,"pid":std::process::id(),"nonce":nonce,"version":version,"update_trust_identity":identity
+        })).map_err(|e| Error::new("startup", e.to_string()))?)
     }
     pub fn acknowledge_helper(&self, pid: u32) -> Result<()> {
         fs::atomic_write(
@@ -371,12 +634,18 @@ impl PortableTransaction {
         )
     }
     pub fn helper_ready(&self, pid: u32) -> Result<bool> {
-        match self.dir.symlink_metadata("helper-ready.json") {
+        Self::helper_ready_in(&self.dir, pid)
+    }
+    pub fn helper_ready_at(path: &Path, pid: u32) -> Result<bool> {
+        Self::helper_ready_in(&fs::open_root(path, false)?, pid)
+    }
+    fn helper_ready_in(dir: &Dir, pid: u32) -> Result<bool> {
+        match dir.symlink_metadata("helper-ready.json") {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e.into()),
             Ok(_) => {
                 let value: serde_json::Value =
-                    serde_json::from_slice(&fs::read_file(&self.dir, "helper-ready.json", 1024)?)
+                    serde_json::from_slice(&fs::read_file(dir, "helper-ready.json", 1024)?)
                         .map_err(|e| Error::new("handoff", e.to_string()))?;
                 Ok(value["schema"] == 1 && value["pid"] == pid)
             }
@@ -408,6 +677,7 @@ impl PortableTransaction {
         {
             return Err(Error::new("journal", "Invalid transaction target"));
         }
+        let lock = installation_lock(&parent, &journal.install_name)?;
         let bytes = fs::read_file(&dir, "manifest.json", manifest::MAX_MANIFEST as u64)?;
         let value: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| Error::new("journal", e.to_string()))?;
@@ -433,6 +703,7 @@ impl PortableTransaction {
             path: path.into(),
             journal,
             new_inventory,
+            _lock: lock,
         })
     }
     pub fn apply(
@@ -467,8 +738,13 @@ impl PortableTransaction {
         }
         drop(current);
         self.phase(Phase::MovingOld)?;
-        self.parent
-            .rename(&self.journal.install_name, &self.dir, "old")?;
+        if let Err(error) = self
+            .parent
+            .rename(&self.journal.install_name, &self.dir, "old")
+        {
+            self.record_failure(&Error::from(error))?;
+            return self.recover();
+        }
         fs::sync_dir(&self.parent)?;
         fs::sync_dir(&self.dir)?;
         self.phase(Phase::Installing)?;
@@ -476,17 +752,38 @@ impl PortableTransaction {
             .dir
             .rename("new", &self.parent, &self.journal.install_name)
         {
-            self.recover()?;
-            return Err(error.into());
+            self.record_failure(&Error::from(error))?;
+            return self.recover();
         }
         fs::sync_dir(&self.parent)?;
         fs::sync_dir(&self.dir)?;
+        self.journal.startup_nonce = Some(Uuid::new_v4());
         self.phase(Phase::Starting)?;
-        if health(&self.install_path()).is_err() {
+        if let Err(error) = health(&self.install_path()) {
+            self.record_failure(&error)?;
             return self.recover();
         }
         self.phase(Phase::Complete)?;
         Ok(Phase::Complete)
+    }
+    pub fn record_failure(&self, error: &Error) -> Result<()> {
+        fs::atomic_write(
+            &self.dir,
+            "failure.json",
+            &serde_json::to_vec(
+                &serde_json::json!({"schema":1,"code":error.code,"phase":self.journal.phase}),
+            )
+            .map_err(|e| Error::new("journal", e.to_string()))?,
+        )
+    }
+    pub fn record_fixture_exit_at(
+        path: &Path,
+        pid: u32,
+        version: &semver::Version,
+        code: Option<i32>,
+    ) -> Result<()> {
+        let dir = fs::open_root(path, false)?;
+        fs::atomic_write(&dir,"startup-exit.json",&serde_json::to_vec(&serde_json::json!({"schema":1,"pid":pid,"version":version,"exit_code":code,"fixture_trust":true,"production_signature":false})).map_err(|e|Error::new("startup",e.to_string()))?)
     }
     pub fn recover(&mut self) -> Result<Phase> {
         if matches!(self.journal.phase, Phase::Complete | Phase::RolledBack) {

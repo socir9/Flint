@@ -29,7 +29,28 @@ mod ux_scenes;
 slint::include_modules!();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let startup = if args.first().map(String::as_str) == Some("--update-startup") {
+        if args.len() < 3 {
+            return Err("Missing transaction startup challenge".into());
+        }
+        let path = std::path::PathBuf::from(&args[1]);
+        let nonce: uuid::Uuid = args[2].parse()?;
+        args.drain(..3);
+        Some((path, nonce))
+    } else {
+        None
+    };
+    let pipe_nonce = if args.first().map(String::as_str) == Some("--update-ready") {
+        if args.len() < 2 {
+            return Err("Missing startup challenge".into());
+        }
+        let nonce: uuid::Uuid = args[1].parse()?;
+        args.drain(..2);
+        Some(nonce)
+    } else {
+        None
+    };
     let needs_fonts = args.first().is_none_or(|arg| {
         matches!(
             arg.as_str(),
@@ -44,6 +65,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "--verify-tray-system"
                 | "--verify-notifications"
                 | "--verify-updater"
+                | "--fixture-update"
+                | "--fixture-recovered"
                 | "--benchmark"
                 | "--gpu-probe"
         )
@@ -112,7 +135,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "runtime":"Rust","gpu_compiled":cfg!(feature="gpu"),"software_compiled":true,
             "stage":"native Rust client","api":"reqwest + rustls","realtime":"tokio WebSocket v1",
             "media_compiled":cfg!(feature="media"),"media":"LiveKit Rust + libwebrtc; GStreamer native pipelines",
-            "javascript_runtime":false,"optimized":!cfg!(debug_assertions)})
+            "javascript_runtime":false,"optimized":!cfg!(debug_assertions),
+            "update_profile":orbitchat_update_core::config::profile()?.as_str(),
+            "update_trust_identity":orbitchat_update_core::config::identity()?,"update_trust_public":orbitchat_update_core::config::public()?})
         );
         return Ok(());
     }
@@ -137,6 +162,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "desktop")]
     if args.first().map(String::as_str) == Some("--verify-notifications") {
         return notifications::verify();
+    }
+    #[cfg(feature = "desktop")]
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--fixture-update" | "--fixture-recovered")
+    ) {
+        if args.len() != 2 {
+            return Err("One owned fixture configuration is required".into());
+        }
+        return updater::fixture_lifecycle(
+            std::path::Path::new(&args[1]),
+            startup,
+            pipe_nonce,
+            args[0] == "--fixture-recovered",
+        );
     }
     #[cfg(feature = "desktop")]
     if args.first().map(String::as_str) == Some("--verify-updater") {
@@ -176,7 +216,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(feature = "desktop")]
     {
-        let _profile = orbitchat::profile::ProfileLock::acquire(&orbitchat::profile::current()?)?;
+        let profile_directory = orbitchat::profile::current()?;
+        let profile = orbitchat::profile::ProfileLock::acquire(&profile_directory)?;
+        #[cfg(windows)]
+        if startup.is_none() && pipe_nonce.is_none() {
+            let exe = std::env::current_exe()?;
+            let store = orbitchat::preferences::Preferences::path()?
+                .parent()
+                .ok_or("Missing update store")?
+                .join("updates");
+            if updater::recover_before_startup(
+                exe.parent().ok_or("Missing installation")?,
+                &store,
+                args.iter().map(std::ffi::OsString::from).collect(),
+            )? {
+                return Ok(());
+            }
+        }
         slint::BackendSelector::new()
             .backend_name("winit".into())
             .renderer_name(renderer.into())
@@ -207,7 +263,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             presentation.application.commands.clone(),
             &presentation.runtime,
         )?;
-        app.run()?;
+        app.show()?;
+        let startup_error = std::rc::Rc::new(std::cell::RefCell::new(None));
+        if startup.is_some() || pipe_nonce.is_some() {
+            let identity = orbitchat_update_core::config::identity()?;
+            let error = startup_error.clone();
+            // Readiness happens in the actual event loop, after show/profile and
+            // application initialization, never in a detached --build-info probe.
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some((path, nonce)) = startup
+                    && let Err(failure) =
+                        orbitchat_update_core::install::PortableTransaction::acknowledge_startup(
+                            &path,
+                            nonce,
+                            env!("CARGO_PKG_VERSION"),
+                            &identity,
+                        )
+                {
+                    *error.borrow_mut() = Some(failure);
+                    let _ = slint::quit_event_loop();
+                    return;
+                }
+                if let Some(nonce) = pipe_nonce {
+                    println!(
+                        "{}",
+                        serde_json::json!({"schema":1,"nonce":nonce,"pid":std::process::id(),"version":env!("CARGO_PKG_VERSION"),"update_trust_identity":identity,"user_profile":std::env::var("ORBITCHAT_PROFILE").unwrap_or_else(|_|"default".into()),"profile_directory":profile_directory})
+                    );
+                }
+            });
+        }
+        slint::run_event_loop()?;
+        let restart = updater.restart_requested();
         drop(updater);
         drop(tray);
         presentation.runtime.block_on(notifications.shutdown());
@@ -216,6 +302,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         presentation
             .runtime
             .block_on(presentation.application.shutdown());
+        drop(profile);
+        if let Some(error) = startup_error.borrow_mut().take() {
+            return Err(error.into());
+        }
+        let _ = restart;
         Ok(())
     }
     #[cfg(not(feature = "desktop"))]

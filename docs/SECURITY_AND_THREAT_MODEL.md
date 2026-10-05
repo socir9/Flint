@@ -1,10 +1,27 @@
 # Security and threat model
 
-Threats: account takeover/token theft, malicious uploads, XSS, unsafe Electron IPC/navigation/windows, authorization/subscription/media-room bypass, invitation/rate-limit abuse, SSRF, supply-chain compromise and secret leakage. Mitigations: Argon2id/password/session rotation/MFA-ready design; HttpOnly secure cookies or short tokens; strict server authorization; content-type/size/scanning/quarantine uploads; CSP/escaped rendering; typed validated allowlisted IPC; deny navigation/windows except allowlisted external URLs; scoped LiveKit grants; rate limits/auditing; SSRF allowlists; lockfiles/SBOM/audits; secret manager in production; redacted structured logs. Development example credentials are non-production-only.
+Threats: account takeover/token theft, malicious uploads, authorization/subscription/media-room bypass, invitation/rate-limit abuse, SSRF, supply-chain compromise and secret leakage. Mitigations: Argon2id/password/session rotation/MFA-ready design; secure cookies or short tokens; strict server authorization; content-type/size/scanning/quarantine uploads; bounded native parsers and validated Slint actions; allowlisted external URLs; scoped LiveKit grants; rate limits/auditing; SSRF allowlists; lockfiles/SBOM/audits; secret manager in production; redacted structured logs. Development example credentials are non-production-only.
 
-Authenticode credentials are isolated in the reviewer-gated `release-signing` GitHub Environment.
-Unsigned packaging executes with no signing material. Signing is limited to protected `main` or
-immutable protected release tags and occurs in no-checkout jobs only after same-run origin metadata,
-SHA-256, and signature state are verified. The application executable is signed before credential-free
-NSIS packaging; the embedded executable is then re-verified before the outer installer is signed.
-No repository npm or lifecycle script runs while signing credentials are available.
+Native release credentials are isolated from build/package execution. Local production
+operations sign only the owned application/helper EXEs, use SHA256/RFC3161, and verify
+OS certificate-chain trust plus the reviewed publisher/thumbprint policy. Vendor DLLs
+remain unchanged and are covered by final package hashes. No NSIS/Electron installer
+is part of the native ZIP flow. PFX/password and metadata private key never appear in
+argv, repository files, artifacts or diagnostics. No package executable is run in the
+credential step. The retained workflow uses the reviewer-gated `release-signing`
+Environment and a no-checkout signer; it has been checked statically only.
+
+Update signatures cover schema/version/time/channel and both distribution URLs,
+sizes and SHA256/SHA512. Compile-time production public trust is distinct from
+fixture trust. Publication snapshots input bytes before verification, serializes
+writers and binds atomic current-pointer replacement to an expected prior hash.
+Immutable packages precede metadata visibility; exact completed objects can resume
+an interrupted publication. Rollback metadata may renew signed timestamps under
+CAS without changing artifacts or version. Key rotation needs an overlap/bridge
+release trusted by installed clients. Helpers verify signed bytes before install,
+serialize the installation, bind readiness to PID/nonce/version/trust and restore
+the verified previous version on startup failure.
+
+Production certificate/private-key material is unavailable in the current local
+acceptance environment. Fixture E2E and a real OS-trusted SDK verification fixture
+do not establish production OrbitChat signing. See [release operations and evidence](../client/docs/verification/rust-production-release.md).

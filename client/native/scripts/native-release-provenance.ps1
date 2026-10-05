@@ -4,11 +4,19 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [string]$UnsignedManifest,
     [string]$SignedManifest,
-    [string]$UnsignedArchive
+    [string]$UnsignedArchive,
+    [string]$PublicTrust
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $names = @('orbitchat.exe', 'orbitchat-update.exe')
+$publisher='OrbitChat';$allowedThumbprints=@()
+if($PublicTrust){
+    $publicConfig=Get-Content -LiteralPath $PublicTrust -Raw | ConvertFrom-Json
+    if($publicConfig.profile -cne 'production' -or -not $publicConfig.windowsPublisher -or -not $publicConfig.windowsPublisher.requireTimestamp){throw 'Production publisher policy missing'}
+    $publisher=$publicConfig.windowsPublisher.name;$allowedThumbprints=@($publicConfig.windowsPublisher.thumbprints)
+    if([string]::IsNullOrWhiteSpace($publisher) -or $allowedThumbprints.Count -eq 0){throw 'Production publisher policy missing'}
+}
 foreach ($key in @('EXPECTED_REPOSITORY', 'EXPECTED_SHA', 'EXPECTED_REF', 'EXPECTED_RUN_ID', 'EXPECTED_RUN_ATTEMPT')) {
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) { throw "Missing origin context: $key" }
 }
@@ -121,8 +129,9 @@ try {
             if ($unsignedEntry.sha256 -ine $originalInfo.Owned[$name].sha256 -or $unsignedEntry.size -ne $originalInfo.Owned[$name].size -or
                 (Get-AuthenticodeSignature -LiteralPath (Join-Path $originalInfo.Root $name)).Status -ne 'NotSigned') { throw 'Original executable provenance mismatch' }
             if ($entry.sha256 -ine $signedEntry.sha256 -or $entry.size -ne $signedEntry.size -or $signature.Status -ne 'Valid' -or
-                $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne 'OrbitChat' -or
+                $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne $publisher -or
                 $signature.SignerCertificate.Thumbprint -cne $signedEntry.certificate_thumbprint) { throw 'Final native Authenticode validation failed' }
+            if($PublicTrust -and ($signature.SignerCertificate.Thumbprint -notin $allowedThumbprints -or -not $signature.TimeStamperCertificate)){throw 'Final production publisher/timestamp mismatch'}
         }
         $manifest.executables[$name] = [ordered]@{ sha256 = $entry.sha256.ToLowerInvariant(); size = $entry.size; status = [string]$signature.Status }
     }

@@ -9,15 +9,102 @@ use crate::{
 use cap_std::fs::{Dir, MetadataExt};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
+/// Only allowlisted user/session values survive the privileged package handoff.
+/// This record stays in the root-owned private transaction, never in artifacts.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestartContext {
+    pub schema: u32,
+    pub uid: u32,
+    pub gid: u32,
+    pub login: String,
+    pub home: PathBuf,
+    pub profile: String,
+    pub profile_directory: PathBuf,
+    pub environment: BTreeMap<String, String>,
+    pub owner_pid: u32,
+    pub owner_generation: (u64, i64, i64),
+}
+impl RestartContext {
+    pub fn expected_profile_directory(&self) -> Result<PathBuf> {
+        use sha2::{Digest, Sha256};
+        let development = self
+            .environment
+            .get("ORBITCHAT_DEVELOPMENT")
+            .map(String::as_str)
+            == Some("1");
+        let api = self
+            .environment
+            .get("ORBITCHAT_API_BASE_URL")
+            .map(String::as_str)
+            .unwrap_or(if development {
+                "http://127.0.0.1:8000/api/v1/"
+            } else {
+                "https://ghostdrive.zapto.org/api/v1/"
+            });
+        let url: url::Url = api
+            .parse()
+            .map_err(|_| Error::new("context", "Invalid user API origin"))?;
+        let loopback = matches!(url.host(), Some(url::Host::Domain("localhost")))
+            || matches!(url.host(),Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+            || matches!(url.host(),Some(url::Host::Ipv6(ip)) if ip.is_loopback());
+        if !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/api/v1/"
+            || !(url.scheme() == "https" || (development && loopback && url.scheme() == "http"))
+        {
+            return Err(Error::new("context", "Unsafe user API origin"));
+        }
+        for (name, secure, insecure) in [
+            ("ORBITCHAT_MEDIA_URL", "wss", "ws"),
+            ("ORBITCHAT_STORAGE_URL", "https", "http"),
+        ] {
+            if let Some(value) = self.environment.get(name) {
+                let origin: url::Url = value
+                    .parse()
+                    .map_err(|_| Error::new("context", "Invalid user service origin"))?;
+                let local = matches!(origin.host(), Some(url::Host::Domain("localhost")))
+                    || matches!(origin.host(),Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+                    || matches!(origin.host(),Some(url::Host::Ipv6(ip)) if ip.is_loopback());
+                if !origin.username().is_empty()
+                    || origin.password().is_some()
+                    || origin.query().is_some()
+                    || origin.fragment().is_some()
+                    || origin.path() != "/"
+                    || !(origin.scheme() == secure
+                        || (development && local && origin.scheme() == insecure))
+                {
+                    return Err(Error::new("context", "Unsafe user service origin"));
+                }
+            }
+        }
+        let base = self
+            .environment
+            .get("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".local/share"));
+        Ok(base
+            .join("orbitchat-native/profiles")
+            .join(self.profile.to_ascii_lowercase())
+            .join(format!("{:x}", Sha256::digest(url.as_str().as_bytes()))))
+    }
+}
+
 pub trait Manager {
     fn installed(&mut self) -> Result<semver::Version>;
     fn install(&mut self, package: &Path) -> Result<()>;
     fn health(&mut self, version: &semver::Version) -> Result<()>;
+    fn candidate_health(&mut self, _root: &Path, _version: &semver::Version) -> Result<()> {
+        Ok(())
+    }
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -169,6 +256,26 @@ fn root_owned(dir: &Dir) -> Result<()> {
     Ok(())
 }
 impl Transaction {
+    pub fn save_restart_context(&self, context: &RestartContext) -> Result<()> {
+        let bytes = serde_json::to_vec(context)
+            .map_err(|_| Error::new("context", "Invalid restart context"))?;
+        if bytes.len() > 16384 {
+            return Err(Error::new("context", "Restart context exceeds its bound"));
+        }
+        fs::atomic_write(&self.dir, "restart-context.json", &bytes)
+    }
+    pub fn restart_context(&self) -> Result<RestartContext> {
+        fs::check_entry(&self.dir, "restart-context.json", false)?;
+        let metadata = self.dir.symlink_metadata("restart-context.json")?;
+        if metadata.uid() != 0 || metadata.mode() & 0o077 != 0 {
+            return Err(Error::new(
+                "context",
+                "Restart context is not protected by root",
+            ));
+        }
+        serde_json::from_slice(&fs::read_file(&self.dir, "restart-context.json", 16384)?)
+            .map_err(|_| Error::new("context", "Invalid saved restart context"))
+    }
     pub fn prepare(
         candidate: &Staged,
         rollback: &Staged,
@@ -195,6 +302,15 @@ impl Transaction {
         root_owned(&dir)?;
         copy_stage(&dir, "next", candidate, trust)?;
         copy_stage(&dir, "previous", rollback, trust)?;
+        let candidate_root = fs::create_dir(&dir, "candidate")?;
+        let package = dir
+            .open_with("next.pkg.tar.zst", fs::options().read(true))?
+            .into_std();
+        archive::scan(package, Distribution::LinuxPacman, Some(&candidate_root))?;
+        manager.candidate_health(
+            &state_root.join(&name).join("candidate/usr/bin"),
+            &next.payload().release_version,
+        )?;
         let transaction = Self {
             dir,
             path: state_root.join(name),
@@ -211,6 +327,31 @@ impl Transaction {
     }
     pub fn path(&self) -> &Path {
         &self.path
+    }
+    pub fn previous_version(&self) -> semver::Version {
+        self.journal.previous.clone()
+    }
+    pub fn acknowledge_helper(&self, pid: u32) -> Result<()> {
+        fs::atomic_write(
+            &self.dir,
+            "helper-ready.json",
+            &serde_json::to_vec(&serde_json::json!({"schema":1,"pid":pid}))
+                .map_err(|e| Error::new("handoff", e.to_string()))?,
+        )
+    }
+    pub fn helper_ready_at(path: &Path, pid: u32) -> Result<bool> {
+        let dir = fs::open_root(path, false)?;
+        root_owned(&dir)?;
+        match dir.symlink_metadata("helper-ready.json") {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+            Ok(_) => {
+                let value: serde_json::Value =
+                    serde_json::from_slice(&fs::read_file(&dir, "helper-ready.json", 1024)?)
+                        .map_err(|_| Error::new("handoff", "Invalid helper receipt"))?;
+                Ok(value["schema"] == 1 && value["pid"] == pid)
+            }
+        }
     }
     fn save(&self) -> Result<()> {
         fs::atomic_write(

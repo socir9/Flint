@@ -19,6 +19,11 @@ struct Floor {
     highest_release_version: Version,
 }
 impl Store {
+    #[cfg(target_os = "linux")]
+    pub fn owner_gid(&self) -> Result<u32> {
+        use cap_std::fs::MetadataExt;
+        Ok(self.dir.dir_metadata()?.gid())
+    }
     /// Elevated Arch handoff only reads an already-created invoking user's
     /// store. It cannot create arbitrary root-owned files from a CLI argument.
     #[cfg(target_os = "linux")]
