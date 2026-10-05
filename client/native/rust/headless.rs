@@ -62,6 +62,13 @@ impl Platform for LivePlatform {
 }
 
 #[cfg(feature = "desktop")]
+macro_rules! live_pump {
+    ($pump:expr, $condition:expr) => {
+        ($pump)(concat!(file!(), ":", line!()), &$condition)
+    };
+}
+
+#[cfg(feature = "desktop")]
 pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     use orbitchat::network::{api::ApiClient, endpoints::Endpoints, vault::MemoryVault};
     use slint::Model;
@@ -86,7 +93,10 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     let presentation = crate::presentation::start_with_api(&app, api)?;
     app.show()?;
     window.set_size(slint::PhysicalSize::new(1280, 800));
-    let pump = |condition: &dyn Fn() -> bool| -> Result<(), Box<dyn std::error::Error>> {
+    let pump = |stage: &str,
+                condition: &dyn Fn() -> bool|
+     -> Result<(), Box<dyn std::error::Error>> {
+        println!("VERIFY UI wait: {stage}");
         let start = std::time::Instant::now();
         loop {
             while let Ok(event) = receiver.try_recv() {
@@ -95,10 +105,33 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
             slint::platform::update_timers_and_animations();
             if condition() {
                 let _ = window.take_snapshot()?;
+                println!("VERIFY UI ready: {stage}");
                 return Ok(());
             }
             if start.elapsed() > std::time::Duration::from_secs(15) {
-                return Err(format!("Headless live UI timed out; {}", app.get_error()).into());
+                let row_titles = app
+                    .get_dialog_rows()
+                    .iter()
+                    .take(12)
+                    .map(|row| row.title.chars().take(80).collect::<String>())
+                    .collect::<Vec<_>>();
+                let actions = app
+                    .get_dialog_actions()
+                    .iter()
+                    .take(24)
+                    .map(|action| action.chars().take(80).collect::<String>())
+                    .collect::<Vec<_>>();
+                return Err(format!(
+                    "Headless live UI timed out at {stage}; authenticated={} busy={} connection={:?} server_selected={} scope_selected={} dialog_kind={:?} title_present={} read_only={} dialog_rows={} row_titles={row_titles:?} dialog_actions={actions:?} messages={} navigation={} unread={} mentions={} draft_chars={} error={:?}",
+                    app.get_authenticated(), app.get_busy(), app.get_connection(),
+                    !app.get_server_id().is_empty(), !app.get_scope_id().is_empty(),
+                    app.get_dialog_kind(), !app.get_dialog_title().is_empty(),
+                    app.get_dialog_read_only(), app.get_dialog_rows().row_count(),
+                    app.get_messages().row_count(), app.get_navigation().row_count(),
+                    app.get_unread_total(), app.get_mention_total(),
+                    app.get_draft().chars().count(),
+                    app.get_error().chars().take(400).collect::<String>(),
+                ).into());
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -110,20 +143,23 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         "Synthetic native UI".into(),
         true,
     );
-    pump(&|| app.get_authenticated() && !app.get_busy() && app.get_connection() == "connected")?;
+    live_pump!(pump, || app.get_authenticated()
+        && !app.get_busy()
+        && app.get_connection() == "connected")?;
     assert!(app.get_login_password().is_empty());
     app.invoke_action("add-community".into());
-    pump(&|| app.get_dialog_kind() == "community")?;
+    live_pump!(pump, || app.get_dialog_kind() == "community")?;
     app.set_field_value("Synthetic UI community".into());
     app.invoke_dialog_action("Create community".into());
-    pump(&|| app.get_servers().row_count() > 0 && !app.get_busy())?;
+    live_pump!(pump, || app.get_servers().row_count() > 0
+        && !app.get_busy())?;
     app.invoke_select_server(app.get_servers().row_data(0).unwrap().id);
-    pump(&|| !app.get_server_id().is_empty() && !app.get_busy())?;
+    live_pump!(pump, || !app.get_server_id().is_empty() && !app.get_busy())?;
     app.invoke_action("Create text channel".into());
-    pump(&|| app.get_dialog_kind() == "create-channel")?;
+    live_pump!(pump, || app.get_dialog_kind() == "create-channel")?;
     app.set_field_value("rust-ui".into());
     app.invoke_dialog_action("Create".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_navigation()
             .iter()
             .any(|row| row.title == "rust-ui")
@@ -136,7 +172,16 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         .unwrap()
         .id;
     app.invoke_select_scope(channel.clone());
-    pump(&|| !app.get_scope_id().is_empty() && !app.get_busy() && app.get_can_send())?;
+    live_pump!(pump, || !app.get_scope_id().is_empty()
+        && !app.get_busy()
+        && app.get_can_send())?;
+    // Coalesced drafts keep the latest edit without overflowing the actor queue.
+    for index in 0..300 {
+        app.invoke_draft_changed(format!("Synthetic coalesced draft {index}").into());
+    }
+    live_pump!(pump, || app.get_draft() == "Synthetic coalesced draft 299")?;
+    app.invoke_draft_changed("".into());
+    live_pump!(pump, || app.get_draft().is_empty())?;
     app.invoke_focus_composer();
     assert!(
         app.get_dialog_title().is_empty(),
@@ -152,20 +197,22 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     assert_eq!(app.get_draft(), "Rust synthetic UI message");
     window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "\n".into() });
     window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "\n".into() });
-    pump(&|| app.get_messages().row_count() == 1 && !app.get_busy())?;
+    live_pump!(pump, || app.get_messages().row_count() == 1
+        && !app.get_busy())?;
     assert!(app.get_draft().is_empty());
     let message = app.get_messages().row_data(0).unwrap().id;
     app.invoke_message_action(message.clone(), "menu".into());
-    pump(&|| app.get_dialog_kind() == "message")?;
+    live_pump!(pump, || app.get_dialog_kind() == "message")?;
     app.invoke_dialog_action("Pin".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_messages()
             .row_data(0)
             .is_some_and(|row| row.status.contains("Pinned"))
     })?;
     for index in 0..12 {
         app.invoke_send(format!("Later synthetic history message {index}").into());
-        pump(&|| app.get_messages().row_count() == index + 2 && !app.get_busy())?;
+        live_pump!(pump, || app.get_messages().row_count() == index + 2
+            && !app.get_busy())?;
     }
     let pin_capture =
         std::path::Path::new("artifacts/pin-live").join(uuid::Uuid::new_v4().to_string());
@@ -178,13 +225,14 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     }
     capture_window_views(&window, &pin_capture, "before-open-pin")?;
     app.invoke_action("pins".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_dialog_kind() == "pins"
             && !app.get_dialog_title().is_empty()
             && app.get_dialog_rows().row_count() > 0
     })?;
     app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
-    pump(&|| app.get_dialog_title().is_empty() && !app.get_busy())?;
+    live_pump!(pump, || app.get_dialog_title().is_empty()
+        && !app.get_busy())?;
     capture_window_views(&window, &pin_capture, "after-open-pin")?;
     println!("PIN VIEWS: {}", pin_capture.display());
     if app
@@ -203,7 +251,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         "pin navigation lost the draft"
     );
     app.invoke_action("latest-messages".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_history_focus().is_empty()
             && app.get_messages().row_count() == 13
             && !app.get_busy()
@@ -211,19 +259,20 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     assert_eq!(app.get_draft(), "Unsent pin draft");
     app.invoke_select_scope(channel.clone());
     app.invoke_action("pins".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_dialog_kind() == "pins"
             && !app.get_dialog_title().is_empty()
             && app.get_dialog_rows().row_count() == 1
     })?;
     app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_dialog_title().is_empty() && app.get_history_focus() == message && !app.get_busy()
     })?;
     app.invoke_message_action(message.clone(), "menu".into());
-    pump(&|| app.get_dialog_kind() == "message" && !app.get_dialog_title().is_empty())?;
+    live_pump!(pump, || app.get_dialog_kind() == "message"
+        && !app.get_dialog_title().is_empty())?;
     app.invoke_dialog_action("Unpin".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_dialog_title().is_empty()
             && app
                 .get_messages()
@@ -232,7 +281,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     })?;
     capture_window_views(&window, &pin_capture, "after-unpin")?;
     app.invoke_action("pins".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_dialog_kind() == "pins"
             && !app.get_dialog_title().is_empty()
             && app.get_dialog_rows().row_count() == 0
@@ -240,7 +289,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     app.invoke_close_dialog();
     app.invoke_select_scope(channel);
     app.invoke_action("pins".into());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_dialog_kind() == "pins"
             && !app.get_dialog_title().is_empty()
             && app.get_dialog_rows().row_count() == 0
@@ -276,7 +325,8 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
             message: target.id,
             epoch: presentation.application.api.epoch(),
         })?;
-    pump(&|| app.get_history_focus() == target.id.to_string() && !app.get_busy())?;
+    live_pump!(pump, || app.get_history_focus() == target.id.to_string()
+        && !app.get_busy())?;
     capture_window_views(&window, &pin_capture, "after-notification-cross-scope")?;
     if app.get_members().row_count() == 0 {
         return Err("Notification activation lost the current server member context".into());
@@ -286,7 +336,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         "another conversation received the previous draft"
     );
     app.invoke_select_scope(original_scope.clone());
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_scope_id() == original_scope
             && app.get_draft() == "Unsent pin draft"
             && !app.get_busy()
@@ -299,22 +349,24 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
             epoch: presentation.application.api.epoch().wrapping_sub(1),
         })?;
     app.invoke_action("pins".into());
-    pump(&|| app.get_dialog_kind() == "pins" && !app.get_dialog_title().is_empty())?;
+    live_pump!(pump, || app.get_dialog_kind() == "pins"
+        && !app.get_dialog_title().is_empty())?;
     assert_eq!(
         app.get_scope_id(),
         original_scope,
         "stale notification command crossed its session"
     );
     app.invoke_close_dialog();
+    verify_live_admin(&app, &presentation, &window, &pump)?;
     app.invoke_preference_open();
     app.invoke_preference_command("Toggle 24-hour clock".into());
     app.invoke_close_dialog();
-    pump(&|| {
+    live_pump!(pump, || {
         app.get_messages()
             .row_data(0)
             .is_some_and(|row| row.time.contains("AM") || row.time.contains("PM"))
     })?;
-    let output = std::path::Path::new("artifacts/live-rust-ui.png");
+    let output = pin_capture.join("live-rust-ui.png");
     std::fs::create_dir_all(output.parent().unwrap())?;
     let pixels = window.take_snapshot()?;
     let mut encoder = png::Encoder::new(
@@ -338,6 +390,723 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     println!(
         "PASS: real headless Slint register/auth/session, Rust worker + WebSocket, community/channel, keyboard send, pin/reveal/unpin/reentry with draft preservation, persisted clock presentation and rendered snapshots; synthetic fixture only"
     );
+    Ok(())
+}
+
+#[cfg(feature = "desktop")]
+type LiveCheck = Result<(), Box<dyn std::error::Error>>;
+#[cfg(feature = "desktop")]
+type LivePump<'a> = dyn Fn(&str, &dyn Fn() -> bool) -> LiveCheck + 'a;
+#[cfg(feature = "desktop")]
+fn verify_live_admin(
+    app: &OrbitChat,
+    presentation: &crate::presentation::Presentation,
+    window: &MinimalSoftwareWindow,
+    pump: &LivePump<'_>,
+) -> LiveCheck {
+    use orbitchat::network::{
+        api::ApiClient,
+        models::{Channel, Page, Server},
+        realtime,
+        vault::MemoryVault,
+    };
+    use serde_json::{Value, json};
+    use slint::Model;
+    use std::{cell::RefCell, collections::HashMap, sync::Arc};
+    use tokio_util::sync::CancellationToken;
+    use uuid::Uuid;
+    let original_server = app.get_server_id();
+    let original_scope = app.get_scope_id();
+    let captures =
+        std::path::Path::new("artifacts/live-native-admin").join(Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&captures)?;
+    let user: Uuid = app
+        .get_session_key()
+        .split_once(':')
+        .ok_or("Missing UI account")?
+        .0
+        .parse()?;
+    let owner = Arc::new(ApiClient::new(
+        presentation.application.api.endpoints.clone(),
+        Arc::new(MemoryVault::default()),
+    )?);
+    let victim = ApiClient::new(
+        presentation.application.api.endpoints.clone(),
+        Arc::new(MemoryVault::default()),
+    )?;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let password = format!("RustFixture!A1{suffix}");
+    let victim_name = format!("rust_admin_member_{}", &suffix[..10]);
+    let mask = [
+        "MANAGE_ROLES",
+        "MANAGE_CHANNELS",
+        "BAN_MEMBERS",
+        "VIEW_AUDIT_LOG",
+    ]
+    .iter()
+    .map(|key| {
+        orbitchat::permissions::registry()
+            .iter()
+            .find(|p| p.key == *key)
+            .expect("shared permission")
+            .bit
+    })
+    .fold(0, |a, b| a | b);
+    let (server,alpha,beta,role,moderator,invite,victim_user)=presentation.runtime.block_on(async {
+        owner.authenticate(&format!("rust_admin_owner_{}",&suffix[..10]),&password,Some("Synthetic admin owner")).await?;
+        let victim_user=victim.authenticate(&victim_name,&password,Some("Synthetic named member")).await?;
+        let server:Server=owner.mutate(reqwest::Method::POST,"servers",Some(json!({"name":"Native live admin fixture"}))).await?;
+        let role:Value=owner.mutate(reqwest::Method::POST,&format!("servers/{}/roles",server.id),Some(json!({"name":"Native UI editable","permissions":2}))).await?;
+        let moderator:Value=owner.mutate(reqwest::Method::POST,&format!("servers/{}/roles",server.id),Some(json!({"name":"Native UI moderator","permissions":mask}))).await?;
+        // Guarantee real audit pagination before the UI account joins this fixture.
+        for index in 0..51 {
+            let _:Value=owner.mutate(reqwest::Method::PATCH,&format!("roles/{}",role["id"].as_str().unwrap()),Some(json!({"name":if index==50{"Native UI editable".to_owned()}else{format!("Owned audit revision {index}")}}))).await?;
+        }
+        let alpha:Channel=owner.mutate(reqwest::Method::POST,&format!("servers/{}/channels",server.id),Some(json!({"name":"admin-alpha","type":"text"}))).await?;
+        let beta:Channel=owner.mutate(reqwest::Method::POST,&format!("servers/{}/channels",server.id),Some(json!({"name":"admin-beta","type":"text"}))).await?;
+        let invitation:Value=owner.mutate(reqwest::Method::POST,&format!("servers/{}/invites",server.id),Some(json!({}))).await?;
+        let invite=invitation["code"].as_str().unwrap().to_owned();
+        let _:Value=victim.mutate(reqwest::Method::POST,&format!("invites/{invite}/join"),None).await?;
+        let _:Value=presentation.application.api.mutate(reqwest::Method::POST,"friends/requests",Some(json!({"recipient_id":victim_user.id}))).await?;
+        let requests:Page<Value>=victim.get("friends/requests").await?;
+        let request=requests.items.first().and_then(|row|row["id"].as_str()).ok_or_else(||orbitchat::network::api::ApiError::local("fixture","Owned friend request missing"))?;
+        let _:Value=victim.mutate(reqwest::Method::POST,&format!("friends/requests/{request}/accept"),None).await?;
+        Ok::<_,orbitchat::network::api::ApiError>((server,alpha,beta,role,moderator,invite,victim_user))
+    })?;
+    let role: Uuid = role["id"].as_str().ok_or("Role missing")?.parse()?;
+    let moderator: Uuid = moderator["id"]
+        .as_str()
+        .ok_or("Moderator role missing")?
+        .parse()?;
+    app.invoke_action("add-community".into());
+    live_pump!(pump, || app.get_dialog_kind() == "community"
+        && !app.get_dialog_title().is_empty())?;
+    app.set_field_value(invite.clone().into());
+    app.invoke_dialog_action("Join invitation".into());
+    live_pump!(pump, || {
+        app.get_servers()
+            .iter()
+            .any(|row| row.id == server.id.to_string())
+            && !app.get_busy()
+    })?;
+    let members: Page<Value> = presentation
+        .runtime
+        .block_on(owner.get(&format!("servers/{}/members", server.id)))?;
+    let member = members
+        .items
+        .iter()
+        .find(|row| row["user"]["id"] == user.to_string())
+        .and_then(|row| row["id"].as_str())
+        .ok_or("UI membership missing")?
+        .to_owned();
+    let victim_member = members
+        .items
+        .iter()
+        .find(|row| row["user"]["id"] == victim_user.id.to_string())
+        .and_then(|row| row["id"].as_str())
+        .ok_or("Synthetic member missing")?
+        .to_owned();
+    let _: Value = presentation.runtime.block_on(owner.mutate(
+        reqwest::Method::PUT,
+        &format!("servers/{}/members/{member}/roles/{moderator}", server.id),
+        None,
+    ))?;
+    app.invoke_select_server(server.id.to_string().into());
+    live_pump!(pump, || {
+        app.get_server_id() == server.id.to_string()
+            && app
+                .get_server_actions()
+                .iter()
+                .any(|action| action == "Roles")
+            && !app.get_busy()
+    })?;
+    app.invoke_select_scope(alpha.id.to_string().into());
+    live_pump!(pump, || app.get_scope_id() == alpha.id.to_string()
+        && app.get_can_send()
+        && !app.get_busy())?;
+
+    let cancel = CancellationToken::new();
+    let (send, events) = tokio::sync::mpsc::channel(512);
+    let (_commands, commands) = tokio::sync::mpsc::channel(16);
+    let stream =
+        presentation
+            .runtime
+            .spawn(realtime::run(owner.clone(), cancel.clone(), send, commands));
+    let events = RefCell::new(events);
+    let seen = RefCell::new(HashMap::<String, usize>::new());
+    let count = |kind: &str| {
+        while let Ok(event) = events.borrow_mut().try_recv() {
+            if let realtime::Event::Envelope(_, event) = event
+                && (event.kind == "connection.ready"
+                    || event.data["server_id"] == server.id.to_string())
+            {
+                *seen.borrow_mut().entry(event.kind).or_default() += 1;
+            }
+        }
+        seen.borrow().get(kind).copied().unwrap_or(0)
+    };
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        live_pump!(pump, || count("connection.ready") > 0)?;
+        // Profile Message must leave guild context and restore each scope's draft.
+        app.invoke_draft_changed("Owned guild draft Żółw".into());
+        live_pump!(pump, || app.get_draft() == "Owned guild draft Żółw")?;
+        app.invoke_action(format!("user:{}", victim_user.id).into());
+        live_pump!(pump, || app.get_dialog_kind() == "person")?;
+        app.invoke_dialog_action("Message".into());
+        live_pump!(pump, || {
+            app.get_server_id().is_empty()
+                && app.get_dialog_title().is_empty()
+                && !app.get_scope_id().is_empty()
+                && app.get_draft().is_empty()
+                && !app.get_busy()
+        })?;
+        let dm: Uuid = app.get_scope_id().parse()?;
+        app.invoke_draft_changed("Owned direct draft 🦀".into());
+        live_pump!(pump, || app.get_draft() == "Owned direct draft 🦀")?;
+        app.invoke_select_server(server.id.to_string().into());
+        live_pump!(pump, || app.get_server_id() == server.id.to_string()
+            && !app.get_busy())?;
+        app.invoke_select_scope(alpha.id.to_string().into());
+        live_pump!(pump, || {
+            app.get_scope_id() == alpha.id.to_string()
+                && app.get_draft() == "Owned guild draft Żółw"
+                && !app.get_busy()
+        })?;
+        app.invoke_action(format!("user:{}", victim_user.id).into());
+        live_pump!(pump, || app.get_dialog_kind() == "person")?;
+        app.invoke_dialog_action("Message".into());
+        live_pump!(pump, || {
+            app.get_server_id().is_empty()
+                && app.get_scope_id() == dm.to_string()
+                && app.get_draft() == "Owned direct draft 🦀"
+                && app.get_dialog_title().is_empty()
+                && !app.get_busy()
+        })?;
+        app.invoke_send("Owned profile scoped DM".into());
+        live_pump!(pump, || {
+            app.get_messages()
+                .iter()
+                .any(|row| row.content == "Owned profile scoped DM")
+                && !app.get_busy()
+        })?;
+        let delivered: Page<orbitchat::network::models::Message> = presentation
+            .runtime
+            .block_on(victim.get(&format!("direct-conversations/{dm}/messages")))?;
+        assert!(
+            delivered
+                .items
+                .iter()
+                .any(|row| row.content.as_deref() == Some("Owned profile scoped DM"))
+        );
+        app.invoke_action("profile".into());
+        live_pump!(pump, || app.get_dialog_kind() == "profile"
+            && !app.get_dialog_title().is_empty())?;
+        let me: orbitchat::network::models::User = presentation
+            .runtime
+            .block_on(presentation.application.api.get("users/me"))?;
+        let text = format!("Owned modal mention @{}", me.username);
+        let _: orbitchat::network::models::Message =
+            presentation.runtime.block_on(victim.send_message(
+                orbitchat::network::models::Scope::Conversation(dm),
+                &text,
+                Uuid::new_v4(),
+                None,
+                &[],
+            ))?;
+        live_pump!(pump, || {
+            app.get_messages().iter().any(|row| row.content == text)
+                && app
+                    .get_navigation()
+                    .iter()
+                    .any(|row| row.id == dm.to_string() && row.unread > 0)
+        })?;
+        let counter: Value = presentation.runtime.block_on(
+            presentation
+                .application
+                .api
+                .get(&format!("direct-conversations/{dm}/read-state")),
+        )?;
+        assert!(
+            counter["unread_count"].as_u64().unwrap_or_default() > 0,
+            "modal message was acknowledged before viewing"
+        );
+        presentation
+            .application
+            .commands
+            .try_send(orbitchat::application::Command::Refresh)?;
+        // Pins follows Refresh in the actor queue, proving the hidden reload ended.
+        app.invoke_action("pins".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "pins"
+                && app
+                    .get_navigation()
+                    .iter()
+                    .any(|row| row.id == dm.to_string() && row.unread > 0)
+                && !app.get_busy()
+        })?;
+        let counter: Value = presentation.runtime.block_on(
+            presentation
+                .application
+                .api
+                .get(&format!("direct-conversations/{dm}/read-state")),
+        )?;
+        assert!(
+            counter["unread_count"].as_u64().unwrap_or_default() > 0,
+            "hidden refresh erased unread"
+        );
+        app.invoke_close_dialog();
+        live_pump!(pump, || {
+            app.get_navigation()
+                .iter()
+                .any(|row| row.id == dm.to_string() && row.unread == 0)
+        })?;
+        app.invoke_select_server(server.id.to_string().into());
+        live_pump!(pump, || app.get_server_id() == server.id.to_string()
+            && !app.get_busy())?;
+        app.invoke_select_scope(alpha.id.to_string().into());
+        live_pump!(pump, || {
+            app.get_scope_id() == alpha.id.to_string()
+                && app.get_draft() == "Owned guild draft Żółw"
+                && !app.get_busy()
+        })?;
+        println!(
+            "PASS: actual Slint profile Message uses DM scope, preserves guild/direct drafts and scoped send; modal realtime/Refresh keeps unread until visible"
+        );
+        // Human role picker uses the rendered member/role names, not typed IDs.
+        app.invoke_action("Members".into());
+        live_pump!(pump, || app.get_dialog_kind() == "members"
+            && !app.get_busy())?;
+        app.invoke_dialog_row(victim_member.clone().into());
+        live_pump!(pump, || app.get_dialog_kind() == "member-command")?;
+        assert_eq!(app.get_field_label(), "Nickname");
+        app.invoke_dialog_action("Assign role".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "member-role-assign"
+                && app
+                    .get_dialog_rows()
+                    .iter()
+                    .any(|row| row.title == "Native UI editable")
+        })?;
+        assert!(
+            !app.get_dialog_rows()
+                .iter()
+                .any(|row| row.title == "Native UI moderator")
+        );
+        app.invoke_dialog_row(role.to_string().into());
+        live_pump!(pump, || app.get_dialog_title().is_empty()
+            && !app.get_busy())?;
+        let assigned: Page<Value> = presentation
+            .runtime
+            .block_on(owner.get(&format!("servers/{}/members", server.id)))?;
+        assert!(assigned.items.iter().any(|row| {
+            row["id"] == victim_member
+                && row["role_ids"]
+                    .as_array()
+                    .is_some_and(|ids| ids.contains(&json!(role)))
+        }));
+        app.invoke_action("Members".into());
+        live_pump!(pump, || app.get_dialog_kind() == "members"
+            && !app.get_busy())?;
+        app.invoke_dialog_row(victim_member.clone().into());
+        live_pump!(pump, || app.get_dialog_kind() == "member-command")?;
+        app.invoke_dialog_action("Remove role".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "member-role-remove"
+                && app
+                    .get_dialog_rows()
+                    .iter()
+                    .any(|row| row.id == role.to_string())
+        })?;
+        app.invoke_dialog_row(role.to_string().into());
+        live_pump!(pump, || app.get_dialog_title().is_empty()
+            && !app.get_busy())?;
+        app.invoke_action("Members".into());
+        live_pump!(pump, || app.get_dialog_kind() == "members"
+            && !app.get_busy())?;
+        app.invoke_dialog_row(victim_member.clone().into());
+        live_pump!(pump, || app.get_dialog_kind() == "member-command")?;
+        app.set_second_value("Synthetic native UI ban".into());
+        app.invoke_dialog_action("Ban".into());
+        live_pump!(pump, || app.get_dialog_title().is_empty()
+            && !app.get_busy())?;
+        app.invoke_action("Bans".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "bans"
+                && app.get_dialog_rows().row_count() > 0
+                && !app.get_busy()
+        })?;
+        assert_eq!(app.get_field_label(), "Search bans");
+        app.set_field_value(victim_name.clone().into());
+        app.invoke_dialog_action("Search bans".into());
+        live_pump!(pump, || app.get_dialog_rows().row_count() == 1
+            && !app.get_busy())?;
+        assert!(
+            app.get_dialog_rows()
+                .row_data(0)
+                .unwrap()
+                .subtitle
+                .contains("Synthetic native UI ban")
+        );
+        app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
+        live_pump!(pump, || app.get_dialog_kind() == "ban-command")?;
+        app.set_second_value("Unsaved live appeal Żółw".into());
+        let before = count("member.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::POST,
+            &format!("servers/{}/bans/{}/unban", server.id, victim_user.id),
+            Some(json!({"reason":"Synthetic external appeal"})),
+        ))?;
+        live_pump!(pump, || app.get_dialog_read_only()
+            && count("member.updated") > before)?;
+        assert_eq!(app.get_second_value(), "Unsaved live appeal Żółw");
+        assert!(
+            !app.get_dialog_actions()
+                .iter()
+                .any(|action| action == "Unban")
+        );
+        app.invoke_close_dialog();
+        app.invoke_action("Bans".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "bans"
+                && app.get_dialog_rows().row_count() == 0
+                && !app.get_busy()
+        })?;
+        app.set_field_value(victim_name.clone().into());
+        app.set_busy(true);
+        app.invoke_dialog_action("Search bans".into());
+        live_pump!(pump, || app.get_dialog_rows().row_count() == 0
+            && !app.get_busy())?;
+        let _: Value = presentation.runtime.block_on(victim.mutate(
+            reqwest::Method::POST,
+            &format!("invites/{invite}/join"),
+            None,
+        ))?;
+        let current: Page<Value> = presentation
+            .runtime
+            .block_on(owner.get(&format!("servers/{}/members", server.id)))?;
+        let target = current
+            .items
+            .iter()
+            .find(|row| row["user"]["id"] == victim_user.id.to_string())
+            .and_then(|row| row["id"].as_str())
+            .ok_or("Rejoined member missing")?;
+        // Ban broadcasts member.left to active members; member.updated is the
+        // separate unban event. Keep the second authorized WebSocket assertion.
+        let before = count("member.left");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::POST,
+            &format!("servers/{}/members/{target}/ban", server.id),
+            Some(json!({"reason":"Synthetic canonical reban"})),
+        ))?;
+        live_pump!(pump, || {
+            app.get_dialog_rows()
+                .iter()
+                .any(|row| row.subtitle.contains("Synthetic canonical reban"))
+                && count("member.left") > before
+        })?;
+        assert_eq!(app.get_field_value(), victim_name);
+        app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
+        live_pump!(pump, || app.get_dialog_kind() == "ban-command"
+            && !app.get_dialog_read_only())?;
+        app.set_second_value("Synthetic native UI appeal".into());
+        app.invoke_dialog_action("Unban".into());
+        live_pump!(pump, || app.get_dialog_title().is_empty()
+            && !app.get_busy())?;
+        let bans: Page<Value> = presentation
+            .runtime
+            .block_on(owner.get(&format!("servers/{}/bans", server.id)))?;
+        assert!(bans.items.is_empty());
+
+        // Keep the audit observer authorized. Unban leaves the victim outside
+        // the server, so rejoin and resolve its current active membership.
+        let _: Value = presentation.runtime.block_on(victim.mutate(
+            reqwest::Method::POST,
+            &format!("invites/{invite}/join"),
+            None,
+        ))?;
+        let audit_members: Page<Value> = presentation
+            .runtime
+            .block_on(owner.get(&format!("servers/{}/members", server.id)))?;
+        let audit_target = audit_members
+            .items
+            .iter()
+            .find(|row| row["user"]["id"] == victim_user.id.to_string() && row["state"] == "active")
+            .and_then(|row| row["id"].as_str())
+            .ok_or("Active audit target missing after rejoin")?
+            .to_owned();
+        app.invoke_action("Audit log".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "audit-logs"
+                && app.get_dialog_rows().row_count() == 50
+                && !app.get_busy()
+        })?;
+        app.invoke_dialog_action("More audit entries".into());
+        live_pump!(pump, || app.get_dialog_rows().row_count() > 50
+            && !app.get_busy())?;
+        app.invoke_dialog_action("Choose action".into());
+        live_pump!(pump, || app.get_dialog_kind() == "audit-actions")?;
+        app.invoke_dialog_row(
+            app.get_dialog_rows()
+                .iter()
+                .find(|row| row.title == "Timeouts")
+                .ok_or("Timeout filter missing")?
+                .id,
+        );
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "audit-logs"
+                && app.get_dialog_rows().row_count() == 0
+                && !app.get_busy()
+        })?;
+        app.invoke_dialog_action("Choose actor".into());
+        live_pump!(pump, || app.get_dialog_kind() == "audit-actors")?;
+        let owner_actor = app
+            .get_dialog_rows()
+            .iter()
+            .find(|row| row.title == "Synthetic admin owner")
+            .ok_or("Owned moderator picker missing")?
+            .id;
+        app.invoke_dialog_row(owner_actor.clone());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "audit-logs"
+                && app.get_dialog_rows().row_count() == 0
+                && !app.get_busy()
+        })?;
+        let before = count("member.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::PUT,
+            &format!("servers/{}/members/{audit_target}/timeout", server.id),
+            Some(json!({"duration_seconds":600,"reason":"Live filtered audit refresh"})),
+        ))?;
+        live_pump!(pump, || {
+            app.get_dialog_rows()
+                .iter()
+                .any(|row| row.subtitle.contains("Live filtered audit refresh"))
+                && count("member.updated") > before
+        })?;
+        assert_eq!(app.get_field_value(), "member.timed_out");
+        assert_eq!(app.get_second_value(), owner_actor);
+        let clear_events = count("member.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::DELETE,
+            &format!("servers/{}/members/{audit_target}/timeout", server.id),
+            Some(json!({"reason":"Live filtered audit clear"})),
+        ))?;
+        live_pump!(pump, || app.get_can_send()
+            && count("member.updated") > clear_events)?;
+        app.set_busy(true);
+        app.invoke_dialog_action("Clear filters".into());
+        live_pump!(pump, || app.get_dialog_rows().row_count() == 50
+            && !app.get_busy())?;
+        app.invoke_dialog_action("Choose action".into());
+        live_pump!(pump, || app.get_dialog_kind() == "audit-actions")?;
+        app.invoke_dialog_row(
+            app.get_dialog_rows()
+                .iter()
+                .find(|row| row.title == "Bans")
+                .ok_or("Ban filter missing")?
+                .id,
+        );
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "audit-logs"
+                && app.get_dialog_rows().row_count() == 2
+                && !app.get_busy()
+        })?;
+        app.invoke_dialog_action("Choose actor".into());
+        live_pump!(pump, || app.get_dialog_kind() == "audit-actors")?;
+        let actor = app
+            .get_dialog_rows()
+            .iter()
+            .find(|row| row.title == app.get_username())
+            .ok_or("Human actor picker missing")?
+            .id;
+        app.invoke_dialog_row(actor);
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "audit-logs"
+                && app.get_dialog_rows().row_count() == 1
+                && !app.get_busy()
+        })?;
+        assert!(
+            app.get_dialog_rows()
+                .row_data(0)
+                .unwrap()
+                .subtitle
+                .contains("Synthetic native UI ban")
+        );
+        app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
+        live_pump!(pump, || app.get_dialog_kind() == "audit-entry")?;
+        assert!(
+            app.get_dialog_description()
+                .contains("Synthetic native UI ban")
+        );
+        capture_window_views(window, &captures, "safe-audit-details")?;
+        app.invoke_close_dialog();
+
+        // The other client's actual server stream drives category/order refresh.
+        let category: Channel = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::POST,
+            &format!("servers/{}/channels", server.id),
+            Some(json!({"name":"Native live category","type":"category"})),
+        ))?;
+        for channel in [&alpha, &beta] {
+            let _: Channel = presentation.runtime.block_on(owner.mutate(
+                reqwest::Method::PATCH,
+                &format!("channels/{}", channel.id),
+                Some(json!({"category_id":category.id})),
+            ))?;
+        }
+        let canonical_alpha: Channel = presentation
+            .runtime
+            .block_on(owner.get(&format!("channels/{}", alpha.id)))?;
+        let _: Channel = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::PATCH,
+            &format!("channels/{}", beta.id),
+            Some(json!({"position":canonical_alpha.position})),
+        ))?;
+        live_pump!(pump, || {
+            let rows = app.get_navigation().iter().collect::<Vec<_>>();
+            let first = rows.iter().position(|row| row.id == beta.id.to_string());
+            let second = rows.iter().position(|row| row.id == alpha.id.to_string());
+            rows.iter()
+                .any(|row| row.category && row.id == category.id.to_string())
+                && first.zip(second).is_some_and(|(a, b)| a < b)
+                && count("channel.updated") > 0
+        })?;
+        let timeout_events = count("member.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::PUT,
+            &format!("servers/{}/members/{member}/timeout", server.id),
+            Some(json!({"duration_seconds":600,"reason":"Synthetic UI timeout refresh"})),
+        ))?;
+        live_pump!(pump, || !app.get_can_send()
+            && count("member.updated") > timeout_events)?;
+        let clear_events = count("member.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::DELETE,
+            &format!("servers/{}/members/{member}/timeout", server.id),
+            Some(json!({"reason":"Synthetic UI timeout clear"})),
+        ))?;
+        live_pump!(pump, || app.get_can_send()
+            && count("member.updated") > clear_events)?;
+
+        app.invoke_action("Roles".into());
+        live_pump!(pump, || {
+            app.get_dialog_kind() == "roles"
+                && app
+                    .get_dialog_rows()
+                    .iter()
+                    .any(|row| row.id == role.to_string())
+                && !app.get_busy()
+        })?;
+        let roles: Page<Value> = presentation
+            .runtime
+            .block_on(owner.get(&format!("servers/{}/roles", server.id)))?;
+        let managed = roles
+            .items
+            .iter()
+            .find(|row| row["managed"] == true)
+            .and_then(|row| row["id"].as_str())
+            .ok_or("Managed role missing")?;
+        app.invoke_dialog_row(managed.into());
+        live_pump!(pump, || app.get_dialog_kind() == "edit-role"
+            && app.get_dialog_read_only())?;
+        let managed_name = app.get_field_value();
+        let managed_mask = app.get_second_value();
+        app.invoke_focus_dialog();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "x".into() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "x".into() });
+        assert_eq!(
+            app.get_field_value(),
+            managed_name,
+            "managed field accepted typing"
+        );
+        assert_eq!(app.get_second_value(), managed_mask);
+        assert!(
+            !app.get_dialog_actions()
+                .iter()
+                .any(|action| action == "Save role")
+        );
+        app.invoke_dialog_action("Save role".into());
+        live_pump!(pump, || !app.get_error().is_empty() && !app.get_busy())?;
+        capture_window_views(window, &captures, "managed-role-disabled")?;
+        app.invoke_action("Roles".into());
+        live_pump!(pump, || app.get_dialog_kind() == "roles" && !app.get_busy())?;
+        let role_events = count("role.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::PATCH,
+            &format!("roles/{role}"),
+            Some(json!({"name":"Canonical UI role"})),
+        ))?;
+        live_pump!(pump, || {
+            app.get_dialog_rows()
+                .iter()
+                .any(|row| row.title == "Canonical UI role")
+                && count("role.updated") > role_events
+        })?;
+        app.invoke_dialog_row(role.to_string().into());
+        live_pump!(pump, || app.get_dialog_kind() == "edit-role"
+            && !app.get_dialog_read_only())?;
+        assert_eq!(app.get_field_label(), "Role name");
+        app.set_field_value("Unsaved native Żółw".into());
+        capture_window_views(window, &captures, "before-role-revocation")?;
+        let unsaved_mask = app.get_second_value();
+        let before = count("member.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::DELETE,
+            &format!("servers/{}/members/{member}/roles/{moderator}", server.id),
+            None,
+        ))?;
+        live_pump!(pump, || app.get_dialog_read_only()
+            && count("member.updated") > before)?;
+        assert_eq!(app.get_field_value(), "Unsaved native Żółw");
+        assert_eq!(app.get_second_value(), unsaved_mask);
+        capture_window_views(window, &captures, "after-role-revocation")?;
+        app.invoke_focus_dialog();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "x".into() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "x".into() });
+        assert_eq!(
+            app.get_field_value(),
+            "Unsaved native Żółw",
+            "disabled role editor accepted typing"
+        );
+        app.invoke_dialog_action("Save role".into());
+        live_pump!(pump, || !app.get_error().is_empty() && !app.get_busy())?;
+        let canonical: Page<Value> = presentation
+            .runtime
+            .block_on(owner.get(&format!("servers/{}/roles", server.id)))?;
+        let canonical = canonical
+            .items
+            .iter()
+            .find(|row| row["id"] == role.to_string())
+            .ok_or("Canonical role missing")?;
+        assert_eq!(canonical["name"], "Canonical UI role");
+        assert_eq!(canonical["permissions"], 2);
+        app.invoke_close_dialog();
+        let current = count("role.updated");
+        let _: Value = presentation.runtime.block_on(owner.mutate(
+            reqwest::Method::PATCH,
+            &format!("roles/{role}"),
+            Some(json!({"name":"Closed editor canonical"})),
+        ))?;
+        live_pump!(pump, || count("role.updated") > current)?;
+        assert!(
+            app.get_dialog_title().is_empty(),
+            "realtime refresh reopened a closed admin dialog"
+        );
+        Ok(())
+    })();
+    cancel.cancel();
+    presentation.runtime.block_on(stream)?;
+    result?;
+    app.invoke_select_server(original_server.clone());
+    live_pump!(pump, || app.get_server_id() == original_server
+        && !app.get_busy())?;
+    app.invoke_select_scope(original_scope.clone());
+    live_pump!(pump, || app.get_scope_id() == original_scope
+        && !app.get_busy())?;
+    println!(
+        "PASS: actual Slint named role assign/remove, bans search/unban/private reasons, 50-entry audit pagination/action/actor filters, second-client native WS category/order/timeout/role refresh, permission revocation preserving dirty Unicode and disabled typing, closed editor stays closed"
+    );
+    println!("ADMIN VIEWS: {}", captures.display());
     Ok(())
 }
 
@@ -518,6 +1287,61 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     let restored = Preferences::load(&path)?;
     assert_eq!(restored.theme, ThemeChoice::Dark);
     assert!(!restored.clock_24h);
+    // Actual settings callbacks snapshot the immutable account destination.
+    let a = uuid::Uuid::new_v4().to_string();
+    let b = uuid::Uuid::new_v4().to_string();
+    let writer = crate::settings::bind_with_path(&app, path.clone())?;
+    app.invoke_preference_account(a.clone().into());
+    app.invoke_preference_quiet_command("Light".into());
+    app.invoke_preference_device("input".into(), "alice-mic".into());
+    app.invoke_preference_command("notification-target:global".into());
+    app.invoke_dialog_action("Notify for mentions".into());
+    assert!(!crate::settings::notification_allowed(
+        &app, None, None, false
+    ));
+    assert!(crate::settings::notification_allowed(
+        &app, None, None, true
+    ));
+
+    app.invoke_preference_account(b.clone().into());
+    assert!(
+        !app.global::<Theme>().get_light(),
+        "Bob must not inherit Alice's theme"
+    );
+    assert!(
+        app.get_input_device().is_empty(),
+        "Bob must not inherit Alice's device"
+    );
+    assert!(
+        crate::settings::notification_allowed(&app, None, None, false),
+        "Bob must not inherit Alice notification mode"
+    );
+    app.invoke_preference_quiet_command("Navy".into());
+    app.invoke_preference_account(a.clone().into());
+    assert!(app.global::<Theme>().get_light());
+    assert_eq!(app.get_input_device(), "alice-mic");
+    assert!(
+        !crate::settings::notification_allowed(&app, None, None, false),
+        "Account rule must restore"
+    );
+    app.invoke_preference_account("".into());
+    assert!(
+        app.get_input_device().is_empty(),
+        "Logout restores the signed-out profile"
+    );
+    drop(writer);
+    let writer = crate::settings::bind_with_path(&app, path.clone())?;
+    app.invoke_preference_account(a.clone().into());
+    assert!(app.global::<Theme>().get_light());
+    assert_eq!(app.get_input_device(), "alice-mic");
+    assert!(
+        !crate::settings::notification_allowed(&app, None, None, false),
+        "Account rule must restore"
+    );
+    app.invoke_preference_account(b.into());
+    assert!(app.global::<Theme>().get_navy());
+    assert!(app.get_input_device().is_empty());
+    drop(writer);
     println!(
         "PASS: real Slint composer focus, first key, modal isolation, Escape, draft restoration, Enter send, busy guard, themes, preference writer shutdown/restart"
     );
@@ -843,4 +1667,133 @@ pub fn seed(app: &OrbitChat) {
         MessageRow { id: "fixture-1".into(), author: "Ada".into(), initials: "AD".into(), time: "20:36".into(), content: "A neutral dark workspace, with readable panels and clear controls.".into(), ..Default::default() },
         MessageRow { id: "fixture-2".into(), author: "Lin".into(), initials: "LN".into(), time: "20:37".into(), content: "This fixture is rendered by the supplied Slint UI. No network or physical devices are used.".into(), ..Default::default() },
     ])));
+}
+
+#[cfg(feature = "desktop")]
+pub fn verify_ptt() -> Result<(), Box<dyn std::error::Error>> {
+    use slint::platform::{Key, WindowEvent};
+    let window = test_window()?;
+    let app = OrbitChat::new()?;
+    let directory = tempfile::tempdir()?;
+    let _settings = crate::settings::bind_with_path(&app, directory.path().join("prefs.json"))?;
+    crate::ptt_ui::bind(&app);
+    seed(&app);
+    app.show()?;
+    window.set_size(slint::PhysicalSize::new(1280, 800));
+    crate::ptt_ui::window_event(
+        &app,
+        &slint::winit_030::winit::event::WindowEvent::Focused(true),
+    );
+    app.set_call_status("connected".into());
+    app.set_ptt_enabled(true);
+    app.set_draft("".into());
+    app.invoke_focus_composer();
+    let key = |text: SharedString, pressed: bool| {
+        window.dispatch_event(if pressed {
+            WindowEvent::KeyPressed { text }
+        } else {
+            WindowEvent::KeyReleased { text }
+        });
+    };
+    key("v".into(), true);
+    key("v".into(), false);
+    assert_eq!(app.get_draft(), "v");
+    assert!(!app.get_ptt_held(), "Typing must not transmit");
+    key(Key::Tab.into(), true);
+    key(Key::Tab.into(), false);
+    let _ = window.take_snapshot()?;
+    assert!(!app.get_composer_editing());
+    key("b".into(), true);
+    assert!(!app.get_ptt_held());
+    key("b".into(), false);
+    key("v".into(), true);
+    assert!(app.get_ptt_held());
+    key("v".into(), true);
+    assert!(app.get_ptt_held());
+    key("v".into(), false);
+    assert!(!app.get_ptt_held());
+    key("v".into(), true);
+    app.invoke_open_emoji();
+    assert!(
+        !app.get_ptt_held(),
+        "Opening emoji while held must close transmit immediately"
+    );
+    app.invoke_close_emoji();
+    app.set_composer_editing(false);
+    key("v".into(), true);
+    crate::ptt_ui::window_event(
+        &app,
+        &slint::winit_030::winit::event::WindowEvent::Focused(false),
+    );
+    assert!(!app.get_ptt_held());
+    key("v".into(), true);
+    assert!(!app.get_ptt_held(), "Unfocused window must not transmit");
+    crate::ptt_ui::window_event(
+        &app,
+        &slint::winit_030::winit::event::WindowEvent::Focused(true),
+    );
+    key("v".into(), true);
+    app.invoke_preference_open();
+    assert!(!app.get_ptt_held());
+    key("v".into(), true);
+    assert!(!app.get_ptt_held());
+    app.invoke_close_dialog();
+    app.set_composer_editing(false);
+    // Exercise the same physical-code adapter used by native Winit, including
+    // modified digits whose logical text is '$' on common layouts.
+    use slint::winit_030::winit::keyboard::{KeyCode, ModifiersState};
+    for (code, name, mods) in [
+        (KeyCode::Space, "space", ModifiersState::empty()),
+        (KeyCode::F1, "f1", ModifiersState::empty()),
+        (KeyCode::F12, "f12", ModifiersState::empty()),
+        (
+            KeyCode::Digit4,
+            "4",
+            ModifiersState::CONTROL | ModifiersState::SHIFT,
+        ),
+    ] {
+        app.set_ptt_key_name(name.into());
+        app.set_ptt_control(mods.control_key());
+        app.set_ptt_shift(mods.shift_key());
+        assert!(crate::ptt_ui::physical_key(&app, code, true, false, mods));
+        assert!(app.get_ptt_held());
+        crate::ptt_ui::window_event(
+            &app,
+            &slint::winit_030::winit::event::WindowEvent::Focused(false),
+        );
+        crate::ptt_ui::window_event(
+            &app,
+            &slint::winit_030::winit::event::WindowEvent::Focused(true),
+        );
+        crate::ptt_ui::physical_key(&app, code, true, true, mods);
+        assert!(!app.get_ptt_held(), "repeat reopened after blur/refocus");
+        crate::ptt_ui::physical_key_event(&app, code, true, false, true, mods);
+        assert!(
+            !app.get_ptt_held(),
+            "synthetic focus press reopened transmission"
+        );
+        crate::ptt_ui::physical_key(&app, code, true, false, mods);
+        crate::ptt_ui::physical_key(&app, code, false, false, ModifiersState::empty());
+        assert!(
+            !app.get_ptt_held(),
+            "modified physical key release stayed open"
+        );
+    }
+    app.set_ptt_key_name("v".into());
+    app.set_ptt_control(false);
+    app.set_ptt_shift(false);
+    assert!(app.invoke_ptt_key("v".into(), true, false, false, false, false));
+    app.set_call_status("idle".into());
+    let _ = window.take_snapshot()?;
+    assert!(!app.get_ptt_held());
+    app.set_call_status("connected".into());
+    app.set_composer_editing(false);
+    app.invoke_ptt_key("v".into(), true, false, false, false, false);
+    app.set_authenticated(false);
+    let _ = window.take_snapshot()?;
+    assert!(!app.get_ptt_held());
+    println!(
+        "PASS: actual Slint focused PTT shortcut/typing/repeat/release, native blur adapter, modal/call-end/logout cleanup; no physical devices"
+    );
+    Ok(())
 }

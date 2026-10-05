@@ -37,5 +37,6 @@ try:
     else:
         for action in ['--verify-api','--verify-live-ui']:
             subprocess.run([str(binary),action,str(config)],cwd=root,check=True)
+        subprocess.run(['node','scripts/verify-owned-media.mjs',f'ws://127.0.0.1:{owner["ports"]["LIVEKIT_HOST_PORT"]}'],cwd=root,check=True)
 finally:
     for server in servers:server.shutdown();server.server_close()

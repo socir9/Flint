@@ -29,6 +29,9 @@ pub struct Preferences {
     pub input_device: Option<String>,
     pub output_device: Option<String>,
     pub camera_device: Option<String>,
+    pub push_to_talk: bool,
+    pub ptt_shortcut: crate::ptt::Shortcut,
+    pub notification_rules: crate::notification_policy::Policy,
 }
 
 impl Default for Preferences {
@@ -44,6 +47,9 @@ impl Default for Preferences {
             input_device: None,
             output_device: None,
             camera_device: None,
+            push_to_talk: false,
+            ptt_shortcut: Default::default(),
+            notification_rules: Default::default(),
         }
     }
 }
@@ -81,6 +87,12 @@ impl Preferences {
         Ok(())
     }
     fn validate(&self) -> io::Result<()> {
+        if !self.notification_rules.valid() {
+            return Err(io::Error::other("Invalid notification rule storage"));
+        }
+        if !self.ptt_shortcut.valid() {
+            return Err(io::Error::other("Invalid push-to-talk shortcut"));
+        }
         if !self.text_scale.is_finite() || !(0.9..=1.35).contains(&self.text_scale) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -95,9 +107,7 @@ impl Preferences {
             .to_string()
     }
     pub fn path() -> io::Result<PathBuf> {
-        directories::ProjectDirs::from("", "", "orbitchat-native")
-            .map(|directory| directory.data_local_dir().join("preferences-rust.json"))
-            .ok_or_else(|| io::Error::other("Could not locate the application data directory"))
+        Ok(crate::profile::current()?.join("preferences-rust.json"))
     }
 }
 

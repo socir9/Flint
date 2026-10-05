@@ -6,9 +6,10 @@ Electron, Chromium, HTML player or browser MediaRecorder. Native libraries used
 by Rust are included/resolved by the Windows and Arch packages.
 
 Use Rust 1.98 on Windows (verified) and the supported current Arch toolchain
-(1.99 verified). The original TypeScript sources and the Electron client are
-preserved references while the broader physical-device/updater/cleanup gates
-remain open. Do not launch the old Node entry point for native runtime acceptance.
+(1.99 verified). The original React/Electron application runtime, packaging and test gates have
+been retired after native coverage transfer. Shared generated contract types,
+service/security tooling, historical golden images and compact explicitly
+deferred behavior specifications remain. There is no Node client entry point.
 
 ## Build and verify
 
@@ -53,8 +54,16 @@ Protected OS keyring/Secret Service stores refresh-cookie material. The short-li
 access token remains in memory. Unavailable protected storage is surfaced as
 session-only login. Logout/expired refresh clears protected material, cancels
 requests/media and prevents late results from restoring the account. Drafts are
-currently bounded and account-scoped in memory; persistent encrypted drafts are
-part of the remaining broader storage gate. Legacy user data is never imported.
+bounded, account/conversation scoped and atomically persisted as local JSON.
+They are plaintext at rest, including uniquely quarantined corruption backups;
+OS account permissions and disk encryption provide local protection. Logout
+hides drafts and re-login to the same account restores them. No draft content is
+sent in typing events, logs or telemetry. Legacy user data is never imported.
+
+An OS-held file lock rejects a second process for the same named profile/API
+origin; a stale lock file does not block startup. Account preferences have
+immutable save destinations. Session epochs and scoped commands reject stale
+async/realtime/send/draft results and clear visible private avatar/media state.
 
 Recording, file selection, microphone test, camera and screen sharing are user
 triggered. Rust finalizes Ogg/Opus, hashes the actual file, uploads through the

@@ -42,6 +42,7 @@ pub struct ApiError {
     pub status: u16,
     pub code: String,
     pub message: String,
+    pub retry_after_seconds: Option<u64>,
 }
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -55,6 +56,7 @@ impl ApiError {
             status: 0,
             code: code.into(),
             message: message.into(),
+            retry_after_seconds: None,
         }
     }
     pub fn cancelled() -> Self {
@@ -575,6 +577,10 @@ impl ApiClient {
             return Err(ApiError {
                 status: status.as_u16(),
                 code: code.into(),
+                retry_after_seconds: value
+                    .pointer("/error/details/retry_after_seconds")
+                    .and_then(Value::as_u64)
+                    .filter(|s| *s <= 21600),
                 message: match status {
                     StatusCode::UNAUTHORIZED => "Session expired; sign in again",
                     StatusCode::FORBIDDEN => "You do not have permission for this action",

@@ -161,6 +161,7 @@ pub async fn real_api(config: &std::path::Path) -> Result<(), Box<dyn std::error
             &[],
         )
         .await?;
+    crate::application::verify_admin(&first, &second, &alice, &bob, &server, &channel).await?;
     #[cfg(feature = "media")]
     {
         println!("VERIFY: finalized voice upload and authorization");

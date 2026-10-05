@@ -164,19 +164,19 @@ impl Publisher {
         let error = Arc::new(std::sync::Mutex::new(None));
         let failure = error.clone();
         let thread = std::thread::spawn(move || {
-            #[cfg(target_os = "linux")]
-            let kind = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                DesktopCaptureSourceType::Generic
-            } else if window {
-                DesktopCaptureSourceType::Window
-            } else {
-                DesktopCaptureSourceType::Screen
-            };
-            #[cfg(not(target_os = "linux"))]
-            let kind = if window {
-                DesktopCaptureSourceType::Window
-            } else {
-                DesktopCaptureSourceType::Screen
+            let kind = match super::screen_policy::current(window) {
+                super::screen_policy::Route::Portal => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        DesktopCaptureSourceType::Generic
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        DesktopCaptureSourceType::Screen
+                    }
+                }
+                super::screen_policy::Route::Window => DesktopCaptureSourceType::Window,
+                super::screen_policy::Route::Screen => DesktopCaptureSourceType::Screen,
             };
             let Some(mut capture) = DesktopCapturer::new(DesktopCapturerOptions::new(kind)) else {
                 if let Ok(mut error) = failure.lock() {

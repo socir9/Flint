@@ -19,6 +19,8 @@ mod media_ui_tests;
 mod notifications;
 #[cfg(feature = "desktop")]
 mod presentation;
+#[cfg(feature = "desktop")]
+mod ptt_ui;
 mod settings;
 mod updater;
 mod ux_pixels;
@@ -35,6 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "--snapshot"
                 | "--verify-ui"
                 | "--verify-ux"
+                | "--verify-ptt"
                 | "--verify-live-ui"
                 | "--verify-fonts"
                 | "--verify-tray"
@@ -152,6 +155,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("--verify-fonts") {
         return headless::verify_fonts();
     }
+    #[cfg(feature = "desktop")]
+    #[cfg(feature = "desktop")]
+    if args.first().map(String::as_str) == Some("--verify-ptt") {
+        return headless::verify_ptt();
+    }
     if args.first().map(String::as_str) == Some("--snapshot") {
         let output = args.get(1).ok_or("--snapshot requires a PNG path")?;
         let width: u32 = args.get(2).map(String::as_str).unwrap_or("1280").parse()?;
@@ -168,6 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(feature = "desktop")]
     {
+        let _profile = orbitchat::profile::ProfileLock::acquire(&orbitchat::profile::current()?)?;
         slint::BackendSelector::new()
             .backend_name("winit".into())
             .renderer_name(renderer.into())
@@ -175,6 +184,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use slint::ComponentHandle;
         let app = OrbitChat::new()?;
         let _settings = settings::bind(&app)?;
+        ptt_ui::bind(&app);
         let presentation = presentation::start(&app)?;
         let updater = updater::bind_native(&app, &presentation.runtime)?;
         #[cfg(feature = "media")]

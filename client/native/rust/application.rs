@@ -9,6 +9,13 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+#[path = "admin_verification.rs"]
+mod admin_verification;
+#[path = "administration.rs"]
+mod administration;
+#[path = "unread.rs"]
+mod unread;
+pub use admin_verification::verify_admin;
 
 #[derive(Clone, Default)]
 pub struct Workspace {
@@ -34,10 +41,17 @@ pub struct Workspace {
     pub calls: Vec<DirectCall>,
     pub typing: HashMap<Uuid, DateTime<Utc>>,
     pub unread: HashMap<Scope, u32>,
+    pub mentions: HashMap<Scope, u32>,
     pub capabilities: Value,
+    pub collapsed_categories: std::collections::HashSet<Uuid>,
+    pub member_roles: HashMap<Uuid, Vec<Uuid>>,
+    pub send_wait_seconds: u64,
 }
 #[derive(Clone, Default)]
 pub struct Dialog {
+    pub preserve_fields: bool,
+    pub read_only: bool,
+    pub next_cursor: Option<String>,
     pub title: String,
     pub kind: String,
     pub description: String,
@@ -70,9 +84,23 @@ pub enum Update {
     Notification {
         epoch: u64,
         message: Uuid,
+        scope: Option<Scope>,
+        server: Option<Uuid>,
+        mention: bool,
     },
 }
+#[derive(Clone)]
 pub enum Command {
+    ReadVisible {
+        scope: Scope,
+        epoch: u64,
+    },
+    Scoped {
+        user: Uuid,
+        epoch: u64,
+        scope: Scope,
+        command: Box<Command>,
+    },
     Restore,
     Login {
         username: String,
@@ -104,7 +132,7 @@ pub enum Command {
         scope: Scope,
         epoch: u64,
     },
-    SessionCleared,
+    SessionCleared(u64),
     RevealMessage {
         message: Uuid,
         epoch: u64,
@@ -113,17 +141,33 @@ pub enum Command {
 pub struct Application {
     pub api: Arc<ApiClient>,
     pub commands: mpsc::Sender<Command>,
+    pub draft_changes: tokio::sync::watch::Sender<Option<Command>>,
+    pub view_visible: Arc<std::sync::atomic::AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
 impl Application {
     pub fn start(api: Arc<ApiClient>, notify: impl Fn(Update) + Send + Sync + 'static) -> Self {
+        Self::start_with_drafts(api, crate::drafts::DraftStore::default(), None, notify)
+    }
+    pub fn start_with_drafts(
+        api: Arc<ApiClient>,
+        drafts: crate::drafts::DraftStore,
+        path: Option<std::path::PathBuf>,
+        notify: impl Fn(Update) + Send + Sync + 'static,
+    ) -> Self {
         let (commands, receiver) = mpsc::channel(64);
+        let (draft_changes, draft_receiver) = tokio::sync::watch::channel(None);
         let notify = Arc::new(notify);
-        let worker = Worker::new(api.clone(), notify);
-        let task = tokio::spawn(worker.run(receiver));
+        let mut worker = Worker::new(api.clone(), notify);
+        worker.drafts = drafts;
+        worker.draft_path = path;
+        let view_visible = worker.view_visible.clone();
+        let task = tokio::spawn(worker.run(receiver, draft_receiver));
         Self {
             api,
             commands,
+            draft_changes,
+            view_visible,
             task,
         }
     }
@@ -136,7 +180,9 @@ struct Worker {
     api: Arc<ApiClient>,
     state: Workspace,
     notify: Arc<dyn Fn(Update) + Send + Sync>,
-    drafts: HashMap<(Uuid, Scope), String>,
+    drafts: crate::drafts::DraftStore,
+    draft_path: Option<std::path::PathBuf>,
+    draft_dirty: bool,
     pending: HashMap<Scope, (String, Uuid)>,
     dialog: Dialog,
     selected_message: Option<Uuid>,
@@ -149,6 +195,11 @@ struct Worker {
     notified_messages: std::collections::HashSet<Uuid>,
     notification_order: std::collections::VecDeque<Uuid>,
     last_typing: Option<(Scope, std::time::Instant)>,
+    last_sent: HashMap<Scope, std::time::Instant>,
+    send_cooldowns: HashMap<Scope, std::time::Instant>,
+    timeout_refresh: Option<std::time::Instant>,
+    view_visible: Arc<std::sync::atomic::AtomicBool>,
+    last_read: HashMap<Scope, Uuid>,
 }
 impl Worker {
     fn reset_notifications(&mut self) {
@@ -161,7 +212,9 @@ impl Worker {
             api,
             state: Workspace::default(),
             notify,
-            drafts: HashMap::new(),
+            drafts: Default::default(),
+            draft_path: None,
+            draft_dirty: false,
             pending: HashMap::new(),
             dialog: Dialog::default(),
             selected_message: None,
@@ -174,12 +227,25 @@ impl Worker {
             notified_messages: Default::default(),
             notification_order: Default::default(),
             last_typing: None,
+            last_sent: HashMap::new(),
+            send_cooldowns: HashMap::new(),
+            timeout_refresh: None,
+            view_visible: Default::default(),
+            last_read: Default::default(),
         }
     }
     fn publish(&self) {
         (self.notify)(Update::Workspace(Box::new(self.state.clone())))
     }
     fn error(&mut self, error: ApiError) {
+        if error.code == "channel_slowmode"
+            && let (Some(scope), Some(seconds)) = (self.state.scope, error.retry_after_seconds)
+        {
+            self.send_cooldowns.insert(
+                scope,
+                std::time::Instant::now() + std::time::Duration::from_secs(seconds),
+            );
+        }
         if error.code != "cancelled" {
             self.state.error = error.message;
             self.publish();
@@ -189,25 +255,39 @@ impl Worker {
         self.dialog = dialog.clone();
         (self.notify)(Update::Dialog(dialog))
     }
-    async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
+    async fn run(
+        mut self,
+        mut commands: mpsc::Receiver<Command>,
+        mut drafts: tokio::sync::watch::Receiver<Option<Command>>,
+    ) {
         let (events, mut receiver) = mpsc::channel(128);
         let mut expiry = tokio::time::interval(std::time::Duration::from_secs(1));
         expiry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
+                biased;
+                changed=drafts.changed()=>{
+                    if changed.is_err(){break;}
+                    let command=drafts.borrow_and_update().clone();
+                    if let Some(command)=command{if let Err(e)=self.command(command,events.clone()).await{self.error(e);}self.sync_session();self.publish();}
+                },
                 command=commands.recv()=>{let Some(command)=command else{break};if matches!(command,Command::Shutdown){break}
                     let block_ui=!matches!(command,Command::Draft(_)|Command::CancelReply|Command::AttachmentReady{..});
                     self.state.busy=block_ui;if block_ui{self.publish();}let result=self.command(command,events.clone()).await;self.state.busy=false;
-                    if let Err(error)=result{self.error(error)}self.sync_session();self.publish();
+                    if let Err(error)=result{self.error(error)}self.sync_session();self.refresh_restrictions();self.publish();
                 },
-                event=receiver.recv()=>{if let Some(event)=event{self.event(event).await;self.sync_session();self.publish()}},
-                _=expiry.tick(),if !self.state.typing.is_empty()||self.last_typing.is_some()=>{
+                event=receiver.recv()=>{if let Some(event)=event{self.event(event).await;self.sync_session();self.refresh_restrictions();self.publish()}},
+                _=expiry.tick(),if !self.state.typing.is_empty()||self.last_typing.is_some()||self.draft_dirty||!self.send_cooldowns.is_empty()||self.timeout_refresh.is_some()=>{
+                    self.flush_drafts().await;
+                    if self.timeout_refresh.is_some_and(|t|std::time::Instant::now()>=t){self.timeout_refresh=None;if let Err(e)=self.bootstrap().await{self.error(e);}}
+                    self.refresh_restrictions();
                     self.state.typing.retain(|_,time|Utc::now().signed_duration_since(*time).num_seconds()<8);
                     if self.last_typing.is_some_and(|(_,time)|time.elapsed()>std::time::Duration::from_secs(8)){self.stop_typing();}
                     self.publish();
                 },
             }
         }
+        self.flush_drafts().await;
         self.rtc_cancel.cancel();
         if let Some(task) = self.ws_task.take() {
             let _ = task.await;
@@ -222,7 +302,6 @@ impl Worker {
                 error: "Session ended. Sign in again.".into(),
                 ..Default::default()
             };
-            self.drafts.clear();
             self.pending.clear();
             self.joined_call = None;
             self.call_intent = None;
@@ -234,7 +313,34 @@ impl Worker {
         command: Command,
         events: mpsc::Sender<realtime::Event>,
     ) -> Result<(), ApiError> {
+        let command = if let Command::Scoped {
+            user,
+            epoch,
+            scope,
+            command,
+        } = command
+        {
+            if self.api.epoch() != epoch
+                || self.state.epoch != epoch
+                || self.state.user.as_ref().map(|u| u.id) != Some(user)
+                || self.state.scope != Some(scope)
+            {
+                return Ok(());
+            }
+            *command
+        } else {
+            command
+        };
         match command {
+            Command::ReadVisible { scope, epoch } => {
+                if self.api.epoch() == epoch
+                    && self.state.epoch == epoch
+                    && self.state.scope == Some(scope)
+                {
+                    self.mark_visible_read().await?;
+                }
+            }
+            Command::Scoped { .. } => {}
             Command::Restore => {
                 if let Some(user) = self.api.restore().await? {
                     self.session(user, events).await?
@@ -252,22 +358,25 @@ impl Worker {
                 self.session(user, events).await?
             }
             Command::Logout(all) => {
+                self.flush_drafts().await;
                 self.reset_notifications();
                 self.rtc_cancel.cancel();
                 let result = self.api.logout(all).await;
                 self.state = Workspace::default();
-                self.drafts.clear();
                 self.pending.clear();
                 self.joined_call = None;
                 self.call_intent = None;
                 (self.notify)(Update::CloseDialog);
                 result?
             }
-            Command::SessionCleared => {
+            Command::SessionCleared(epoch) => {
+                if epoch != self.api.epoch() {
+                    return Ok(());
+                }
+                self.flush_drafts().await;
                 self.reset_notifications();
                 self.rtc_cancel.cancel();
                 self.state = Workspace::default();
-                self.drafts.clear();
                 self.pending.clear();
                 self.joined_call = None;
                 self.call_intent = None;
@@ -289,6 +398,8 @@ impl Worker {
                 self.state.scope = None;
                 self.state.messages.clear();
                 self.state.channels.clear();
+                self.state.capabilities = Value::Null;
+                self.state.member_roles.clear();
                 self.state.members.clear();
                 self.state.typing.clear();
                 self.state.reply = None;
@@ -304,35 +415,16 @@ impl Worker {
                         self.api.get::<Value>(&capabilities_path)
                     )?;
                     self.state.capabilities = capabilities;
+                    self.timeout_deadline();
                     self.state.channels = channels.items;
                     self.state.channels.sort_by_key(|c| c.position);
-                    self.state.members = members
-                        .items
-                        .into_iter()
-                        .filter_map(|item| serde_json::from_value(item["user"].clone()).ok())
-                        .collect();
-                    for user in &self.state.members {
-                        self.state.profiles.insert(user.id, user.clone());
-                    }
+                    self.member_snapshot(members.items);
+                    self.timeout_deadline();
                 }
+                self.refresh_unread().await?;
             }
             Command::SelectScope(scope) => {
-                self.state.history_focus = None;
-                self.stop_typing();
-                self.save_draft();
-                self.state.scope = Some(scope);
-                self.state.typing.clear();
-                self.state.unread.remove(&scope);
-                self.state.reply = None;
-                self.state.uploads.clear();
-                self.state.draft = self
-                    .state
-                    .user
-                    .as_ref()
-                    .and_then(|user| self.drafts.get(&(user.id, scope)))
-                    .cloned()
-                    .unwrap_or_default();
-                self.messages(false).await?
+                self.select_scope(scope).await?;
             }
             Command::Send(content) => {
                 let Some(scope) = self.state.scope else {
@@ -371,6 +463,26 @@ impl Worker {
                     .await?;
                 self.merge(message).await?;
                 self.pending.remove(&scope);
+                self.last_sent.insert(scope, std::time::Instant::now());
+                if let Some(channel) = self
+                    .state
+                    .channels
+                    .iter()
+                    .find(|c| c.id == scope.id() && c.slowmode_seconds > 0)
+                    && !self.state.capabilities["manage_messages_channel_ids"]
+                        .as_array()
+                        .is_some_and(|ids| {
+                            ids.iter()
+                                .any(|id| id.as_str() == Some(scope.id().to_string().as_str()))
+                        })
+                {
+                    self.send_cooldowns.insert(
+                        scope,
+                        std::time::Instant::now()
+                            + std::time::Duration::from_secs(channel.slowmode_seconds),
+                    );
+                }
+
                 self.state.draft.clear();
                 self.state.reply = None;
                 self.state.uploads.clear();
@@ -449,6 +561,14 @@ impl Worker {
             user: Some(user.clone()),
             ..Workspace::default()
         };
+        self.pending.clear();
+        self.last_read.clear();
+        self.last_sent.clear();
+        self.send_cooldowns.clear();
+        self.timeout_refresh = None;
+        self.selected_message = None;
+        self.dialog = Dialog::default();
+        (self.notify)(Update::CloseDialog);
         self.state.profiles.insert(user.id, user);
         self.joined_call = None;
         self.call_intent = None;
@@ -489,6 +609,26 @@ impl Worker {
             .filter_map(|item| serde_json::from_value(item["user"].clone()).ok())
             .collect();
         self.state.calls = calls.items;
+        if self
+            .state
+            .server
+            .is_some_and(|id| !self.state.servers.iter().any(|s| s.id == id))
+        {
+            self.save_draft();
+            self.state.server = None;
+            self.state.scope = None;
+            self.state.draft.clear();
+            self.state.channels.clear();
+            self.state.messages.clear();
+            self.state.members.clear();
+            self.state.capabilities = Value::Null;
+            (self.notify)(Update::Media {
+                action: "leave-call".into(),
+                id: Uuid::nil(),
+                kind: String::new(),
+            });
+            (self.notify)(Update::CloseDialog);
+        }
         if let Some(server) = self.state.server {
             let channels: Page<Channel> =
                 self.api.get(&format!("servers/{server}/channels")).await?;
@@ -498,6 +638,9 @@ impl Worker {
                 .api
                 .get(&format!("servers/{server}/capabilities"))
                 .await?;
+            let members: Page<Value> = self.api.get(&format!("servers/{server}/members")).await?;
+            self.member_snapshot(members.items);
+            self.timeout_deadline();
         }
         for user in self.state.friends.iter().chain(
             self.state
@@ -507,18 +650,75 @@ impl Worker {
         ) {
             self.state.profiles.insert(user.id, user.clone());
         }
+        self.refresh_restrictions();
+        self.refresh_unread().await?;
         Ok(())
+    }
+    fn member_snapshot(&mut self, rows: Vec<Value>) {
+        self.state.member_roles.clear();
+        self.state.members.clear();
+        for row in rows {
+            if let Ok(user) = serde_json::from_value::<User>(row["user"].clone()) {
+                self.state.member_roles.insert(
+                    user.id,
+                    serde_json::from_value(row["role_ids"].clone()).unwrap_or_default(),
+                );
+                self.state.profiles.insert(user.id, user.clone());
+                self.state.members.push(user);
+            }
+        }
+    }
+    fn refresh_restrictions(&mut self) {
+        let now = std::time::Instant::now();
+        self.send_cooldowns.retain(|scope, deadline| {
+            *deadline > now
+                && self.state.channels.iter().any(|c| {
+                    Some(c.id) == self.state.scope.map(|s| s.id())
+                        && c.id == scope.id()
+                        && c.slowmode_seconds > 0
+                })
+        });
+        self.state.send_wait_seconds = self
+            .state
+            .scope
+            .and_then(|s| self.send_cooldowns.get(&s))
+            .map(|t| t.saturating_duration_since(now).as_secs() + 1)
+            .unwrap_or(0);
+    }
+    fn timeout_deadline(&mut self) {
+        self.timeout_refresh = self.state.capabilities["timeout_until"]
+            .as_str()
+            .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+            .zip(
+                self.state.capabilities["server_time"]
+                    .as_str()
+                    .and_then(|s| s.parse::<DateTime<Utc>>().ok()),
+            )
+            .and_then(|(until, server)| until.signed_duration_since(server).to_std().ok())
+            .map(|d| std::time::Instant::now() + d);
     }
     fn save_draft(&mut self) {
         if let (Some(user), Some(scope)) = (&self.state.user, self.state.scope) {
-            if self.drafts.len() >= 100
-                && !self.drafts.contains_key(&(user.id, scope))
-                && let Some(key) = self.drafts.keys().next().copied()
-            {
-                self.drafts.remove(&key);
+            self.drafts.set(user.id, scope, &self.state.draft);
+            self.draft_dirty = self.draft_path.is_some();
+        }
+    }
+    async fn flush_drafts(&mut self) {
+        if !self.draft_dirty {
+            return;
+        }
+        let Some(path) = self.draft_path.clone() else {
+            return;
+        };
+        let mut store = self.drafts.clone();
+        match tokio::task::spawn_blocking(move || store.save(&path).map(|()| store)).await {
+            Ok(Ok(store)) => {
+                self.drafts = store;
+                self.draft_dirty = false;
             }
-            self.drafts
-                .insert((user.id, scope), self.state.draft.clone());
+            _ => self.state.error =
+                "Draft could not be saved. Keep this window open and check the profile directory."
+                    .into(),
         }
     }
     fn stop_typing(&mut self) {
@@ -529,6 +729,40 @@ impl Worker {
             value["op"] = "typing.stop".into();
             let _ = sender.try_send(value);
         }
+    }
+    async fn select_scope(&mut self, scope: Scope) -> Result<(), ApiError> {
+        if self
+            .state
+            .channels
+            .iter()
+            .any(|channel| channel.id == scope.id() && channel.kind == "category")
+        {
+            return Ok(());
+        }
+        self.stop_typing();
+        self.save_draft();
+        if matches!(scope, Scope::Conversation(_)) {
+            self.state.server = None;
+            self.state.capabilities = Value::Null;
+            self.state.channels.clear();
+            self.state.members.clear();
+            self.state.member_roles.clear();
+            self.timeout_refresh = None;
+        }
+        self.state.scope = Some(scope);
+        self.state.messages.clear();
+        self.state.next_cursor = None;
+        self.state.history_focus = None;
+        self.state.reply = None;
+        self.state.uploads.clear();
+        self.state.typing.clear();
+        self.state.draft = self
+            .state
+            .user
+            .as_ref()
+            .map(|user| self.drafts.get(user.id, scope))
+            .unwrap_or_default();
+        self.messages(false).await
     }
     async fn messages(&mut self, earlier: bool) -> Result<(), ApiError> {
         let Some(scope) = self.state.scope else {
@@ -553,17 +787,7 @@ impl Worker {
         for message in page.items {
             self.merge(message).await?
         }
-        if let Some(last) = self.state.messages.last() {
-            let _: Value = self
-                .api
-                .mutate(
-                    reqwest::Method::PUT,
-                    &format!("{}/read-state", scope.path()),
-                    Some(json!({"last_read_message_id":last.id})),
-                )
-                .await?;
-        }
-        Ok(())
+        self.mark_visible_read().await
     }
     async fn merge(&mut self, message: Message) -> Result<(), ApiError> {
         if let Some(id) = message.author_id
@@ -614,6 +838,8 @@ impl Worker {
             realtime::Event::Resync(_) => {
                 if let Err(error) = self.bootstrap().await {
                     self.error(error)
+                } else if let Err(error) = self.administration_refresh().await {
+                    self.error(error)
                 }
                 if let Err(error) = self.messages(false).await {
                     self.error(error)
@@ -659,31 +885,72 @@ impl Worker {
                                     {
                                         self.notified_messages.remove(&old);
                                     }
+                                    let server = if let Some(id) = message.channel_id {
+                                        if let Some(channel) =
+                                            self.state.channels.iter().find(|c| c.id == id)
+                                        {
+                                            Some(channel.server_id)
+                                        } else {
+                                            // The active navigation may belong to another community.
+                                            // Resolve the authorized parent before applying its mute policy.
+                                            match self
+                                                .api
+                                                .get::<Channel>(&format!("channels/{id}"))
+                                                .await
+                                            {
+                                                Ok(channel) => Some(channel.server_id),
+                                                Err(_) => return,
+                                            }
+                                        }
+                                    } else {
+                                        None
+                                    };
                                     (self.notify)(Update::Notification {
                                         epoch: self.state.epoch,
                                         message: message.id,
+                                        scope: message.channel_id.map(Scope::Channel).or_else(
+                                            || {
+                                                message
+                                                    .direct_conversation_id
+                                                    .map(Scope::Conversation)
+                                            },
+                                        ),
+                                        server,
+                                        mention: self.state.user.as_ref().is_some_and(|u| {
+                                            crate::notification_policy::direct_mention(
+                                                message.content.as_deref().unwrap_or_default(),
+                                                &u.username,
+                                            )
+                                        }),
                                     });
                                 }
                                 let current = self.state.scope.is_some_and(|scope| {
                                     message.channel_id == Some(scope.id())
                                         || message.direct_conversation_id == Some(scope.id())
                                 });
-                                if !current
-                                    && event.kind == "message.created"
-                                    && let Some(scope) =
-                                        message.channel_id.map(Scope::Channel).or_else(|| {
-                                            message.direct_conversation_id.map(Scope::Conversation)
-                                        })
-                                {
-                                    let count = self.state.unread.entry(scope).or_default();
-                                    *count = count.saturating_add(1);
+                                let scope = message.channel_id.map(Scope::Channel).or_else(|| {
+                                    message.direct_conversation_id.map(Scope::Conversation)
+                                });
+                                if current {
+                                    if let Err(e) = self.merge(message).await {
+                                        self.error(e);
+                                    }
+                                    if let Err(e) = self.mark_visible_read().await {
+                                        self.error(e);
+                                    }
                                 }
-                                if current && let Err(error) = self.merge(message).await {
-                                    self.error(error)
+                                if let Some(scope) = scope
+                                    && let Err(e) = self.refresh_scope_unread(scope).await
+                                {
+                                    self.error(e);
                                 }
                             }
                             Err(error) => self.error(error),
                         }
+                    }
+                } else if event.kind == "read_state.updated" {
+                    if let Err(e) = self.refresh_unread().await {
+                        self.error(e);
                     }
                 } else if event.kind.starts_with("typing.") {
                     let current = self.state.scope.is_some_and(|scope| {
@@ -744,14 +1011,20 @@ impl Worker {
                 } else if !event.kind.starts_with("connection.")
                     && event.kind != "presence.changed"
                     && event.kind != "read_state.updated"
-                    && let Err(error) = self.bootstrap().await
                 {
-                    self.error(error)
+                    if let Err(error) = self.bootstrap().await {
+                        self.error(error);
+                    } else if let Err(error) = self.administration_refresh().await {
+                        self.error(error);
+                    }
                 }
             }
         }
     }
     async fn action(&mut self, action: &str) -> Result<(), ApiError> {
+        if self.administration_action(action).await? {
+            return Ok(());
+        }
         match action {
             "latest-messages" => {
                 self.state.history_focus = None;
@@ -947,12 +1220,15 @@ impl Worker {
                         title: action.into(),
                         kind: endpoint.into(),
                         rows: page.items,
+                        next_cursor: page.next_cursor.clone(),
                         actions: if endpoint == "invites" {
                             vec!["Create invite".into()]
                         } else if endpoint == "roles"
                             && self.state.capabilities["manage_roles"] == true
                         {
                             vec!["Create role".into()]
+                        } else if endpoint == "audit-logs" && page.next_cursor.is_some() {
+                            vec!["More audit entries".into()]
                         } else {
                             Vec::new()
                         },
@@ -965,12 +1241,7 @@ impl Worker {
                     title: action.into(),
                     kind: "create-channel".into(),
                     field_label: "Channel name".into(),
-                    second: match action {
-                        "Create voice channel" => "voice",
-                        "Create category" => "category",
-                        _ => "text",
-                    }
-                    .into(),
+                    second_label: String::new(),
                     actions: vec!["Create".into()],
                     ..Default::default()
                 })
@@ -1001,9 +1272,8 @@ impl Worker {
                         )
                         .await?;
                     self.bootstrap().await?;
-                    self.state.server = None;
-                    self.state.scope = Some(Scope::Conversation(conversation.id));
-                    self.messages(false).await?;
+                    self.select_scope(Scope::Conversation(conversation.id))
+                        .await?;
                 }
             }
             value if value.starts_with("user:") => {
@@ -1037,6 +1307,17 @@ impl Worker {
             if message.author_id == self.state.user.as_ref().map(|u| u.id) {
                 actions.extend(["Edit".into(), "Delete".into()]);
             }
+            if let Some(Scope::Channel(channel)) = self.state.scope
+                && self.state.capabilities["manage_messages_channel_ids"]
+                    .as_array()
+                    .is_some_and(|ids| {
+                        ids.iter()
+                            .any(|id| id.as_str() == Some(channel.to_string().as_str()))
+                    })
+                && message.author_id != self.state.user.as_ref().map(|u| u.id)
+            {
+                actions.push("Delete as moderator".into());
+            }
             for attachment in &message.attachments {
                 actions.push(format!("Open {}", attachment.filename));
             }
@@ -1055,15 +1336,45 @@ impl Worker {
         field: &str,
         second: &str,
     ) -> Result<(), ApiError> {
+        if self.dialog.read_only {
+            return Err(ApiError::local("permission", "This editor is read-only"));
+        }
+        if matches!(self.dialog.kind.as_str(), "create-role" | "edit-role")
+            && let Some(permission) = crate::permissions::registry().iter().find(|p| {
+                second
+                    .parse::<u64>()
+                    .is_ok_and(|mask| action == crate::permissions::action(mask, p))
+            })
+        {
+            let mask = second.parse::<u64>().map_err(|_| {
+                ApiError::local("permissions", "Permission bitmask must be an integer")
+            })?;
+            let mask = crate::permissions::toggle(mask, permission.bit);
+            self.dialog.field = field.into();
+            self.dialog.second = mask.to_string();
+            self.dialog.actions = vec!["Save role".into()];
+            if self.dialog.kind == "edit-role" {
+                self.dialog.actions.push("Delete role".into());
+            }
+            self.dialog
+                .actions
+                .extend(crate::permissions::actions(mask));
+            (self.notify)(Update::Dialog(self.dialog.clone()));
+            return Ok(());
+        }
+        if self.administration_dialog(action, field, second).await? {
+            return Ok(());
+        }
         match (self.dialog.kind.as_str(), action) {
             ("roles", "Create role") => {
                 self.dialog(Dialog {
                     title: "Create role".into(),
                     kind: "create-role".into(),
                     field_label: "Role name".into(),
-                    second_label: "Permission bitmask (integer)".into(),
+                    second_label: String::new(),
                     second: "0".into(),
-                    actions: vec!["Save role".into()],
+                    description:"Choose which actions this role allows. Administrator grants all permissions and bypasses ordinary channel restrictions.".into(),
+                    actions: std::iter::once("Save role".into()).chain(crate::permissions::actions(0)).collect(),
                     ..Default::default()
                 });
                 return Ok(());
@@ -1115,8 +1426,7 @@ impl Worker {
             }
             (
                 "member-command",
-                "Kick" | "Ban" | "Timeout 10 minutes" | "Clear timeout" | "Save nickname"
-                | "Assign role" | "Remove role",
+                "Kick" | "Ban" | "Timeout 10 minutes" | "Clear timeout" | "Save nickname",
             ) => {
                 let member = self.selected_message.ok_or_else(ApiError::cancelled)?;
                 let server = self.state.server.ok_or_else(ApiError::cancelled)?;
@@ -1142,20 +1452,6 @@ impl Worker {
                         format!("{base}/timeout"),
                         Some(json!({"reason":second})),
                     ),
-                    "Assign role" | "Remove role" => {
-                        let role = field
-                            .parse::<Uuid>()
-                            .map_err(|_| ApiError::local("role", "Enter a valid role ID"))?;
-                        (
-                            if action == "Assign role" {
-                                reqwest::Method::PUT
-                            } else {
-                                reqwest::Method::DELETE
-                            },
-                            format!("{base}/roles/{role}"),
-                            None,
-                        )
-                    }
                     _ => (
                         reqwest::Method::PATCH,
                         base,
@@ -1294,8 +1590,8 @@ impl Worker {
                         )
                         .await?;
                     self.bootstrap().await?;
-                    self.state.scope = Some(Scope::Conversation(conversation.id));
-                    self.messages(false).await?
+                    self.select_scope(Scope::Conversation(conversation.id))
+                        .await?;
                 }
             }
             ("person", "Add friend") => {
@@ -1325,7 +1621,7 @@ impl Worker {
                         .mutate(
                             reqwest::Method::POST,
                             &format!("servers/{server}/channels"),
-                            Some(json!({"name":field,"type":self.dialog.second})),
+                            Some(json!({"name":field,"type":if self.dialog.title=="Create voice channel"{"voice"}else if self.dialog.title=="Create category"{"category"}else{"text"},"category_id":if second.is_empty(){Value::Null}else{serde_json::to_value(second.parse::<Uuid>().map_err(|_|ApiError::local("category","Enter a valid category ID"))?).expect("UUID")}})),
                         )
                         .await?;
                     self.bootstrap().await?;
@@ -1426,6 +1722,28 @@ impl Worker {
                     self.messages(false).await?
                 }
             }
+            ("message", "Delete as moderator") => {
+                self.dialog(Dialog {
+                    title: "Delete message as moderator".into(),
+                    kind: "moderator-delete".into(),
+                    field_label: "Moderation reason".into(),
+                    actions: vec!["Delete message".into()],
+                    ..Default::default()
+                });
+                return Ok(());
+            }
+            ("moderator-delete", "Delete message") => {
+                let id = self.selected_message.ok_or_else(ApiError::cancelled)?;
+                let _: Value = self
+                    .api
+                    .mutate(
+                        reqwest::Method::POST,
+                        &format!("messages/{id}/moderator-delete"),
+                        Some(json!({"reason":field})),
+                    )
+                    .await?;
+                self.messages(false).await?;
+            }
             ("edit-message", "Save") => {
                 if let Some(id) = self.selected_message {
                     let message: Message = self
@@ -1479,6 +1797,25 @@ impl Worker {
         Ok(())
     }
     async fn dialog_row(&mut self, id: Uuid) -> Result<(), ApiError> {
+        if self.dialog.kind == "channel-category" {
+            let channel = self.selected_message.ok_or_else(ApiError::cancelled)?;
+            if !id.is_nil()
+                && !self
+                    .state
+                    .channels
+                    .iter()
+                    .any(|c| c.id == id && c.kind == "category")
+            {
+                return Err(ApiError::local("category", "Choose an available category"));
+            }
+            let _:Channel=self.api.mutate(reqwest::Method::PATCH,&format!("channels/{channel}"),Some(json!({"category_id":if id.is_nil(){Value::Null}else{serde_json::to_value(id).expect("UUID")}}))).await?;
+            self.bootstrap().await?;
+            (self.notify)(Update::CloseDialog);
+            return Ok(());
+        }
+        if self.administration_row(id).await? {
+            return Ok(());
+        }
         match self.dialog.kind.as_str() {
             "roles" => {
                 let row = self
@@ -1489,23 +1826,33 @@ impl Worker {
                     .cloned()
                     .unwrap_or(Value::Null);
                 self.selected_message = Some(id);
+                let read_only = self.role_read_only(&row, &self.dialog.rows);
                 self.dialog(Dialog {
-                    title: format!("Role {}", id),
+                    read_only,
+                    description:if read_only{"Managed roles and roles at or above your highest role are read-only."}else{"Administrator grants all permissions and bypasses ordinary restrictions. Choose permissions below. Changes apply after you save."}.into(),
+                    title: format!("Role {}", row["name"].as_str().unwrap_or("Unavailable")),
                     kind: "edit-role".into(),
                     field_label: "Role name".into(),
                     field: row["name"].as_str().unwrap_or_default().into(),
-                    second_label: "Permission bitmask".into(),
+                    second_label: String::new(),
                     second: row["permissions"].as_u64().unwrap_or_default().to_string(),
-                    actions: if self.state.capabilities["manage_roles"] == true {
-                        vec!["Save role".into(), "Delete role".into()]
+                    actions: if !read_only {
+                        ["Save role".into(), "Delete role".into()].into_iter().chain(crate::permissions::actions(row["permissions"].as_u64().unwrap_or_default())).collect()
                     } else {
-                        Vec::new()
+                        crate::permissions::actions(row["permissions"].as_u64().unwrap_or_default())
                     },
                     ..Default::default()
                 });
                 return Ok(());
             }
             "members" => {
+                let row = self
+                    .dialog
+                    .rows
+                    .iter()
+                    .find(|row| row["id"] == id.to_string())
+                    .cloned()
+                    .ok_or_else(ApiError::cancelled)?;
                 self.selected_message = Some(id);
                 let mut actions = vec!["Save nickname".into()];
                 for (capability, action) in [
@@ -1521,9 +1868,13 @@ impl Worker {
                     }
                 }
                 self.dialog(Dialog {
-                    title: "Member actions".into(),
+                    title: format!(
+                        "Member {}",
+                        row["user"]["display_name"].as_str().unwrap_or("actions")
+                    ),
                     kind: "member-command".into(),
-                    field_label: "Nickname or role ID for assignment".into(),
+                    field_label: "Nickname".into(),
+                    field: row["nickname"].as_str().unwrap_or_default().into(),
                     second_label: "Moderation reason".into(),
                     actions,
                     ..Default::default()
@@ -1538,14 +1889,19 @@ impl Worker {
                     .find(|row| row["id"].as_str() == Some(id.to_string().as_str()))
                     .cloned()
                     .unwrap_or(Value::Null);
-                self.selected_message = row["user_id"]
+                self.selected_message = row["user"]["id"]
                     .as_str()
                     .and_then(|id| id.parse().ok())
-                    .or(Some(id));
+                    .or_else(|| row["user_id"].as_str().and_then(|id| id.parse().ok()));
                 self.dialog(Dialog {
                     title: "Server ban".into(),
                     kind: "ban-command".into(),
+                    description: row["reason"]
+                        .as_str()
+                        .unwrap_or("No reason supplied")
+                        .into(),
                     second_label: "Reason".into(),
+                    field: self.dialog.field.clone(),
                     actions: vec!["Unban".into()],
                     ..Default::default()
                 });
@@ -1646,8 +2002,7 @@ impl Worker {
                 .state
                 .user
                 .as_ref()
-                .and_then(|user| self.drafts.get(&(user.id, scope)))
-                .cloned()
+                .map(|user| self.drafts.get(user.id, scope))
                 .unwrap_or_default();
             self.bootstrap().await?;
         }
@@ -1665,6 +2020,114 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::network::{endpoints::Endpoints, vault::MemoryVault};
+    #[tokio::test]
+    async fn stale_user_scope_and_epoch_commands_cannot_overwrite_or_send_another_accounts_draft() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let scope = Scope::Conversation(Uuid::new_v4());
+        worker.state.user = Some(User {
+            id: b,
+            ..Default::default()
+        });
+        worker.state.scope = Some(scope);
+        worker.state.draft = "Bob".into();
+        let (events, _) = mpsc::channel(128);
+        for (user, epoch, target) in [
+            (a, 0, scope),
+            (b, 9, scope),
+            (b, 0, Scope::Conversation(Uuid::new_v4())),
+        ] {
+            for command in [
+                Command::Draft("Alice secret".into()),
+                Command::Send("Alice secret".into()),
+            ] {
+                worker
+                    .command(
+                        Command::Scoped {
+                            user,
+                            epoch,
+                            scope: target,
+                            command: Box::new(command),
+                        },
+                        events.clone(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+        worker
+            .command(Command::SessionCleared(9), events.clone())
+            .await
+            .unwrap();
+        assert_eq!(worker.state.user.as_ref().unwrap().id, b);
+        assert_eq!(worker.state.draft, "Bob");
+        assert!(worker.state.messages.is_empty());
+        assert_eq!(worker.drafts.get(b, scope), "");
+        worker
+            .event(realtime::Event::State(9, "stale connection".into()))
+            .await;
+        assert!(worker.state.connection.is_empty());
+    }
+    #[tokio::test]
+    async fn native_actor_flushes_a_durable_draft_on_logout_and_restores_only_its_owner() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        worker.draft_path = Some(path.clone());
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let scope = Scope::Conversation(Uuid::new_v4());
+        worker.state.user = Some(User {
+            id: a,
+            ..Default::default()
+        });
+        worker.state.scope = Some(scope);
+        let (events, _) = mpsc::channel(128);
+        worker
+            .command(Command::Draft("Alice 🦀".into()), events.clone())
+            .await
+            .unwrap();
+        worker
+            .command(Command::SessionCleared(0), events.clone())
+            .await
+            .unwrap();
+        assert!(worker.state.user.is_none());
+        assert!(worker.state.draft.is_empty());
+        let disk = crate::drafts::DraftStore::load(&path).unwrap();
+        assert_eq!(disk.get(a, scope), "Alice 🦀");
+        assert_eq!(disk.get(b, scope), "");
+        worker.state.user = Some(User {
+            id: a,
+            ..Default::default()
+        });
+        worker.state.scope = Some(scope);
+        worker
+            .command(Command::Draft("".into()), events)
+            .await
+            .unwrap();
+        worker.flush_drafts().await;
+        assert_eq!(
+            crate::drafts::DraftStore::load(&path)
+                .unwrap()
+                .get(a, scope),
+            ""
+        );
+    }
     #[tokio::test]
     async fn live_history_stays_bounded_without_evicting_revealed_message() {
         let api = Arc::new(

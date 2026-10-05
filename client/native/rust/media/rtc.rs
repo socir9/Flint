@@ -29,6 +29,14 @@ impl Call {
         physical_audio: bool,
         frames: Arc<dyn Fn(Frame) + Send + Sync>,
     ) -> Result<Self, String> {
+        Self::join_with_mute(token, physical_audio, false, frames).await
+    }
+    pub async fn join_with_mute(
+        token: MediaToken,
+        physical_audio: bool,
+        initially_muted: bool,
+        frames: Arc<dyn Fn(Frame) + Send + Sync>,
+    ) -> Result<Self, String> {
         let mut options = RoomOptions::default();
         options.join_retries = 0;
         options.connect_timeout = std::time::Duration::from_secs(15);
@@ -146,19 +154,25 @@ impl Call {
             microphone: None,
             received_audio_samples,
         };
-        if physical_audio && let Err(error) = call.enable_microphone().await {
+        if physical_audio && let Err(error) = call.enable_microphone_muted(initially_muted).await {
             let _ = call.close().await;
             return Err(error);
         }
         Ok(call)
     }
     pub async fn enable_microphone(&mut self) -> Result<(), String> {
-        if let Some(track) = &self.microphone {
-            track.unmute();
+        self.enable_microphone_muted(false).await
+    }
+    async fn enable_microphone_muted(&mut self, muted: bool) -> Result<(), String> {
+        if self.microphone.is_some() {
+            self.mute(muted)?;
             return Ok(());
         }
         let audio = livekit::PlatformAudio::new().map_err(|_| "Audio devices are unavailable")?;
         let track = LocalAudioTrack::create_audio_track("microphone", RtcAudioSource::Device);
+        if muted {
+            track.mute();
+        }
         self.room
             .local_participant()
             .publish_track(
@@ -170,7 +184,7 @@ impl Call {
             )
             .await
             .map_err(|_| "Microphone publication was rejected")?;
-        if audio.start_recording().is_err() {
+        if !muted && audio.start_recording().is_err() {
             let _ = self
                 .room
                 .local_participant()
@@ -202,6 +216,9 @@ impl Call {
         }
         Ok(())
     }
+    pub fn microphone_track(&self) -> Option<LocalAudioTrack> {
+        self.microphone.clone()
+    }
     pub fn select_device(&self, kind: &str, id: &str) -> Result<(), String> {
         let audio = self.audio.as_ref().ok_or("Audio devices are inactive")?;
         match kind {
@@ -211,7 +228,7 @@ impl Call {
                     .find(|device| device.id.as_str() == id)
                     .ok_or("Selected microphone is no longer available; choose another device")?;
                 audio
-                    .set_recording_device(&device.id)
+                    .switch_recording_device(&device.id)
                     .map_err(|_| "Microphone selection failed".into())
             }
             "output" => {
@@ -220,13 +237,16 @@ impl Call {
                     .find(|device| device.id.as_str() == id)
                     .ok_or("Selected output is no longer available; choose another device")?;
                 audio
-                    .set_playout_device(&device.id)
+                    .switch_playout_device(&device.id)
                     .map_err(|_| "Output selection failed".into())
             }
             _ => Err("Invalid device type".into()),
         }
     }
     pub async fn close(mut self) -> Result<(), String> {
+        if let Some(track) = &self.microphone {
+            track.mute();
+        }
         self.cancel.cancel();
         if let Some(audio) = &self.audio {
             let _ = audio.stop_recording();
@@ -256,6 +276,9 @@ impl Call {
 }
 impl Drop for Call {
     fn drop(&mut self) {
+        if let Some(track) = &self.microphone {
+            track.mute();
+        }
         self.cancel.cancel();
         if let Some(receiver) = self.receiver.take() {
             receiver.abort();
@@ -269,5 +292,112 @@ impl Drop for Call {
         if let Some(audio) = &self.audio {
             let _ = audio.stop_recording();
         }
+    }
+}
+
+#[cfg(test)]
+mod media_session_tests {
+    use super::*;
+    use libwebrtc::audio_source::native::NativeAudioSource;
+
+    fn owned_token(name: &str) -> MediaToken {
+        let server =
+            std::env::var("ORBITCHAT_MEDIA_TEST_SERVER").expect("owned LiveKit server required");
+        assert!(server.starts_with("ws://127.0.0.1:"));
+        serde_json::from_value(serde_json::json!({
+            "server_url":server, "participant_token":std::env::var(name).unwrap(),
+            "room_name":std::env::var("ORBITCHAT_MEDIA_TEST_ROOM").unwrap(),
+            "resource_id":uuid::Uuid::from_u128(91), "resource_type":"direct_call", "publish_sources":["microphone"],
+        })).unwrap()
+    }
+    async fn pcm(source: &NativeAudioSource, ticks: usize) {
+        for tick in 0..ticks {
+            let samples = (0..480)
+                .map(|index| {
+                    (((tick * 480 + index) as f64 * 440. * std::f64::consts::TAU / 48000.).sin()
+                        * 6000.) as i16
+                })
+                .collect::<Vec<_>>();
+            source
+                .capture_frame(&AudioFrame {
+                    data: samples.into(),
+                    sample_rate: 48000,
+                    num_channels: 1,
+                    samples_per_channel: 480,
+                })
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+    #[tokio::test]
+    #[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+    async fn owned_livekit_native_pcm_gate_and_failed_device_switch_stay_closed() {
+        let receiver = Call::join(
+            owned_token("ORBITCHAT_MEDIA_TEST_RECEIVER_TOKEN"),
+            false,
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+        let mut call = Call::join(
+            owned_token("ORBITCHAT_MEDIA_TEST_TOKEN"),
+            false,
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+        let source = NativeAudioSource::new(AudioSourceOptions::default(), 48000, 1, 100);
+        let track = LocalAudioTrack::create_audio_track(
+            "owned-native-pcm",
+            RtcAudioSource::Native(source.clone()),
+        );
+        call.room
+            .local_participant()
+            .publish_track(
+                LocalTrack::Audio(track.clone()),
+                TrackPublishOptions {
+                    source: livekit::track::TrackSource::Microphone,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        call.microphone = Some(track.clone());
+        pcm(&source, 100).await;
+        assert!(
+            receiver.received_audio_samples.load(Ordering::SeqCst) > 0,
+            "real receiver heard no synthetic PCM"
+        );
+        call.mute(true).unwrap();
+        assert!(track.is_muted());
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let baseline = receiver.received_audio_samples.load(Ordering::SeqCst);
+        for kind in ["input", "output"] {
+            assert!(call.select_device(kind, "not-a-physical-device").is_err());
+            assert!(
+                track.is_muted(),
+                "failed device switch opened native transmit gate"
+            );
+        }
+        pcm(&source, 40).await;
+        assert_eq!(
+            receiver.received_audio_samples.load(Ordering::SeqCst),
+            baseline,
+            "closed native gate transmitted audible PCM"
+        );
+        call.mute(false).unwrap();
+        pcm(&source, 70).await;
+        assert!(
+            receiver.received_audio_samples.load(Ordering::SeqCst) > baseline,
+            "explicit reopening did not restore native PCM"
+        );
+        call.close().await.unwrap();
+        let closed = track.is_muted();
+        receiver.close().await.unwrap();
+        assert!(
+            closed,
+            "closed call retained an independently held open native microphone track"
+        );
     }
 }

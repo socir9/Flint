@@ -21,8 +21,13 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "media_session_tests.rs"]
+mod media_session_tests;
+
 enum MediaCommand {
     Action(String, String, String, u64),
+    Preferences(orbitchat::preferences::Preferences, u64),
     Shutdown,
 }
 pub struct MediaPresentation {
@@ -34,6 +39,7 @@ pub struct MediaPresentation {
 #[derive(Default)]
 struct Session {
     synthetic_output: bool,
+    account_epoch: u64,
     call: Option<Call>,
     camera: Option<Publisher>,
     screen: Option<Publisher>,
@@ -43,16 +49,44 @@ struct Session {
     recording: Option<Recording>,
     file: Option<tempfile::TempPath>,
     muted: bool,
+    ptt_enabled: bool,
+    ptt_held: bool,
+    transmit_state: Option<tokio::sync::watch::Receiver<(bool, bool)>>,
+    transmit_track: Arc<Mutex<Option<livekit::track::LocalAudioTrack>>>,
     resource: Option<(Uuid, String)>,
     sources: Vec<String>,
     preferences: orbitchat::preferences::Preferences,
     call_generation: Arc<AtomicU64>,
+    camera_generation: Arc<AtomicU64>,
+    screen_generation: Arc<AtomicU64>,
     player_generation: Arc<AtomicU64>,
     record_file: Option<tempfile::TempPath>,
     finalized: Option<RecordedFile>,
     record_scope: Option<Scope>,
     retry: Option<SelectedUpload>,
     mic_test: Option<MicTest>,
+}
+impl Session {
+    fn reassert_audio_gate(&self, manual_mute: bool) -> Result<bool, String> {
+        // Share the immediate key-release lock, and read the latest watch value.
+        // A slow device switch must not reopen a gate using an earlier held key.
+        let track = self
+            .transmit_track
+            .lock()
+            .map_err(|_| "Microphone gate unavailable")?;
+        let (enabled, held) = self
+            .transmit_state
+            .as_ref()
+            .map(|value| *value.borrow())
+            .unwrap_or((self.ptt_enabled, self.ptt_held));
+        let muted = manual_mute || (enabled && !held);
+        if let Some(call) = &self.call {
+            call.mute(muted)?;
+        } else if let Some(track) = track.as_ref() {
+            track.mute();
+        }
+        Ok(muted)
+    }
 }
 #[derive(Clone)]
 struct SelectedUpload {
@@ -91,6 +125,24 @@ impl MediaPresentation {
         let (sender, receiver) = mpsc::channel(32);
         let (image_sender, image_receiver) = mpsc::channel(32);
         let tx = sender.clone();
+        let (transmit, transmit_rx) = tokio::sync::watch::channel((app.get_ptt_enabled(), false));
+        let transmit_track = Arc::new(Mutex::new(None::<livekit::track::LocalAudioTrack>));
+        let immediate = transmit_track.clone();
+        let weak = app.as_weak();
+        app.on_ptt_state_changed(move || {
+            if let Some(app) = weak.upgrade() {
+                // Publish release before acquiring the shared gate lock. If the
+                // worker holds it, this callback mutes after its last reassertion.
+                transmit.send_replace((app.get_ptt_enabled(), app.get_ptt_held()));
+                if app.get_ptt_enabled()
+                    && !app.get_ptt_held()
+                    && let Ok(track) = immediate.lock()
+                    && let Some(track) = track.as_ref()
+                {
+                    track.mute();
+                }
+            }
+        });
         let stop = CancellationToken::new();
         let active = Arc::new(Mutex::new(CancellationToken::new()));
         let operation = active.clone();
@@ -127,14 +179,30 @@ impl MediaPresentation {
                 let api = session_api.clone();
                 let commands = commands_copy.clone();
                 let all = action == "logout-all";
+                let logout_epoch = api.epoch().wrapping_add(1);
                 handle.spawn(async move {
                     let _ = api.logout(all).await;
-                    let _ = commands.send(Command::SessionCleared).await;
+                    let _ = commands.send(Command::SessionCleared(logout_epoch)).await;
                 });
                 if let Some(app) = weak_ui.upgrade() {
+                    app.invoke_ptt_reset();
+                    app.set_busy(true);
+                    app.set_dialog_title("".into());
                     app.set_authenticated(false);
                     app.set_media_open(false);
                 }
+            }
+            if let Some(app) = weak_ui.upgrade() {
+                let preferences = orbitchat::preferences::Preferences {
+                    input_device: (!app.get_input_device().is_empty())
+                        .then(|| app.get_input_device().to_string()),
+                    output_device: (!app.get_output_device().is_empty())
+                        .then(|| app.get_output_device().to_string()),
+                    camera_device: (!app.get_camera_device().is_empty())
+                        .then(|| app.get_camera_device().to_string()),
+                    ..Default::default()
+                };
+                let _ = tx.try_send(MediaCommand::Preferences(preferences, session_api.epoch()));
             }
             let _ = tx.try_send(MediaCommand::Action(
                 action.to_string(),
@@ -159,8 +227,11 @@ impl MediaPresentation {
                 .then(|| app.get_camera_device().to_string()),
             ..Default::default()
         };
+        let account_epoch = api.epoch();
+        let ptt_enabled = app.get_ptt_enabled();
+        let transmit_state = Some(transmit_rx.clone());
         let task = runtime.spawn(run(
-            receiver,
+            (receiver, transmit_rx),
             weak,
             api,
             commands,
@@ -168,6 +239,10 @@ impl MediaPresentation {
             stop.clone(),
             Session {
                 preferences,
+                transmit_track,
+                transmit_state,
+                ptt_enabled,
+                account_epoch,
                 synthetic_output,
                 ..Default::default()
             },
@@ -244,7 +319,15 @@ fn frames(
     })
 }
 async fn leave(state: &mut Session) {
+    state.ptt_held = false;
+    if let Ok(mut track) = state.transmit_track.lock()
+        && let Some(track) = track.take()
+    {
+        track.mute();
+    }
     state.call_generation.fetch_add(1, Ordering::SeqCst);
+    state.camera_generation.fetch_add(1, Ordering::SeqCst);
+    state.screen_generation.fetch_add(1, Ordering::SeqCst);
     if let Some(publisher) = state.camera.take() {
         publisher.close().await
     }
@@ -265,6 +348,11 @@ async fn join(
     weak: slint::Weak<OrbitChat>,
     sources: Vec<String>,
 ) -> Result<(), String> {
+    let muted = state
+        .resource
+        .as_ref()
+        .is_some_and(|resource| resource.0 == id && resource.1 == kind)
+        && state.muted;
     let refs = sources.iter().map(String::as_str).collect::<Vec<_>>();
     let epoch = api.epoch();
     let token = api
@@ -272,6 +360,10 @@ async fn join(
         .await
         .map_err(|e| e.message)?;
     leave(state).await;
+    state.muted = muted;
+    if let Some(latest) = &state.transmit_state {
+        state.ptt_enabled = latest.borrow().0;
+    }
     let callback = frames(
         weak.clone(),
         api.clone(),
@@ -279,13 +371,21 @@ async fn join(
         state.call_generation.clone(),
         FrameTarget::Remote,
     );
-    let call = Call::join(token, true, callback).await?;
+    let call = Call::join_with_mute(
+        token,
+        !state.synthetic_output,
+        state.muted || state.ptt_enabled,
+        callback,
+    )
+    .await?;
     if api.epoch() != epoch {
         let _ = call.close().await;
         return Err("Call cancelled by account change".into());
     }
+    if let Ok(mut track) = state.transmit_track.lock() {
+        *track = call.microphone_track();
+    }
     state.call = Some(call);
-    state.muted = false;
     for (kind, device) in [
         ("input", state.preferences.input_device.as_deref()),
         ("output", state.preferences.output_device.as_deref()),
@@ -303,16 +403,28 @@ async fn join(
     }
     state.resource = Some((id, kind.into()));
     state.sources = sources;
-    let _ = weak.upgrade_in_event_loop(|app| {
-        app.set_microphone_on(true);
+    let transmitting = !state.muted && !state.ptt_enabled;
+    let current = api.clone();
+    let generation = state.call_generation.clone();
+    let stamp = generation.load(Ordering::SeqCst);
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
+            return;
+        }
+        app.set_microphone_on(transmitting);
+        app.invoke_ptt_reset();
         app.set_camera_on(false);
         app.set_sharing_screen(false);
         app.set_local_video_visible(false);
+        app.set_local_video_image(Default::default());
     });
     Ok(())
 }
 async fn run(
-    mut receiver: mpsc::Receiver<MediaCommand>,
+    channels: (
+        mpsc::Receiver<MediaCommand>,
+        tokio::sync::watch::Receiver<(bool, bool)>,
+    ),
     weak: slint::Weak<OrbitChat>,
     api: Arc<ApiClient>,
     commands: mpsc::Sender<Command>,
@@ -320,20 +432,72 @@ async fn run(
     stop: CancellationToken,
     mut state: Session,
 ) {
+    let (mut receiver, mut transmit) = channels;
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        if state.account_epoch != api.epoch() {
+            state.account_epoch = api.epoch();
+            leave(&mut state).await;
+            state.player_generation.fetch_add(1, Ordering::SeqCst);
+            state.player.take();
+            state.file.take();
+            state.recording.take();
+            state.record_file.take();
+            state.finalized.take();
+            state.retry.take();
+            state.mic_test.take();
+            state.preferences = Default::default();
+            state.muted = false;
+            let current = api.clone();
+            let epoch = state.account_epoch;
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch {
+                    return;
+                }
+                app.invoke_ptt_reset();
+                app.set_call_status("idle".into());
+                app.set_call_video_visible(false);
+                app.set_call_video_image(Default::default());
+                app.set_media_open(false);
+                app.set_media_image(Default::default());
+                app.set_local_video_image(Default::default());
+                app.set_local_video_visible(false);
+                app.set_input_level(0.);
+                clear_player_view(&app);
+                app.set_recording(false);
+                app.set_uploading(false);
+                app.set_microphone_on(false);
+                app.set_camera_on(false);
+                app.set_sharing_screen(false);
+            });
+        }
         let account_cancel = api.cancel_token().await;
         let command = tokio::select! {
+            biased;
             _=stop.cancelled()=>break,
+            changed=transmit.changed()=>{
+                if changed.is_err(){break;}
+                (state.ptt_enabled,state.ptt_held) = *transmit.borrow_and_update();
+                let gate=state.reassert_audio_gate(state.muted);
+                if let Err(error)=gate{
+                    state.muted=true;
+                    state.ptt_held=false; if let Some(call)=&state.call{let _=call.mute(true);}
+                    let _=weak.upgrade_in_event_loop(move|app|{app.set_microphone_on(false);app.set_error(error.into());});
+                } else {
+                    let active=state.call.is_some()&&!gate.unwrap_or(true);
+                    let _=weak.upgrade_in_event_loop(move|app|app.set_microphone_on(active));
+                }
+                continue;
+            },
             _=account_cancel.cancelled()=>{
                 leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
-                let _=weak.upgrade_in_event_loop(|app|{app.set_call_status("idle".into());app.set_call_video_visible(false);app.set_call_video_image(Default::default());app.set_media_open(false);app.set_media_image(Default::default());app.set_local_video_image(Default::default());app.set_recording(false);app.set_uploading(false);});continue
+                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_call_status("idle".into());app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
             },
             _=tick.tick(),if state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
                 let camera_error=state.camera.as_ref().and_then(Publisher::error);let screen_error=state.screen.as_ref().and_then(Publisher::error);
-                if let Some(error)=camera_error&&let Some(camera)=state.camera.take(){camera.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_camera_on(false);app.set_local_video_visible(false);app.set_error(error.into());});}
-                if let Some(error)=screen_error&&let Some(screen)=state.screen.take(){screen.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_sharing_screen(false);app.set_local_video_visible(false);app.set_error(error.into());});}
+                if let Some(error)=camera_error&&let Some(camera)=state.camera.take(){state.camera_generation.fetch_add(1,Ordering::SeqCst);camera.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_camera_on(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
+                if let Some(error)=screen_error&&let Some(screen)=state.screen.take(){state.screen_generation.fetch_add(1,Ordering::SeqCst);screen.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_sharing_screen(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
                 if let Some(test)=&state.mic_test{let level=test.level();let _=weak.upgrade_in_event_loop(move|app|app.set_input_level(level));}
                 if let Some(player)=&state.player{
                     let position=player.position() as f32;let duration=player.duration() as f32;
@@ -347,6 +511,12 @@ async fn run(
             },
             value=receiver.recv()=>value
         };
+        if let Some(MediaCommand::Preferences(preferences, epoch)) = &command {
+            if api.epoch() == *epoch {
+                state.preferences = preferences.clone();
+            }
+            continue;
+        }
         let Some(MediaCommand::Action(action, id, kind, epoch)) = command else {
             break;
         };
@@ -372,6 +542,7 @@ async fn run(
             state.finalized.take();
             state.record_file.take();
             state.retry.take();
+            state.mic_test.take();
         }
         if let Err(error) = result
             && api.epoch() == epoch
@@ -570,6 +741,14 @@ async fn media_action(
             || matches!(
                 action,
                 "record-voice"
+                    | "join"
+                    | "leave-call"
+                    | "logout"
+                    | "logout-all"
+                    | "toggle-microphone"
+                    | "toggle-camera"
+                    | "select-camera"
+                    | "select-device"
                     | "Preview recording"
                     | "Send recording"
                     | "Cancel recording"
@@ -630,15 +809,56 @@ async fn media_action(
             show(weak,Dialog{title:"Cameras".into(),kind:"camera-devices".into(),description:"Selecting a camera saves the device. Start the camera from the call controls.".into(),rows,..Default::default()});
         }
         "select-camera" => {
-            state.preferences.camera_device = Some(id.into());
+            let active = state.camera.is_some();
+            state.camera_generation.fetch_add(1, Ordering::SeqCst);
+            let current = api.clone();
+            let generation = state.camera_generation.clone();
+            let stamp = generation.load(Ordering::SeqCst);
+            let screen_active = state.screen.is_some();
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
+                    return;
+                }
+                app.set_camera_on(false);
+                if !screen_active {
+                    app.set_local_video_visible(false);
+                    app.set_local_video_image(Default::default());
+                }
+            });
             if let Some(camera) = state.camera.take() {
                 camera.close().await;
             }
+            if active {
+                let callback = frames(
+                    weak.clone(),
+                    api.clone(),
+                    epoch,
+                    state.camera_generation.clone(),
+                    FrameTarget::Local,
+                );
+                state.camera = Some(
+                    Publisher::camera(
+                        state.call.as_ref().ok_or("Call unavailable")?.room.clone(),
+                        state.synthetic_output,
+                        Some(id),
+                        callback,
+                    )
+                    .await?,
+                );
+            }
+            state.preferences.camera_device = Some(id.into());
             let id = id.to_owned();
+            let current = api.clone();
+            let generation = state.camera_generation.clone();
+            let stamp = generation.load(Ordering::SeqCst);
+            let active = state.camera.is_some();
             let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
+                    return;
+                }
                 app.invoke_preference_device("camera".into(), id.into());
-                app.set_camera_on(false);
-                app.set_local_video_visible(false);
+                app.set_camera_on(active);
+                app.set_local_video_visible(active);
                 app.set_dialog_title("".into());
             });
         }
@@ -698,14 +918,13 @@ async fn media_action(
         }
         "toggle-microphone" => {
             let muted = !state.muted;
-            if let Some(call) = &state.call {
-                call.mute(muted)?;
-            }
+            let effective_mute = state.reassert_audio_gate(muted)?;
             state.muted = muted;
-            let active = !state.muted;
+            let active = state.call.is_some() && !effective_mute;
             let _ = weak.upgrade_in_event_loop(move |app| app.set_microphone_on(active));
         }
         "toggle-camera" => {
+            state.camera_generation.fetch_add(1, Ordering::SeqCst);
             if let Some(camera) = state.camera.take() {
                 camera.close().await;
             } else {
@@ -714,13 +933,13 @@ async fn media_action(
                     weak.clone(),
                     api.clone(),
                     epoch,
-                    state.call_generation.clone(),
+                    state.camera_generation.clone(),
                     FrameTarget::Local,
                 );
                 state.camera = Some(
                     Publisher::camera(
                         state.call.as_ref().ok_or("Call unavailable")?.room.clone(),
-                        false,
+                        state.synthetic_output,
                         state.preferences.camera_device.as_deref(),
                         callback,
                     )
@@ -728,23 +947,35 @@ async fn media_action(
                 );
             }
             let active = state.camera.is_some();
+            let current = api.clone();
+            let generation = state.camera_generation.clone();
+            let stamp = generation.load(Ordering::SeqCst);
             let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
+                    return;
+                }
                 app.set_camera_on(active);
                 app.set_local_video_visible(active);
+                if !active {
+                    app.set_local_video_image(Default::default());
+                }
             });
         }
         "screen-share" | "share-source" => {
             if action == "screen-share"
                 && let Some(screen) = state.screen.take()
             {
+                state.screen_generation.fetch_add(1, Ordering::SeqCst);
                 screen.close().await;
-                let _ = weak.upgrade_in_event_loop(|app| app.set_sharing_screen(false));
+                let _ = weak.upgrade_in_event_loop(|app| {
+                    app.set_sharing_screen(false);
+                    app.set_local_video_visible(false);
+                    app.set_local_video_image(Default::default());
+                });
                 return Ok(());
             }
-            #[cfg(target_os = "linux")]
-            let portal = std::env::var_os("WAYLAND_DISPLAY").is_some();
-            #[cfg(not(target_os = "linux"))]
-            let portal = false;
+            let portal = orbitchat::media::screen_policy::current(false)
+                == orbitchat::media::screen_policy::Route::Portal;
             if action == "screen-share" && !portal {
                 let sources=tokio::task::spawn_blocking(||{
                     let mut sources=Publisher::screen_sources(false)?.into_iter().map(|(id,title)|serde_json::json!({"id":format!("screen:{id}"),"name":format!("Screen: {title}")})).collect::<Vec<_>>();
@@ -764,11 +995,12 @@ async fn media_action(
                 )
             };
             require_source(state, weak, api, "screen_share").await?;
+            state.screen_generation.fetch_add(1, Ordering::SeqCst);
             let callback = frames(
                 weak.clone(),
                 api.clone(),
                 epoch,
-                state.call_generation.clone(),
+                state.screen_generation.clone(),
                 FrameTarget::Local,
             );
             state.screen = Some(
@@ -953,7 +1185,12 @@ async fn media_action(
         "select-device" => {
             let (kind, device) = id.split_once(':').ok_or("Invalid device choice")?;
             if let Some(call) = &state.call {
-                call.select_device(kind, device)?;
+                let selection = call.select_device(kind, device);
+                // Reassert even after a failed switch. Only an accepted switch
+                // with a safe gate may update the account's saved preference.
+                let gate = state.reassert_audio_gate(state.muted);
+                selection?;
+                gate?;
             }
             match kind {
                 "input" => state.preferences.input_device = Some(device.into()),
@@ -962,7 +1199,11 @@ async fn media_action(
             }
             let kind = kind.to_owned();
             let device = device.to_owned();
+            let current = api.clone();
             let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch {
+                    return;
+                }
                 app.invoke_preference_device(kind.into(), device.into());
                 app.set_dialog_title("".into());
             });

@@ -1,7 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import prettier from "prettier";
 
@@ -9,7 +20,7 @@ const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const clientDirectory = resolve(scriptDirectory, "..");
 const repositoryRoot = resolve(clientDirectory, "..");
 const contractDirectory = join(repositoryRoot, "contracts");
-const generatedDirectory = join(clientDirectory, "src", "renderer", "generated");
+const generatedDirectory = join(clientDirectory, "contracts", "generated");
 const check = process.argv.includes("--check");
 const temporaryDirectory = check ? mkdtempSync(join(tmpdir(), "orbitchat-contracts-")) : null;
 
@@ -108,9 +119,8 @@ export const ROLE_PERMISSION_MASK = ${mask};
 `;
 }
 
-function generateOpenApi(output) {
-  const input = join(contractDirectory, "openapi.yaml");
-  const cli = join(
+function contractGeneratorCli() {
+  const declared = join(
     scriptDirectory,
     "contract-generator",
     "node_modules",
@@ -118,6 +128,53 @@ function generateOpenApi(output) {
     "bin",
     "cli.js",
   );
+  if (existsSync(declared)) return declared;
+  const tools = join(scriptDirectory, "contract-generator");
+  const hash = createHash("sha256")
+    .update(readFileSync(join(tools, "package.json")))
+    .update(readFileSync(join(tools, "package-lock.json")))
+    .digest("hex")
+    .slice(0, 20);
+  const cache = join(repositoryRoot, ".tmp", "contract-generator", hash);
+  for (const directory of [join(repositoryRoot, ".tmp"), dirname(cache), cache]) {
+    try {
+      if (lstatSync(directory).isSymbolicLink()) {
+        throw new Error("Private contract tooling cache must not use a host directory link");
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  mkdirSync(cache, { recursive: true });
+  const owned = relative(realpathSync(repositoryRoot), realpathSync(cache));
+  if (isAbsolute(owned) || owned.startsWith("..")) {
+    throw new Error("Private contract tooling cache escaped this workspace");
+  }
+  const modules = join(cache, "node_modules");
+  if (existsSync(modules) && lstatSync(modules).isSymbolicLink()) {
+    throw new Error("Private contract tooling cache must not use a host dependency link");
+  }
+  const cli = join(modules, "openapi-typescript", "bin", "cli.js");
+  if (!existsSync(cli)) {
+    for (const name of ["package.json", "package-lock.json"]) {
+      copyFileSync(join(tools, name), join(cache, name));
+    }
+    const args = ["ci", "--prefix", cache, "--ignore-scripts", "--no-audit", "--no-fund"];
+    const npmCli = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+    execFileSync(
+      process.platform === "win32" ? process.execPath : "npm",
+      process.platform === "win32" ? [npmCli, ...args] : args,
+      { cwd: cache, stdio: "inherit", env: { ...process.env, DISABLE_TELEMETRY: "1" } },
+    );
+  }
+  if (!existsSync(cli))
+    throw new Error("Pinned private contract generator installation is incomplete");
+  return cli;
+}
+
+function generateOpenApi(output) {
+  const input = join(contractDirectory, "openapi.yaml");
+  const cli = contractGeneratorCli();
   execFileSync(process.execPath, [cli, input, "--output", output, "--alphabetize", "--immutable"], {
     cwd: clientDirectory,
     stdio: "inherit",

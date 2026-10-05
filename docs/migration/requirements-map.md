@@ -1,6 +1,54 @@
 # Rust/Slint requirements map
 
-## Current P9–P11 local acceptance
+## Final migration readiness phase
+
+Current continuation is based on `51d4316ce283eb8902271f178ff0d11b48325e86`.
+**LOCAL_VALIDATION: native development Windows/Linux proof PASS; legacy retirement completed;
+six final clean-SHA package runs remain pending. HOSTED_CI: NOT USED FOR VALIDATION.**
+The older six-run checkpoint below is historical and is not acceptance for the
+new account/draft/PTT/administration/read-state changes.
+
+Native persistent drafts are bounded/account/conversation scoped, atomic and
+plaintext at rest (including corruption quarantine). Profile locking, immutable
+account preference destinations, stale scope/session guards and transient
+avatar/media cleanup have local tests. Native moderation/category/channel/role
+UI uses existing API contracts, canonical realtime/resync reload and protected
+reasons. Visibility gates protect unread state. PTT uses physical focused keys,
+repeat/synthetic-press vetoes and immediate release on unsafe transitions.
+
+Windows currently passed 90 distinct workspace cases, strict Clippy, actual
+Slint/profile-DM/unread/moderation/second-WS and synthetic PCM/video checks.
+The newest owned UI fixture targets/predicates were repaired from actual errors;
+logs are preserved. Latest Linux quality/UI/owned backend/Slint/WS/SFU verification exited 0. Exact commands,
+source state and final readiness belong in
+`client/docs/verification/rust-final-coverage.md` and its process manifests.
+
+The operator explicitly deferred only manual sensitivity/VAD (#122), detailed
+RTC statistics (#123) and content previews (#124). Compact specifications and
+vectors remain in `client/native/tests/reference/`; they are not native PASS.
+Physical input/output/camera, Intel/Linux GPU hardware, screen readers/IME and
+host Wayland portal acceptance remain NOT RUN. Native routing contracts do not
+prove portal consent/frames. No production or merge operation is authorized.
+
+## Accepted retirement before final matrix
+
+The exact 417-row final map is `client/docs/verification/rust-legacy-inventory-final.csv`.
+259 obsolete physical files and 18 client-only CI job sections were retired.
+60 original golden PNGs and 3 generated contract types were relocated with
+SHA256 verification. Shared contracts/generator, backend/server/Compose and
+service/security/provenance tooling remain. Minimal npm is developer tooling.
+Windows tooling: 51 Node and 13 Python cases; Linux: 46 Node and 13 Python
+cases, with 5 Windows-only signer tests explicitly skipped. The canonical
+shared generator command passed after a private pinned cache fallback corrected
+the missing host CLI; earlier failures remain preserved. No hosted validation,
+artifact cleanup, production change or merge occurred.
+
+Final package/runtime audits and twice-repeated clean-SHA Windows/Arch/Integration
+runs remain pending and are reported in `rust-final-coverage.md`. External branch
+protection/protected signing environment rules and actual certificate signing
+are not verified by local tests.
+
+## Historical P9–P11 local acceptance
 
 **Validated code: `df91dd8087708869cd14fdd410205aeba2d0e9b5`. LOCAL_VALIDATION: PASS — Windows 2/2,
 Arch 2/2, Integration 2/2.** The six final matrices ran after eligible cleanup.

@@ -5,7 +5,7 @@ use orbitchat::preferences::{Preferences, ThemeChoice};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 enum WriteCommand {
-    Save(Preferences),
+    Save(Box<Preferences>, std::path::PathBuf),
     Stop,
 }
 
@@ -38,9 +38,21 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     app.set_input_device(preferences.input_device.clone().unwrap_or_default().into());
     app.set_output_device(preferences.output_device.clone().unwrap_or_default().into());
     app.set_camera_device(preferences.camera_device.clone().unwrap_or_default().into());
+    app.set_ptt_enabled(preferences.push_to_talk);
+    app.set_ptt_key_name(preferences.ptt_shortcut.key.clone().into());
+    app.set_ptt_control(preferences.ptt_shortcut.control);
+    app.set_ptt_shift(preferences.ptt_shortcut.shift);
+    app.set_ptt_alt(preferences.ptt_shortcut.alt);
+    app.set_ptt_meta(preferences.ptt_shortcut.meta);
+    app.set_notification_rules_data(
+        serde_json::to_string(&preferences.notification_rules)
+            .expect("notification rules")
+            .into(),
+    );
 }
 
 pub fn open(app: &OrbitChat, preferences: &Preferences) {
+    app.set_dialog_read_only(false);
     app.set_dialog_kind("settings".into());
     app.set_dialog_title("Appearance and preferences".into());
     app.set_dialog_description(
@@ -75,6 +87,9 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
             "Toggle do not disturb",
             "Toggle close to tray",
             "Toggle desktop notifications",
+            "Notification rules",
+            "Toggle push to talk",
+            "Push-to-talk shortcut",
             "About OrbitChat",
         ]
         .map(SharedString::from)
@@ -88,8 +103,23 @@ fn change_preference(
     sender: &mpsc::SyncSender<WriteCommand>,
     action: &str,
     show: bool,
+    destination: &Rc<RefCell<std::path::PathBuf>>,
 ) {
     let mut value = preferences.borrow_mut();
+    if notification_change(app, &mut value, action) {
+        apply(app, &value);
+        notification_rule(app, &value);
+        if sender
+            .try_send(WriteCommand::Save(
+                Box::new(value.clone()),
+                destination.borrow().clone(),
+            ))
+            .is_err()
+        {
+            app.set_error("Preference save queue is busy. Try again.".into());
+        }
+        return;
+    }
     match action {
         "Dark" => value.theme = ThemeChoice::Dark,
         "Light" => value.theme = ThemeChoice::Light,
@@ -103,13 +133,44 @@ fn change_preference(
         "Toggle desktop notifications" => {
             value.desktop_notifications = !value.desktop_notifications
         }
+        "Toggle push to talk" => value.push_to_talk = !value.push_to_talk,
+        "Save PTT shortcut" => {
+            let key = app.get_field_value().to_string().to_ascii_lowercase();
+            let mods = app.get_second_value().to_string().to_ascii_lowercase();
+            if !mods
+                .split('+')
+                .all(|m| matches!(m.trim(), "" | "none" | "ctrl" | "shift" | "alt" | "meta"))
+            {
+                app.set_error("Use none or ctrl+shift+alt+meta modifiers.".into());
+                return;
+            }
+            let shortcut = orbitchat::ptt::Shortcut {
+                key,
+                control: mods.contains("ctrl"),
+                shift: mods.contains("shift"),
+                alt: mods.contains("alt"),
+                meta: mods.contains("meta"),
+            };
+            if !shortcut.valid() {
+                app.set_error("Use a letter, digit, space or F1–F12 for PTT.".into());
+                return;
+            }
+            app.invoke_ptt_reset();
+            value.ptt_shortcut = shortcut;
+        }
         _ => return,
     }
     apply(app, &value);
     if show || (app.get_dialog_kind() == "settings" && !app.get_dialog_title().is_empty()) {
         open(app, &value);
     }
-    if sender.try_send(WriteCommand::Save(value.clone())).is_err() {
+    if sender
+        .try_send(WriteCommand::Save(
+            Box::new(value.clone()),
+            destination.borrow().clone(),
+        ))
+        .is_err()
+    {
         app.set_error("Preference save queue is busy. Try again.".into());
     }
 }
@@ -135,11 +196,45 @@ pub fn bind_with_path(
     };
     apply(app, &initial);
     let preferences = Rc::new(RefCell::new(initial));
+    let destination = Rc::new(RefCell::new(path.clone()));
+    let current = Rc::new(RefCell::new(String::new()));
+    let accounts = Rc::new(RefCell::new(std::collections::HashMap::new()));
+    let state = preferences.clone();
+    let selected = destination.clone();
+    let weak = app.as_weak();
+    app.on_preference_account(move |id| {
+        let id = id.to_string();
+        if !id.is_empty() && id.parse::<uuid::Uuid>().is_err() {
+            return;
+        }
+        if *current.borrow() == id {
+            return;
+        }
+        accounts
+            .borrow_mut()
+            .insert(current.borrow().clone(), state.borrow().clone());
+        let account_path = if id.is_empty() {
+            path.clone()
+        } else {
+            path.with_file_name(format!("preferences-{id}.json"))
+        };
+        let value = accounts
+            .borrow()
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| Preferences::load(&account_path).unwrap_or_default());
+        *state.borrow_mut() = value.clone();
+        *selected.borrow_mut() = account_path;
+        *current.borrow_mut() = id;
+        if let Some(app) = weak.upgrade() {
+            apply(&app, &value);
+        }
+    });
     let (sender, receiver) = mpsc::sync_channel::<WriteCommand>(16);
     let weak = app.as_weak();
     let worker = thread::spawn(move || {
         for command in receiver {
-            let WriteCommand::Save(value) = command else {
+            let WriteCommand::Save(value, path) = command else {
                 break;
             };
             if value.save(&path).is_err() {
@@ -155,6 +250,7 @@ pub fn bind_with_path(
     let state = preferences.clone();
     app.on_preference_open(move || {
         if let Some(app) = weak.upgrade() {
+            app.invoke_ptt_reset();
             open(&app, &state.borrow());
             app.invoke_focus_dialog();
         }
@@ -186,8 +282,23 @@ pub fn bind_with_path(
     let weak = app.as_weak();
     let channel = sender.clone();
     let state = preferences.clone();
+    let selected = destination.clone();
     app.on_preference_command(move |action| {
         let Some(app) = weak.upgrade() else { return };
+        if action=="Notification rules"{notification_targets(&app);return;}
+        if let Some(target)=action.strip_prefix("notification-target:"){
+            if target=="global"||orbitchat::notification_policy::valid_target(target){app.set_notification_target(target.into());notification_rule(&app,&state.borrow());}
+            return;
+        }
+        if action=="Push-to-talk shortcut" {
+            app.set_dialog_kind("ptt-settings".into());app.set_dialog_title("Push-to-talk shortcut".into());
+            app.set_dialog_description("PTT works while this window is focused. Typing and open dialogs never transmit. Focus loss, logout and call end release it.".into());
+            app.set_field_label("Physical key: letter, digit, space, F1–F12".into());app.set_field_value(state.borrow().ptt_shortcut.key.clone().into());
+            let shortcut=&state.borrow().ptt_shortcut;
+            let modifiers=[("ctrl",shortcut.control),("shift",shortcut.shift),("alt",shortcut.alt),("meta",shortcut.meta)].into_iter().filter_map(|(name,enabled)|enabled.then_some(name)).collect::<Vec<_>>().join("+");
+            app.set_second_label("Modifiers: none, ctrl, shift, alt, meta".into());app.set_second_value(if modifiers.is_empty(){"none".into()}else{modifiers.into()});
+            app.set_dialog_actions(ModelRc::new(VecModel::from(vec!["Save PTT shortcut".into()])));return;
+        }
         if action == "About OrbitChat" {
             app.set_dialog_kind("about".into());
             app.set_dialog_title("About OrbitChat".into());
@@ -195,14 +306,15 @@ pub fn bind_with_path(
             app.set_dialog_actions(Default::default());
             return;
         }
-        change_preference(&app,&state,&channel,&action,true);
+        change_preference(&app,&state,&channel,&action,true,&selected);
     });
     let state = preferences.clone();
     let channel = sender.clone();
     let weak = app.as_weak();
+    let selected = destination.clone();
     app.on_preference_quiet_command(move |action| {
         if let Some(app) = weak.upgrade() {
-            change_preference(&app, &state, &channel, &action, false);
+            change_preference(&app, &state, &channel, &action, false, &selected);
         }
     });
     let state = preferences;
@@ -220,7 +332,10 @@ pub fn bind_with_path(
         if let Some(app) = weak.upgrade() {
             apply(&app, &value);
         }
-        let _ = channel.try_send(WriteCommand::Save(value.clone()));
+        let _ = channel.try_send(WriteCommand::Save(
+            Box::new(value.clone()),
+            destination.borrow().clone(),
+        ));
     });
     let weak = app.as_weak();
     app.on_dialog_action(move |action| {
@@ -231,4 +346,198 @@ pub fn bind_with_path(
         }
     });
     Ok(SettingsWriter(Some(sender), Some(worker)))
+}
+
+pub fn notification_allowed(
+    app: &OrbitChat,
+    scope: Option<orbitchat::network::models::Scope>,
+    server: Option<uuid::Uuid>,
+    mention: bool,
+) -> bool {
+    use orbitchat::network::models::Scope;
+    let policy: orbitchat::notification_policy::Policy =
+        serde_json::from_str(app.get_notification_rules_data().as_str()).unwrap_or_default();
+    let key = scope
+        .map(|s| {
+            format!(
+                "{}:{}",
+                if matches!(s, Scope::Channel(_)) {
+                    "channel"
+                } else {
+                    "dm"
+                },
+                s.id()
+            )
+        })
+        .unwrap_or_default();
+    let server = server.map(|s| format!("server:{s}"));
+    match policy.mode_for(
+        &key,
+        server.as_deref(),
+        chrono::Utc::now().timestamp_millis(),
+    ) {
+        orbitchat::notification_policy::Mode::All => true,
+        orbitchat::notification_policy::Mode::Mentions => mention,
+        orbitchat::notification_policy::Mode::None => false,
+    }
+}
+fn notification_targets(app: &OrbitChat) {
+    app.set_dialog_read_only(false);
+    use slint::Model;
+    let mut rows = vec![crate::NavRow {
+        id: "global".into(),
+        title: "Default for all conversations".into(),
+        ..Default::default()
+    }];
+    rows.extend(app.get_servers().iter().map(|s| crate::NavRow {
+        id: format!("server:{}", s.id).into(),
+        title: s.title,
+        subtitle: "Community".into(),
+        ..Default::default()
+    }));
+    rows.extend(
+        app.get_navigation()
+            .iter()
+            .filter(|s| !s.category)
+            .map(|s| crate::NavRow {
+                id: format!(
+                    "{}:{}",
+                    if app.get_server_id().is_empty() {
+                        "dm"
+                    } else {
+                        "channel"
+                    },
+                    s.id
+                )
+                .into(),
+                title: s.title,
+                subtitle: if app.get_server_id().is_empty() {
+                    "Direct messages"
+                } else {
+                    "Channel"
+                }
+                .into(),
+                ..Default::default()
+            }),
+    );
+    app.set_dialog_kind("notification-rules".into());
+    app.set_dialog_title("Notification rules".into());
+    app.set_dialog_description("Choose a default, community or conversation. These rules apply to sounds and desktop notices. Desktop notices contain no private message text.".into());
+    app.set_field_label("".into());
+    app.set_second_label("".into());
+    app.set_dialog_rows(ModelRc::new(VecModel::from(rows)));
+    app.set_dialog_actions(Default::default());
+    app.invoke_focus_dialog();
+}
+fn notification_rule(app: &OrbitChat, prefs: &Preferences) {
+    app.set_dialog_read_only(false);
+    let key = app.get_notification_target();
+    let mode = if key == "global" {
+        Some(prefs.notification_rules.mode)
+    } else {
+        prefs
+            .notification_rules
+            .overrides
+            .get(key.as_str())
+            .copied()
+    };
+    let mute = prefs
+        .notification_rules
+        .mutes
+        .get(key.as_str())
+        .map(|m| match m.until {
+            None => "Muted until you unmute".to_owned(),
+            Some(until) if until > chrono::Utc::now().timestamp_millis() => {
+                "Temporarily muted".into()
+            }
+            _ => "Mute expired".into(),
+        })
+        .unwrap_or_else(|| "Not muted".into());
+    app.set_dialog_kind("notification-rule".into());
+    app.set_dialog_title("Notification rule".into());
+    app.set_dialog_description(
+        format!(
+            "Mode: {} · {mute}",
+            match mode {
+                Some(orbitchat::notification_policy::Mode::All) => "all messages",
+                Some(orbitchat::notification_policy::Mode::Mentions) => "mentions",
+                Some(orbitchat::notification_policy::Mode::None) => "none",
+                None => "inherited",
+            }
+        )
+        .into(),
+    );
+    app.set_dialog_rows(Default::default());
+    app.set_field_label("".into());
+    app.set_second_label("".into());
+    let mut actions = vec![
+        "Notify for all messages".into(),
+        "Notify for mentions".into(),
+        "Disable this source".into(),
+    ];
+    if key != "global" {
+        actions.extend(
+            [
+                "Inherit notification mode",
+                "Mute for one hour",
+                "Mute for eight hours",
+                "Mute until unmuted",
+                "Unmute",
+            ]
+            .map(SharedString::from),
+        );
+    }
+    app.set_dialog_actions(ModelRc::new(VecModel::from(actions)));
+    app.invoke_focus_dialog();
+}
+fn notification_change(app: &OrbitChat, prefs: &mut Preferences, action: &str) -> bool {
+    use orbitchat::notification_policy::{Mode, Mute};
+    if app.get_dialog_kind() != "notification-rule" {
+        return false;
+    }
+    let key = app.get_notification_target().to_string();
+    let mode = match action {
+        "Notify for all messages" => Some(Mode::All),
+        "Notify for mentions" => Some(Mode::Mentions),
+        "Disable this source" => Some(Mode::None),
+        _ => None,
+    };
+    if let Some(mode) = mode {
+        if key == "global" {
+            prefs.notification_rules.mode = mode;
+        } else {
+            if prefs.notification_rules.overrides.len() >= 100
+                && !prefs.notification_rules.overrides.contains_key(&key)
+            {
+                app.set_error("The notification rule limit is 100 sources.".into());
+                return true;
+            }
+            prefs.notification_rules.overrides.insert(key, mode);
+        }
+        return true;
+    }
+    match action {
+        "Inherit notification mode" => {
+            prefs.notification_rules.overrides.remove(&key);
+        }
+        "Unmute" => {
+            prefs.notification_rules.mutes.remove(&key);
+        }
+        "Mute for one hour" | "Mute for eight hours" | "Mute until unmuted" => {
+            if prefs.notification_rules.mutes.len() >= 100
+                && !prefs.notification_rules.mutes.contains_key(&key)
+            {
+                app.set_error("The mute limit is 100 sources.".into());
+                return true;
+            }
+            let until = match action {
+                "Mute until unmuted" => None,
+                "Mute for one hour" => Some(chrono::Utc::now().timestamp_millis() + 3600000),
+                _ => Some(chrono::Utc::now().timestamp_millis() + 8 * 3600000),
+            };
+            prefs.notification_rules.mutes.insert(key, Mute { until });
+        }
+        _ => return false,
+    }
+    true
 }

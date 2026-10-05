@@ -6,6 +6,7 @@ use orbitchat::{
         models::{Scope, initials},
     },
 };
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -16,14 +17,35 @@ pub struct Presentation {
 }
 pub fn start(app: &OrbitChat) -> Result<Presentation, Box<dyn std::error::Error>> {
     let endpoints = orbitchat::network::endpoints::Endpoints::from_environment()?;
-    let vault = orbitchat::network::vault::SystemVault::new(endpoints.api.to_string());
+    let root = orbitchat::profile::current()?;
+    let namespace = if std::env::var("ORBITCHAT_PROFILE")
+        .unwrap_or_else(|_| "default".into())
+        .eq_ignore_ascii_case("default")
+    {
+        endpoints.api.to_string()
+    } else {
+        format!("{}|{}", endpoints.api, root.display())
+    };
+    let vault = orbitchat::network::vault::SystemVault::new(namespace);
     let api = Arc::new(ApiClient::new(endpoints, vault)?);
-    start_with_api(app, api)
+    start_with_storage(app, api, Some(root.join("drafts.json")))
 }
 pub fn start_with_api(
     app: &OrbitChat,
     api: Arc<ApiClient>,
 ) -> Result<Presentation, Box<dyn std::error::Error>> {
+    start_with_storage(app, api, None)
+}
+fn start_with_storage(
+    app: &OrbitChat,
+    api: Arc<ApiClient>,
+    path: Option<std::path::PathBuf>,
+) -> Result<Presentation, Box<dyn std::error::Error>> {
+    let drafts = path
+        .as_ref()
+        .map(|p| orbitchat::drafts::DraftStore::load(p))
+        .transpose()?
+        .unwrap_or_default();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -33,7 +55,7 @@ pub fn start_with_api(
     let latest = Arc::new(std::sync::Mutex::new(None::<Box<Workspace>>));
     let queued = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let _enter = runtime.enter();
-    let application = Application::start(api.clone(), move |update| {
+    let application = Application::start_with_drafts(api.clone(), drafts, path, move |update| {
         if let Update::Workspace(state) = update {
             if let Ok(mut slot) = latest.lock() {
                 *slot = Some(state);
@@ -79,7 +101,16 @@ pub fn start_with_api(
                     app.invoke_media_action(action.into(), id.to_string().into(), kind.into())
                 }
                 Update::Download { .. } | Update::ProfileImage { .. } => {}
-                Update::Notification { epoch, message } => {
+                Update::Notification {
+                    epoch,
+                    message,
+                    scope,
+                    server,
+                    mention,
+                } => {
+                    if !crate::settings::notification_allowed(&app, scope, server, mention) {
+                        return;
+                    }
                     notify(&app, epoch, api.epoch());
                     if epoch == api.epoch()
                         && app.get_authenticated()
@@ -96,6 +127,29 @@ pub fn start_with_api(
         });
     });
     drop(_enter);
+    let visible = application.view_visible.clone();
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_view_state_changed(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let focused = app.window().is_visible()
+            && app
+                .window()
+                .with_winit_window(|w| w.has_focus())
+                .unwrap_or(true);
+        let shown = focused
+            && app.get_authenticated()
+            && app.get_dialog_title().is_empty()
+            && !app.get_media_open()
+            && !app.get_emoji_open();
+        visible.store(shown, std::sync::atomic::Ordering::SeqCst);
+        if shown
+            && let Some(Command::Scoped { scope, epoch, .. }) =
+                scoped_command(&app, Command::Draft(String::new()))
+        {
+            let _ = sender.try_send(Command::ReadVisible { scope, epoch });
+        }
+    });
     let sender = application.commands.clone();
     let weak = app.as_weak();
     app.on_authenticate(move |username, password, display, register| {
@@ -136,11 +190,20 @@ pub fn start_with_api(
         if let Some(app) = weak.upgrade() {
             app.set_busy(true);
         }
-        let _ = sender.try_send(Command::Send(content.to_string()));
+        if let Some(app) = weak.upgrade()
+            && let Some(command) = scoped_command(&app, Command::Send(content.to_string()))
+        {
+            let _ = sender.try_send(command);
+        }
     });
-    let sender = application.commands.clone();
+    let sender = application.draft_changes.clone();
+    let weak = app.as_weak();
     app.on_draft_changed(move |value| {
-        let _ = sender.try_send(Command::Draft(value.to_string()));
+        if let Some(app) = weak.upgrade()
+            && let Some(command) = scoped_command(&app, Command::Draft(value.to_string()))
+        {
+            let _ = sender.send_replace(Some(command));
+        }
     });
     let sender = application.commands.clone();
     app.on_load_earlier(move || {
@@ -180,7 +243,10 @@ pub fn start_with_api(
                 app.invoke_media_action("audio-devices".into(), "".into(), "".into());
                 return;
             }
-            if app.get_dialog_kind() == "settings" || app.get_dialog_kind() == "about" {
+            if matches!(
+                app.get_dialog_kind().as_str(),
+                "settings" | "about" | "ptt-settings" | "notification-rule" | "notification-rules"
+            ) {
                 app.invoke_preference_command(action);
             } else if app.get_dialog_kind() == "audio-devices" {
                 app.invoke_media_action(action, "".into(), "".into());
@@ -196,6 +262,12 @@ pub fn start_with_api(
     let sender = application.commands.clone();
     let weak = app.as_weak();
     app.on_dialog_row(move |value| {
+        if let Some(app) = weak.upgrade()
+            && app.get_dialog_kind() == "notification-rules"
+        {
+            app.invoke_preference_command(format!("notification-target:{value}").into());
+            return;
+        }
         if let Some(app) = weak.upgrade() {
             if matches!(app.get_dialog_kind().as_str(), "pins" | "search") {
                 app.invoke_scroll_to_bottom();
@@ -259,6 +331,35 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     } else {
         UiImages::default()
     };
+    if app.get_session_key() != session {
+        app.invoke_ptt_reset();
+        app.set_dialog_title("".into());
+        app.set_dialog_description("".into());
+        app.set_dialog_rows(Default::default());
+        app.set_dialog_actions(Default::default());
+        app.set_field_value("".into());
+        app.set_second_value("".into());
+        app.set_media_open(false);
+        app.set_media_image(Default::default());
+        app.set_call_video_image(Default::default());
+        app.set_local_video_image(Default::default());
+        app.set_call_video_visible(false);
+        app.set_local_video_visible(false);
+        app.set_call_status("idle".into());
+        app.set_microphone_on(false);
+        app.set_camera_on(false);
+        app.set_sharing_screen(false);
+        app.set_recording(false);
+        app.set_uploading(false);
+        app.invoke_preference_account(
+            state
+                .user
+                .as_ref()
+                .map(|u| u.id.to_string())
+                .unwrap_or_default()
+                .into(),
+        );
+    }
     app.set_session_key(session.into());
     app.set_authenticated(state.user.is_some());
     app.set_busy(state.busy);
@@ -322,9 +423,23 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .collect::<Vec<_>>(),
     )));
     let navigation = if state.server.is_some() {
-        state
-            .channels
-            .iter()
+        let mut channels = state.channels.iter().collect::<Vec<_>>();
+        channels.sort_by_key(|c| {
+            let parent = c
+                .category_id
+                .and_then(|id| state.channels.iter().find(|p| p.id == id));
+            (
+                parent.map(|p| p.position).unwrap_or(c.position),
+                usize::from(parent.is_some()),
+                c.position,
+            )
+        });
+        channels
+            .into_iter()
+            .filter(|c| {
+                c.category_id
+                    .is_none_or(|id| !state.collapsed_categories.contains(&id))
+            })
             .map(|c| NavRow {
                 category: c.kind == "category",
                 unread: state
@@ -333,7 +448,23 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                     .copied()
                     .unwrap_or_default()
                     .min(i32::MAX as u32) as i32,
-                ..row(c.id, &c.name, &c.kind)
+                ..row(
+                    c.id,
+                    &if c.kind == "category" {
+                        format!(
+                            "{} {}",
+                            if state.collapsed_categories.contains(&c.id) {
+                                "+"
+                            } else {
+                                "−"
+                            },
+                            c.name
+                        )
+                    } else {
+                        c.name.clone()
+                    },
+                    &c.kind,
+                )
             })
             .collect::<Vec<_>>()
     } else {
@@ -485,8 +616,21 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
         .and_then(|scope| state.channels.iter().find(|c| c.id == scope.id()));
     let voice = channel.is_some_and(|c| c.kind == "voice");
     app.set_voice_channel(voice);
-    app.set_can_send(state.scope.is_some() && !voice);
-    app.set_can_submit(state.scope.is_some() && !voice);
+    app.set_can_send(
+        state.scope.is_some()
+            && !voice
+            && (state.server.is_none() || state.capabilities["timeout_until"].is_null()),
+    );
+    app.set_can_submit(app.get_can_send() && state.send_wait_seconds == 0);
+    app.set_send_restriction(
+        if state.server.is_some() && !state.capabilities["timeout_until"].is_null() {
+            "You are timed out in this server.".into()
+        } else if state.send_wait_seconds > 0 {
+            format!("Slowmode: wait {} seconds", state.send_wait_seconds).into()
+        } else {
+            "".into()
+        },
+    );
     if previous_scope != app.get_scope_id() && app.get_dialog_title().is_empty() {
         app.invoke_focus_composer();
     }
@@ -526,6 +670,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             ("manage_channels", "Create text channel"),
             ("manage_channels", "Create voice channel"),
             ("manage_channels", "Create category"),
+            ("manage_channels", "Manage channels"),
             ("create_invites", "Invites"),
             ("view_audit_log", "Audit log"),
             ("ban_members", "Bans"),
@@ -536,6 +681,20 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
         }
     }
     app.set_server_actions(ModelRc::new(VecModel::from(actions)));
+    app.set_unread_total(
+        state
+            .unread
+            .values()
+            .fold(0u32, |a, n| a.saturating_add(*n))
+            .min(i32::MAX as u32) as i32,
+    );
+    app.set_mention_total(
+        state
+            .mentions
+            .values()
+            .fold(0u32, |a, n| a.saturating_add(*n))
+            .min(i32::MAX as u32) as i32,
+    );
     app.set_typing_text(if state.typing.is_empty() {
         "".into()
     } else {
@@ -648,13 +807,23 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
     }
 }
 pub fn dialog(app: &OrbitChat, value: Dialog) {
+    if value.preserve_fields
+        && (app.get_dialog_title().is_empty() || app.get_dialog_kind() != value.kind)
+    {
+        return;
+    }
+    app.set_dialog_read_only(value.read_only);
     app.set_dialog_title(value.title.into());
     app.set_dialog_kind(value.kind.into());
     app.set_dialog_description(value.description.into());
     app.set_field_label(value.field_label.into());
-    app.set_field_value(value.field.into());
+    if !value.preserve_fields {
+        app.set_field_value(value.field.into());
+    }
     app.set_second_label(value.second_label.into());
-    app.set_second_value(value.second.into());
+    if !value.preserve_fields {
+        app.set_second_value(value.second.into());
+    }
     app.set_dialog_actions(ModelRc::new(VecModel::from(
         value
             .actions
@@ -676,6 +845,7 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                     .get("name")
                     .or_else(|| row.get("display_name"))
                     .or_else(|| row.get("content"))
+                    .or_else(|| row.get("action"))
                     .or_else(|| row.get("user").and_then(|u| u.get("display_name")))
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("Entry");
@@ -683,7 +853,8 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                     id: id.into(),
                     title: title.into(),
                     subtitle: row
-                        .get("state")
+                        .get("reason")
+                        .or_else(|| row.get("state"))
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or_default()
                         .into(),
@@ -692,5 +863,23 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
             })
             .collect::<Vec<_>>(),
     )));
-    app.invoke_focus_dialog();
+    if !value.preserve_fields {
+        app.invoke_focus_dialog();
+    }
+}
+
+fn scoped_command(app: &OrbitChat, command: Command) -> Option<Command> {
+    let session = app.get_session_key();
+    let (user, epoch) = session.split_once(':')?;
+    let id = app.get_scope_id().parse().ok()?;
+    Some(Command::Scoped {
+        user: user.parse().ok()?,
+        epoch: epoch.parse().ok()?,
+        scope: if app.get_server_id().is_empty() {
+            Scope::Conversation(id)
+        } else {
+            Scope::Channel(id)
+        },
+        command: Box::new(command),
+    })
 }

@@ -7,10 +7,21 @@ chmod 700 "$XDG_RUNTIME_DIR"
 rustc --version
 cargo --version
 cat /etc/os-release
+# The runner shadow-mounts a private node_modules volume; never change the host's
+# historical dependencies while installing the minimal development tooling.
+python - <<'PY'
+import os
+from pathlib import Path
+modules = Path('../node_modules')
+if modules.is_symlink() or not modules.is_dir() or not os.path.ismount(modules):
+    raise RuntimeError('npm requires the private mounted node_modules directory; host dependencies are preserved')
+PY
+npm ci --prefix .. --ignore-scripts --no-audit --no-fund
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch
 for native_package in artifacts/distribution/arch/orbitchat-rust-*-2-x86_64.pkg.tar.zst; do
+    python scripts/audit-runtime-package.py "$native_package" --output artifacts/arch-runtime-audit.json
     pacman -Qp "$native_package"
     pacman -U --noconfirm "$native_package"
 done

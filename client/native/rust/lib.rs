@@ -1,7 +1,12 @@
 pub mod application;
 pub mod avatar;
+pub mod drafts;
 #[cfg(feature = "media")]
 pub mod media;
 pub mod network;
+pub mod notification_policy;
+pub mod permissions;
 pub mod preferences;
+pub mod profile;
+pub mod ptt;
 pub mod verification;

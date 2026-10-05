@@ -1,67 +1,79 @@
 name: Integration
-
-on:
-  pull_request:
+"on":
+  pull_request: null
   push:
-    branches: [integration]
-  workflow_dispatch:
-
+    branches:
+      - integration
+  workflow_dispatch: null
 permissions:
   contents: read
-
 concurrency:
   group: integration-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 env:
   DISABLE_TELEMETRY: "1"
-
+  ORBITCHAT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   compose-validation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       - run: docker compose --env-file .env.example -f compose.yaml -f compose.test.yaml config --quiet
-
   real-stack-e2e:
     name: Real two-user service integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 120
     outputs:
       tests: ${{ steps.integration-tests.outcome }}
       publication: ${{ steps.integration-artifact.outcome }}
     env:
-      CI: "1"
       DISABLE_TELEMETRY: "1"
-      ORBITCHAT_VISUAL_PLATFORM: linux
-      ORBITCHAT_E2E_SUITE: integration
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.23.1
-      - name: Run real HTTP, WebSocket, storage, refresh, and two-user flow
+      - name: Install locked shared contract tooling
+        run: |-
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client/scripts/contract-generator --ignore-scripts --no-audit --no-fund
+          node client/scripts/generate-contracts.mjs --check
+      - name: Prepare controlled native Arch environment
+        run: |-
+          docker build -t orbitchat-slint-arch -f client/native/packaging/Dockerfile.arch client/native/packaging
+          mkdir -p .tmp/native-ci/target .tmp/native-ci/cargo
+      - name: Build canonical native integration clients
+        run: >-
+          docker run --rm --init --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" --mount
+          "type=bind,source=$GITHUB_WORKSPACE/.tmp/native-ci/target,target=/build" --mount
+          "type=bind,source=$GITHUB_WORKSPACE/.tmp/native-ci/cargo,target=/cargo" -w /workspace/client/native -e CARGO_HOME=/cargo -e
+          CARGO_TARGET_DIR=/build -e CARGO_BUILD_JOBS=2 -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_PROFILE_TEST_DEBUG=0 -e
+          CC=clang -e CXX=clang++ -e DISABLE_TELEMETRY=1 orbitchat-slint-arch cargo build --workspace --release --locked
+      - name: Actual native two-account HTTP WebSocket private playback and LiveKit assertions
         id: integration-tests
-        run: node .github/scripts/test-evidence.mjs run client/artifacts/integration-process.json -- node client/scripts/run-visual-stack.mjs
+        run: >-
+          node .github/scripts/test-evidence.mjs run client/native/artifacts/evidence/native-integration.json -- python
+          client/native/scripts/verify-ci-backend.py
         env:
           ORBITCHAT_EVIDENCE_SUITE: real-service-integration
-      - name: Upload sanitized integration evidence
+      - name: Publish sanitized process evidence
         id: integration-artifact
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: integration-e2e-evidence
-          path: |
-            client/artifacts/visual-stack/*/public
-            client/artifacts/integration-process.json
+          path: client/native/artifacts/evidence/native-integration.json
           if-no-files-found: error
           retention-days: 3
   integration-evidence:
     name: Integration tests and publication required
     runs-on: ubuntu-24.04
     if: ${{ always() }}
-    needs: [real-stack-e2e]
+    needs:
+      - real-stack-e2e
     steps:
       - name: Keep test failures distinct from publication blockers
         env:

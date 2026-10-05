@@ -52,11 +52,12 @@ export component OrbitChat inherits Window {
     callback open-emoji();
     callback close-emoji();
     callback pick-emoji(string);
-    open-emoji => { if root.background-interactive && root.can-send { root.emoji-open = true; } }
+    open-emoji => { if root.background-interactive && root.can-send { root.ptt-reset(); root.emoji-open = true; } }
     close-emoji => { root.emoji-open = false; root.focus-composer(); }
-    changed session-key => { if root.emoji-open { root.close-emoji(); } }
-    changed scope-id => { if root.emoji-open { root.close-emoji(); } }
-    changed dialog-title => { if root.dialog-title != "" && root.emoji-open { root.close-emoji(); } }
+    changed session-key => { root.view-state-changed(); root.ptt-reset(); if root.emoji-open { root.close-emoji(); } }
+    changed emoji-open => { root.view-state-changed(); if root.emoji-open { root.ptt-reset(); } }
+    changed scope-id => { root.view-state-changed(); if root.emoji-open { root.close-emoji(); } }
+    changed dialog-title => { root.view-state-changed(); root.ptt-reset(); if root.dialog-title != "" && root.emoji-open { root.close-emoji(); } }
     in-out property <bool> clock-24h: true;
     in-out property <bool> notification-sound: true;
     in-out property <bool> do-not-disturb: false;
@@ -64,13 +65,18 @@ export component OrbitChat inherits Window {
     in-out property <bool> desktop-notifications: false;
     callback desktop-notification(string, string);
     callback notifications-state-changed();
+    callback view-state-changed();
+    in property <int> unread-total;
+    in property <int> mention-total;
+    in property <string> notification-rules-data;
+    in-out property <string> notification-target: "global";
     changed desktop-notifications => { root.notifications-state-changed(); }
     callback preference-quiet-command(string);
     callback desktop-state-changed();
     callback tray-action(string);
-    changed authenticated => { root.desktop-state-changed(); root.notifications-state-changed(); }
+    changed authenticated => { root.view-state-changed(); root.ptt-reset(); root.desktop-state-changed(); root.notifications-state-changed(); }
     changed do-not-disturb => { root.desktop-state-changed(); root.notifications-state-changed(); }
-    changed call-status => { root.desktop-state-changed(); }
+    changed call-status => { root.ptt-reset(); root.desktop-state-changed(); }
     changed microphone-on => { root.desktop-state-changed(); }
     in-out property <string> input-device;
     in-out property <string> output-device;
@@ -97,6 +103,7 @@ export component OrbitChat inherits Window {
     in property <[MessageRow]> messages;
     in property <bool> can-send: false;
     in property <bool> can-submit: false;
+    in property <string> send-restriction;
     in property <bool> has-attachments: false;
     in property <string> upload-summary;
     in-out property <string> draft;
@@ -145,6 +152,7 @@ export component OrbitChat inherits Window {
     in property <bool> direct-call-active: false;
     in property <string> dialog-title;
     in property <bool> dialog-busy: false;
+    in property <bool> dialog-read-only;
     in property <string> dialog-description;
     in property <string> dialog-kind;
     in property <string> field-label;
@@ -154,7 +162,7 @@ export component OrbitChat inherits Window {
     in property <[NavRow]> dialog-rows;
     in property <[string]> dialog-actions;
     private property <bool> background-interactive: root.dialog-title == "" && !root.media-open && !root.emoji-open;
-    changed media-open => {
+    changed media-open => { root.view-state-changed(); root.ptt-reset();
         if root.media-open && root.emoji-open { root.close-emoji(); }
         if root.background-interactive { root.focus-composer(); }
     }
@@ -169,6 +177,23 @@ export component OrbitChat inherits Window {
     callback preference-open();
     callback preference-command(string);
     callback preference-device(string,string);
+    callback preference-account(string);
+    in-out property <bool> ptt-enabled;
+    in-out property <bool> ptt-window-focused;
+    in-out property <bool> ptt-held;
+    in property <string> ptt-key-name: "v";
+    in property <bool> ptt-control;
+    in property <bool> ptt-shift;
+    in property <bool> ptt-alt;
+    in property <bool> ptt-meta;
+    in-out property <bool> composer-editing;
+    callback ptt-key(string,bool,bool,bool,bool,bool) -> bool;
+    callback physical-ptt-key(string,bool,bool,bool,bool,bool,bool) -> bool;
+    callback ptt-reset();
+    callback ptt-state-changed();
+    changed ptt-held => { root.ptt-state-changed(); }
+    changed ptt-enabled => { root.ptt-reset(); root.ptt-state-changed(); }
+
     callback media-action(string, string, string);
     callback send(string);
     callback draft-changed(string);
@@ -179,11 +204,23 @@ export component OrbitChat inherits Window {
     callback focus-dialog();
     private property <int> composer-focus-revision;
     private property <int> dialog-focus-revision;
-    focus-composer => { if root.background-interactive { root.composer-focus-revision += 1; } }
+    focus-composer => { if root.background-interactive { root.ptt-reset(); root.composer-focus-revision += 1; } }
     focus-dialog => { root.dialog-focus-revision += 1; }
     private property <int> scroll-revision;
     scroll-to-bottom => { root.scroll-revision += 1; }
 
+    FocusScope {
+        width: root.width; height: root.height;
+        focus-on-click: false; focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if root.ptt-key(event.text,true,event.modifiers.control,event.modifiers.shift,event.modifiers.alt,event.modifiers.meta) { return accept; }
+            return reject;
+        }
+        key-released(event) => {
+            if root.ptt-key(event.text,false,event.modifiers.control,event.modifiers.shift,event.modifiers.alt,event.modifiers.meta) { return accept; }
+            return reject;
+        }
+    if root.authenticated && root.unread-total>0: Text { x:root.width - 230px; y:2px; width:220px; height:18px; font-size:10px; color:Theme.muted; text:root.unread-total + " unread · " + root.mention-total + " mentions"; accessible-label:root.unread-total+" unread messages, "+root.mention-total+" unread mentions"; }
     if !authenticated: VerticalLayout {
         padding: 40px;
         padding-left: max(40px, (root.width - 440px) / 2);
@@ -243,9 +280,9 @@ export component OrbitChat inherits Window {
                 ListView {
                     for item in root.navigation: InteractiveRow {
                         interactive: root.background-interactive;
-                        enabled: !item.category;
+                        enabled: true;
                         accessible-label: item.title;
-                        clicked => { root.select-scope(item.id); root.sidebar-open = false; }
+                        clicked => { if item.category {root.action("toggle-category:"+item.id);} else {root.select-scope(item.id);root.sidebar-open=false;} }
                         height: item.category ? 44px : root.server-id != "" ? 42px : 58px;
                         background: root.scope-id == item.id ? Theme.hover : Theme.sidebar;
                         border-radius: 10px;
@@ -407,15 +444,17 @@ export component OrbitChat inherits Window {
                                             return reject;
                                         }
                                         composer := TextEdit {
+                                            changed has-focus => { root.composer-editing=self.has-focus; if self.has-focus { root.ptt-reset(); } }
                                             init => { if root.background-interactive && root.can-send { self.focus(); } }
                                             private property <int> focus-revision: root.composer-focus-revision;
                                             changed focus-revision => { if root.background-interactive && root.can-send { self.focus(); } }
-                                            width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send && root.background-interactive; accessible-label: "Message composer"; edited => { root.draft-changed(root.draft); }
+                                            width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send && !root.busy && root.background-interactive; accessible-label: "Message composer"; edited => { root.draft-changed(root.draft); }
                                         }
                                     }
                                     ActionButton { interactive: root.background-interactive; text: "Send"; primary: true; enabled: root.can-submit && !root.busy && (root.draft != "" || root.has-attachments); clicked => { root.send(root.draft); } }
                                 }
                             }
+                            if root.send-restriction!="": Label { text:root.send-restriction; color:Theme.muted; accessible-label:"Sending restriction"; }
                             Label { text: root.can-send ? "Enter to send · Shift+Enter for a new line" : "You cannot send messages in this channel."; color: Theme.muted; font-size: 10px; }
                         }
                     }
@@ -487,12 +526,12 @@ export component OrbitChat inherits Window {
                 if root.field-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.field-label; }
-                    LineEdit { text <=> root.field-value; accessible-label: root.field-label; }
+                    LineEdit { text <=> root.field-value; enabled: !root.dialog-read-only; accessible-label: root.field-label; }
                 }
                 if root.second-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.second-label; }
-                    LineEdit { text <=> root.second-value; accessible-label: root.second-label; }
+                    LineEdit { text <=> root.second-value; enabled: !root.dialog-read-only; accessible-label: root.second-label; }
                 }
                 if root.dialog-rows.length > 0: VerticalLayout {
                     for row in root.dialog-rows: InteractiveRow {
@@ -505,7 +544,7 @@ export component OrbitChat inherits Window {
                 Label { text: root.error; color: Theme.error; wrap: word-wrap; }
                 VerticalLayout {
                     spacing: 6px;
-                    for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy; clicked => { root.dialog-action(action); } }
+                    for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
                 }
                   }
                 }
@@ -610,5 +649,6 @@ export component OrbitChat inherits Window {
                 }
             }
         }
+    }
     }
 }

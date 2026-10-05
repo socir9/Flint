@@ -1,4 +1,6 @@
-# PR #121 final local acceptance — 2026-10-05
+# Historical PR #121 P9–P11 local acceptance — 2026-10-05
+
+This checkpoint predates the final migration readiness phase. Current evidence is in [rust-final-coverage.md](rust-final-coverage.md); do not reuse these results as acceptance for another SHA.
 
 **LOCAL_VALIDATION: PASS — Windows 2/2, Arch 2/2, Integration 2/2.**
 Validated code/tree: `df91dd8087708869cd14fdd410205aeba2d0e9b5`. Subsequent report-only edits do not change the

@@ -14,6 +14,11 @@ foreach($dependency in @('GLIB_2_0','GOBJECT_2_0','GIO_2_0','GMODULE_2_0','GSTRE
     [Environment]::SetEnvironmentVariable(('SYSTEM_DEPS_'+$dependency+'_LIB'),$libraryName,'Process')
     [Environment]::SetEnvironmentVariable(('SYSTEM_DEPS_'+$dependency+'_SEARCH_NATIVE'),(Join-Path $gstRoot 'lib'),'Process')
 }
-Set-Location -LiteralPath $nativeRoot
-if($CommandArguments.Count -gt 0){$commandTail=@($CommandArguments | Select-Object -Skip 1); & $CommandArguments[0] @commandTail}else{& cargo @CargoArguments}
-exit $LASTEXITCODE
+Push-Location -LiteralPath $nativeRoot
+try {
+    if($CommandArguments.Count -gt 0){$commandTail=@($CommandArguments | Select-Object -Skip 1); & $CommandArguments[0] @commandTail}else{& cargo @CargoArguments}
+    $nativeTaskExitCode=$LASTEXITCODE
+} finally {
+    Pop-Location
+}
+exit $nativeTaskExitCode

@@ -27,6 +27,20 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 
 pub fn apply(app: &OrbitChat, scene: &str) {
     match scene {
+        "notifications" => {
+            app.invoke_preference_open();
+            app.invoke_preference_command("Notification rules".into());
+        }
+        "calls" => {
+            app.set_call_status("connected".into());
+            app.set_microphone_on(false);
+            app.set_camera_on(true);
+            app.set_ptt_enabled(true);
+            app.set_local_video_visible(true);
+            app.set_local_video_image(picture(640, 360));
+            app.set_call_video_visible(true);
+            app.set_call_video_image(picture(360, 640));
+        }
         "emoji-picker" => app.invoke_open_emoji(),
         "thumbnail-loading" | "thumbnail-error" => {
             app.set_messages(ModelRc::new(VecModel::from(vec![MessageRow {

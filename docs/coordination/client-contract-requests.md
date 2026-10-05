@@ -295,3 +295,85 @@ rejecting a changed payload. Add lost-response and concurrent-retry tests before
 claiming transparent recovery of this ambiguous preparation case. Until then,
 the native UI requires explicit discard/reselection. Existing unclaimed server
 uploads remain subject to the existing expiry/cleanup policy.
+
+## 2026-10-05 — authorized Bootstrap native quality fixture transition (PR #121)
+
+Status: local configuration transition; native container acceptance remains NOT RUN
+for this bounded task. The operator-authorized PR #121 continuation assigned the
+Bootstrap-owned `compose.e2e.yaml` and this coordination entry to the native fixture
+worker. Client runtime/scripts/workflows remain with the client worker; backend,
+production, `compose.yaml`, `compose.test.yaml` and server infrastructure were not
+changed. The draft PR remains aimed at integration; no commit, push, merge, hosted
+CI, production action or historical cleanup is authorized by this fixture task.
+
+The obsolete `renderer-test` (`client/Dockerfile.e2e`, `npm test`) and pending
+`electron-e2e` placeholder are replaced by profile `e2e` service `native-quality`.
+It builds the existing pinned `client/native/packaging/Dockerfile.arch` with the
+full repository context and runs in `/workspace/client/native`. Locked npm tooling
+is installed with lifecycle scripts disabled before the existing
+`python scripts/verify.py` matrix runs through the process-evidence wrapper. The
+client worker owns the concurrent package reduction to `js-yaml` and `prettier`;
+this transition does not implement or claim that separate tooling change.
+
+The source bind is read-only. Dedicated Compose volumes contain the Cargo target,
+Cargo registry/cache, Linux Node tools and verification evidence, with volume copy
+initialization disabled. Existing Windows `node_modules`, Cargo targets, source
+and historical artifacts stay preserved. There are no host camera/microphone,
+audio, notification, screen/display, X11/Wayland/PipeWire, device or host-socket
+mounts. This fixture tests the quality matrix; it does not replace the separate
+native Arch package/install/API acceptance matrix.
+
+Local validation command: `docker compose -f compose.e2e.yaml --profile e2e config`.
+The rendered configuration and exit status are reported in the task evidence;
+configuration parsing is not a container build or native runtime PASS. Actual
+native container acceptance belongs to the later client-owned Arch matrix. The
+latest operator scope defers VAD/RTC/notification preview to #122/#123/#124; those
+items are not PR #121 blockers and this fixture does not add them as gates.
+
+### Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker compose -f compose.e2e.yaml --profile e2e config --format json --output .tmp/native-compose-evidence/compose-config.json",
+      "environment": "Local Windows x64, Docker Compose CLI; no services started; DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": ".tmp/native-compose-evidence/config-process.json and compose-config.json",
+      "reason": "Executed exit 0. The separate readable config command also exited 0."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python .tmp/native-compose-evidence/assert-config.py",
+      "environment": "Local Windows x64, Python 3.10.11; assertions inspect rendered Compose JSON only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": ".tmp/native-compose-evidence/isolation-process.json and assert-config.py",
+      "reason": "Executed exit 0; full context/native workdir, sole read-only source bind, private writable volumes and lack of host device/display mounts validated."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker compose -f compose.e2e.yaml --profile e2e run --build --rm native-quality",
+      "environment": "Intended isolated Arch container",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none - not run",
+      "reason": "This task authorizes local configuration/static checks only; actual native acceptance remains with the later client-owned Arch matrix."
+    }
+  ],
+  "limitations": [
+    "Configuration parsing and static assertions are not a native build, quality-suite or package/install PASS; hosted CI was not run.",
+    "The existing client-owned Arch Dockerfile lists nodejs without an explicit npm package. npm availability and the concurrent minimal client tooling reduction must be confirmed before container acceptance.",
+    "Task evidence is local-process output from the dirty worktree, with no immutable CI commit/run binding."
+  ]
+}
+```

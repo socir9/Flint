@@ -1,6 +1,0 @@
-services:
-  api-test:
-    environment:
-      ORBITCHAT_LIVEKIT_PUBLIC_URL: wss://media.orbitchat.example
-      ORBITCHAT_MINIO_PUBLIC_ENDPOINT: 127.0.0.1:19000
-      ORBITCHAT_ALLOWED_ORIGINS: '["http://127.0.0.1:5174"]'
