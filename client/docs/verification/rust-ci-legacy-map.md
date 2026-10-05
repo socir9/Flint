@@ -84,7 +84,7 @@ scripts remain. No ignored node_modules, dist, screenshots, packages, volumes or
 historical artifacts were deleted. Remaining NO rows and all backend/integration/
 signing/security gates remain in place. Final post-cleanup matrices are pending.
 
-## Cleanup Test Evidence
+## Test Evidence
 
 ```json
 {
