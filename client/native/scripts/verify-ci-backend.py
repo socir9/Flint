@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+from fixture_networks import release_empty_networks
 
 root = Path(__file__).resolve().parents[3]
 native = root / "client/native"
@@ -51,4 +52,5 @@ finally:
         ids = subprocess.check_output(["docker", "ps", "-aq", "--filter",
                                        "label=com.docker.compose.project=" + owner["project"]], text=True).split()
         if ids:
-            subprocess.run(["docker", "stop", "--time", "15", *ids], check=True)
+            subprocess.run(["docker", "stop", "--timeout", "15", *ids], check=True)
+        release_empty_networks(owner["project"])

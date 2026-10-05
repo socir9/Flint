@@ -23,6 +23,7 @@ commands = [
     ["cargo", "test", "--workspace", "--locked"],
     ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
     ["node", "--test", "tests/theme-contract.test.mjs"],
+    ["python", "scripts/test_fixture_networks.py"],
     ["cargo", "build", "--workspace", "--release", "--locked"],
     [str(binary), "--verify-ui"],
     [str(binary), "--verify-ux"],

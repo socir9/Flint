@@ -190,6 +190,24 @@ binary hashes remain the measurement identities. Final matrix packages will be
 rebuilt from the cleaned final tree. No actual production feed/update/GUI restart
 or signing-key publication was performed.
 
+## Final-matrix infrastructure correction
+
+At code checkpoint `37aad7c`, Windows runs 1/2 and Arch run 1 passed. Arch run 2
+passed its client/package checks but could not create the next owned backend:
+Docker reported all predefined address pools fully subnetted. Inspection found
+32 networks; the immediately preceding native fixture network had no endpoints.
+That exact empty owned network was released. No historical artifact, container,
+volume, image, production resource or host network configuration was deleted.
+
+The fixture teardown now verifies its exact generated project label and empty
+endpoint set, then releases only that fixture network. It retains stopped
+containers, volumes and reports. Three guard tests cover empty/exact ownership,
+foreign/active rejection and invalid project rejection. The checks are part of the
+canonical native matrix. Earlier final attempts (including the failure) remain in
+`artifacts/final-20261005`; all six final matrices will restart under a fresh
+`final-20261005-networkfix` series from the corrected source. This was a local
+fixture network-pool failure, not a client test failure or GitHub artifact quota.
+
 ## Test Evidence
 
 ```json
@@ -349,6 +367,28 @@ or signing-key publication was performed.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/b5-restart-windows.log",
       "reason": "2 actual-child/renderer-argument process tests and strict Clippy exited 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python client/native/artifacts/p9-20261004/f-final-local.py arch 2",
+      "environment": "Owned local Arch Docker plus newly generated backend fixture",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/final-20261005/arch-2/01.log",
+      "reason": "Native package/client checks passed; Docker could not create backend network because its default address pools were exhausted. No artifact quota inference."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python client/native/scripts/test_fixture_networks.py",
+      "environment": "Local injected Docker-command fixtures; actual exact empty prior fixture network inspected separately",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/scripts/test_fixture_networks.py",
+      "reason": "3 tests prove only an empty exact-owner network may be removed; no storage/prune command is issued."
     }
   ],
   "limitations": [
