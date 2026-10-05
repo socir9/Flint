@@ -190,7 +190,9 @@ fn owned_context_path(path: &Path, uid: u32, kind: ContextKind, private: bool) -
             };
             if !correct
                 || !last_owned
-                || metadata.mode() & 0o002 != 0
+                // Session socket DAC commonly permits everyone; the enclosing
+                // authenticated mode-700 runtime directory is its access boundary.
+                || (!matches!(kind,ContextKind::Socket) && metadata.mode() & 0o002 != 0)
                 || (private && metadata.mode() & 0o077 != 0)
             {
                 return Err(Error::new(
@@ -271,6 +273,12 @@ fn validate_restart_context(context: &orbitchat_update_core::pacman::RestartCont
                 let runtime = context.environment.get("XDG_RUNTIME_DIR").ok_or_else(|| {
                     Error::new("context", "Wayland requires private user runtime directory")
                 })?;
+                owned_context_path(
+                    Path::new(runtime),
+                    context.uid,
+                    ContextKind::Directory,
+                    true,
+                )?;
                 if value.is_empty()
                     || value.len() > 64
                     || value == "."
@@ -295,6 +303,12 @@ fn validate_restart_context(context: &orbitchat_update_core::pacman::RestartCont
                         "Session bus requires private user runtime directory",
                     )
                 })?;
+                owned_context_path(
+                    Path::new(runtime),
+                    context.uid,
+                    ContextKind::Directory,
+                    true,
+                )?;
                 let address = value.strip_prefix("unix:path=").ok_or_else(|| {
                     Error::new("context", "Only an owned local session bus may be restored")
                 })?;
@@ -1210,7 +1224,32 @@ mod tests {
             Duration::from_secs(15),
         )
         .unwrap();
-        let bus = std::os::unix::net::UnixListener::bind(runtime.join("bus")).unwrap();
+        let bus = output(
+            Command::new("/usr/bin/runuser")
+                .args([
+                    "-u",
+                    &login,
+                    "--",
+                    "/usr/bin/dbus-daemon",
+                    "--session",
+                    "--fork",
+                ])
+                .arg(format!(
+                    "--address=unix:path={}",
+                    runtime.join("bus").display()
+                ))
+                .args(["--print-address", "--print-pid"]),
+            Duration::from_secs(15),
+        )
+        .unwrap();
+        let bus_lines: Vec<_> = std::str::from_utf8(&bus).unwrap().lines().collect();
+        let bus_pid: u32 = bus_lines[1].parse().unwrap();
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            std::fs::metadata(runtime.join("bus")).unwrap().mode() & 0o777,
+            0o777,
+            "Real private session bus uses a world-writable socket inode"
+        );
         let wayland = std::os::unix::net::UnixListener::bind(runtime.join("wayland-0")).unwrap();
         let authority = home.join("fixture-xauthority");
         std::fs::write(&authority, b"synthetic fixture; no real auth cookie").unwrap();
@@ -1253,6 +1292,12 @@ mod tests {
             serde_json::from_slice(&encoded).unwrap();
         assert_eq!(saved.environment["DISPLAY"], ":98");
         assert_eq!(saved.profile_directory, directory);
+        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(
+            validate_restart_context(&saved).is_err(),
+            "A world-accessible runtime directory must still be rejected"
+        );
+        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         let mut probe = restart_command(&session).unwrap();
         probe.args(["/usr/bin/python", "-c", "import time;time.sleep(30)"]);
         let mut child = probe
@@ -1285,7 +1330,11 @@ mod tests {
             serde_json::from_str(line).unwrap();
         assert_eq!(captured.environment, saved.environment);
         assert_eq!(captured.home, home);
-        drop(bus);
+        output(
+            Command::new("/usr/bin/kill").args(["-TERM", &bus_pid.to_string()]),
+            Duration::from_secs(15),
+        )
+        .unwrap();
         drop(wayland);
         output(
             Command::new("/usr/bin/userdel").args(["--remove", &login]),
