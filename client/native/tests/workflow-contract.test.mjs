@@ -32,6 +32,11 @@ test("canonical client CI has two native platforms and explicit process/publicat
     JSON.stringify(workflow),
     /electron|playwright|vite|run-visual-stack|dist:win|dist:arch/i,
   );
+  assert.match(
+    read("client/native/scripts/verify-arch.sh"),
+    /native-dependency-audit\.json.*audit-dependencies\.py/,
+  );
+  assert.match(read("client/native/packaging/Dockerfile.arch"), /cargo-audit/);
 });
 
 test("integration retains Compose and actual native two-account service coverage", () => {

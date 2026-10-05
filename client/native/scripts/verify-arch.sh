@@ -17,6 +17,7 @@ if modules.is_symlink() or not modules.is_dir() or not os.path.ismount(modules):
     raise RuntimeError('npm requires the private mounted node_modules directory; host dependencies are preserved')
 PY
 npm ci --prefix .. --ignore-scripts --no-audit --no-fund
+node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/native-dependency-audit.json -- python scripts/audit-dependencies.py
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch

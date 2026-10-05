@@ -1,5 +1,19 @@
 # Client coordination
 
+## 2026-10-05 - Final native retirement and quality scope
+
+Rust/Slint is canonical; 259 obsolete client files and18CI sections were retired
+after native behavioral coverage transfer. Draft/profile/account, admin/moderation,
+PTT and accessibility replacements have actual local tests. Native device/portal
+implementation is separate from unexecuted physical/host acceptance. The operator
+deferred only VAD#122, RTCdetail#123, preview#124 and quantitative coverage#125.
+The older85%/critical100% numerical policy below is historical for React/Electron;
+Rust line/branch percentages are NOT MEASURED, while every required behavior test
+remains. RustSec/npm advisory audits are mandatory, not replaced by license lists.
+See client/docs/verification/rust-final-coverage.md and rust-advisory-audit.md for
+exact source/process evidence, remaining limitations and final repeated HEAD.
+No backend contract, production, merge or hosted validation change.
+
 ## 2026-10-04 — Rust API, realtime and native multimedia
 
 The active executable now owns HTTPS/cookies/protected sessions, WebSocket v1,
@@ -478,7 +492,6 @@ MCP gateway response rather than OrbitChat; backend refresh-cookie/CORS and publ
 endpoints remain unresolved. Automatic port/firewall management is not implemented in this
 client-owned branch; no router or host firewall was changed. See [CR-015](client-contract-requests.md)
 and the [DDNS verification report](../../client/docs/verification/ddns-production-endpoint.md).
-
 
 ## 2026-10-04 — PR #121 native CI repair
 

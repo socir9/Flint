@@ -1,5 +1,21 @@
 # PR #121 explicitly deferred behavior
 
+## Quantitative coverage quality follow-up
+
+The operator separately ruled that native coverage measurement and the historical
+85%/complete-critical-branch numerical gate are **POST-MERGE QUALITY**, not a
+PR #121 blocker: [#125](https://github.com/socir9/OrbitChat/issues/125). It requires
+pinned Cargo tooling, actual line/branch reports, a defined target (historical 85%
+as the starting requirement), complete critical-module branches and later truthful
+local/CI evidence. Current quantitative Rust coverage: **NOT MEASURED**.
+Test counts never establish percentage or complete branch coverage.
+
+All required auth/session/logout, isolation, reconnect/dedup, attachments, updater
+verification/rollback, media lifecycle/call cleanup and permission/security failure
+tests remain. No test was weakened or removed to bypass a coverage gate.
+Unfiltered RustSec and retained npm-tool advisory audits remain required before
+Ready; [actual audit evidence](rust-advisory-audit.md) is distinct from licenses.
+
 The operator classified the following on 2026-10-05. These are not release blockers and do not justify retaining the React/Electron application. They are not presented as native coverage equivalence or PASS.
 
 | Behavior                     | Classification                         | Preserved requirement                                                                                                                                                      | Follow-up                                              |

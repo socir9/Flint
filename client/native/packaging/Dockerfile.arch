@@ -7,4 +7,5 @@ RUN pacman -Syu --noconfirm --needed base-devel rust pkgconf python nodejs libxk
     && pacman -Scc --noconfirm
 WORKDIR /source
 RUN pacman -S --noconfirm --needed npm && pacman -Scc --noconfirm
+RUN pacman -Syu --noconfirm --needed cargo-audit
 CMD ["cargo", "build", "--release", "--locked"]

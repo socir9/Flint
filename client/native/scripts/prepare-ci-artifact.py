@@ -2,8 +2,10 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 
 parser = argparse.ArgumentParser()
 parser.add_argument("platform", choices=["windows", "arch"])
@@ -30,3 +32,17 @@ for name in (["verification.json", "portable-verification.json"] if args.platfor
     shutil.copy2(root / "artifacts" / name, output / name)
 print(json.dumps({"package": package.name, "sha256": digest, "bytes": package.stat().st_size,
                   "process_manifests": required, "publication": "not yet uploaded"}))
+if args.platform == "arch":
+    audit = root / "artifacts/dependency-audit"
+    record = json.loads((audit / "manifest.json").read_text())
+    assert len(record["checks"]) == 3 and all(check["exit_code"] == 0 for check in record["checks"]), "Incomplete advisory audit"
+    assert {check["report"] for check in record["checks"]} == {"rust.json", "npm-client.json", "npm-contracts.json"}, "Duplicate/missing advisory gates"
+    source_head = os.environ.get("ORBITCHAT_SOURCE_SHA") or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    assert record["head"] == source_head, "Stale advisory source evidence"
+    lockfiles = {"rust.json": root / "Cargo.lock", "npm-client.json": root.parent / "package-lock.json",
+                 "npm-contracts.json": root.parent / "scripts/contract-generator/package-lock.json"}
+    for check in record["checks"]:
+        assert check["lockfile_sha256"] == hashlib.sha256(lockfiles[check["report"]].read_bytes()).hexdigest(), "Stale advisory lockfile evidence"
+    shutil.copy2(audit / "manifest.json", output / "dependency-audit-manifest.json")
+    for check in record["checks"]:
+        shutil.copy2(audit / check["report"], output / ("dependency-audit-" + check["report"]))

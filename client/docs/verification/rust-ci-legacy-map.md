@@ -49,3 +49,10 @@ External required-status/branch-protection settings and protected signing
 certificate/environment rules are not verified by local software tests. Hosted
 CI is not a validation source for this phase, and no workflow was dispatched or
 retried to validate these changes. No merge or production action occurred.
+
+The old quality jobs also ran numerical coverage and npm advisory gates. The
+operator explicitly deferred quantitative native line/branch measurement and
+historical85%/critical-branch thresholds to#125; these are NOT MEASURED, not an
+equivalence claim. Required behavior tests remain. Shared rust-arch now replaces
+the advisory requirement for both platforms using full unfiltered Cargo.lock
+RustSec and both retained npm tool locks; see rust-advisory-audit.md.

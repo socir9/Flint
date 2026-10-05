@@ -2,51 +2,56 @@
 
 ## Final migration readiness phase
 
-Current continuation is based on `51d4316ce283eb8902271f178ff0d11b48325e86`.
-**LOCAL_VALIDATION: native development Windows/Linux proof PASS; legacy retirement completed;
-six final clean-SHA package runs remain pending. HOSTED_CI: NOT USED FOR VALIDATION.**
-The older six-run checkpoint below is historical and is not acceptance for the
-new account/draft/PTT/administration/read-state changes.
+**LOCAL_VALIDATION: PASS - Windows 2/2, Arch 2/2, Integration 2/2.**
+Validated implementation/retirement: `e4e7d06e9ab92a43da140bc4a25fc9fd0760d2c7`; clean committed source, all process
+exits 0. HOSTED_CI: NOT USED FOR VALIDATION. The final readiness HEAD is repeated locally
+again before push, with exact final SHA/exits in
+`client/native/artifacts/final-readiness-reported-20261005/` and PR #121 evidence.
+The older checkpoints below are historical, not substitutes for this final matrix.
 
-Native persistent drafts are bounded/account/conversation scoped, atomic and
-plaintext at rest (including corruption quarantine). Profile locking, immutable
-account preference destinations, stale scope/session guards and transient
-avatar/media cleanup have local tests. Native moderation/category/channel/role
-UI uses existing API contracts, canonical realtime/resync reload and protected
-reasons. Visibility gates protect unread state. PTT uses physical focused keys,
-repeat/synthetic-press vetoes and immediate release on unsafe transitions.
+Native persistent drafts/profile/account isolation, canonical moderation/admin UI
+and realtime refresh, visibility-gated unread, focused physical-key PTT and
+synthetic live device/failure cleanup have required Rust/Slint replacements.
+Drafts and corruption quarantine are plaintext at rest with bounds/atomic saves;
+account-scoped paths/epochs and logout cleanup prevent cross-account state.
+Headless accessibility covers keyboard/modal/Escape/labels/contrast/scale/disabled
+and visible focus. Actual physical devices, screen readers/IME and host Wayland
+portal permission/frames remain NOT RUN; focused native portal contracts remain.
 
-Windows currently passed 90 distinct workspace cases, strict Clippy, actual
-Slint/profile-DM/unread/moderation/second-WS and synthetic PCM/video checks.
-The newest owned UI fixture targets/predicates were repaired from actual errors;
-logs are preserved. Latest Linux quality/UI/owned backend/Slint/WS/SFU verification exited 0. Exact commands,
-source state and final readiness belong in
-`client/docs/verification/rust-final-coverage.md` and its process manifests.
+The exact 417-row inventory retired 259 obsolete physical files and 18 old CI
+sections. Sixty historical PNGs and three shared generated types were relocated
+with SHA256 verification. Shared contracts/generator, backend/server/Compose,
+deployment and relevant fixture/security/provenance tools were preserved.
+Minimal npm supports developer tools only. Both final packages pass namespace/
+dependency/start audits with no Electron/React/Vite/Node/application JS or browser
+media runtime. Windows and Arch repeat quality/tests/release/package/start plus
+real API/WS/private voice/video/SFU; Arch includes pacman install/uninstall,
+private guest desktop protocols, updater transactions and CPU Vulkan/WGPU.
+Integration independently runs real two-account native/API/UI/media assertions.
 
-The operator explicitly deferred only manual sensitivity/VAD (#122), detailed
-RTC statistics (#123) and content previews (#124). Compact specifications and
-vectors remain in `client/native/tests/reference/`; they are not native PASS.
-Physical input/output/camera, Intel/Linux GPU hardware, screen readers/IME and
-host Wayland portal acceptance remain NOT RUN. Native routing contracts do not
-prove portal consent/frames. No production or merge operation is authorized.
+All 33 final Slint PNGs (11 views x 3 sizes) were actually opened; no blocking
+layout issue found. Exact commands/exits/hashes/artifact paths, old/new job map,
+retained-group reasons and limitations are in the final coverage report.
+VAD #122 (POST-MERGE FEATURE), detailed RTC #123 (POST-MERGE DIAGNOSTICS)
+and preview #124 (POST-MERGE OPTIONAL UX/PRIVACY FEATURE) are explicitly deferred;
+compact reference vectors remain, without the whole legacy client.
 
-## Accepted retirement before final matrix
+Actual Authenticode release, production updater trust/feed and external branch/
+protected environment settings are not verified locally. Physical Intel/Linux
+GPU/audio/camera/hotplug/host Wayland/shell/assistive/IME remain NOT RUN. Hardware
+unavailability alone does not block Ready under the operator's rule. No hosted
+workflow dispatch/retry, GitHub artifact cleanup, historical host-report deletion, merge or production action.
 
-The exact 417-row final map is `client/docs/verification/rust-legacy-inventory-final.csv`.
-259 obsolete physical files and 18 client-only CI job sections were retired.
-60 original golden PNGs and 3 generated contract types were relocated with
-SHA256 verification. Shared contracts/generator, backend/server/Compose and
-service/security/provenance tooling remain. Minimal npm is developer tooling.
-Windows tooling: 51 Node and 13 Python cases; Linux: 46 Node and 13 Python
-cases, with 5 Windows-only signer tests explicitly skipped. The canonical
-shared generator command passed after a private pinned cache fallback corrected
-the missing host CLI; earlier failures remain preserved. No hosted validation,
-artifact cleanup, production change or merge occurred.
+[Final matrix, runtime audit and Test Evidence](../../client/docs/verification/rust-final-coverage.md).
 
-Final package/runtime audits and twice-repeated clean-SHA Windows/Arch/Integration
-runs remain pending and are reported in `rust-final-coverage.md`. External branch
-protection/protected signing environment rules and actual certificate signing
-are not verified by local tests.
+Quantitative Rust line/branch coverage is **NOT MEASURED**; the operator deferred
+measurement and the historical85%/critical-branch numerical gate to
+[#125](https://github.com/socir9/OrbitChat/issues/125), preserving every required
+behavior/security test. The shared Arch gate now requires unfiltered RustSec for
+the entire Windows/Linux Cargo.lock and both retained npm tool audits (dev included,
+high/critical blocking). Actual audit exits:0/0/0; RustSec0vulnerabilities with3
+visible unmaintained warnings. Generator brace-expansion2.1.4 HIGH was fixed with
+a targeted2.1.7 lock update. C/C++ SDK/OS advisories are outside these auditors.
 
 ## Historical P9–P11 local acceptance
 

@@ -377,3 +377,14 @@ items are not PR #121 blockers and this fixture does not add them as gates.
   ]
 }
 ```
+
+## 2026-10-05 - Native signing policy documentation request (Bootstrap owner)
+
+The root SECURITY_AND_THREAT_MODEL.md still names an NSIS/outer-installer release.
+Please reconcile its client release paragraph with the canonical native pipeline:
+isolated Authenticode signing of both orbitchat.exe and orbitchat-update.exe,
+credential-free ZIP repack/full inventory verification and current origin/source
+provenance. Actual PFX/protected Environment/ref policy is NOT VERIFIED by local
+tests. Client did not edit another owner's security document or weaken server
+security; precise current boundaries are in rust-advisory-audit.md and native
+signing scripts. This stale NSIS wording is not a new production release approval.

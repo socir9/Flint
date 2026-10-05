@@ -27,6 +27,7 @@ commands = [
      "../../.github/scripts/test-evidence.test.mjs", "../../.github/scripts/verify-machine-evidence.test.mjs"],
     ["python", "scripts/test_fixture_networks.py"],
     ["python", "scripts/test_runtime_package.py"],
+    ["python", "scripts/test_dependency_audit.py"],
     ["python", "scripts/test_signed_repack.py"],
     ["python", "../scripts/sanitize-artifacts.test.py"],
     ["cargo", "build", "--workspace", "--release", "--locked"],
