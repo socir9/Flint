@@ -195,3 +195,8 @@ are outside deletion scope.
   competing with a large AboutSlint badge. A1-A4 fixed those proven regressions.
   Existing native audio/video/API acceptance
   remains the starting point, not a replacement target.
+
+- B4: actual Slint updater controls and guarded confirmation, independent helper
+  acknowledgement and package wiring. 61 regular tests per OS, strict Clippy,
+  updater/UX and Arch pacman fixtures pass. All changed states were opened at
+  three sizes. Release package acceptance and Batch C measurements are next.

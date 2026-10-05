@@ -110,6 +110,12 @@ export component OrbitChat inherits Window {
     in property <string> typing-text;
     in property <bool> voice-channel: false;
     in property <string> call-status: "idle";
+    in property <string> update-status: "Updates have not been checked.";
+    in property <string> update-button: "Check for updates";
+    in property <bool> update-busy: false;
+    in property <bool> update-cancellable: false;
+    callback update-action(string);
+    callback update-exit();
     in property <bool> microphone-on: false;
     in property <bool> camera-on: false;
     in property <bool> sharing-screen: false;
@@ -445,7 +451,7 @@ export component OrbitChat inherits Window {
         TouchArea { clicked => { root.close-dialog(); } }
         Rectangle {
             x: max(16px, (root.width - self.width) / 2); y: max(16px, (root.height - self.height) / 2);
-            width: min(600px, root.width - 32px); height: min(root.dialog-kind == "settings" ? 640px : 560px, root.height - 32px);
+            width: min(600px, root.width - 32px); height: min(root.dialog-kind == "settings" ? 640px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
             TouchArea { }
             popup-input := FocusScope {
@@ -469,7 +475,15 @@ export component OrbitChat inherits Window {
                     spacing: 12px;
                     if root.dialog-kind == "audio-devices": Label { text: "Local input level: " + round(root.input-level * 100) + "% · local test is audible and never published"; color: Theme.muted; wrap: word-wrap; }
                 Label { text: root.dialog-description; wrap: word-wrap; color: Theme.secondary; }
-                if root.dialog-kind == "about": AboutSlint { height: 140px; }
+                if root.dialog-kind == "about": VerticalLayout {
+                    spacing: 8px;
+                    Label { text: root.update-status; wrap: word-wrap; color: Theme.secondary; }
+                    HorizontalLayout {
+                        ActionButton { text: root.update-button; enabled: !root.update-busy; clicked => { root.update-action("primary"); } }
+                        if root.update-cancellable: ActionButton { text: "Cancel"; clicked => { root.update-action("cancel"); } }
+                    }
+                    AboutSlint { height: 140px; }
+                }
                 if root.field-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.field-label; }

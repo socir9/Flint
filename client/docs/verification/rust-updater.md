@@ -1,6 +1,6 @@
 # PR #121 native updater — implementation and local evidence
 
-Status: B1 core, B2 portable transactions and B3 pacman handoff complete; Slint UI/package integration remains in progress. No production feed, private signing key,
+Status: B1-B4 core, handoff and Slint controls pass local debug acceptance. Release package acceptance remains pending. No production feed, private signing key,
 publication or production installation is used.
 
 ## Security contract and boundaries
@@ -116,6 +116,50 @@ bounded retained buffer. Both OSes pass that regression and strict Clippy. The
 private Arch package test is explicitly ignored during ordinary cargo test and
 explicitly executed in the guarded owned Docker invocation recorded below.
 
+## B4: actual Slint controls, restart acknowledgement and package wiring
+
+The About dialog now offers check/download/cancel, verified-package state and a
+separate compact installation confirmation. In-flight API work, active calls,
+recording, upload, media preview, current draft and ready attachments prevent
+restart. Confirmation warns about unsent drafts in other conversations. A late
+check completion cannot reopen a closed dialog. The UI calls the independent Rust
+helper; there is no Electron/Node bridge. A real default helper returns the honest
+source-unavailable state without creating a store or contacting a feed.
+
+Windows handoff now requires acknowledgement from the independently started helper,
+after verifying the owning application's image/PID, before the UI may close.
+Failure/timeout preserves the open application. Native child and transaction tests
+cover the acknowledgement identity and process waiting. Owned download cancellation
+retains partial staging. A pacman transaction survives UI shutdown and retains its
+journal instead of being killed on the UI timeout.
+
+61 regular workspace tests pass on each OS; Arch also explicitly runs the guarded
+actual pacman test. Strict Clippy, build, actual Slint updater controls and the
+existing UX/DPI regression driver pass. Windows reran the final busy/API guard.
+The 21 existing workflow/service-driver contract tests and Python AST checks pass.
+One formatting invocation used the repository root instead of the native manifest;
+it was corrected with `cargo fmt --manifest-path client/native/Cargo.toml --all`.
+Three initial Clippy findings were corrected. Their logs remain preserved.
+
+Actual before screenshots: `artifacts/p9-20261004/updater-before/{windows,linux}`.
+These reuse the unchanged P9 UI binary and preserve its exact binary hash. The
+Linux capture inherited an older source-SHA label; `inspection-notes.json` records
+this explicitly. They are visual before evidence, not final-source build proof.
+After states (available/ready/confirm/disabled), all opened at 800x600, 1280x800,
+1920x1080: Windows `artifacts/updater-ui/d3e4682e-96f9-4347-9e6c-4a773e6fe3f0`
+with the compact confirmation rechecked in
+`artifacts/updater-ui/aba2a3ea-af8a-4d00-9538-d34576a1032c`; Arch
+`artifacts/updater-ui/c0b94f07-5ebd-427c-b4c0-7707b50bda00`. Text, attribution,
+buttons and X fit without clipping. Baselines and prior images remain unchanged.
+
+Package scripts now include the independent helper; Windows records all managed
+installation hashes and audits its PE dependencies. The clean-package test uses a
+separate working directory and additionally starts a copied standalone helper.
+Arch installs `/usr/bin/orbitchat-update`, declares optional polkit handoff support
+and adds the guarded transaction test before package installation. These release
+package changes are statically checked here; their actual release build/package/
+install acceptance is the next checkpoint, not claimed by B4 debug results.
+
 ## Test Evidence
 
 ```json
@@ -209,13 +253,47 @@ explicitly executed in the guarded owned Docker invocation recorded below.
       "source": "self-reported",
       "artifact": "client/native/artifacts/p9-20261004/b3-bounded-output-arch.json",
       "reason": "Actual native child overflow regression and Clippy exited 0."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked; cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; cargo build --workspace --locked; target/debug/orbitchat.exe --verify-updater; target/debug/orbitchat.exe --verify-ux",
+      "environment": "Local Rust/MSVC or owned Arch Docker; headless Slint and synthetic updater fixtures only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b4-all-windows-tests.log",
+      "reason": "61 workspace tests exited 0. Companion b4-windows-final-checks.log and b4-windows-busy-guard.log record strict Clippy/build, updater and UX/DPI PASS; final guard and fmt check exited 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --workspace --locked && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings && cargo build --workspace --locked && /build/debug/orbitchat --verify-updater && /build/debug/orbitchat --verify-ux && ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture",
+      "environment": "Local Rust/MSVC or owned Arch Docker; headless Slint and synthetic updater fixtures only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b4-ui-arch.json",
+      "reason": "61 regular tests, strict Clippy/build, updater/UX and explicitly enabled real pacman test exited 0."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "node --test client/scripts/workflow-contract.test.mjs client/scripts/windows-services.test.mjs; Python ast.parse for changed packaging/verification scripts",
+      "environment": "Local Rust/MSVC or owned Arch Docker; headless Slint and synthetic updater fixtures only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/p9-20261004/b4-script-contracts.log",
+      "reason": "21 existing driver contract tests and all four Python syntax checks exited 0."
     }
   ],
   "limitations": [
-    "Slint updater controls, production-package helper inclusion and final release matrices remain incomplete.",
-    "Updater handoff tests use owned native synthetic installations; full packaged Slint update/start acceptance is pending.",
+    "Release helper inclusion, clean-package runtime and final matrices after cleanup remain pending.",
+    "Windows/Arch updater transitions use owned synthetic installations and mock UI handoff; no actual production update or host GUI restart occurred.",
     "Public trust defaults to no production source or keys. No real update published.",
-    "No hosted CI validation or physical-device/desktop acceptance."
+    "Physical OS permission dialogs, assistive consumers and hardware acceptance remain NOT RUN.",
+    "No hosted CI validation."
   ]
 }
 ```

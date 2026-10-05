@@ -191,7 +191,7 @@ pub fn bind_with_path(
         if action == "About OrbitChat" {
             app.set_dialog_kind("about".into());
             app.set_dialog_title("About OrbitChat".into());
-            app.set_dialog_description(format!("OrbitChat {}\nNative desktop client built with Rust and Slint 1.18.1.\n\nGPU rendering: FemtoVG / WGPU (Direct3D, Vulkan). Software rendering is an explicit alternative.\n\nCopyright © 2026 Michał. All rights reserved.\nSlint attribution: https://slint.dev\n\nAutomatic native updates are not configured. No update is installed without verification.", env!("CARGO_PKG_VERSION")).into());
+            app.set_dialog_description(format!("OrbitChat {}\nNative desktop client built with Rust and Slint 1.18.1.\n\nGPU rendering: FemtoVG / WGPU (Direct3D, Vulkan). Software rendering is an explicit alternative.\n\nCopyright © 2026 Michał. All rights reserved.\nSlint attribution: https://slint.dev", env!("CARGO_PKG_VERSION")).into());
             app.set_dialog_actions(Default::default());
             return;
         }
@@ -224,7 +224,9 @@ pub fn bind_with_path(
     });
     let weak = app.as_weak();
     app.on_dialog_action(move |action| {
-        if let Some(app) = weak.upgrade() {
+        if let Some(app) = weak.upgrade()
+            && !crate::updater::dialog_action(&app, &action)
+        {
             app.invoke_preference_command(action);
         }
     });

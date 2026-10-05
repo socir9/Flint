@@ -170,6 +170,9 @@ pub fn start_with_api(
     let weak = app.as_weak();
     app.on_dialog_action(move |action| {
         if let Some(app) = weak.upgrade() {
+            if crate::updater::dialog_action(&app, &action) {
+                return;
+            }
             if media_dialog_action(&app, action.clone()) {
                 return;
             }

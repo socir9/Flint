@@ -5,7 +5,7 @@ spec=importlib.util.spec_from_file_location('pe_imports',Path(__file__).with_nam
 PLUGINS=['coreelements','playback','typefindfunctions','app','autodetect','audioconvert','audioresample','audiotestsrc','videoconvertscale','videotestsrc','volume','opus','opusparse','ogg','vorbis','flac','wavparse','mpg123','audioparsers','isomp4','matroska','vpx','wasapi2','mediafoundation','level','videoparsersbad']
 def bundle(stage,sdk,redist):
     candidates={path.name.lower():path for directory in [sdk/'bin',redist] for path in directory.glob('*.dll')}
-    pending=[stage/'orbitchat.exe'];licenses=[];destination=stage/'lib/gstreamer-1.0';destination.mkdir(parents=True)
+    pending=list(stage.glob('*.exe'));licenses=[];destination=stage/'lib/gstreamer-1.0';destination.mkdir(parents=True)
     environment=os.environ.copy();environment['PATH']=str(sdk/'bin')+os.pathsep+environment['PATH'];environment['GST_PLUGIN_SYSTEM_PATH_1_0']=str(sdk/'lib/gstreamer-1.0');environment['GST_REGISTRY']=str(stage/'inspection-registry.bin')
     for name in PLUGINS:
         source=sdk/'lib/gstreamer-1.0'/f'gst{name}.dll';shutil.copy2(source,destination/source.name);pending.append(destination/source.name)

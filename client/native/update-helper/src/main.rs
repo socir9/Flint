@@ -179,11 +179,30 @@ async fn run(args: Vec<String>) -> Result<()> {
                         "restart",
                     ]);
                     process::hidden(&mut command);
-                    command
+                    let mut child = command
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
                         .spawn()?;
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+                    loop {
+                        if transaction.helper_ready(child.id())? {
+                            break;
+                        }
+                        if child.try_wait()?.is_some() {
+                            return Err(Error::new(
+                                "handoff",
+                                "Independent updater exited before acknowledging; OrbitChat remains open",
+                            ));
+                        }
+                        if std::time::Instant::now() >= deadline {
+                            return Err(Error::new(
+                                "handoff",
+                                "Independent updater did not acknowledge; OrbitChat remains open",
+                            ));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
                 }
                 #[cfg(not(windows))]
                 return Err(Error::new("platform", "Windows handoff requires Windows"));
@@ -203,7 +222,11 @@ async fn run(args: Vec<String>) -> Result<()> {
                 let pid = argument(&args, 3)?
                     .parse()
                     .map_err(|_| Error::new("process", "Owner PID required"))?;
-                process::wait_owner(pid, &transaction.install_path().join("orbitchat.exe"))?;
+                process::wait_owner_ready(
+                    pid,
+                    &transaction.install_path().join("orbitchat.exe"),
+                    || transaction.acknowledge_helper(std::process::id()),
+                )?;
                 let store = Store::open(store_path)?;
                 let version = transaction.release_version(&trust)?;
                 let phase = transaction.apply(&trust, &store, |root| {

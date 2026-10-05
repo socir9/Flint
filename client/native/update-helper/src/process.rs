@@ -121,6 +121,14 @@ pub fn health(binary: &Path, version: &semver::Version) -> Result<()> {
 }
 #[cfg(windows)]
 pub fn wait_owner(pid: u32, expected: &Path) -> Result<()> {
+    wait_owner_ready(pid, expected, || Ok(()))
+}
+#[cfg(windows)]
+pub fn wait_owner_ready(
+    pid: u32,
+    expected: &Path,
+    ready: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0},
         System::Threading::{
@@ -138,7 +146,7 @@ pub fn wait_owner(pid: u32, expected: &Path) -> Result<()> {
         );
         if process.is_null() {
             return if GetLastError() == ERROR_INVALID_PARAMETER {
-                Ok(())
+                ready()
             } else {
                 Err(Error::new("process", "Cannot open updater owner process"))
             };
@@ -157,6 +165,7 @@ pub fn wait_owner(pid: u32, expected: &Path) -> Result<()> {
                     "Owner PID belongs to a different binary",
                 ));
             }
+            ready()?;
             if WaitForSingleObject(process, 120_000) != WAIT_OBJECT_0 {
                 return Err(Error::new(
                     "busy",
@@ -239,7 +248,14 @@ fn main(){
             std::fs::write(&wrong, b"different image").unwrap();
             assert!(wait_owner(child.id(), &wrong).is_err());
             assert!(child.try_wait().unwrap().is_none());
-            child.kill().unwrap();
+            let mut acknowledged = false;
+            wait_owner_ready(child.id(), &binary, || {
+                acknowledged = true;
+                child.kill().unwrap();
+                Ok(())
+            })
+            .unwrap();
+            assert!(acknowledged);
             child.wait().unwrap();
         }
     }

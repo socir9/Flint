@@ -362,6 +362,26 @@ impl PortableTransaction {
     pub fn state(&self) -> Phase {
         self.journal.phase
     }
+    pub fn acknowledge_helper(&self, pid: u32) -> Result<()> {
+        fs::atomic_write(
+            &self.dir,
+            "helper-ready.json",
+            &serde_json::to_vec(&serde_json::json!({"schema":1,"pid":pid}))
+                .map_err(|e| Error::new("handoff", e.to_string()))?,
+        )
+    }
+    pub fn helper_ready(&self, pid: u32) -> Result<bool> {
+        match self.dir.symlink_metadata("helper-ready.json") {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+            Ok(_) => {
+                let value: serde_json::Value =
+                    serde_json::from_slice(&fs::read_file(&self.dir, "helper-ready.json", 1024)?)
+                        .map_err(|e| Error::new("handoff", e.to_string()))?;
+                Ok(value["schema"] == 1 && value["pid"] == pid)
+            }
+        }
+    }
     /// Reopen only our UUID transaction namespace. Recovery can restore the old
     /// installation after metadata expires; installing still rechecks freshness.
     pub fn open(path: &Path, trust: &Trust) -> Result<Self> {

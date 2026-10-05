@@ -45,6 +45,10 @@ async fn verified_package_replaces_complete_tree_and_preserves_previous() {
     let (store, staged, trust) = common::staged(temp.path(), package(&new)).await;
     let transaction = PortableTransaction::prepare(&staged, &old, &trust).unwrap();
     let helper = transaction.stage_helper().unwrap();
+    assert!(!transaction.helper_ready(42).unwrap());
+    transaction.acknowledge_helper(42).unwrap();
+    assert!(transaction.helper_ready(42).unwrap());
+    assert!(!transaction.helper_ready(43).unwrap());
     assert_eq!(
         std::fs::read(helper).unwrap(),
         b"independent helper fixture"

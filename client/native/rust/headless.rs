@@ -342,7 +342,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
 }
 
 #[cfg(feature = "desktop")]
-fn capture_window_views(
+pub(crate) fn capture_window_views(
     window: &MinimalSoftwareWindow,
     directory: &std::path::Path,
     phase: &str,

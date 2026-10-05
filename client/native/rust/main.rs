@@ -16,6 +16,7 @@ mod notifications;
 #[cfg(feature = "desktop")]
 mod presentation;
 mod settings;
+mod updater;
 mod ux_pixels;
 mod ux_scenes;
 
@@ -35,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "--verify-tray"
                 | "--verify-tray-system"
                 | "--verify-notifications"
+                | "--verify-updater"
                 | "--gpu-probe"
         )
     });
@@ -111,6 +113,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("--verify-notifications") {
         return notifications::verify();
     }
+    #[cfg(feature = "desktop")]
+    if args.first().map(String::as_str) == Some("--verify-updater") {
+        return updater::verify();
+    }
     #[cfg(all(feature = "desktop", target_os = "linux"))]
     if args.first().map(String::as_str) == Some("--verify-notifications-system") {
         return notifications::verify_system();
@@ -148,6 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let app = OrbitChat::new()?;
         let _settings = settings::bind(&app)?;
         let presentation = presentation::start(&app)?;
+        let updater = updater::bind_native(&app, &presentation.runtime)?;
         #[cfg(feature = "media")]
         let media = media_presentation::MediaPresentation::bind(
             &app,
@@ -169,6 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &presentation.runtime,
         )?;
         app.run()?;
+        drop(updater);
         drop(tray);
         presentation.runtime.block_on(notifications.shutdown());
         #[cfg(feature = "media")]
