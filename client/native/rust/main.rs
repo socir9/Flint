@@ -1,3 +1,7 @@
+#[cfg(all(feature = "desktop", feature = "media"))]
+mod benchmark;
+#[cfg(all(feature = "desktop", feature = "media"))]
+mod benchmark_rtc;
 #[cfg(feature = "desktop")]
 mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
@@ -37,6 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "--verify-tray-system"
                 | "--verify-notifications"
                 | "--verify-updater"
+                | "--benchmark"
                 | "--gpu-probe"
         )
     });
@@ -46,6 +51,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    #[cfg(all(feature = "desktop", feature = "media"))]
+    if args.first().map(String::as_str) == Some("--benchmark") {
+        return benchmark::run(
+            std::path::Path::new(
+                args.get(1)
+                    .ok_or("Owned benchmark configuration required")?,
+            ),
+            args.get(2).ok_or("Benchmark scenario required")?,
+            args.get(3).ok_or("Benchmark duration required")?.parse()?,
+        );
+    }
+    #[cfg(all(feature = "desktop", feature = "media"))]
+    if args.first().map(String::as_str) == Some("--benchmark-peer") {
+        return benchmark_rtc::peer(std::path::Path::new(
+            args.get(1).ok_or("Owned peer configuration required")?,
+        ));
+    }
     #[cfg(feature = "desktop")]
     if args.first().map(String::as_str) == Some("--verify-live-ui") {
         return headless::verify_live(std::path::Path::new(
@@ -87,7 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "runtime":"Rust","gpu_compiled":cfg!(feature="gpu"),"software_compiled":true,
             "stage":"native Rust client","api":"reqwest + rustls","realtime":"tokio WebSocket v1",
             "media_compiled":cfg!(feature="media"),"media":"LiveKit Rust + libwebrtc; GStreamer native pipelines",
-            "javascript_runtime":false})
+            "javascript_runtime":false,"optimized":!cfg!(debug_assertions)})
         );
         return Ok(());
     }

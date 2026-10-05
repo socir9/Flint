@@ -200,3 +200,7 @@ are outside deletion scope.
   acknowledgement and package wiring. 61 regular tests per OS, strict Clippy,
   updater/UX and Arch pacman fixtures pass. All changed states were opened at
   three sizes. Release package acceptance and Batch C measurements are next.
+
+- C1: real API/WS/private-media and separate RTC-peer benchmark driver passes
+  all nine debug smoke cases on Windows/Arch. Sampling is bounded and raw records
+  retained. Release package validation and three-run measurements remain next.

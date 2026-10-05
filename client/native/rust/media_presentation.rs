@@ -72,7 +72,7 @@ impl MediaPresentation {
     ) -> Self {
         Self::bind_with_output(app, api, commands, runtime, false)
     }
-    #[cfg(test)]
+    /// Used only by owned headless verification/benchmark entry points.
     pub fn bind_synthetic(
         app: &OrbitChat,
         api: Arc<ApiClient>,
