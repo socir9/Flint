@@ -153,7 +153,23 @@ def owned_stop(pid, expected):
         try:
             if select.select([fd],[],[],0)[0]:
                 return
-            actual = Path(os.readlink(f'/proc/{pid}/exe'))
+            try:
+                actual = Path(os.readlink(f'/proc/{pid}/exe'))
+            except PermissionError:
+                # Default Docker capabilities cannot inspect another UID's
+                # proc image. Read it as that OS account without adding caps;
+                # the already-open pidfd remains the only signal target.
+                import pwd
+                account=pwd.getpwuid(os.stat(f'/proc/{pid}').st_uid)
+                result=subprocess.run(['/usr/bin/setpriv','--reuid',str(account.pw_uid),
+                    '--regid',str(account.pw_gid),'--init-groups','--','/usr/bin/readlink',
+                    '--',f'/proc/{pid}/exe'],capture_output=True,text=True,timeout=10,
+                    env={'PATH':'/usr/bin:/bin','HOME':account.pw_dir,'USER':account.pw_name,'LOGNAME':account.pw_name})
+                if result.returncode:
+                    if select.select([fd],[],[],0)[0]:return
+                    raise RuntimeError('Cannot verify owned fixture image as its account; preserved')
+                if len(result.stdout)>4096:raise RuntimeError('Fixture image path exceeds bound; preserved')
+                actual=Path(result.stdout.strip())
             # pacman unlinks the old helper inode while its owned process keeps
             # running. pidfd still binds that exact process; the kernel appends
             # this marker to the original executable path.
