@@ -384,12 +384,22 @@ def main():
     if not report.is_relative_to((NATIVE / 'artifacts').resolve()):
         raise RuntimeError('Evidence must remain under native/artifacts')
     report.mkdir(parents=True, exist_ok=False)
-    source_head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPOSITORY,text=True).strip()
-    source_status=subprocess.check_output(['git','status','--porcelain'],cwd=REPOSITORY,text=True).strip()
+    if args.platform=='arch':
+        # Windows worktree gitdir paths are unusable in Linux. The local host
+        # wrapper derives these from real git exits and rechecks after the guest.
+        source_head=os.environ.get('ORBITCHAT_SOURCE_SHA','')
+        clean=os.environ.get('ORBITCHAT_SOURCE_CLEAN','')
+        if not re.fullmatch(r'[0-9a-f]{40}',source_head) or clean not in ('0','1'):
+            raise RuntimeError('Run the host wrapper with actual Git source provenance')
+        source_status='' if clean=='1' else 'host-dirty'
+    else:
+        source_head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPOSITORY,text=True).strip()
+        source_status=subprocess.check_output(['git','status','--porcelain'],cwd=REPOSITORY,text=True).strip()
     if args.require_clean_source and source_status:
         raise RuntimeError('Final actual updater acceptance requires a clean committed source tree')
     manifest = {'source': 'local-process', 'source_head':source_head,'source_state':'dirty' if source_status else 'clean', 'platform': args.platform, 'fixture_trust': True,
                 'production_signature': False, 'profile': args.profile, 'checks': [], 'cases': []}
+    manifest['source_provenance']='host-git-wrapper' if args.platform=='arch' else 'native-git'
     manifest_path = report / 'manifest.json'
 
     def save():
