@@ -39,6 +39,17 @@ def sha(path):
     return h.hexdigest()
 
 
+def verify_rejected_handoff(journal, install, original_hashes):
+    # Authenticode is checked after preparing the transaction, before spawning
+    # its independent helper. A rejected candidate therefore remains prepared.
+    if json.loads(journal.read_text()).get('phase') != 'prepared':
+        raise RuntimeError('Rejected signature unexpectedly advanced the transaction')
+    if (journal.parent / 'helper-ready.json').exists():
+        raise RuntimeError('Rejected signature unexpectedly launched the helper')
+    if any(sha(install / name) != digest for name, digest in original_hashes.items()):
+        raise RuntimeError('Rejected signature changed an installed executable')
+
+
 class Feed(http.server.BaseHTTPRequestHandler):
     objects = {}
     mode = 'valid'
@@ -412,7 +423,18 @@ def main():
     parser.add_argument('--profile', choices=['debug', 'release'], default='debug')
     parser.add_argument('--require-clean-source',action='store_true')
     parser.add_argument('--cases', default='valid,tampered-artifact,bad-hash,bad-signature,feed-down,incomplete-stage,helper-failure,restart-failure,locked-files,interruption')
+    parser.add_argument('--wrong-cert-thumbprint',help='Owned temporary trusted negative certificate, never the real release pin')
+    parser.add_argument('--private-policy',type=Path,help='Reviewed public private-self-signed trust; no fixture key')
+    parser.add_argument('--prepare-only',action='store_true',help='Build/package versions with no metadata key in memory')
+    parser.add_argument('--prebuilt-series',help='Prior genuine prepare-only report under artifacts')
+    parser.add_argument('--companion-series',help='Other platform genuine packages, required for private metadata')
+    parser.add_argument('--private-key-stdin',action='store_true',help='Private metadata key over anonymous stdin only, after prebuilt package preparation')
+    parser.add_argument('--published-series',help='Host-published canonical metadata/objects; required by private Arch acceptance')
     args = parser.parse_args()
+    private_mode=args.private_policy is not None
+    if args.prepare_only and args.prebuilt_series:raise RuntimeError('Prepare and prebuilt acceptance are separate')
+    if args.private_key_stdin and not args.prebuilt_series:raise RuntimeError('Real private key may only enter prebuilt acceptance; never build with credentials')
+    if private_mode and not args.prepare_only and not args.prebuilt_series:raise RuntimeError('Private acceptance first requires credential-free genuine package preparation')
     if os.environ.get('GITHUB_ACTIONS') == 'true':
         raise RuntimeError('Actual local acceptance does not dispatch hosted jobs')
     if (args.platform == 'windows') != (sys.platform == 'win32'):
@@ -436,7 +458,7 @@ def main():
         source_status=subprocess.check_output(['git','status','--porcelain'],cwd=REPOSITORY,text=True).strip()
     if args.require_clean_source and source_status:
         raise RuntimeError('Final actual updater acceptance requires a clean committed source tree')
-    manifest = {'source': 'local-process', 'source_head':source_head,'source_state':'dirty' if source_status else 'clean', 'platform': args.platform, 'fixture_trust': True,
+    manifest = {'source': 'local-process', 'source_head':source_head,'source_state':'dirty' if source_status else 'clean', 'platform': args.platform, 'fixture_trust': not private_mode, 'private_self_signed':private_mode,
                 'production_signature': False, 'profile': args.profile, 'checks': [], 'cases': []}
     manifest['source_provenance']='host-git-wrapper' if args.platform=='arch' else 'native-git'
     manifest_path = report / 'manifest.json'
@@ -464,9 +486,14 @@ def main():
         private = Path(temporary).resolve()
         if private.is_relative_to(REPOSITORY.resolve()):
             raise RuntimeError('TLS secrets must remain outside the repository')
-        keys = json.loads(subprocess.check_output(['node', '-e', KEYGEN], text=True))
+        public_config=json.loads(args.private_policy.read_text()) if private_mode else None
+        if private_mode and (public_config.get('profile')!='private-self-signed' or len(public_config.get('keys',{}))!=1):raise RuntimeError('Explicit private release public policy required')
+        key_id=next(iter(public_config['keys'])) if private_mode else 'fixture-key'
+        keys={'public':public_config['keys'][key_id],'private':None} if private_mode else json.loads(subprocess.check_output(['node', '-e', KEYGEN], text=True))
         cert, key, ca = tls_material(private)
-        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Feed)
+        requested_port=urlparse(public_config['source']).port if private_mode else 0
+        if private_mode and (urlparse(public_config['source']).hostname!='localhost' or not requested_port):raise RuntimeError('Controlled local acceptance requires the reviewed localhost HTTPS port')
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', requested_port), Feed)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -474,72 +501,126 @@ def main():
         thread.start()
         source = f'https://localhost:{server.server_port}/native/'
         trust = private / 'public-trust.json'
-        trust.write_text(json.dumps({'profile': 'fixture', 'source': source, 'keys': {'fixture-key': keys['public']}}), encoding='utf-8')
+        trust.write_text(json.dumps(public_config if private_mode else {'profile': 'fixture', 'source': source, 'keys': {'fixture-key': keys['public']}}), encoding='utf-8')
         manifest['public_trust'] = json.loads(trust.read_text())
         env = {**os.environ, 'DISABLE_TELEMETRY': '1', 'CARGO_INCREMENTAL': '0',
                'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0', 'CARGO_BUILD_JOBS': '1',
                'ORBITCHAT_UPDATE_TRUST_FILE': str(trust), 'SSL_CERT_FILE': str(ca)}
         if sys.platform == 'win32':
-            env['ORBITCHAT_GSTREAMER_SDK'] = str(REPOSITORY / '.tmp/native-deps/gstreamer')
+            env['ORBITCHAT_GSTREAMER_SDK'] = os.environ.get('ORBITCHAT_GSTREAMER_SDK',str(REPOSITORY / '.tmp/native-deps/gstreamer'))
             env['PATH'] = str(Path(env['ORBITCHAT_GSTREAMER_SDK']) / 'bin') + os.pathsep + env['PATH']
         env.setdefault('CARGO_TARGET_DIR', str(NATIVE / 'target'))
         packages = {}
-        baseline=private/'frozen-source'
-        baseline_native=baseline/'client/native'
-        shutil.copytree(NATIVE,baseline_native,ignore=shutil.ignore_patterns('target','artifacts','__pycache__','.superpowers'))
-        shutil.copy2(REPOSITORY/'LICENSE',baseline/'LICENSE')
-        (baseline/'contracts').mkdir()
-        shutil.copy2(REPOSITORY/'contracts/permissions.json',baseline/'contracts/permissions.json')
-        manifest['frozen_source_inventory']={p.relative_to(baseline).as_posix():sha(p) for p in sorted(baseline.rglob('*')) if p.is_file()}
-        save()
-        for version in ['0.1.0', '0.1.1']:
-            snapshot = private / ('source-' + version)
-            native = snapshot / 'client/native'
-            shutil.copytree(baseline_native,native)
-            shutil.copy2(baseline / 'LICENSE', snapshot / 'LICENSE')
-            (snapshot / 'contracts').mkdir()
-            shutil.copy2(baseline / 'contracts/permissions.json', snapshot / 'contracts/permissions.json')
-            for file in [native / 'Cargo.toml', native / 'update-helper/Cargo.toml']:
-                text, count = re.subn(r'(?m)^version = "0\.1\.0"$', f'version = "{version}"', file.read_text(), count=1)
-                if count != 1:
-                    raise RuntimeError('Isolated N/N+1 source version differs from the expected base')
-                file.write_text(text, encoding='utf-8')
-            lock = native / 'Cargo.lock'
-            text = lock.read_text()
-            for name in ['orbitchat', 'orbitchat-update']:
-                text, count = re.subn(r'name = "' + name + r'"\nversion = "0\.1\.0"', f'name = "{name}"\nversion = "{version}"', text, count=1)
-                if count != 1:
-                    raise RuntimeError('Isolated source lock does not match its real package version')
-            lock.write_text(text, encoding='utf-8')
-            command = ['cargo', 'build', '--workspace', '--locked'] + (['--release'] if args.profile == 'release' else [])
-            if sys.platform == 'win32':
-                command = ['pwsh', '-NoProfile', '-Command', "& ./scripts/native-cargo.ps1 -CargoArguments @('build','--workspace','--locked'" + (",'--release'" if args.profile == 'release' else '') + ')']
-            run(command, native, env)
-            run([sys.executable, 'scripts/package.py', args.platform, '--profile', args.profile,
-                 '--output', str(native / 'artifacts/e2e-package')], native, env)
-            produced = [p for p in (native / 'artifacts/e2e-package').iterdir() if p.name.endswith(('.zip', '.pkg.tar.zst'))]
-            if len(produced) != 1:
-                raise RuntimeError('Expected one complete genuine native package')
-            destination = report / produced[0].name
-            shutil.copy2(produced[0], destination)
-            packages[version] = destination
-            manifest.setdefault('packages', []).append({'version': version, 'artifact': destination.name,
-                'sha256': sha(destination), 'bytes': destination.stat().st_size,
-                'source_cargo_sha256': sha(native / 'Cargo.toml'), 'source_lock_sha256': sha(lock),
-                'source_inventory': {p.relative_to(native).as_posix():sha(p) for p in sorted(native.rglob('*'))
-                    if p.is_file() and p.suffix in {'.rs','.slint','.toml'} and not p.is_relative_to(native/'artifacts')}})
+        if args.prebuilt_series:
+            prepared=(NATIVE/'artifacts'/args.prebuilt_series).resolve()
+            if not prepared.is_relative_to((NATIVE/'artifacts').resolve()):raise RuntimeError('Prebuilt acceptance requires owned artifacts')
+            origin=json.loads((prepared/'manifest.json').read_text())
+            if origin['source_head']!=source_head or origin.get('public_trust')!=manifest['public_trust'] or not origin.get('prepared_only'):raise RuntimeError('Actual prepared package source/policy differs')
+            if args.require_clean_source and origin['source_state']!='clean':raise RuntimeError('Actual packages must originate from the clean final SHA')
+            manifest['prepared_provenance']=origin
+            for package in origin['packages']:
+                source_package=prepared/package['artifact']
+                if sha(source_package)!=package['sha256']:raise RuntimeError('Actual prepared package changed')
+                destination=report/source_package.name;shutil.copy2(source_package,destination);packages[package['version']]=destination
+        else:
+            baseline=private/'frozen-source'
+            baseline_native=baseline/'client/native'
+            shutil.copytree(NATIVE,baseline_native,ignore=shutil.ignore_patterns('target','artifacts','__pycache__','.superpowers'))
+            shutil.copy2(REPOSITORY/'LICENSE',baseline/'LICENSE')
+            (baseline/'contracts').mkdir()
+            shutil.copy2(REPOSITORY/'contracts/permissions.json',baseline/'contracts/permissions.json')
+            manifest['frozen_source_inventory']={p.relative_to(baseline).as_posix():sha(p) for p in sorted(baseline.rglob('*')) if p.is_file()}
             save()
+            for version in ['0.1.0', '0.1.1']:
+                snapshot = private / ('source-' + version)
+                native = snapshot / 'client/native'
+                shutil.copytree(baseline_native,native)
+                shutil.copy2(baseline / 'LICENSE', snapshot / 'LICENSE')
+                (snapshot / 'contracts').mkdir()
+                shutil.copy2(baseline / 'contracts/permissions.json', snapshot / 'contracts/permissions.json')
+                for file in [native / 'Cargo.toml', native / 'update-helper/Cargo.toml']:
+                    text, count = re.subn(r'(?m)^version = "0\.1\.0"$', f'version = "{version}"', file.read_text(), count=1)
+                    if count != 1:
+                        raise RuntimeError('Isolated N/N+1 source version differs from the expected base')
+                    file.write_text(text, encoding='utf-8')
+                lock = native / 'Cargo.lock'
+                text = lock.read_text()
+                for name in ['orbitchat', 'orbitchat-update']:
+                    text, count = re.subn(r'name = "' + name + r'"\nversion = "0\.1\.0"', f'name = "{name}"\nversion = "{version}"', text, count=1)
+                    if count != 1:
+                        raise RuntimeError('Isolated source lock does not match its real package version')
+                lock.write_text(text, encoding='utf-8')
+                command = ['cargo', 'build', '--workspace', '--locked'] + (['--release'] if args.profile == 'release' else [])
+                if sys.platform == 'win32':
+                    command = ['pwsh', '-NoProfile', '-Command', "& ./scripts/native-cargo.ps1 -CargoArguments @('build','--workspace','--locked'" + (",'--release'" if args.profile == 'release' else '') + ')']
+                run(command, native, env)
+                run([sys.executable, 'scripts/package.py', args.platform, '--profile', args.profile,
+                     '--output', str(native / 'artifacts/e2e-package')], native, env)
+                produced = [p for p in (native / 'artifacts/e2e-package').iterdir() if p.name.endswith(('.zip', '.pkg.tar.zst'))]
+                if len(produced) != 1:
+                    raise RuntimeError('Expected one complete genuine native package')
+                destination = report / produced[0].name
+                if private_mode and args.platform=='windows':
+                    signature_dir=private/('signing-'+version);signature_dir.mkdir()
+                    with zipfile.ZipFile(produced[0]) as unsigned:
+                        for name in ['orbitchat.exe','orbitchat-update.exe']:(signature_dir/name).write_bytes(unsigned.read(name))
+                    sign_env={k:v for k,v in env.items() if k not in ['SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD','ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64']}
+                    sign_env['SIGNING_CERTIFICATE_THUMBPRINT']=public_config['windowsPublisher']['thumbprints'][0]
+                    run(['pwsh','-NoProfile','-NonInteractive','-File',NATIVE/'scripts/windows-authenticode-sign.ps1','-InputDirectory',signature_dir,'-PublicTrust',trust,'-Output',private/('signature-'+version+'.json')],env=sign_env)
+                    version_output=report/('signed-'+version);version_output.mkdir()
+                    repacked=version_output/destination.name
+                    run([sys.executable,NATIVE/'scripts/repack-signed-windows.py','--unsigned',produced[0],'--signed',signature_dir,'--output',repacked],env=env)
+                    shutil.copy2(repacked,destination)
+                    manifest.setdefault('authenticode',[]).append(json.loads((private/('signature-'+version+'.json')).read_text()))
+                else:shutil.copy2(produced[0], destination)
+                packages[version] = destination
+                manifest.setdefault('packages', []).append({'version': version, 'artifact': destination.name,
+                    'sha256': sha(destination), 'bytes': destination.stat().st_size,
+                    'source_cargo_sha256': sha(native / 'Cargo.toml'), 'source_lock_sha256': sha(lock),
+                    'source_inventory': {p.relative_to(native).as_posix():sha(p) for p in sorted(native.rglob('*'))
+                        if p.is_file() and p.suffix in {'.rs','.slint','.toml'} and not p.is_relative_to(native/'artifacts')}})
+                save()
 
         release_tool=Path(env['CARGO_TARGET_DIR'])/args.profile/('orbitchat-release.exe' if sys.platform=='win32' else 'orbitchat-release')
+        if args.prepare_only:
+            manifest['prepared_only']=True;save();server.shutdown();server.server_close()
+            print('PASS: genuine private release packages prepared without metadata credentials',flush=True)
+            return 0
+        if private_mode:
+            if args.private_key_stdin:keys['private']=sys.stdin.buffer.read(4097).decode().strip()
+            elif args.platform=='windows':
+                provider=os.environ.get('ORBITCHAT_PRIVATE_KEY_PROVIDER')
+                if not provider:raise RuntimeError('Real private metadata provider required')
+                key_env={k:v for k,v in env.items() if k not in ['SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD','ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64']}
+                keys['private']=subprocess.check_output(['pwsh','-NoProfile','-NonInteractive','-File',str(NATIVE/'scripts/private-release-material.ps1'),'-Action','emit-key','-Directory',provider],env=key_env,text=True).strip()
+            else:raise RuntimeError('Real private metadata key requires anonymous stdin after prebuilt preparation')
+            if not keys['private'] or len(keys['private'])>4096:raise RuntimeError('Invalid private metadata provider output')
         feed=private/'published/native';feed.parent.mkdir()
         canonical_manifests={}
+        published_input=(NATIVE/'artifacts'/args.published_series).resolve() if args.published_series else None
+        if published_input and not published_input.is_relative_to((NATIVE/'artifacts').resolve()):raise RuntimeError('Published acceptance input must be owned artifacts')
+        companion=(NATIVE/'artifacts'/args.companion_series).resolve() if args.companion_series else None
+        if companion:
+            if not companion.is_relative_to((NATIVE/'artifacts').resolve()):raise RuntimeError('Companion packages must be owned artifacts')
+            companion_origin=json.loads((companion/'manifest.json').read_text())
+            if companion_origin['source_head']!=source_head or companion_origin.get('public_trust')!=manifest['public_trust'] or not companion_origin.get('prepared_only'):raise RuntimeError('Companion source/policy differs')
+        if private_mode and args.platform=='windows' and not companion:raise RuntimeError('Private publication requires both actual platforms')
         for version in ['0.1.0','0.1.1']:
             signed=report/f'{version}-canonical-signed.json'
+            if published_input:
+                signed_source=published_input/'published-feed/releases'/version/'native-update-manifest.json'
+                canonical_manifests[version]=json.loads(signed_source.read_text());continue
             package_args=['--windows' if args.platform=='windows' else '--arch',packages[version]]
-            run([release_tool,'manifest','--config',trust,*package_args,'--version',version,'--minimum','0.1.0','--key-id','fixture-key','--key-source','stdin','--output',signed],env=env,input_bytes=keys['private'].encode())
+            if companion:
+                entry=next(p for p in companion_origin['packages'] if p['version']==version);other=companion/entry['artifact']
+                if sha(other)!=entry['sha256']:raise RuntimeError('Companion package changed')
+                package_args+=['--arch' if args.platform=='windows' else '--windows',other]
+            run([release_tool,'manifest','--config',trust,*package_args,'--version',version,'--minimum','0.1.0','--key-id',key_id,'--key-source','stdin','--output',signed],env=env,input_bytes=keys['private'].encode())
             previous_pointer=sha(feed/'native-update-manifest.json') if version=='0.1.1' else None
             run([release_tool,'publish','--config',trust,*package_args,'--manifest',signed,'--feed-dir',feed]+(['--expected-current-sha256',previous_pointer] if previous_pointer else []),env=env)
             canonical_manifests[version]=json.loads(signed.read_text())
+        if published_input:shutil.copytree(published_input/'published-feed',feed)
+        if private_mode and args.platform=='windows':shutil.copytree(feed,report/'published-feed')
         published={'/native/'+p.relative_to(feed).as_posix():p.read_bytes() for p in feed.rglob('*')
                    if p.is_file() and p.name.endswith(('.json','.zip','.pkg.tar.zst'))}
         negative_count=0
@@ -548,7 +629,14 @@ def main():
             negative_count+=1
             path=private/f'adversarial-payload-{negative_count}.json';path.write_text(json.dumps(payload))
             signed=report/f'adversarial-signed-{negative_count}.json'
-            run([release_tool,'sign-fixture','--config',trust,'--payload',path,'--key-id','fixture-key','--key-source','stdin','--output',signed],env=env,input_bytes=keys['private'].encode())
+            if private_mode:
+                # Controlled adversarial data signing only; normal publication never signs unchecked inputs.
+                script="const c=require('node:crypto');let s='';process.stdin.on('data',x=>s+=x);process.stdin.on('end',()=>{const v=JSON.parse(s);const k=c.createPrivateKey({key:Buffer.from(v.key,'base64'),format:'der',type:'pkcs8'});process.stdout.write(c.sign(null,Buffer.from(v.canonical,'utf8'),k).toString('base64'));});"
+                anonymous=json.dumps({'key':keys['private'],'canonical':json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False)}).encode()
+                signature=subprocess.check_output(['node','-e',script],input=anonymous).decode();anonymous=None
+                signed.write_text(json.dumps({'signature':signature,'payload':payload,'test_only':True}),encoding='utf-8')
+                return signature
+            run([release_tool,'sign-fixture','--config',trust,'--payload',path,'--key-id',key_id,'--key-source','stdin','--output',signed],env=env,input_bytes=keys['private'].encode())
             return json.loads(signed.read_text())['signature']
         def envelope(version,data,_name):
             value=json.loads(json.dumps(canonical_manifests[version]))
@@ -564,7 +652,7 @@ def main():
         if args.platform == 'arch':
             arch_cases(args,private,report,env,ca,packages,envelope,run,manifest,save)
             server.shutdown();server.server_close()
-            print('PASS: actual native Arch fixture app/helper, pacman, private polkit lifecycle; production signing NOT RUN')
+            print('PASS: actual native private signed app/helper and Ed25519 lifecycle; no public-production claim' if private_mode else 'PASS: actual native Arch fixture app/helper, pacman, private polkit lifecycle; production signing NOT RUN')
             return 0
         original = packages['0.1.0'].read_bytes()
         candidate = packages['0.1.1'].read_bytes()
@@ -576,6 +664,7 @@ def main():
             install.mkdir(parents=True)
             with zipfile.ZipFile(io.BytesIO(original)) as archive:
                 archive.extractall(install)
+            original_hashes = {name: sha(install / name) for name in ['orbitchat.exe', 'orbitchat-update.exe']}
             data = candidate
             if case == 'helper-failure':
                 with zipfile.ZipFile(io.BytesIO(candidate)) as archive:
@@ -591,11 +680,42 @@ def main():
                     for name, contents in files.items():
                         archive.writestr(name, contents)
                 data = stream.getvalue()
+            if private_mode and case in ['unsigned-package','wrong-certificate','tampered-executable']:
+                with zipfile.ZipFile(io.BytesIO(candidate)) as archive:files={name:archive.read(name) for name in archive.namelist()}
+                if case in ['unsigned-package','wrong-certificate']:
+                    mutation=case_root/'unsigned-mutation';mutation.mkdir()
+                    tools=sorted((Path(os.environ['ProgramFiles(x86)'])/'Windows Kits/10/bin').glob('*/x64/signtool.exe'))
+                    if not tools:raise RuntimeError('Microsoft SignTool required for actual signature removal')
+                    for name in ['orbitchat.exe','orbitchat-update.exe']:
+                        executable=mutation/name;executable.write_bytes(files[name]);run([tools[-1],'remove','/s',executable],case_root,env);files[name]=executable.read_bytes()
+                    if case=='wrong-certificate':
+                        if not args.wrong_cert_thumbprint:raise RuntimeError('Owned trusted wrong certificate required')
+                        wrong_policy=json.loads(json.dumps(public_config));wrong_policy['windowsPublisher']['thumbprints']=[args.wrong_cert_thumbprint]
+                        wrong_path=mutation/'wrong-public-policy.json';wrong_path.write_text(json.dumps(wrong_policy))
+                        signer_env={k:v for k,v in env.items() if k not in ['SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD','ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64']};signer_env['SIGNING_CERTIFICATE_THUMBPRINT']=args.wrong_cert_thumbprint
+                        run(['pwsh','-NoProfile','-NonInteractive','-File',NATIVE/'scripts/windows-authenticode-sign.ps1','-InputDirectory',mutation,'-PublicTrust',wrong_path,'-Output',mutation/'wrong-signature.json'],case_root,signer_env)
+                        for name in ['orbitchat.exe','orbitchat-update.exe']:files[name]=(mutation/name).read_bytes()
+                else:
+                    changed=bytearray(files['orbitchat.exe']);changed[128]^=1;files['orbitchat.exe']=bytes(changed)
+                marker=json.loads(files['native-install.json'])
+                for entry in marker['files']:
+                    if entry['path'] in ['orbitchat.exe','orbitchat-update.exe']:entry.update(size=len(files[entry['path']]),sha256=hashlib.sha256(files[entry['path']]).hexdigest())
+                files['native-install.json']=json.dumps(marker).encode();stream=io.BytesIO()
+                with zipfile.ZipFile(stream,'w',zipfile.ZIP_DEFLATED) as archive:
+                    for name,contents in files.items():archive.writestr(name,contents)
+                data=stream.getvalue()
             metadata = envelope('0.1.1', data, 'next.zip')
             if case == 'bad-hash':
                 payload = metadata['payload']
                 payload['artifacts']['windows-zip']['sha256'] = '0' * 64
                 metadata['signature'] = sign_payload(payload)
+            if private_mode and case=='wrong-metadata-key':metadata['keyId']='untrusted-private-key'
+            if private_mode and case=='stale-manifest':
+                import datetime
+                metadata['payload']['publishedAt']=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=3)).isoformat().replace('+00:00','Z')
+                metadata['payload']['expiresAt']=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=2)).isoformat().replace('+00:00','Z')
+                metadata['signature']=sign_payload(metadata['payload'])
+            if private_mode and case=='replayed-manifest':metadata=json.loads(json.dumps(canonical_manifests['0.1.0']))
             if case == 'bad-signature':
                 metadata['signature'] = base64.b64encode(b'\0' * 64).decode()
             Feed.objects=dict(published)
@@ -641,6 +761,8 @@ def main():
                 owner._handle.Close()
             sanitized_log(raw_log,evidence/'owner.log')
             transactions = list(case_root.glob('.orbitchat-update-*/journal.json'))
+            if private_mode and case in ['unsigned-package', 'wrong-certificate', 'tampered-executable'] and len(transactions) != 1:
+                raise RuntimeError('Signature rejection must reach exactly one prepared handoff')
             if case == 'interruption':
                 journal_path = wait_for(lambda: next((p for p in transactions if json.loads(p.read_text()).get('phase') == 'starting'), None))
                 transaction = journal_path.parent
@@ -665,7 +787,13 @@ def main():
             if transactions:
                 if case == 'helper-failure':
                     run([install / 'orbitchat-update.exe', 'recover-windows-auto', case_root / 'updates', install], case_root, runtime_env)
-                wait_for(lambda: all(json.loads(p.read_text()).get('phase') in ['complete', 'rolled-back'] for p in transactions), 180)
+                if private_mode and case in ['unsigned-package', 'wrong-certificate', 'tampered-executable']:
+                    for journal_path in transactions:
+                        verify_rejected_handoff(journal_path, install, original_hashes)
+                    if not any(request['path'] == artifact_path for request in Feed.requests):
+                        raise RuntimeError('Signature rejection did not exercise the candidate download')
+                else:
+                    wait_for(lambda: all(json.loads(p.read_text()).get('phase') in ['complete', 'rolled-back'] for p in transactions), 180)
                 for journal_path in transactions:
                     for name in ['journal.json', 'helper-ready.json', 'startup-ready.json', 'startup-exit.json', 'failure.json', 'manifest.json']:
                         path = journal_path.parent / name
@@ -697,7 +825,7 @@ def main():
             stop_owned_fixture_children(case_root,evidence)
         server.shutdown()
         server.server_close()
-    print('PASS: actual native fixture update cases, production signing NOT RUN', flush=True)
+    print('PASS: actual native private Authenticode/Ed25519 update cases' if private_mode else 'PASS: actual native fixture update cases, production signing NOT RUN', flush=True)
     return 0
 
 

@@ -29,6 +29,7 @@ commands = [
     ["python", "scripts/test_runtime_package.py"],
     ["python", "scripts/test_dependency_audit.py"],
     ["python", "scripts/test_signed_repack.py"],
+    ["python", "scripts/test_actual_update_rejection.py"],
     ["python", "../scripts/sanitize-artifacts.test.py"],
     ["cargo", "build", "--workspace", "--release", "--locked"],
     [str(binary), "--verify-ui"],
@@ -43,6 +44,8 @@ commands = [
 ]
 if sys.platform == "win32":
     commands.insert(10, ["python", "scripts/test_windows_signing.py"])
+    commands.insert(11, ["python", "scripts/test_private_release_key.py"])
+    commands.insert(12, ["python", "scripts/test_private_release_source.py"])
 if args.feature_matrix:
     commands[4:4] = [
         ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],

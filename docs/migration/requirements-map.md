@@ -1,3 +1,9 @@
+> Private release continuation (2026-10-06): explicit private-self-signed trust,
+> actual RSA3072/CNG certificate and DPAPI Ed25519 provider, OS verification and
+> credential-separated native release flow. Public-production policy stays strict.
+> See client/docs/verification/private-self-signed-release.md. Final SHA/acceptance
+> derive from final local process manifests; second physical host is not inferred.
+
 # Rust/Slint requirements map
 
 ## Production release continuation - 2026-10-05

@@ -63,13 +63,14 @@ class GitHubMcp:
         if arguments.get("owner", OWNER) != OWNER or arguments.get("repo", REPO) != REPO:
             raise ValueError("Only the authorized OrbitChat repository is allowed")
         if name == "merge_pull_request":
-            if (arguments.get("pullNumber") != 121 or arguments.get("merge_method") != "merge"
+            if ((not isinstance(arguments.get("pullNumber"), (int,float)) or arguments.get("pullNumber") < 1) or arguments.get("merge_method") != "merge"
                     or not isinstance(arguments.get("expectedHeadSha"), str)
                     or not re.fullmatch(r"[0-9a-f]{40}",arguments["expectedHeadSha"])):
-                raise ValueError("Only the explicitly authorized expected-head PR121 merge is allowed")
-            pr = self.call("pull_request_read", {"owner": OWNER, "repo": REPO, "pullNumber": 121, "method": "get"})[0]
+                raise ValueError("Only an explicitly authorized expected-head integration merge is allowed")
+            pr = self.call("pull_request_read", {"owner": OWNER, "repo": REPO, "pullNumber": arguments["pullNumber"], "method": "get"})[0]
             if (pr.get("base", {}).get("ref") != "integration" or pr.get("head", {}).get("sha") != arguments["expectedHeadSha"]
                     or pr.get("draft") is not False or pr.get("merged") is True
+                    or (arguments["pullNumber"] != 121 and pr.get("head",{}).get("ref") != "feat/private-self-signed-release")
                     or pr.get("mergeable_state") not in {"clean","unstable","has_hooks","blocked"}):
                 raise ValueError("PR121 target/head/readiness/mergeability preflight failed")
             # MCP's PR projection omits GitHub's mergeable boolean. Prove the

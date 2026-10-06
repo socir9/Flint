@@ -12,7 +12,15 @@ parser.add_argument('--series', required=True)
 parser.add_argument('--profile', choices=['debug', 'release'], default='debug')
 parser.add_argument('--require-clean-source',action='store_true')
 parser.add_argument('--cases', default='valid,tampered-artifact,bad-hash,bad-signature,feed-down,incomplete-stage,helper-failure,restart-failure,locked-files,interruption')
+parser.add_argument('--private-policy',type=Path)
+parser.add_argument('--prepare-only',action='store_true')
+parser.add_argument('--prebuilt-series')
+parser.add_argument('--companion-series')
+parser.add_argument('--published-series')
 args = parser.parse_args()
+if args.private_policy:
+    policy=args.private_policy.resolve()
+    if not policy.is_relative_to(root):raise RuntimeError('Guest receives public policy only from the owned source mount')
 source_head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
 source_status=subprocess.check_output(['git','status','--porcelain'],cwd=root,text=True).strip()
 if args.require_clean_source and source_status:
@@ -22,8 +30,8 @@ cargo = os.environ.get('ORBITCHAT_NATIVE_CARGO_VOLUME', 'orbitchat-rust-ci-cargo
 for value in [target, cargo]:
     if not re.fullmatch(r'orbitchat-rust-ci-[a-z0-9-]+', value):
         raise RuntimeError('Only explicitly owned native CI volumes are accepted')
-name = 'orbitchat-actual-updater-' + secrets.token_hex(6)
-command = ['docker', 'run', '--name', name, '--init',
+container_name = 'orbitchat-actual-updater-' + secrets.token_hex(6)
+command = ['docker', 'run', '--name', container_name, '--init',
            '--mount', f'type=bind,source={root},target=/workspace',
            '--mount', f'type=volume,source={target},target=/build',
            '--mount', f'type=volume,source={cargo},target=/cargo',
@@ -34,12 +42,26 @@ command = ['docker', 'run', '--name', name, '--init',
            'orbitchat-slint-arch', 'python', 'scripts/actual-update-e2e.py', 'arch',
            '--series', args.series, '--profile', args.profile, '--cases', args.cases]
 if args.require_clean_source:command.append('--require-clean-source')
+if args.private_policy:command+=['--private-policy','/workspace/'+policy.relative_to(root).as_posix()]
+if args.prepare_only:command.append('--prepare-only')
+for name in ['prebuilt-series','companion-series','published-series']:
+    value=getattr(args,name.replace('-','_'))
+    if value:command+=['--'+name,value]
+private_input=None
+if args.private_policy and not args.prepare_only:
+    if not args.prebuilt_series or not args.published_series:raise RuntimeError('Private guest signing key is prohibited during builds; prepare genuine packages first')
+    provider=os.environ.get('ORBITCHAT_PRIVATE_KEY_PROVIDER')
+    if not provider:raise RuntimeError('Actual private metadata provider required')
+    provider_env={k:v for k,v in os.environ.items() if k not in ['SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD','ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64']}
+    private_input=subprocess.check_output(['pwsh','-NoProfile','-NonInteractive','-File',str(root/'client/native/scripts/private-release-material.ps1'),'-Action','emit-key','-Directory',provider],env=provider_env).strip()
+    command.insert(2,'-i');command.append('--private-key-stdin')
 try:
-    result = subprocess.run(command, cwd=root)
+    result = subprocess.run(command, cwd=root,input=private_input)
+    private_input=None
     if (subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()!=source_head
             or (args.require_clean_source and subprocess.check_output(['git','status','--porcelain'],cwd=root,text=True).strip())):
         raise RuntimeError('Host source changed during actual Arch acceptance')
 finally:
     # Randomized name belongs to this invocation; preserve all shared volumes.
-    subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(['docker', 'rm', '-f', container_name], stdout=subprocess.DEVNULL, check=True)
 raise SystemExit(result.returncode)

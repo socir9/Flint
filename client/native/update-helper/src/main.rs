@@ -474,8 +474,10 @@ async fn run(args: Vec<String>) -> Result<()> {
                         transaction.install_path().join("orbitchat.exe"),
                     );
                     let mut old_args = restart_args.to_vec();
-                    if config::profile()? == config::Profile::Fixture
-                        && old_args.first().map(String::as_str) == Some("--fixture-update")
+                    if matches!(
+                        config::profile()?,
+                        config::Profile::Fixture | config::Profile::PrivateSelfSigned
+                    ) && old_args.first().map(String::as_str) == Some("--fixture-update")
                     {
                         old_args[0] = "--fixture-recovered".into();
                     }
@@ -569,8 +571,10 @@ async fn run(args: Vec<String>) -> Result<()> {
             transaction.recover()?;
             orbitchat_update_core::authority::verify_windows_package(&transaction.install_path())?;
             let mut restart = process::restart_arguments(&args[4..])?.to_vec();
-            if config::profile()? == config::Profile::Fixture
-                && restart.first().map(String::as_str) == Some("--fixture-update")
+            if matches!(
+                config::profile()?,
+                config::Profile::Fixture | config::Profile::PrivateSelfSigned
+            ) && restart.first().map(String::as_str) == Some("--fixture-update")
             {
                 restart[0] = "--fixture-recovered".into();
             }

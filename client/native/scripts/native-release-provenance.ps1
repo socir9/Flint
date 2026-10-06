@@ -10,10 +10,12 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $names = @('orbitchat.exe', 'orbitchat-update.exe')
-$publisher='OrbitChat';$allowedThumbprints=@()
+$publisher='OrbitChat';$allowedThumbprints=@();$privateProfile=$false;$requireTimestamp=$true
 if($PublicTrust){
     $publicConfig=Get-Content -LiteralPath $PublicTrust -Raw | ConvertFrom-Json
-    if($publicConfig.profile -cne 'production' -or -not $publicConfig.windowsPublisher -or -not $publicConfig.windowsPublisher.requireTimestamp){throw 'Production publisher policy missing'}
+    $privateProfile=$publicConfig.profile -ceq 'private-self-signed'
+    if($publicConfig.profile -cnotin @('production','private-self-signed') -or -not $publicConfig.windowsPublisher -or $publicConfig.windowsPublisher.requireTimestamp -isnot [bool] -or (-not $privateProfile -and -not $publicConfig.windowsPublisher.requireTimestamp)){throw 'Production publisher policy missing'}
+    $requireTimestamp=$publicConfig.windowsPublisher.requireTimestamp
     $publisher=$publicConfig.windowsPublisher.name;$allowedThumbprints=@($publicConfig.windowsPublisher.thumbprints)
     if([string]::IsNullOrWhiteSpace($publisher) -or $allowedThumbprints.Count -eq 0){throw 'Production publisher policy missing'}
 }
@@ -21,7 +23,7 @@ foreach ($key in @('EXPECTED_REPOSITORY', 'EXPECTED_SHA', 'EXPECTED_REF', 'EXPEC
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) { throw "Missing origin context: $key" }
 }
 if ($env:EXPECTED_SHA -notmatch '^[a-fA-F0-9]{40}$' -or
-    ($env:EXPECTED_REF -cne 'refs/heads/main' -and $env:EXPECTED_REF -cnotlike 'refs/tags/v*')) { throw 'Untrusted release origin' }
+    ($env:EXPECTED_REF -cne 'refs/heads/main' -and $env:EXPECTED_REF -cnotlike 'refs/tags/v*' -and -not ($privateProfile -and $env:EXPECTED_REF -cmatch '^refs/heads/(integration|feat/private-self-signed-release)$'))) { throw 'Untrusted release origin' }
 if (Test-Path -LiteralPath $Output) { throw 'Provenance output already exists' }
 
 function Assert-Origin($Manifest, [string]$Stage) {
@@ -131,7 +133,7 @@ try {
             if ($entry.sha256 -ine $signedEntry.sha256 -or $entry.size -ne $signedEntry.size -or $signature.Status -ne 'Valid' -or
                 $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne $publisher -or
                 $signature.SignerCertificate.Thumbprint -cne $signedEntry.certificate_thumbprint) { throw 'Final native Authenticode validation failed' }
-            if($PublicTrust -and ($signature.SignerCertificate.Thumbprint -notin $allowedThumbprints -or -not $signature.TimeStamperCertificate)){throw 'Final production publisher/timestamp mismatch'}
+            if($PublicTrust -and ($signature.SignerCertificate.Thumbprint -notin $allowedThumbprints -or ($requireTimestamp -and -not $signature.TimeStamperCertificate))){throw 'Final production publisher/timestamp mismatch'}
         }
         $manifest.executables[$name] = [ordered]@{ sha256 = $entry.sha256.ToLowerInvariant(); size = $entry.size; status = [string]$signature.Status }
     }

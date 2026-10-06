@@ -40,48 +40,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Prepare verified native libraries without an installer
         shell: pwsh
-        run: >
+        run: |
           $ErrorActionPreference = 'Stop'
-
-          $vsInstall = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*'
-          -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-
+          $vsInstall = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          $msvcTools = Get-ChildItem -LiteralPath "$vsInstall/VC/Tools/MSVC" -Directory | Sort-Object Name -Descending |
-          Select-Object -First 1
-
-          $crtRuntime = Get-Item -Path "$vsInstall/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName
-          -Descending | Select-Object -First 1
-
+          $msvcTools = Get-ChildItem -LiteralPath "$vsInstall/VC/Tools/MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $crtRuntime = Get-Item -Path "$vsInstall/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $msvcTools -or -not $crtRuntime) { throw 'MSVC compiler and redistributable runtime are required' }
-
-          python scripts/prepare-gstreamer-windows.py --root "$env:GITHUB_WORKSPACE/.tmp/native-deps" --msvc
-          "$($msvcTools.FullName)"
-
+          python scripts/prepare-gstreamer-windows.py --root "$env:GITHUB_WORKSPACE/.tmp/native-deps" --msvc "$($msvcTools.FullName)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          "ORBITCHAT_GSTREAMER_SDK=$env:GITHUB_WORKSPACE/.tmp/native-deps/gstreamer" | Out-File -FilePath
-          $env:GITHUB_ENV -Append -Encoding utf8
-
+          "ORBITCHAT_GSTREAMER_SDK=$env:GITHUB_WORKSPACE/.tmp/native-deps/gstreamer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "ORBITCHAT_VC_REDIST=$($crtRuntime.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Prepare reviewed production public update trust
         env:
           PUBLIC_UPDATE_TRUST_JSON: ${{ vars.NATIVE_UPDATE_PUBLIC_TRUST_JSON }}
-        run: >-
+        run: |-
           $ErrorActionPreference='Stop'
-
-          if ([string]::IsNullOrWhiteSpace($env:PUBLIC_UPDATE_TRUST_JSON)) { throw 'Production public trust is not
-          provisioned' }
-
+          if ([string]::IsNullOrWhiteSpace($env:PUBLIC_UPDATE_TRUST_JSON)) { throw 'Production public trust is not provisioned' }
           $public=$env:PUBLIC_UPDATE_TRUST_JSON | ConvertFrom-Json
-
           if ($public.profile -cne 'production') { throw 'Production release refuses development/fixture trust' }
-
           $env:PUBLIC_UPDATE_TRUST_JSON | Set-Content -LiteralPath public-update-trust.json -Encoding utf8
-
-          "ORBITCHAT_UPDATE_TRUST_FILE=$((Get-Location).Path)/public-update-trust.json" | Out-File -FilePath
-          $env:GITHUB_ENV -Append -Encoding utf8
+          "ORBITCHAT_UPDATE_TRUST_FILE=$((Get-Location).Path)/public-update-trust.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build locked native application and independent updater
         shell: pwsh
         run: |
@@ -98,20 +77,13 @@ jobs:
           EXPECTED_REF: ${{ github.ref }}
           EXPECTED_RUN_ID: ${{ github.run_id }}
           EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: >-
+        run: |-
           $ErrorActionPreference='Stop'
-
           New-Item -ItemType Directory -Path unsigned-upload | Out-Null
-
           $packages=@(Get-ChildItem -LiteralPath client/native/artifacts/distribution/windows -Filter '*.zip' -File)
-
           if($packages.Count -ne 1){throw 'Expected exactly one native Windows package'}
-
           Copy-Item -LiteralPath $packages[0].FullName unsigned-upload/windows-unsigned-payload.zip
-
-          ./client/native/scripts/native-release-provenance.ps1 -Mode unsigned -Payload
-          unsigned-upload/windows-unsigned-payload.zip -Output unsigned-upload/UNSIGNED_PROVENANCE.json
-
+          ./client/native/scripts/native-release-provenance.ps1 -Mode unsigned -Payload unsigned-upload/windows-unsigned-payload.zip -Output unsigned-upload/UNSIGNED_PROVENANCE.json
           Copy-Item -LiteralPath client/native/public-update-trust.json unsigned-upload/public-update-trust.json
       - name: Upload unsigned native payload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -142,28 +114,18 @@ jobs:
           EXPECTED_REF: ${{ github.ref }}
           EXPECTED_RUN_ID: ${{ github.run_id }}
           EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: >-
+        run: |-
           $ErrorActionPreference = 'Stop'
-
           Set-StrictMode -Version Latest
-
           $names = @('orbitchat.exe', 'orbitchat-update.exe')
-
           $manifest = Get-Content -LiteralPath signing-input/UNSIGNED_PROVENANCE.json -Raw | ConvertFrom-Json
-
           if ($manifest.schema -ne 3 -or $manifest.runtime -cne 'Rust' -or $manifest.stage -cne 'unsigned' -or
               $manifest.repository -cne $env:EXPECTED_REPOSITORY -or $manifest.commit -cne $env:EXPECTED_SHA -or
               $manifest.ref -cne $env:EXPECTED_REF -or "$($manifest.run_id)" -cne $env:EXPECTED_RUN_ID -or
               "$($manifest.run_attempt)" -cne $env:EXPECTED_RUN_ATTEMPT) { throw 'Unsigned native origin does not match this trusted workflow run' }
-          if ((@($manifest.executables.PSObject.Properties.Name | Sort-Object) -join '|') -cne (($names | Sort-Object)
-          -join '|')) { throw 'Unexpected executable provenance set' }
-
-          if ((Get-FileHash -LiteralPath signing-input/windows-unsigned-payload.zip -Algorithm SHA256).Hash -ine
-          $manifest.archive_sha256) { throw 'Unsigned native archive checksum mismatch' }
-
-          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath
-          signing-input/windows-unsigned-payload.zip).Path)
-
+          if ((@($manifest.executables.PSObject.Properties.Name | Sort-Object) -join '|') -cne (($names | Sort-Object) -join '|')) { throw 'Unexpected executable provenance set' }
+          if ((Get-FileHash -LiteralPath signing-input/windows-unsigned-payload.zip -Algorithm SHA256).Hash -ine $manifest.archive_sha256) { throw 'Unsigned native archive checksum mismatch' }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath signing-input/windows-unsigned-payload.zip).Path)
           try {
             if ($archive.Entries.Count -gt 10000 -or ($archive.Entries | Measure-Object -Property Length -Sum).Sum -gt 2GB) { throw 'Native archive bounds exceeded' }
             $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -189,16 +151,12 @@ jobs:
               [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $false)
             }
           } finally { $archive.Dispose() }
-
           $inventory = Get-Content -LiteralPath signing-work/native-install.json -Raw | ConvertFrom-Json
-
-          if ((Get-FileHash -LiteralPath signing-work/native-install.json -Algorithm SHA256).Hash -ine
-          $manifest.inventory_sha256 -or
+          if ((Get-FileHash -LiteralPath signing-work/native-install.json -Algorithm SHA256).Hash -ine $manifest.inventory_sha256 -or
               ($inventory.schema -isnot [long] -and $inventory.schema -isnot [int]) -or $inventory.schema -ne 1 -or
               $inventory.name -cne 'OrbitChat' -or $inventory.runtime -cne 'Rust' -or $inventory.version -isnot [string] -or
               [string]::IsNullOrWhiteSpace($inventory.version) -or $inventory.files -isnot [array]) { throw 'Native inventory identity or hash mismatch' }
           $owned = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-
           foreach ($item in $inventory.files) {
             if ($item.path -isnot [string] -or $item.path -ceq 'native-install.json' -or -not $paths.Contains($item.path) -or $owned.ContainsKey($item.path) -or
                 ($item.size -isnot [long] -and $item.size -isnot [int]) -or $item.size -lt 0 -or $item.executable -isnot [bool] -or
@@ -207,13 +165,10 @@ jobs:
             if ((Get-Item -LiteralPath $file).Length -ne $item.size -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $item.sha256) { throw 'Native owned-file integrity mismatch' }
             $owned.Add($item.path, $item)
           }
-
           if ($owned.Count -ne $paths.Count - 1) { throw 'Native owned-file set mismatch' }
-
           foreach ($path in $paths) {
             if ($path -cne 'native-install.json' -and -not $owned.ContainsKey($path)) { throw 'Native owned-file set mismatch' }
           }
-
           foreach ($name in $names) {
             if (-not $owned.ContainsKey($name)) { throw 'Native executable missing from inventory' }
             $file = Join-Path signing-work $name
@@ -222,90 +177,71 @@ jobs:
                 (Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw 'Native executable provenance or unsigned state mismatch' }
           }
 
-
-          if (-not (Test-Path -LiteralPath signing-input/public-update-trust.json -PathType Leaf)) { throw 'Production
-          public update trust missing' }
+          if (-not (Test-Path -LiteralPath signing-input/public-update-trust.json -PathType Leaf)) { throw 'Production public update trust missing' }
       - name: Authenticode sign both native executables with protected credentials
         shell: pwsh
         env:
           SIGNING_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PFX_BASE64 }}
           SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
-        run: >
+        run: |
           $InputDirectory=(Resolve-Path -LiteralPath signing-work).Path
-
           $PublicTrust=(Resolve-Path -LiteralPath signing-input/public-update-trust.json).Path
-
           $Output=Join-Path (Get-Location) 'SIGNATURE_REPORT.json'
-
           $TimestampUrl='http://timestamp.digicert.com'
-
+          # Hosted signing entry retains public production policy only.
+          if((Get-Content -LiteralPath $PublicTrust -Raw | ConvertFrom-Json).profile -cne 'production'){throw 'Hosted signing requires public production trust'}
           $ErrorActionPreference='Stop'
-
           Set-StrictMode -Version Latest
-
           $env:DISABLE_TELEMETRY='1'
-
           # Autoload only the shell's installed Microsoft modules in the credential child.
-
           $env:PSModulePath=Join-Path $PSHOME 'Modules'
-
           $names=@('orbitchat.exe','orbitchat-update.exe')
-
           $config=Get-Content -LiteralPath $PublicTrust -Raw | ConvertFrom-Json
-
-          if($config.profile -cne 'production' -or -not $config.windowsPublisher -or
-             -not $config.windowsPublisher.requireTimestamp -or @($config.windowsPublisher.thumbprints).Count -eq 0){throw 'Production publisher policy is incomplete'}
+          $privateProfile=$config.profile -ceq 'private-self-signed'
+          if($config.profile -cnotin @('production','private-self-signed') -or -not $config.windowsPublisher -or
+             $config.windowsPublisher.requireTimestamp -isnot [bool] -or (-not $privateProfile -and -not $config.windowsPublisher.requireTimestamp) -or @($config.windowsPublisher.thumbprints).Count -eq 0){throw 'Production publisher policy is incomplete'}
           $policy=$config.windowsPublisher
-
           function Assert-SigningCertificate($Certificate){
               $now=[DateTime]::UtcNow
               if(-not $Certificate.HasPrivateKey -or $Certificate.NotBefore.ToUniversalTime() -gt $now -or $Certificate.NotAfter.ToUniversalTime() -le $now -or
-                 $Certificate.Subject -eq $Certificate.Issuer -or $Certificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne $policy.name -or
+                 (-not $privateProfile -and $Certificate.Subject -eq $Certificate.Issuer) -or $Certificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne $policy.name -or
                  $Certificate.Thumbprint -notin $policy.thumbprints -or $Certificate.EnhancedKeyUsageList.ObjectId -notcontains '1.3.6.1.5.5.7.3.3'){throw 'Production certificate validity/publisher/key usage rejected'}
+              if($privateProfile){
+                  $rsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($Certificate)
+                  try{if($Certificate.Subject -cne $Certificate.Issuer -or -not $rsa -or $rsa.KeySize -lt 3072 -or $Certificate.SignatureAlgorithm.Value -cne '1.2.840.113549.1.1.11' -or @($Certificate.EnhancedKeyUsageList.ObjectId).Count -ne 1){throw 'Private signing certificate is not an exact self-signed RSA Code Signing leaf'}}finally{if($rsa){$rsa.Dispose()}}
+                  $privateRsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate)
+                  try{if($privateRsa -isnot [Security.Cryptography.RSACng] -or $privateRsa.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None -or $privateRsa.Key.IsMachineKey -or $privateRsa.Key.IsEphemeral -or $privateRsa.Key.Provider.Provider -cne 'Microsoft Software Key Storage Provider'){throw 'Private signing requires a persisted non-exportable CurrentUser software CNG key'}}finally{if($privateRsa){$privateRsa.Dispose()}}
+                  foreach($trustStore in @('Root','TrustedPublisher')){
+                      $trusted=Get-Item -LiteralPath ('Cert:/CurrentUser/'+$trustStore+'/'+$Certificate.Thumbprint)
+                      if($trusted.HasPrivateKey -or [Convert]::ToBase64String($trusted.RawData) -cne [Convert]::ToBase64String($Certificate.RawData)){throw 'Private signing certificate needs exact public-only CurrentUser trust'}
+                  }
+              }
               $chain=[Security.Cryptography.X509Certificates.X509Chain]::new()
-              try{$chain.ChainPolicy.RevocationMode=[Security.Cryptography.X509Certificates.X509RevocationMode]::Online;$chain.ChainPolicy.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(30);if(-not $chain.Build($Certificate)){throw 'Production certificate chain is not trusted'}}finally{$chain.Dispose()}
+              try{$chain.ChainPolicy.RevocationMode=if($privateProfile){[Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck}else{[Security.Cryptography.X509Certificates.X509RevocationMode]::Online};$chain.ChainPolicy.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(30);if(-not $chain.Build($Certificate)){throw 'Production certificate chain is not trusted'}}finally{$chain.Dispose()}
           }
-
           $tsa=[uri]$TimestampUrl
-
-          if($tsa.Scheme -cnotin @('http','https') -or $tsa.UserInfo -or $tsa.Query -or $tsa.Fragment){throw 'Invalid
-          timestamp service policy'}
-
+          if($tsa.Scheme -cnotin @('http','https') -or $tsa.UserInfo -or $tsa.Query -or $tsa.Fragment){throw 'Invalid timestamp service policy'}
           if(Test-Path -LiteralPath $Output){throw 'Signing provenance output already exists'}
-
           foreach($name in $names){
               $file=Join-Path $InputDirectory $name
               $item=Get-Item -LiteralPath $file
               if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Unsafe native signing input'}
               if((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned'){throw 'Native signing requires verified unsigned input'}
           }
-
           $toolRoot=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
-
           $tool=Get-ChildItem -LiteralPath $toolRoot -Filter signtool.exe -Recurse -File |
               Where-Object {$_.Directory.Name -eq 'x64'} | Sort-Object FullName -Descending | Select-Object -First 1
           if(-not $tool){throw 'Microsoft SignTool is unavailable'}
-
           $toolSignature=Get-AuthenticodeSignature -LiteralPath $tool.FullName
-
-          if($toolSignature.Status -ne 'Valid' -or
-          $toolSignature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false)
-          -cne 'Microsoft Corporation'){throw 'Microsoft SignTool OS trust verification failed'}
-
+          if($toolSignature.Status -ne 'Valid' -or $toolSignature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne 'Microsoft Corporation'){throw 'Microsoft SignTool OS trust verification failed'}
           $encoded=$env:SIGNING_CERTIFICATE_PFX_BASE64
-
           $password=$env:SIGNING_CERTIFICATE_PASSWORD
-
           $storeThumbprint=$env:SIGNING_CERTIFICATE_THUMBPRINT
-
           # Private values are consumed only here and never inherited by SignTool.
-
-          foreach($key in
-          @('SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD')){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
-
+          foreach($key in @('SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD')){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
           $storeName='My';$temporaryStore=$null;$certificate=$null;$ownedKey=$null;$ownedKeyName=$null;$imported=$false;$ephemeral=$null;$bytes=$null
-
           try {
+              if($privateProfile -and -not $storeThumbprint){throw 'Private signing requires CurrentUser/My CNG thumbprint; PFX provider is prohibited'}
               if($storeThumbprint){$certificate=Get-Item -LiteralPath ('Cert:/CurrentUser/My/'+$storeThumbprint)}
               elseif(-not [string]::IsNullOrWhiteSpace($encoded) -and -not [string]::IsNullOrWhiteSpace($password)){
                   try{$bytes=[Convert]::FromBase64String($encoded);$ephemeral=[Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes,$password,[Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)}
@@ -336,17 +272,19 @@ jobs:
               }else{throw 'Production signing credential material is unavailable'}
               $encoded=$null;$password=$null
               Assert-SigningCertificate $certificate
-              $result=[ordered]@{schema=1;timestamp_service=$TimestampUrl;digest='SHA256';executables=[ordered]@{}}
+              $result=[ordered]@{schema=1;profile=$config.profile;timestamp_service=$(if($policy.requireTimestamp){$TimestampUrl}else{$null});digest='SHA256';executables=[ordered]@{}}
               foreach($name in $names){
                   $file=Join-Path $InputDirectory $name
                   # Password/PFX values are never argv, stdout or a package payload.
-                  & $tool.FullName sign /s $storeName /sha1 $certificate.Thumbprint /fd SHA256 /td SHA256 /tr $TimestampUrl $file | Out-Null
+                  if($policy.requireTimestamp){& $tool.FullName sign /s $storeName /sha1 $certificate.Thumbprint /fd SHA256 /td SHA256 /tr $TimestampUrl $file | Out-Null}
+                  else{& $tool.FullName sign /s $storeName /sha1 $certificate.Thumbprint /fd SHA256 $file | Out-Null}
                   if($LASTEXITCODE -ne 0){throw 'Production SignTool signing/timestamp failed'}
-                  & $tool.FullName verify /pa /all /tw $file | Out-Null
+                  if($policy.requireTimestamp){& $tool.FullName verify /pa /all /tw $file | Out-Null}
+                  else{& $tool.FullName verify /pa /all $file | Out-Null}
                   if($LASTEXITCODE -ne 0){throw 'OS certificate-chain/timestamp verification failed'}
                   $signature=Get-AuthenticodeSignature -LiteralPath $file
-                  if($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or $signature.SignerCertificate.Thumbprint -cne $certificate.Thumbprint){throw 'Production Authenticode trust verification failed'}
-                  $result.executables[$name]=[ordered]@{sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant();size=(Get-Item -LiteralPath $file).Length;certificate_thumbprint=$certificate.Thumbprint;status='Valid';timestamp=$true}
+                  if($signature.Status -ne 'Valid' -or ($policy.requireTimestamp -and -not $signature.TimeStamperCertificate) -or $signature.SignerCertificate.Thumbprint -cne $certificate.Thumbprint){throw 'Production Authenticode trust verification failed'}
+                  $result.executables[$name]=[ordered]@{sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant();size=(Get-Item -LiteralPath $file).Length;certificate_thumbprint=$certificate.Thumbprint;status='Valid';timestamp=([bool]$signature.TimeStamperCertificate)}
               }
               $json=[Text.UTF8Encoding]::new($false).GetBytes(($result | ConvertTo-Json -Depth 6))
               $stream=[IO.File]::Open($Output,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -363,21 +301,12 @@ jobs:
               foreach($key in @('SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD')){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
           }
 
-
           $signatureReport=Get-Content -LiteralPath SIGNATURE_REPORT.json -Raw | ConvertFrom-Json
-
           $original=Get-Content -LiteralPath signing-input/UNSIGNED_PROVENANCE.json -Raw | ConvertFrom-Json
-
           $signedManifest=[ordered]@{schema=3;runtime='Rust';stage='signed';repository=$original.repository;commit=$original.commit;ref=$original.ref;run_id=$original.run_id;run_attempt=$original.run_attempt;unsigned_archive_sha256=$original.archive_sha256;inventory_sha256=$original.inventory_sha256;executables=[ordered]@{}}
-
           New-Item -ItemType Directory -Path signed-application | Out-Null
-
-          foreach($name in @('orbitchat.exe','orbitchat-update.exe')) {Copy-Item -LiteralPath (Join-Path signing-work
-          $name)
-          signed-application/;$signedManifest.executables[$name]=$signatureReport.executables.PSObject.Properties[$name].Value}
-
-          $signedManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath
-          signed-application/SIGNED_APPLICATION_PROVENANCE.json -Encoding utf8
+          foreach($name in @('orbitchat.exe','orbitchat-update.exe')) {Copy-Item -LiteralPath (Join-Path signing-work $name) signed-application/;$signedManifest.executables[$name]=$signatureReport.executables.PSObject.Properties[$name].Value}
+          $signedManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath signed-application/SIGNED_APPLICATION_PROVENANCE.json -Encoding utf8
       - name: Upload only signed native executables and bound provenance
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -419,35 +348,26 @@ jobs:
           EXPECTED_REF: ${{ github.ref }}
           EXPECTED_RUN_ID: ${{ github.run_id }}
           EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: >
+        run: |
           $ErrorActionPreference = 'Stop'
-
           Set-StrictMode -Version Latest
-
           $original = Get-Content -LiteralPath unsigned-input/UNSIGNED_PROVENANCE.json -Raw | ConvertFrom-Json
-
           $signed = Get-Content -LiteralPath signed-input/SIGNED_APPLICATION_PROVENANCE.json -Raw | ConvertFrom-Json
-
           foreach ($manifest in @($original, $signed)) {
             if ($manifest.schema -ne 3 -or $manifest.runtime -cne 'Rust' -or
                 $manifest.repository -cne $env:EXPECTED_REPOSITORY -or $manifest.commit -cne $env:EXPECTED_SHA -or
                 $manifest.ref -cne $env:EXPECTED_REF -or "$($manifest.run_id)" -cne $env:EXPECTED_RUN_ID -or
                 "$($manifest.run_attempt)" -cne $env:EXPECTED_RUN_ATTEMPT) { throw 'Native origin does not match this workflow run' }
           }
-
           if ($original.stage -cne 'unsigned' -or $signed.stage -cne 'signed' -or
               (Get-FileHash -LiteralPath unsigned-input/windows-unsigned-payload.zip -Algorithm SHA256).Hash -ine $original.archive_sha256 -or
               $signed.unsigned_archive_sha256 -cne $original.archive_sha256 -or $signed.inventory_sha256 -cne $original.inventory_sha256) { throw 'Signed native archive binding mismatch' }
           $public=Get-Content -LiteralPath unsigned-input/public-update-trust.json -Raw | ConvertFrom-Json
-
           $names = @('orbitchat.exe', 'orbitchat-update.exe')
-
-          if ((@(Get-ChildItem -LiteralPath signed-input -File | Select-Object -ExpandProperty Name | Sort-Object) -join
-          '|') -cne
+          if ((@(Get-ChildItem -LiteralPath signed-input -File | Select-Object -ExpandProperty Name | Sort-Object) -join '|') -cne
               ((@('SIGNED_APPLICATION_PROVENANCE.json') + $names | Sort-Object) -join '|') -or
               @(Get-ChildItem -LiteralPath signed-input -Directory).Count -ne 0) { throw 'Unexpected signed artifact file set' }
           New-Item -ItemType Directory -Path verified-signed | Out-Null
-
           foreach ($name in $names) {
             $file = Join-Path signed-input $name
             $entry = $signed.executables.PSObject.Properties[$name].Value
@@ -465,30 +385,15 @@ jobs:
           EXPECTED_REF: ${{ github.ref }}
           EXPECTED_RUN_ID: ${{ github.run_id }}
           EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: >
+        run: |
           $ErrorActionPreference='Stop'
-
-          $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath
-          unsigned-input/windows-unsigned-payload.zip).Path)
-
-          try { $reader=[IO.StreamReader]::new($zip.GetEntry('native-install.json').Open()); try
-          {$version=($reader.ReadToEnd() | ConvertFrom-Json).version} finally {$reader.Dispose()} } finally
-          {$zip.Dispose()}
-
-          if($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$'){throw 'Invalid native package
-          version'}
-
+          $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath unsigned-input/windows-unsigned-payload.zip).Path)
+          try { $reader=[IO.StreamReader]::new($zip.GetEntry('native-install.json').Open()); try {$version=($reader.ReadToEnd() | ConvertFrom-Json).version} finally {$reader.Dispose()} } finally {$zip.Dispose()}
+          if($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$'){throw 'Invalid native package version'}
           $output="signed-output/OrbitChat-Rust-$version-native-runtime-windows-x86_64.zip"
-
-          python client/native/scripts/repack-signed-windows.py --unsigned unsigned-input/windows-unsigned-payload.zip
-          --signed verified-signed --output $output
-
+          python client/native/scripts/repack-signed-windows.py --unsigned unsigned-input/windows-unsigned-payload.zip --signed verified-signed --output $output
           if($LASTEXITCODE -ne 0){throw 'Native repacking failed'}
-
-          ./client/native/scripts/native-release-provenance.ps1 -PublicTrust unsigned-input/public-update-trust.json
-          -Mode final -Payload $output -Output signed-output/SIGNED_RELEASE_PROVENANCE.json -UnsignedManifest
-          unsigned-input/UNSIGNED_PROVENANCE.json -SignedManifest signed-input/SIGNED_APPLICATION_PROVENANCE.json
-          -UnsignedArchive unsigned-input/windows-unsigned-payload.zip
+          ./client/native/scripts/native-release-provenance.ps1 -PublicTrust unsigned-input/public-update-trust.json -Mode final -Payload $output -Output signed-output/SIGNED_RELEASE_PROVENANCE.json -UnsignedManifest unsigned-input/UNSIGNED_PROVENANCE.json -SignedManifest signed-input/SIGNED_APPLICATION_PROVENANCE.json -UnsignedArchive unsigned-input/windows-unsigned-payload.zip
       - name: Upload signed native release artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -16,6 +16,7 @@ pub enum Profile {
     Development,
     Fixture,
     Production,
+    PrivateSelfSigned,
 }
 impl Profile {
     pub fn as_str(self) -> &'static str {
@@ -23,6 +24,7 @@ impl Profile {
             Self::Development => "development",
             Self::Fixture => "fixture",
             Self::Production => "production",
+            Self::PrivateSelfSigned => "private-self-signed",
         }
     }
 }
@@ -113,7 +115,7 @@ pub fn parse_public(bytes: &[u8]) -> Result<Configuration> {
                 "Development updates remain disabled; select an explicit release profile",
             ));
         }
-        Profile::Production | Profile::Fixture
+        Profile::Production | Profile::PrivateSelfSigned | Profile::Fixture
             if config.source.is_none() || config.keys.is_empty() =>
         {
             return Err(Error::new(
@@ -123,20 +125,23 @@ pub fn parse_public(bytes: &[u8]) -> Result<Configuration> {
         }
         _ => {}
     }
-    if config.profile == Profile::Production {
+    if matches!(
+        config.profile,
+        Profile::Production | Profile::PrivateSelfSigned
+    ) {
         let publisher = config
             .windows_publisher
             .as_mut()
-            .ok_or_else(|| Error::new("trust", "Production requires Windows publisher policy"))?;
+            .ok_or_else(|| Error::new("trust", "Release requires Windows publisher policy"))?;
         if publisher.name.trim() != publisher.name
             || publisher.name.is_empty()
             || publisher.name.len() > 256
             || publisher.name.chars().any(char::is_control)
-            || !publisher.require_timestamp
+            || (config.profile == Profile::Production && !publisher.require_timestamp)
             || publisher.thumbprints.is_empty()
             || publisher.thumbprints.len() > 8
         {
-            return Err(Error::new("trust", "Invalid production publisher policy"));
+            return Err(Error::new("trust", "Invalid release publisher policy"));
         }
         for thumbprint in &mut publisher.thumbprints {
             if thumbprint.len() != 40 || !thumbprint.bytes().all(|b| b.is_ascii_hexdigit()) {

@@ -129,7 +129,10 @@ fn build_identity(bytes: &[u8], config: &Configuration, version: &semver::Versio
                 "Packaged native version/profile/trust identity mismatch",
             ));
         }
-        if config.profile == Profile::Production {
+        if matches!(
+            config.profile,
+            Profile::Production | Profile::PrivateSelfSigned
+        ) {
             let public = config::parse_public(
                 &serde_json::to_vec(&identity["update_trust_public"])
                     .map_err(|_| error("Packaged public trust invalid"))?,
@@ -145,11 +148,23 @@ pub fn verify_windows_package_publisher(
     path: &Path,
     policy: &config::WindowsPublisher,
 ) -> Result<()> {
+    verify_windows_package_publisher_for_profile(path, policy, Profile::Production)
+}
+pub fn verify_windows_package_publisher_for_profile(
+    path: &Path,
+    policy: &config::WindowsPublisher,
+    profile: Profile,
+) -> Result<()> {
+    if !matches!(profile, Profile::Production | Profile::PrivateSelfSigned) {
+        return Err(error(
+            "Authenticode package verification requires an explicit signed release profile",
+        ));
+    }
     let mut zip =
         zip::ZipArchive::new(fs::File::open(path)?).map_err(|_| error("Invalid native ZIP"))?;
     let temporary = tempfile::tempdir()?;
     for name in ["orbitchat.exe", "orbitchat-update.exe"] {
-        let mut entry = zip
+        let entry = zip
             .by_name(name)
             .map_err(|_| error("Native executable missing"))?;
         if entry.size() > 512 * 1024 * 1024 {
@@ -159,10 +174,16 @@ pub fn verify_windows_package_publisher(
             .write(true)
             .create_new(true)
             .open(temporary.path().join(name))?;
-        std::io::copy(&mut entry, &mut file)?;
+        let expected = entry.size();
+        let size = std::io::copy(&mut entry.take(512 * 1024 * 1024 + 1), &mut file)?;
+        if size != expected || size > 512 * 1024 * 1024 {
+            return Err(error(
+                "Native executable changed or exceeds verification bound",
+            ));
+        }
         file.sync_all()?;
         drop(file);
-        authority::verify_windows_file(&temporary.path().join(name), policy)?;
+        authority::verify_windows_file_for_profile(&temporary.path().join(name), policy, profile)?;
     }
     Ok(())
 }
@@ -237,13 +258,17 @@ fn package(
         {
             return Err(error("Native owned-file integrity mismatch"));
         }
-        if config.profile == Profile::Production {
-            verify_windows_package_publisher(
+        if matches!(
+            config.profile,
+            Profile::Production | Profile::PrivateSelfSigned
+        ) {
+            verify_windows_package_publisher_for_profile(
                 path,
                 config
                     .windows_publisher
                     .as_ref()
                     .ok_or_else(|| error("Production Windows publisher unavailable"))?,
+                config.profile,
             )?;
         }
     } else {
@@ -339,10 +364,13 @@ pub fn create_platforms(
         return Err(error("Signing material does not match reviewed public key"));
     }
     if (windows.is_none() && arch.is_none())
-        || (config.profile == Profile::Production && (windows.is_none() || arch.is_none()))
+        || (matches!(
+            config.profile,
+            Profile::Production | Profile::PrivateSelfSigned
+        ) && (windows.is_none() || arch.is_none()))
     {
         return Err(error(
-            "Production requires both native distributions; fixtures require an actual package",
+            "Signed release requires both native distributions; fixtures require an actual package",
         ));
     }
     let mut artifacts = BTreeMap::new();
@@ -605,10 +633,13 @@ pub fn publish_platforms(
         .ok_or_else(|| error("No reviewed release trust"))?;
     let release = manifest::verify(signed, &trust, chrono::Utc::now())?;
     if (windows.is_none() && arch.is_none())
-        || (config.profile == Profile::Production && (windows.is_none() || arch.is_none()))
+        || (matches!(
+            config.profile,
+            Profile::Production | Profile::PrivateSelfSigned
+        ) && (windows.is_none() || arch.is_none()))
     {
         return Err(error(
-            "Production requires both native distributions; fixtures require an actual package",
+            "Signed release requires both native distributions; fixtures require an actual package",
         ));
     }
     let expected_set: std::collections::BTreeSet<_> = [
@@ -664,7 +695,10 @@ pub fn publish_platforms(
                 "Retained rollback artifacts differ from previous release",
             ));
         }
-        if config.profile == Profile::Production {
+        if matches!(
+            config.profile,
+            Profile::Production | Profile::PrivateSelfSigned
+        ) {
             let envelope: serde_json::Value =
                 serde_json::from_slice(signed).map_err(|_| error("Invalid envelope"))?;
             let id = envelope["keyId"]
@@ -723,6 +757,11 @@ pub fn publish_platforms(
                     &serde_json::to_vec(&identity[role]["update_trust_public"])
                         .map_err(|_| error("Retained public trust invalid"))?,
                 )?;
+                if prior.profile != config.profile {
+                    return Err(error(
+                        "Installed clients cannot change signed release trust profiles",
+                    ));
+                }
                 if role == "application" {
                     installed_publisher = Some(
                         prior
@@ -822,7 +861,7 @@ pub fn publish_platforms(
                 if kind == Distribution::WindowsZip
                     && let Some(policy) = &installed_publisher
                 {
-                    verify_windows_package_publisher(&snapshot, policy).map_err(|_| {
+                    verify_windows_package_publisher_for_profile(&snapshot, policy, config.profile).map_err(|_| {
                         error("Installed clients need a bridge release before certificate rotation")
                     })?;
                 }
@@ -856,7 +895,7 @@ pub fn publish_platforms(
                 if kind == Distribution::WindowsZip
                     && let Some(policy) = &installed_publisher
                 {
-                    verify_windows_package_publisher(&snapshot, policy).map_err(|_| {
+                    verify_windows_package_publisher_for_profile(&snapshot, policy, config.profile).map_err(|_| {
                         error("Installed clients need a bridge release before certificate rotation")
                     })?;
                 }
