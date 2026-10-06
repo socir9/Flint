@@ -134,6 +134,129 @@ fn production_authority_rejects_fixture_packages_and_missing_second_platform() {
 }
 
 #[test]
+fn private_release_requires_both_platforms_before_opening_packages() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut cfg, key, _) = fixture(temp.path());
+    cfg.profile = config::Profile::PrivateSelfSigned;
+    cfg.windows_publisher = Some(config::WindowsPublisher {
+        name: "OrbitChat Private Release".into(),
+        thumbprints: vec!["A".repeat(40)],
+        require_timestamp: false,
+    });
+    let missing = temp.path().join("missing.zip");
+    let error = orbitchat_release::create(
+        &cfg,
+        &key,
+        "fixture",
+        orbitchat_release::ReleaseSpec {
+            version: &"0.1.1".parse().unwrap(),
+            minimum: &"0.1.0".parse().unwrap(),
+            hours: 24,
+        },
+        &missing,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("both native distributions"),
+        "{error}"
+    );
+}
+
+#[test]
+fn private_publication_cannot_promote_a_single_fixture_platform() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut cfg, key, package) = fixture(temp.path());
+    let signed = orbitchat_release::create(
+        &cfg,
+        &key,
+        "fixture",
+        orbitchat_release::ReleaseSpec {
+            version: &"0.1.1".parse().unwrap(),
+            minimum: &"0.1.0".parse().unwrap(),
+            hours: 24,
+        },
+        &package,
+        None,
+    )
+    .unwrap();
+    cfg.profile = config::Profile::PrivateSelfSigned;
+    cfg.windows_publisher = Some(config::WindowsPublisher {
+        name: "OrbitChat Private Release".into(),
+        thumbprints: vec!["A".repeat(40)],
+        require_timestamp: false,
+    });
+    let feed = temp.path().join("feed");
+    let error = orbitchat_release::publish(&cfg, &signed, &package, None, &feed, None).unwrap_err();
+    assert!(
+        error.to_string().contains("both native distributions"),
+        "{error}"
+    );
+    assert!(!feed.exists());
+    assert!(
+        orbitchat_release::verify_windows_package_publisher_for_profile(
+            &package,
+            cfg.windows_publisher.as_ref().unwrap(),
+            config::Profile::PrivateSelfSigned,
+        )
+        .is_err()
+    );
+    assert!(
+        orbitchat_release::verify_windows_package_publisher_for_profile(
+            &package,
+            cfg.windows_publisher.as_ref().unwrap(),
+            config::Profile::Fixture,
+        )
+        .is_err()
+    );
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Requires an actual private signed PE and exact public Root/TrustedPublisher certificates"]
+fn real_private_package_requires_current_and_prior_certificate_rosters() {
+    let file = std::path::PathBuf::from(
+        std::env::var_os("ORBITCHAT_PRIVATE_AUTHENTICODE_FIXTURE_FILE").unwrap(),
+    );
+    let thumbprint = std::env::var("ORBITCHAT_PRIVATE_AUTHENTICODE_FIXTURE_THUMBPRINT").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let zip = temp.path().join("private-policy.zip");
+    let mut archive = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+    for name in ["orbitchat.exe", "orbitchat-update.exe"] {
+        archive
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::copy(&mut fs::File::open(&file).unwrap(), &mut archive).unwrap();
+    }
+    archive.finish().unwrap();
+    let mut prior = config::WindowsPublisher {
+        name: "OrbitChat Private Release".into(),
+        thumbprints: vec![thumbprint],
+        require_timestamp: false,
+    };
+    let mut overlap = prior.clone();
+    overlap.thumbprints.push("A".repeat(40));
+    for policy in [&prior, &overlap] {
+        orbitchat_release::verify_windows_package_publisher_for_profile(
+            &zip,
+            policy,
+            config::Profile::PrivateSelfSigned,
+        )
+        .unwrap();
+    }
+    prior.thumbprints = vec!["A".repeat(40)];
+    assert!(
+        orbitchat_release::verify_windows_package_publisher_for_profile(
+            &zip,
+            &prior,
+            config::Profile::PrivateSelfSigned
+        )
+        .is_err()
+    );
+    assert!(orbitchat_release::verify_windows_package_publisher(&zip, &overlap).is_err());
+}
+
+#[test]
 fn publication_lock_and_linked_feed_preserve_current_pointer() {
     let temp = tempfile::tempdir().unwrap();
     let (cfg, key, package) = fixture(temp.path());

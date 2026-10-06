@@ -1,5 +1,17 @@
 # Client coordination
 
+## 2026-10-06 - Private self-signed native release
+
+Operator authorized a separate private-self-signed profile for two trusted users.
+Actual RSA3072/SHA256 CodeSigning-only nonexportable CNG material and protected
+DPAPI Ed25519 provider live outside Git. Public CER/SPKI/pins may be committed.
+Public production still requires CA trust and timestamp; private mode keeps
+cryptographic signature/hash, exact per-user public trust, replay/CAS/profile
+identity and rollback guards. Source/provenance precede metadata key access.
+See client/docs/verification/private-self-signed-release.md for measured local
+certificate/trust tests and final process evidence boundary. No backend contract
+or production change; second physical host is separately NOT RUN.
+
 ## 2026-10-05 - Final native retirement and quality scope
 
 Rust/Slint is canonical; 259 obsolete client files and18CI sections were retired

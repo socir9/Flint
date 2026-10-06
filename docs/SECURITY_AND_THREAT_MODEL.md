@@ -25,3 +25,15 @@ the verified previous version on startup failure.
 Production certificate/private-key material is unavailable in the current local
 acceptance environment. Fixture E2E and a real OS-trusted SDK verification fixture
 do not establish production OrbitChat signing. See [release operations and evidence](../client/docs/verification/rust-production-release.md).
+
+
+Private two-user releases are explicitly separate from public production. They
+require exact self-signed RSA3072/SHA256 CodeSigning-only/CA=false leaf pins and
+public-only CurrentUser Root plus TrustedPublisher entries, current validity and
+OS-valid embedded Authenticode. This is not trust for every self-signed certificate.
+Private signing uses a nonexportable persisted user CNG key; its Ed25519 key is
+CurrentUser-DPAPI protected outside all Git checkouts. Credential acquisition follows
+clean reviewed source and signed provenance; build/package remain credential-free.
+Private timestamp policy may be false with explicit expiry/rotation limits; public
+production timestamp/CA policy remains mandatory. See private-self-signed release
+operations; absent second-host/physical evidence is not inferred from local tests.

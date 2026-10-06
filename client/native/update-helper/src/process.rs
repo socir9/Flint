@@ -43,8 +43,11 @@ pub fn restart_arguments(args: &[String]) -> Result<&[String]> {
         }
         [flag, path]
             if matches!(flag.as_str(), "--fixture-update" | "--fixture-recovered")
-                && orbitchat_update_core::config::profile()?
-                    == orbitchat_update_core::config::Profile::Fixture
+                && matches!(
+                    orbitchat_update_core::config::profile()?,
+                    orbitchat_update_core::config::Profile::Fixture
+                        | orbitchat_update_core::config::Profile::PrivateSelfSigned
+                )
                 && Path::new(path).is_absolute()
                 && path.len() <= 2048 =>
         {
@@ -739,7 +742,7 @@ pub fn package_identity(root: &Path, version: &semver::Version) -> Result<String
             || value["javascript_runtime"] != false
             || !matches!(
                 value["update_profile"].as_str(),
-                Some("fixture" | "production")
+                Some("fixture" | "production" | "private-self-signed")
             )
             || value["update_trust_identity"]
                 .as_str()
@@ -756,9 +759,11 @@ pub fn package_identity(root: &Path, version: &semver::Version) -> Result<String
     let helper_info = identity(&helper, "OrbitChat native updater")?;
     if app_info["update_profile"] != helper_info["update_profile"]
         || app_info["update_trust_identity"] != helper_info["update_trust_identity"]
-        || (orbitchat_update_core::config::profile()?
-            == orbitchat_update_core::config::Profile::Production
-            && app_info["update_profile"] != "production")
+        || (matches!(
+            orbitchat_update_core::config::profile()?,
+            orbitchat_update_core::config::Profile::Production
+                | orbitchat_update_core::config::Profile::PrivateSelfSigned
+        ) && app_info["update_profile"] != orbitchat_update_core::config::profile()?.as_str())
     {
         return Err(Error::new(
             "startup",
@@ -823,9 +828,11 @@ pub fn start_and_confirm(
                 version,
                 identity,
             )? {
-                if orbitchat_update_core::config::profile()?
-                    == orbitchat_update_core::config::Profile::Fixture
-                    && args.first().is_some_and(|a| a.starts_with("--fixture-"))
+                if matches!(
+                    orbitchat_update_core::config::profile()?,
+                    orbitchat_update_core::config::Profile::Fixture
+                        | orbitchat_update_core::config::Profile::PrivateSelfSigned
+                ) && args.first().is_some_and(|a| a.starts_with("--fixture-"))
                 {
                     let exit = loop {
                         if let Some(status) = child.try_wait()? {
@@ -1073,6 +1080,33 @@ mod tests {
         }
         assert!(restart_arguments(&[]).is_ok());
         assert!(restart_arguments(&["--verify-api".into(), "outside".into()]).is_err());
+    }
+    #[test]
+    fn explicit_private_or_fixture_headless_restart_is_bounded() {
+        let temporary = tempfile::tempdir().unwrap();
+        let path = temporary
+            .path()
+            .join("acceptance.json")
+            .to_string_lossy()
+            .into_owned();
+        let allowed = match orbitchat_update_core::config::profile().unwrap() {
+            orbitchat_update_core::config::Profile::Fixture
+            | orbitchat_update_core::config::Profile::PrivateSelfSigned => true,
+            orbitchat_update_core::config::Profile::Development
+            | orbitchat_update_core::config::Profile::Production => false,
+        };
+        for flag in ["--fixture-update", "--fixture-recovered"] {
+            assert_eq!(
+                restart_arguments(&[flag.into(), path.clone()]).is_ok(),
+                allowed
+            );
+            assert!(restart_arguments(&[flag.into(), "relative.json".into()]).is_err());
+            assert!(
+                restart_arguments(&[flag.into(), format!("{path}{}", "x".repeat(2048))]).is_err()
+            );
+            assert!(restart_arguments(&[flag.into(), path.clone(), "extra".into()]).is_err());
+        }
+        assert!(restart_arguments(&["--fixture-other".into(), path]).is_err());
     }
     #[test]
     fn restart_profile_is_bounded_and_cannot_be_a_path_or_environment_assignment() {
@@ -1344,6 +1378,10 @@ mod tests {
     }
     fn fixture(root: &Path) -> std::path::PathBuf {
         let source = root.join("fixture.rs");
+        let profile = match orbitchat_update_core::config::profile().unwrap() {
+            orbitchat_update_core::config::Profile::Development => "fixture",
+            profile => profile.as_str(),
+        };
         std::fs::write(&source,r#"
 fn main(){
  let args:Vec<_>=std::env::args().collect();let root=std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
@@ -1353,7 +1391,8 @@ fn main(){
    let name=if helper{"OrbitChat native updater"}else{"OrbitChat"};
    let version=if helper && root.join("wrong-helper-version").exists(){"0.1.0"}else{"0.2.0"};
    let trust=if helper && root.join("wrong-helper-trust").exists(){"b"}else{"a"}.repeat(64);
-   println!("{{\"name\":\"{name}\",\"runtime\":\"Rust\",\"version\":\"{version}\",\"javascript_runtime\":false,\"update_profile\":\"fixture\",\"update_trust_identity\":\"{trust}\"}}");
+   let profile=if (helper && root.join("wrong-helper-profile").exists()) || root.join("wrong-package-profile").exists(){if "@PROFILE@"=="fixture"{"production"}else{"fixture"}}else{"@PROFILE@"};
+   println!("{{\"name\":\"{name}\",\"runtime\":\"Rust\",\"version\":\"{version}\",\"javascript_runtime\":false,\"update_profile\":\"{profile}\",\"update_trust_identity\":\"{trust}\"}}");
   },
   Some("--verify-ui")=>{},
   Some("--verify-media")=>if root.join("fail-media").exists(){std::process::exit(9)},
@@ -1375,7 +1414,7 @@ fn main(){
   _=>std::process::exit(8)
  }
 }
-"#).unwrap();
+"#.replace("@PROFILE@",profile)).unwrap();
         let binary = root.join(if cfg!(windows) {
             "fixture.exe"
         } else {
@@ -1460,6 +1499,18 @@ fn main(){
         std::fs::remove_file(temp.path().join("wrong-helper-version")).unwrap();
         std::fs::write(temp.path().join("wrong-helper-trust"), b"owned fixture").unwrap();
         assert!(package_health(temp.path(), &"0.2.0".parse().unwrap()).is_err());
+        std::fs::remove_file(temp.path().join("wrong-helper-trust")).unwrap();
+        std::fs::write(temp.path().join("wrong-helper-profile"), b"owned fixture").unwrap();
+        assert!(package_health(temp.path(), &"0.2.0".parse().unwrap()).is_err());
+        std::fs::remove_file(temp.path().join("wrong-helper-profile")).unwrap();
+        if matches!(
+            orbitchat_update_core::config::profile().unwrap(),
+            orbitchat_update_core::config::Profile::Production
+                | orbitchat_update_core::config::Profile::PrivateSelfSigned
+        ) {
+            std::fs::write(temp.path().join("wrong-package-profile"), b"owned fixture").unwrap();
+            assert!(package_health(temp.path(), &"0.2.0".parse().unwrap()).is_err());
+        }
     }
     #[cfg(windows)]
     #[test]

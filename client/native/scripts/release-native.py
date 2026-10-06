@@ -28,11 +28,19 @@ def main():
     for name in ('unsigned-windows','arch','public-trust','key-id','version','minimum','source-ref','output','feed-dir'):
         parser.add_argument('--'+name,required=True)
     parser.add_argument('--expected-current-sha256')
+    parser.add_argument('--private-key-provider', help='Private profile only: protected DPAPI directory; never a private key value')
     args=parser.parse_args()
     if os.name!='nt':raise RuntimeError('Canonical production signing requires Windows')
     private={name:os.environ.get(name) for name in SECRETS}
     thumb=os.environ.get('SIGNING_CERTIFICATE_THUMBPRINT')
-    if not private['ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64'] or not (thumb or (private['SIGNING_CERTIFICATE_PFX_BASE64'] and private['SIGNING_CERTIFICATE_PASSWORD'])):
+    public=Path(args.public_trust).resolve()
+    cfg=json.loads(public.read_text())
+    if args.private_key_provider:
+        if cfg.get('profile')!='private-self-signed':raise RuntimeError('DPAPI private provider is restricted to the private profile')
+        if not thumb:
+            receipt=json.loads((Path(args.private_key_provider)/'certificate-public.json').read_text())
+            thumb=receipt['thumbprint']
+    if (not private['ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64'] and not args.private_key_provider) or not (thumb or (private['SIGNING_CERTIFICATE_PFX_BASE64'] and private['SIGNING_CERTIFICATE_PASSWORD'])):
         raise RuntimeError('Production signing credential material is unavailable')
     clean=os.environ.copy()
     for name in SECRETS:clean.pop(name,None)
@@ -41,19 +49,23 @@ def main():
     repository=native.parent.parent
     head=run(['git','rev-parse','HEAD'],repository,clean).strip()
     if run(['git','status','--porcelain'],repository,clean).strip():raise RuntimeError('Production source must be clean and committed')
-    if not (args.source_ref=='refs/heads/main' or args.source_ref.startswith('refs/tags/v')):raise RuntimeError('Production source requires main or an explicit release tag')
+    public=Path(args.public_trust).resolve()
+    cfg=json.loads(public.read_text())
+    private_profile=cfg.get('profile')=='private-self-signed'
+    if cfg.get('profile') not in {'production','private-self-signed'}:raise RuntimeError('Release rejects development/fixture trust')
+    if not (args.source_ref=='refs/heads/main' or args.source_ref.startswith('refs/tags/v') or (private_profile and args.source_ref in {'refs/heads/integration','refs/heads/feat/private-self-signed-release'})):raise RuntimeError('Production source requires main or an explicit release tag')
     if run(['git','rev-parse',args.source_ref+'^{commit}'],repository,clean).strip()!=head:raise RuntimeError('Release ref does not identify the reviewed source HEAD')
     output=Path(args.output).resolve()
     if not output.is_relative_to((native/'artifacts').resolve()) or output.exists():raise RuntimeError('New production output must be under native/artifacts')
     unsigned=Path(args.unsigned_windows).resolve();arch=Path(args.arch).resolve();public=Path(args.public_trust).resolve()
     cfg=json.loads(public.read_text())
-    if cfg.get('profile')!='production':raise RuntimeError('Production release rejects development/fixture trust')
+    if cfg.get('profile') not in {'production','private-self-signed'}:raise RuntimeError('Release rejects development/fixture trust')
     tool=native/'target/release/orbitchat-release.exe'
     if not tool.is_file():raise RuntimeError('Build the release authority with no credentials first')
     output.mkdir()
     context=dict(clean,EXPECTED_REPOSITORY='socir9/OrbitChat',EXPECTED_SHA=head,EXPECTED_REF=args.source_ref,EXPECTED_RUN_ID='local-'+head,EXPECTED_RUN_ATTEMPT='1')
     provenance=output/'UNSIGNED_PROVENANCE.json'
-    run(['pwsh','-NoProfile','-NonInteractive','-File',str(native/'scripts/native-release-provenance.ps1'),'-Mode','unsigned','-Payload',str(unsigned),'-Output',str(provenance)],native,context)
+    run(['pwsh','-NoProfile','-NonInteractive','-File',str(native/'scripts/native-release-provenance.ps1'),'-Mode','unsigned','-Payload',str(unsigned),'-Output',str(provenance),'-PublicTrust',str(public)],native,context)
     with tempfile.TemporaryDirectory(prefix='orbitchat-isolated-signing-') as directory:
         isolated=Path(directory);work=isolated/'payload';work.mkdir();signed=isolated/'signed';signed.mkdir()
         # Origin/complete ZIP namespace/hash verification happened with no secrets.
@@ -75,6 +87,12 @@ def main():
         run(['python',str(native/'scripts/repack-signed-windows.py'),'--unsigned',str(unsigned),'--signed',str(signed),'--output',str(package)],native,clean)
     final=output/'FINAL_PROVENANCE.json'
     run(['pwsh','-NoProfile','-NonInteractive','-File',str(native/'scripts/native-release-provenance.ps1'),'-Mode','final','-Payload',str(package),'-Output',str(final),'-UnsignedManifest',str(provenance),'-SignedManifest',str(signed_provenance),'-UnsignedArchive',str(unsigned),'-PublicTrust',str(public)],native,context)
+    if args.private_key_provider:
+        # Source/ref and complete signed package provenance have passed with no metadata key.
+        with tempfile.TemporaryDirectory(prefix='orbitchat-isolated-key-provider-') as directory:
+            isolated_provider=Path(directory)/'reviewed-provider.ps1'
+            shutil.copy2(native/'scripts/private-release-material.ps1',isolated_provider)
+            private['ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64']=run(['pwsh','-NoProfile','-NonInteractive','-File',str(isolated_provider),'-Action','emit-key','-Directory',args.private_key_provider,'-RepositoryRoot',str(repository)],Path(directory),clean).strip()
     metadata=output/'native-update-manifest.json'
     run([str(tool),'manifest','--config',str(public),'--windows',str(package),'--arch',str(arch),'--version',args.version,'--minimum',args.minimum,'--key-id',args.key_id,'--key-source','stdin','--output',str(metadata)],native,clean,stdin=private['ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64'])
     feed=Path(args.feed_dir).resolve()
@@ -91,7 +109,7 @@ def main():
     command=[str(tool),'publish','--config',str(public),'--windows',str(package),'--arch',str(arch),'--manifest',str(metadata),'--feed-dir',args.feed_dir]
     if args.expected_current_sha256:command+=['--expected-current-sha256',args.expected_current_sha256]
     run(command,native,clean)
-    (output/'release-receipt.json').write_text(json.dumps({'source':'local-process','head':head,'ref':args.source_ref,'version':args.version,'manifest_sha256':hashlib.sha256(metadata.read_bytes()).hexdigest(),'profile':'production','authenticode':'OS verified'},indent=2))
+    (output/'release-receipt.json').write_text(json.dumps({'source':'local-process','head':head,'ref':args.source_ref,'version':args.version,'manifest_sha256':hashlib.sha256(metadata.read_bytes()).hexdigest(),'profile':cfg['profile'],'authenticode':'OS verified'},indent=2))
     print('PASS: signed/verified native production release published')
 
 if __name__=='__main__':

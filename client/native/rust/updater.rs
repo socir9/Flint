@@ -426,9 +426,12 @@ mod controller {
         pipe_nonce: Option<Uuid>,
         recovered: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if orbitchat_update_core::config::profile()?
-            != orbitchat_update_core::config::Profile::Fixture
-        {
+        let trust_profile = orbitchat_update_core::config::profile()?;
+        if !matches!(
+            trust_profile,
+            orbitchat_update_core::config::Profile::Fixture
+                | orbitchat_update_core::config::Profile::PrivateSelfSigned
+        ) {
             return Err("Offscreen update lifecycle requires compiled fixture trust".into());
         }
         #[derive(serde::Deserialize)]
@@ -507,7 +510,7 @@ mod controller {
                     .evidence
                     .join(format!("{}-{state}.json", env!("CARGO_PKG_VERSION"))),
                 serde_json::to_vec(&serde_json::json!({
-                    "fixture_trust":true,"production_signature":false,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"state":state,"status":status,"update_trust_identity":identity,"profile_lock_held":state!="exited","user_profile":user_profile,"profile_root":profile_directory
+                    "fixture_trust":trust_profile==orbitchat_update_core::config::Profile::Fixture,"production_signature":false,"private_self_signed_profile":trust_profile==orbitchat_update_core::config::Profile::PrivateSelfSigned,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"state":state,"status":status,"update_trust_identity":identity,"profile_lock_held":state!="exited","user_profile":user_profile,"profile_root":profile_directory
                 }))?,
             )?;
             Ok(())

@@ -20,3 +20,11 @@ docker-report.txt
 RTK.md
 .worktrees/
 /.tmp/
+
+# Private release signing material must stay outside every Git checkout.
+*.pfx
+*.p12
+*.pkcs8
+*private*.key
+*private*.pem
+*.dpapi

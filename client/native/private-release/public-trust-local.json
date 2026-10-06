@@ -1,0 +1,14 @@
+{
+  "profile": "private-self-signed",
+  "source": "https://localhost:48443/native/",
+  "keys": {
+    "orbitchat-private-20261006": "MCowBQYDK2VwAyEAAYMd3gjtTGZMSzNZE+xvixZU1sbRIf1rFEKCv/nNTw4="
+  },
+  "windowsPublisher": {
+    "name": "OrbitChat Private Release",
+    "thumbprints": [
+      "2A249F8D5F61A1D1044DFEFF062749295B651F16"
+    ],
+    "requireTimestamp": false
+  }
+}

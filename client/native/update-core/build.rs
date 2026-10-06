@@ -33,7 +33,10 @@ fn main() {
             .expect("Public trust profile must be a string"),
     };
     assert!(
-        matches!(profile, "development" | "fixture" | "production"),
+        matches!(
+            profile,
+            "development" | "fixture" | "production" | "private-self-signed"
+        ),
         "Unknown public trust profile"
     );
     if let Some(source) = object.get("source").filter(|value| !value.is_null()) {
@@ -89,11 +92,11 @@ fn main() {
                         && thumb.bytes().all(|byte| byte.is_ascii_hexdigit()))),
             "Invalid public publisher roster"
         );
+        let timestamp = publisher
+            .get("requireTimestamp")
+            .and_then(|value| value.as_bool());
         assert!(
-            publisher
-                .get("requireTimestamp")
-                .and_then(|value| value.as_bool())
-                == Some(true),
+            timestamp.is_some() && (profile == "private-self-signed" || timestamp == Some(true)),
             "Production requires timestamp policy"
         );
     }
@@ -115,7 +118,7 @@ fn main() {
             "Release profile requires public source/keys"
         );
     }
-    if profile == "production" {
+    if matches!(profile, "production" | "private-self-signed") {
         assert!(
             object
                 .get("windowsPublisher")

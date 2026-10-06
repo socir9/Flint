@@ -72,8 +72,11 @@ impl Manager for LifecyclePacman {
         let identity = crate::process::package_identity(Path::new("/usr/bin"), version)?;
         let mut args = self.args.clone();
         if version == &self.previous
-            && orbitchat_update_core::config::profile()?
-                == orbitchat_update_core::config::Profile::Fixture
+            && matches!(
+                orbitchat_update_core::config::profile()?,
+                orbitchat_update_core::config::Profile::Fixture
+                    | orbitchat_update_core::config::Profile::PrivateSelfSigned
+            )
             && args.first().map(String::as_str) == Some("--fixture-update")
         {
             args[0] = "--fixture-recovered".into();

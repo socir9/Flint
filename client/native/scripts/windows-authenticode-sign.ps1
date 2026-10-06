@@ -11,16 +11,27 @@ $env:DISABLE_TELEMETRY='1'
 $env:PSModulePath=Join-Path $PSHOME 'Modules'
 $names=@('orbitchat.exe','orbitchat-update.exe')
 $config=Get-Content -LiteralPath $PublicTrust -Raw | ConvertFrom-Json
-if($config.profile -cne 'production' -or -not $config.windowsPublisher -or
-   -not $config.windowsPublisher.requireTimestamp -or @($config.windowsPublisher.thumbprints).Count -eq 0){throw 'Production publisher policy is incomplete'}
+$privateProfile=$config.profile -ceq 'private-self-signed'
+if($config.profile -cnotin @('production','private-self-signed') -or -not $config.windowsPublisher -or
+   $config.windowsPublisher.requireTimestamp -isnot [bool] -or (-not $privateProfile -and -not $config.windowsPublisher.requireTimestamp) -or @($config.windowsPublisher.thumbprints).Count -eq 0){throw 'Production publisher policy is incomplete'}
 $policy=$config.windowsPublisher
 function Assert-SigningCertificate($Certificate){
     $now=[DateTime]::UtcNow
     if(-not $Certificate.HasPrivateKey -or $Certificate.NotBefore.ToUniversalTime() -gt $now -or $Certificate.NotAfter.ToUniversalTime() -le $now -or
-       $Certificate.Subject -eq $Certificate.Issuer -or $Certificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne $policy.name -or
+       (-not $privateProfile -and $Certificate.Subject -eq $Certificate.Issuer) -or $Certificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne $policy.name -or
        $Certificate.Thumbprint -notin $policy.thumbprints -or $Certificate.EnhancedKeyUsageList.ObjectId -notcontains '1.3.6.1.5.5.7.3.3'){throw 'Production certificate validity/publisher/key usage rejected'}
+    if($privateProfile){
+        $rsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($Certificate)
+        try{if($Certificate.Subject -cne $Certificate.Issuer -or -not $rsa -or $rsa.KeySize -lt 3072 -or $Certificate.SignatureAlgorithm.Value -cne '1.2.840.113549.1.1.11' -or @($Certificate.EnhancedKeyUsageList.ObjectId).Count -ne 1){throw 'Private signing certificate is not an exact self-signed RSA Code Signing leaf'}}finally{if($rsa){$rsa.Dispose()}}
+        $privateRsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate)
+        try{if($privateRsa -isnot [Security.Cryptography.RSACng] -or $privateRsa.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None -or $privateRsa.Key.IsMachineKey -or $privateRsa.Key.IsEphemeral -or $privateRsa.Key.Provider.Provider -cne 'Microsoft Software Key Storage Provider'){throw 'Private signing requires a persisted non-exportable CurrentUser software CNG key'}}finally{if($privateRsa){$privateRsa.Dispose()}}
+        foreach($trustStore in @('Root','TrustedPublisher')){
+            $trusted=Get-Item -LiteralPath ('Cert:/CurrentUser/'+$trustStore+'/'+$Certificate.Thumbprint)
+            if($trusted.HasPrivateKey -or [Convert]::ToBase64String($trusted.RawData) -cne [Convert]::ToBase64String($Certificate.RawData)){throw 'Private signing certificate needs exact public-only CurrentUser trust'}
+        }
+    }
     $chain=[Security.Cryptography.X509Certificates.X509Chain]::new()
-    try{$chain.ChainPolicy.RevocationMode=[Security.Cryptography.X509Certificates.X509RevocationMode]::Online;$chain.ChainPolicy.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(30);if(-not $chain.Build($Certificate)){throw 'Production certificate chain is not trusted'}}finally{$chain.Dispose()}
+    try{$chain.ChainPolicy.RevocationMode=if($privateProfile){[Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck}else{[Security.Cryptography.X509Certificates.X509RevocationMode]::Online};$chain.ChainPolicy.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(30);if(-not $chain.Build($Certificate)){throw 'Production certificate chain is not trusted'}}finally{$chain.Dispose()}
 }
 $tsa=[uri]$TimestampUrl
 if($tsa.Scheme -cnotin @('http','https') -or $tsa.UserInfo -or $tsa.Query -or $tsa.Fragment){throw 'Invalid timestamp service policy'}
@@ -44,6 +55,7 @@ $storeThumbprint=$env:SIGNING_CERTIFICATE_THUMBPRINT
 foreach($key in @('SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD')){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
 $storeName='My';$temporaryStore=$null;$certificate=$null;$ownedKey=$null;$ownedKeyName=$null;$imported=$false;$ephemeral=$null;$bytes=$null
 try {
+    if($privateProfile -and -not $storeThumbprint){throw 'Private signing requires CurrentUser/My CNG thumbprint; PFX provider is prohibited'}
     if($storeThumbprint){$certificate=Get-Item -LiteralPath ('Cert:/CurrentUser/My/'+$storeThumbprint)}
     elseif(-not [string]::IsNullOrWhiteSpace($encoded) -and -not [string]::IsNullOrWhiteSpace($password)){
         try{$bytes=[Convert]::FromBase64String($encoded);$ephemeral=[Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes,$password,[Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)}
@@ -74,17 +86,19 @@ try {
     }else{throw 'Production signing credential material is unavailable'}
     $encoded=$null;$password=$null
     Assert-SigningCertificate $certificate
-    $result=[ordered]@{schema=1;timestamp_service=$TimestampUrl;digest='SHA256';executables=[ordered]@{}}
+    $result=[ordered]@{schema=1;profile=$config.profile;timestamp_service=$(if($policy.requireTimestamp){$TimestampUrl}else{$null});digest='SHA256';executables=[ordered]@{}}
     foreach($name in $names){
         $file=Join-Path $InputDirectory $name
         # Password/PFX values are never argv, stdout or a package payload.
-        & $tool.FullName sign /s $storeName /sha1 $certificate.Thumbprint /fd SHA256 /td SHA256 /tr $TimestampUrl $file | Out-Null
+        if($policy.requireTimestamp){& $tool.FullName sign /s $storeName /sha1 $certificate.Thumbprint /fd SHA256 /td SHA256 /tr $TimestampUrl $file | Out-Null}
+        else{& $tool.FullName sign /s $storeName /sha1 $certificate.Thumbprint /fd SHA256 $file | Out-Null}
         if($LASTEXITCODE -ne 0){throw 'Production SignTool signing/timestamp failed'}
-        & $tool.FullName verify /pa /all /tw $file | Out-Null
+        if($policy.requireTimestamp){& $tool.FullName verify /pa /all /tw $file | Out-Null}
+        else{& $tool.FullName verify /pa /all $file | Out-Null}
         if($LASTEXITCODE -ne 0){throw 'OS certificate-chain/timestamp verification failed'}
         $signature=Get-AuthenticodeSignature -LiteralPath $file
-        if($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or $signature.SignerCertificate.Thumbprint -cne $certificate.Thumbprint){throw 'Production Authenticode trust verification failed'}
-        $result.executables[$name]=[ordered]@{sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant();size=(Get-Item -LiteralPath $file).Length;certificate_thumbprint=$certificate.Thumbprint;status='Valid';timestamp=$true}
+        if($signature.Status -ne 'Valid' -or ($policy.requireTimestamp -and -not $signature.TimeStamperCertificate) -or $signature.SignerCertificate.Thumbprint -cne $certificate.Thumbprint){throw 'Production Authenticode trust verification failed'}
+        $result.executables[$name]=[ordered]@{sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant();size=(Get-Item -LiteralPath $file).Length;certificate_thumbprint=$certificate.Thumbprint;status='Valid';timestamp=([bool]$signature.TimeStamperCertificate)}
     }
     $json=[Text.UTF8Encoding]::new($false).GetBytes(($result | ConvertTo-Json -Depth 6))
     $stream=[IO.File]::Open($Output,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
