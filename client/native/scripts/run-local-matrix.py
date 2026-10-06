@@ -76,7 +76,7 @@ if args.platform == 'windows':
         ('windows-rust-portable.json', 'native-installed-start', ['python', 'scripts/verify-windows-package.py']),
         ('windows-rust-api.json', 'native-api-rtc', ['pwsh', '-NoProfile', '-File', 'scripts/verify-windows-api.ps1'])]:
         run(['node', evidence, 'run', 'artifacts/evidence/' + name, '--', *command], native, suite)
-    package = distribution / 'windows/OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip'
+    package = distribution / 'windows/OrbitChat-Rust-0.1.1-native-runtime-windows-x86_64.zip'
     run(['python', 'scripts/audit-runtime-package.py', str(package), '--output', str(report / 'runtime-audit.json')], native)
     run(['python', 'scripts/prepare-ci-artifact.py', 'windows'], native)
 elif args.platform == 'arch':

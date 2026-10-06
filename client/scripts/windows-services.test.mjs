@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { mkdtemp, mkdir, writeFile, readFile, access, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import * as services from "./windows-services.mjs";
 import {
   verifyDigest,
   ownedPath,
@@ -62,5 +65,36 @@ test("native Windows dependencies have explicit versions, HTTPS origins and SHA2
     assert.match(item.url, /^https:\/\//);
     assert.ok(!item.url.includes("/latest/"));
     assert.ok(item.version);
+  }
+});
+
+test("MinIO allocates exclusive fresh OS-temp data and removes it only after its owned process stopped", async () => {
+  assert.equal(typeof services.createMinioDataDirectory, "function");
+  const owner = await services.createMinioDataDirectory();
+  assert.equal(path.dirname(owner.path), path.resolve(tmpdir()));
+  const object = path.join(owner.path, "owned-object.txt");
+  await writeFile(object, "owned fixture bytes");
+  await assert.rejects(() => services.removeMinioDataDirectory(owner, false), /stopped/);
+  assert.equal(await readFile(object, "utf8"), "owned fixture bytes");
+  await services.removeMinioDataDirectory(owner, true);
+  await assert.rejects(() => access(owner.path), { code: "ENOENT" });
+});
+
+test("MinIO cleanup refuses unowned paths and a replaced directory while preserving unknown bytes", async () => {
+  assert.equal(typeof services.createMinioDataDirectory, "function");
+  const base = await mkdtemp(path.join(tmpdir(), "orbitchat-minio-owner-test-"));
+  try {
+    const owner = await services.createMinioDataDirectory(base);
+    await assert.rejects(() => services.removeMinioDataDirectory({ path: base }, true), /owned/);
+    await rm(owner.path, { recursive: true });
+    await mkdir(owner.path);
+    const unknown = path.join(owner.path, "unknown.txt");
+    await writeFile(unknown, "preserve replacement");
+    await assert.rejects(() => services.removeMinioDataDirectory(owner, true), /identity|changed/);
+    assert.equal(await readFile(unknown, "utf8"), "preserve replacement");
+  } finally {
+    // This outer directory was exclusively mkdtemp-created by this test.
+    assert.equal(path.dirname(base), path.resolve(tmpdir()));
+    await rm(base, { recursive: true });
   }
 });

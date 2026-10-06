@@ -11,6 +11,7 @@ import ctypes
 import hashlib
 import http.server
 import io
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,19 @@ from urllib.parse import urlparse
 NATIVE = Path(__file__).resolve().parents[1]
 REPOSITORY = NATIVE.parents[1]
 KEYGEN = "const c=require('node:crypto');const k=c.generateKeyPairSync('ed25519');process.stdout.write(JSON.stringify({public:k.publicKey.export({type:'spki',format:'der'}).toString('base64'),private:k.privateKey.export({type:'pkcs8',format:'der'}).toString('base64')}));"
+HISTORICAL_BASELINE = Path('I:/OrbitChat-Releases/0.1.0-b82ef0c/Windows')
+HISTORICAL_SOURCE_SHA = 'b82ef0c4bce584ad473a811c57d57f8b9fa6740d'
+HISTORICAL_ARCH_BASELINE = Path('I:/OrbitChat-Releases/0.1.0-b82ef0c/Arch')
+HISTORICAL_ARCH_REPORT = Path('I:/orbi chat/.worktrees/windows-native-installer/client/native/artifacts/installer-final-b82ef0c-arch-prepare/manifest.json')
+HISTORICAL_ARCH_REPORT_SHA = '1c11e886e347fa96a54b1561e77666bc4d56b2c58003352c68e6720ae54e1d21'
+HISTORICAL_ARCH_PACKAGE_SHA = '59188a239974f7d60882ce7440b48e3c1d6d1e2f23817d5cec55f10e5b51c39a'
+HISTORICAL_PINS = {
+    'installer-source-receipt.json': 'e7d6c370ed5de995b401ac1da29eb523527d4d21f4965c25e4f3955680ca8120',
+    'installer-payload-receipt.json': 'fa650d5fa585d6211b5695af0fd2d0032c84cbfbb31d2cc6121c8fe45f21d558',
+    'OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip': 'b35a651dc2e3e3bd8d87db5107c1bf4b459aac2002e9ab356da618e602b9b2d9',
+    'OrbitChat-Setup-0.1.0-x86_64.exe': '227638cdea4c3931e5a2e8973de08c003eca563a16aa1f056a7fe1239deaa0e1',
+    'OrbitChat-Uninstall-0.1.0-x86_64.exe': '1d74e5eb989ac862854b2f4e0e78fac3a97b5be76a4262488fdbac2551bbb9e5',
+}
 
 
 def sha(path):
@@ -37,6 +51,119 @@ def sha(path):
         for block in iter(lambda: stream.read(65536), b''):
             h.update(block)
     return h.hexdigest()
+
+
+def preparation_versions(current_version, current_only):
+    if current_only:
+        return [current_version]
+    if current_version != '0.1.0':
+        raise RuntimeError('Current source requires --prepare-current-only or a qualified historical/current prebuilt pair')
+    return ['0.1.0', '0.1.1']
+
+
+def inspect_windows_package(package, public_trust):
+    """Reuse the installer boundary's complete native identity/inventory checks."""
+    spec=importlib.util.spec_from_file_location('update_package_inspector',NATIVE/'scripts/build-windows-installer.py')
+    inspector=importlib.util.module_from_spec(spec);spec.loader.exec_module(inspector)
+    return inspector.inspect_package(package,public_trust)
+
+
+def qualified_historical_baseline(public_trust):
+    root=HISTORICAL_BASELINE.resolve()
+    for name, expected in HISTORICAL_PINS.items():
+        if sha(root/name)!=expected:raise RuntimeError('Qualified historical baseline bytes changed: '+name)
+    source=json.loads((root/'installer-source-receipt.json').read_text())
+    payload=json.loads((root/'installer-payload-receipt.json').read_text())
+    if (source.get('source_sha')!=HISTORICAL_SOURCE_SHA or source.get('clean') is not True or
+            source.get('preparation_only') is not False or source.get('kind')!='installer-source'):
+        raise RuntimeError('Historical baseline lacks its original clean source receipt')
+    package=root/'OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip'
+    if (payload.get('version')!='0.1.0' or payload.get('profile')!='private-self-signed' or
+            payload.get('preparation_only') is not False or payload.get('compiler_smoke_only') is not False or
+            payload.get('installer_source_receipt_sha256')!=HISTORICAL_PINS['installer-source-receipt.json'] or
+            payload.get('payload_archive_sha256')!=sha(package)):
+        raise RuntimeError('Historical payload receipt/version/source differs')
+    files,version,identity=inspect_windows_package(package,public_trust)
+    if version!='0.1.0' or identity!=payload.get('native_build_identity') or hashlib.sha256(files['native-install.json']).hexdigest()!=payload.get('native_marker_sha256'):
+        raise RuntimeError('Historical package does not match its qualified payload receipt/policy')
+    for role,name in [('setup','OrbitChat-Setup-0.1.0-x86_64.exe'),('uninstaller','OrbitChat-Uninstall-0.1.0-x86_64.exe')]:
+        if payload.get(role,{}).get('sha256')!=HISTORICAL_PINS[name]:
+            raise RuntimeError('Historical installer receipt differs')
+    return {'root':str(root),'source_head':source['source_sha'],'pins':dict(HISTORICAL_PINS),
+            'setup':str(root/'OrbitChat-Setup-0.1.0-x86_64.exe')}
+
+
+def load_prebuilt_packages(prepared,source_head,public_trust,require_clean_source,platform):
+    """Keep legacy exact-HEAD checks; admit only the independently pinned historical N."""
+    prepared=prepared.resolve();artifacts=(NATIVE/'artifacts').resolve()
+    if not prepared.is_relative_to(artifacts):raise RuntimeError('Prebuilt acceptance requires owned artifacts')
+    origin=json.loads((prepared/'manifest.json').read_text())
+    if origin.get('source_head')!=source_head or origin.get('public_trust')!=public_trust or not origin.get('prepared_only'):
+        raise RuntimeError('Actual prepared package source/policy differs')
+    qualified=origin.get('kind')=='qualified-update-pair'
+    if (require_clean_source or qualified) and origin.get('source_state')!='clean':
+        raise RuntimeError('Actual packages must originate from the clean final SHA')
+    entries=origin['packages']
+    if qualified and (origin.get('schema')!=1 or platform not in {'windows','arch'} or origin.get('platform')!=platform or
+                      len(entries)!=2 or {entry['version'] for entry in entries}!={'0.1.0','0.1.1'}):
+        raise RuntimeError('Qualified pair requires exactly historical 0.1.0 and current 0.1.1 on the matching platform')
+    resolved=[]
+    for entry in entries:
+        package=(prepared/entry['artifact']).resolve()
+        historical_root=HISTORICAL_BASELINE if platform=='windows' else HISTORICAL_ARCH_BASELINE
+        if not package.is_relative_to(prepared) and not (qualified and package.is_relative_to(artifacts)) and not (qualified and package.parent==historical_root.resolve()):
+            raise RuntimeError('Prepared package leaves its owned namespace')
+        if sha(package)!=entry['sha256'] or package.stat().st_size!=entry['bytes']:
+            raise RuntimeError('Actual prepared package changed')
+        if qualified:
+            producer=entry.get('producer',{})
+            if entry['version']=='0.1.0' and platform=='windows':
+                if (producer.get('kind')!='qualified-historical-installer' or producer.get('source_head')!=HISTORICAL_SOURCE_SHA or
+                        Path(producer.get('root','')).resolve()!=HISTORICAL_BASELINE.resolve()):
+                    raise RuntimeError('Historical producer identity/root differs')
+                qualified_source=qualified_historical_baseline(public_trust)
+                if entry['sha256']!=HISTORICAL_PINS['OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip']:
+                    raise RuntimeError('Historical pair bytes differ from qualified N')
+                origin['validated_historical_producer']=qualified_source
+            elif entry['version']=='0.1.0':
+                producer_path=(prepared/producer.get('manifest','')).resolve()
+                original_root=str(producer.get('root','')).replace('\\','/').rstrip('/').casefold()
+                if (producer.get('kind')!='qualified-historical-preparation' or producer.get('source_head')!=HISTORICAL_SOURCE_SHA or
+                        original_root!=str(HISTORICAL_ARCH_BASELINE).replace('\\','/').rstrip('/').casefold() or
+                        (not producer_path.is_relative_to(artifacts) and producer_path!=HISTORICAL_ARCH_REPORT.resolve()) or
+                        producer.get('sha256')!=HISTORICAL_ARCH_REPORT_SHA or sha(producer_path)!=HISTORICAL_ARCH_REPORT_SHA):
+                    raise RuntimeError('Historical Arch producer identity/root/receipt differs')
+                historical=json.loads(producer_path.read_text())
+                if (historical.get('source_head')!=HISTORICAL_SOURCE_SHA or historical.get('source_state')!='clean' or
+                        historical.get('platform')!='arch' or historical.get('public_trust')!=public_trust or not historical.get('prepared_only')):
+                    raise RuntimeError('Historical Arch source/policy differs')
+                originals=[p for p in historical['packages'] if p['version']=='0.1.0']
+                if (len(originals)!=1 or originals[0]['sha256']!=HISTORICAL_ARCH_PACKAGE_SHA or
+                        entry['sha256']!=HISTORICAL_ARCH_PACKAGE_SHA or entry['bytes']!=originals[0]['bytes']):
+                    raise RuntimeError('Historical Arch package is not the independently qualified N')
+                origin['validated_historical_producer']={'source_head':HISTORICAL_SOURCE_SHA,'root':str(HISTORICAL_ARCH_BASELINE),
+                    'manifest_sha256':HISTORICAL_ARCH_REPORT_SHA,'package_sha256':HISTORICAL_ARCH_PACKAGE_SHA}
+            else:
+                producer_path=(prepared/producer.get('manifest','')).resolve()
+                if producer.get('kind')!='prepared-series' or producer.get('source_head')!=source_head or not producer_path.is_relative_to(artifacts):
+                    raise RuntimeError('Current candidate producer differs from owned current source')
+                if sha(producer_path)!=producer.get('sha256'):raise RuntimeError('Current candidate producer receipt changed')
+                current=json.loads(producer_path.read_text())
+                if (current.get('source_head')!=source_head or current.get('source_state')!='clean' or
+                        current.get('platform')!=platform or current.get('public_trust')!=public_trust or
+                        not current.get('prepared_only') or (platform=='windows' and current.get('unsigned_only') is True) or current.get('kind')=='qualified-update-pair'):
+                    raise RuntimeError('Current candidate lacks clean independent signed-package provenance')
+                candidates=[p for p in current['packages'] if p['version']==entry['version']]
+                if len(candidates)!=1 or candidates[0]['sha256']!=entry['sha256'] or candidates[0]['bytes']!=entry['bytes']:
+                    raise RuntimeError('Candidate producer does not identify these exact package bytes')
+                produced=(producer_path.parent/candidates[0]['artifact']).resolve()
+                if not produced.is_relative_to(artifacts) or sha(produced)!=entry['sha256']:
+                    raise RuntimeError('Current producer package changed or leaves owned artifacts')
+            if platform=='windows':
+                _,version,_=inspect_windows_package(package,public_trust)
+                if version!=entry['version']:raise RuntimeError('Qualified pair runtime identity/version differs')
+        resolved.append((entry,package))
+    return origin,resolved
 
 
 def verify_rejected_handoff(journal, install, original_hashes):
@@ -56,6 +183,7 @@ def installed_windows_identity(root):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,registry,0,winreg.KEY_READ|winreg.KEY_WOW64_64KEY) as key:
         location=Path(winreg.QueryValueEx(key,'InstallLocation')[0])
         if location.resolve()!=root.resolve():raise RuntimeError('Installed Apps points outside this owned acceptance installation')
+        registration_version=winreg.QueryValueEx(key,'DisplayVersion')[0]
     shortcut=Path(os.environ['APPDATA'])/'Microsoft/Windows/Start Menu/Programs/OrbitChat/OrbitChat.lnk'
     powershell=shutil.which('pwsh')
     script="$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:OC_SHORTCUT);$s.TargetPath"
@@ -63,7 +191,8 @@ def installed_windows_identity(root):
     if not shortcut.is_file() or target.resolve()!=root/'runtime/orbitchat.exe':raise RuntimeError('Installed Start Menu shortcut target differs')
     uninstallers=list((root/'uninstall').glob('unins*.exe'))
     if len(uninstallers)!=1:raise RuntimeError('Unique installed uninstaller missing')
-    return {'uninstaller_sha256':sha(uninstallers[0]),'shortcut_sha256':sha(shortcut),'shortcut_target':str(target)}
+    return {'uninstaller_sha256':sha(uninstallers[0]),'shortcut_sha256':sha(shortcut),'shortcut_target':str(target),
+            'registration_version':registration_version}
 
 
 def installed_windows_clean_namespace():
@@ -488,6 +617,7 @@ def main():
     parser.add_argument('--wrong-cert-thumbprint',help='Owned temporary trusted negative certificate, never the real release pin')
     parser.add_argument('--private-policy',type=Path,help='Reviewed public private-self-signed trust; no fixture key')
     parser.add_argument('--prepare-only',action='store_true',help='Build/package versions with no metadata key in memory')
+    parser.add_argument('--prepare-current-only',action='store_true',help='With --prepare-only, package the unchanged current version; no Windows signer or synthesized N/N+1')
     parser.add_argument('--installer-feed-isolation',action='store_true',help='Owned private HTTPS loopback443 with the reviewed Ghostdrive hostname; no server/host DNS changes')
     parser.add_argument('--installed-setup',type=Path,help='Signed Setup N used to bootstrap each Windows acceptance root instead of ZIP extraction')
     parser.add_argument('--prebuilt-series',help='Prior genuine prepare-only report under artifacts')
@@ -496,6 +626,7 @@ def main():
     parser.add_argument('--published-series',help='Host-published canonical metadata/objects; required by private Arch acceptance')
     args = parser.parse_args()
     private_mode=args.private_policy is not None
+    if args.prepare_current_only and not args.prepare_only:raise RuntimeError('--prepare-current-only requires --prepare-only')
     if args.prepare_only and args.prebuilt_series:raise RuntimeError('Prepare and prebuilt acceptance are separate')
     if args.private_key_stdin and not args.prebuilt_series:raise RuntimeError('Real private key may only enter prebuilt acceptance; never build with credentials')
     if private_mode and not args.prepare_only and not args.prebuilt_series:raise RuntimeError('Private acceptance first requires credential-free genuine package preparation')
@@ -577,6 +708,9 @@ def main():
         env = {**os.environ, 'DISABLE_TELEMETRY': '1', 'CARGO_INCREMENTAL': '0',
                'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0', 'CARGO_BUILD_JOBS': os.environ.get('CARGO_BUILD_JOBS','1'),
                'ORBITCHAT_UPDATE_TRUST_FILE': str(trust), 'SSL_CERT_FILE': str(ca)}
+        if args.prepare_current_only:
+            env={name:value for name,value in env.items() if not name.startswith('SIGNING_') and
+                 name not in {'ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64','ORBITCHAT_PRIVATE_KEY_PROVIDER'}}
         if sys.platform == 'win32':
             env['ORBITCHAT_GSTREAMER_SDK'] = os.environ.get('ORBITCHAT_GSTREAMER_SDK',str(REPOSITORY / '.tmp/native-deps/gstreamer'))
             env['PATH'] = str(Path(env['ORBITCHAT_GSTREAMER_SDK']) / 'bin') + os.pathsep + env['PATH']
@@ -584,14 +718,11 @@ def main():
         packages = {}
         if args.prebuilt_series:
             prepared=(NATIVE/'artifacts'/args.prebuilt_series).resolve()
-            if not prepared.is_relative_to((NATIVE/'artifacts').resolve()):raise RuntimeError('Prebuilt acceptance requires owned artifacts')
-            origin=json.loads((prepared/'manifest.json').read_text())
-            if origin['source_head']!=source_head or origin.get('public_trust')!=manifest['public_trust'] or not origin.get('prepared_only'):raise RuntimeError('Actual prepared package source/policy differs')
-            if args.require_clean_source and origin['source_state']!='clean':raise RuntimeError('Actual packages must originate from the clean final SHA')
+            origin,verified_packages=load_prebuilt_packages(prepared,source_head,manifest['public_trust'],args.require_clean_source,args.platform)
+            if args.installed_setup and origin.get('kind')=='qualified-update-pair' and sha(args.installed_setup.resolve())!=origin['validated_historical_producer']['pins']['OrbitChat-Setup-0.1.0-x86_64.exe']:
+                raise RuntimeError('Installed pair must bootstrap the exact qualified historical Setup')
             manifest['prepared_provenance']=origin
-            for package in origin['packages']:
-                source_package=prepared/package['artifact']
-                if sha(source_package)!=package['sha256']:raise RuntimeError('Actual prepared package changed')
+            for package,source_package in verified_packages:
                 destination=report/source_package.name;shutil.copy2(source_package,destination);packages[package['version']]=destination
         else:
             baseline=private/'frozen-source'
@@ -602,25 +733,26 @@ def main():
             shutil.copy2(REPOSITORY/'contracts/permissions.json',baseline/'contracts/permissions.json')
             manifest['frozen_source_inventory']={p.relative_to(baseline).as_posix():sha(p) for p in sorted(baseline.rglob('*')) if p.is_file()}
             save()
-            for version in ['0.1.0', '0.1.1']:
+            current_version=re.search(r'(?m)^version = "([^"]+)"$',(baseline_native/'Cargo.toml').read_text()).group(1)
+            for version in preparation_versions(current_version,args.prepare_current_only):
                 snapshot = private / ('source-' + version)
                 native = snapshot / 'client/native'
                 shutil.copytree(baseline_native,native)
                 shutil.copy2(baseline / 'LICENSE', snapshot / 'LICENSE')
                 (snapshot / 'contracts').mkdir()
                 shutil.copy2(baseline / 'contracts/permissions.json', snapshot / 'contracts/permissions.json')
-                for file in [native / 'Cargo.toml', native / 'update-helper/Cargo.toml']:
+                for file in ([] if args.prepare_current_only else [native / 'Cargo.toml', native / 'update-helper/Cargo.toml']):
                     text, count = re.subn(r'(?m)^version = "0\.1\.0"$', f'version = "{version}"', file.read_text(), count=1)
                     if count != 1:
                         raise RuntimeError('Isolated N/N+1 source version differs from the expected base')
                     file.write_text(text, encoding='utf-8')
                 lock = native / 'Cargo.lock'
                 text = lock.read_text()
-                for name in ['orbitchat', 'orbitchat-update']:
+                for name in ([] if args.prepare_current_only else ['orbitchat', 'orbitchat-update']):
                     text, count = re.subn(r'name = "' + name + r'"\nversion = "0\.1\.0"', f'name = "{name}"\nversion = "{version}"', text, count=1)
                     if count != 1:
                         raise RuntimeError('Isolated source lock does not match its real package version')
-                lock.write_text(text, encoding='utf-8')
+                if not args.prepare_current_only:lock.write_text(text, encoding='utf-8')
                 command = ['cargo', 'build', '--workspace', '--locked'] + (['--release'] if args.profile == 'release' else [])
                 if sys.platform == 'win32':
                     command = ['pwsh', '-NoProfile', '-Command', "& ./scripts/native-cargo.ps1 -CargoArguments @('build','--workspace','--locked'" + (",'--release'" if args.profile == 'release' else '') + ')']
@@ -631,7 +763,7 @@ def main():
                 if len(produced) != 1:
                     raise RuntimeError('Expected one complete genuine native package')
                 destination = report / produced[0].name
-                if private_mode and args.platform=='windows':
+                if private_mode and args.platform=='windows' and not (args.prepare_only and args.prepare_current_only):
                     signature_dir=private/('signing-'+version);signature_dir.mkdir()
                     with zipfile.ZipFile(produced[0]) as unsigned:
                         for name in ['orbitchat.exe','orbitchat-update.exe']:(signature_dir/name).write_bytes(unsigned.read(name))
@@ -654,7 +786,9 @@ def main():
 
         release_tool=Path(env['CARGO_TARGET_DIR'])/args.profile/('orbitchat-release.exe' if sys.platform=='win32' else 'orbitchat-release')
         if args.prepare_only:
-            manifest['prepared_only']=True;save();server.shutdown();server.server_close()
+            manifest['prepared_only']=True
+            if args.prepare_current_only and args.platform=='windows':manifest['unsigned_only']=True
+            save();server.shutdown();server.server_close()
             print('PASS: genuine private release packages prepared without metadata credentials',flush=True)
             return 0
         if private_mode:
@@ -673,8 +807,9 @@ def main():
         companion=(NATIVE/'artifacts'/args.companion_series).resolve() if args.companion_series else None
         if companion:
             if not companion.is_relative_to((NATIVE/'artifacts').resolve()):raise RuntimeError('Companion packages must be owned artifacts')
-            companion_origin=json.loads((companion/'manifest.json').read_text())
-            if companion_origin['source_head']!=source_head or companion_origin.get('public_trust')!=manifest['public_trust'] or not companion_origin.get('prepared_only'):raise RuntimeError('Companion source/policy differs')
+            companion_origin,companion_packages=load_prebuilt_packages(companion,source_head,manifest['public_trust'],args.require_clean_source,
+                'arch' if args.platform=='windows' else 'windows')
+            manifest['companion_provenance']=companion_origin
         if private_mode and args.platform=='windows' and not companion:raise RuntimeError('Private publication requires both actual platforms')
         for version in ['0.1.0','0.1.1']:
             signed=report/f'{version}-canonical-signed.json'
@@ -683,7 +818,7 @@ def main():
                 canonical_manifests[version]=json.loads(signed_source.read_text());continue
             package_args=['--windows' if args.platform=='windows' else '--arch',packages[version]]
             if companion:
-                entry=next(p for p in companion_origin['packages'] if p['version']==version);other=companion/entry['artifact']
+                entry,other=next((p,path) for p,path in companion_packages if p['version']==version)
                 if sha(other)!=entry['sha256']:raise RuntimeError('Companion package changed')
                 package_args+=['--arch' if args.platform=='windows' else '--windows',other]
             run([release_tool,'manifest','--config',trust,*package_args,'--version',version,'--minimum','0.1.0','--key-id',key_id,'--key-source','stdin','--output',signed],env=env,input_bytes=keys['private'].encode())
