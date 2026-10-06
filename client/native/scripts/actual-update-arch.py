@@ -30,8 +30,8 @@ cargo = os.environ.get('ORBITCHAT_NATIVE_CARGO_VOLUME', 'orbitchat-rust-ci-cargo
 for value in [target, cargo]:
     if not re.fullmatch(r'orbitchat-rust-ci-[a-z0-9-]+', value):
         raise RuntimeError('Only explicitly owned native CI volumes are accepted')
-name = 'orbitchat-actual-updater-' + secrets.token_hex(6)
-command = ['docker', 'run', '--name', name, '--init',
+container_name = 'orbitchat-actual-updater-' + secrets.token_hex(6)
+command = ['docker', 'run', '--name', container_name, '--init',
            '--mount', f'type=bind,source={root},target=/workspace',
            '--mount', f'type=volume,source={target},target=/build',
            '--mount', f'type=volume,source={cargo},target=/cargo',
@@ -63,5 +63,5 @@ try:
         raise RuntimeError('Host source changed during actual Arch acceptance')
 finally:
     # Randomized name belongs to this invocation; preserve all shared volumes.
-    subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(['docker', 'rm', '-f', container_name], stdout=subprocess.DEVNULL, check=True)
 raise SystemExit(result.returncode)

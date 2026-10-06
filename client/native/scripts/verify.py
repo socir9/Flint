@@ -29,6 +29,7 @@ commands = [
     ["python", "scripts/test_runtime_package.py"],
     ["python", "scripts/test_dependency_audit.py"],
     ["python", "scripts/test_signed_repack.py"],
+    ["python", "scripts/test_actual_update_rejection.py"],
     ["python", "../scripts/sanitize-artifacts.test.py"],
     ["cargo", "build", "--workspace", "--release", "--locked"],
     [str(binary), "--verify-ui"],

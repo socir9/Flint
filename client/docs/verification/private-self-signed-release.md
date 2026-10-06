@@ -109,6 +109,25 @@ All active validation is LOCAL. No hosted dispatch/rerun/build/test or artifact
 cleanup. Actual signed N=0.1.0/N+1=0.1.1 Release packages are prepared without metadata
 credentials, then private HTTPS E2E uses actual CNG signatures and the real DPAPI
 Ed25519 key. Preparatory dirty-source attempts remain separate from final SHA.
+The first clean signed Windows attempt on c607f12 completed the original ten
+cases, then the unsigned-package harness timed out. The genuine controller had
+rejected Authenticode before spawning the independent helper, leaving a
+`prepared` journal. The harness incorrectly awaited a completed installation.
+The corrected assertion requires exactly one prepared transaction, no helper
+acknowledgement, a real candidate download, and unchanged installed app/helper
+hashes. A regression also rejects a started journal or altered installed image.
+This failed attempt remains in `artifacts/private-final-windows`; it is not PASS.
+The focused regression (`private-handoff-regression`) exited 0 with all six
+new negative cases: unsigned, other trusted certificate, modified executable,
+unknown metadata key, expired metadata and replayed metadata. Its packages are
+from c607f12 and its harness is an uncommitted diagnostic; it does not replace
+the final clean-SHA run. Independent review found no Critical/Important issues
+in this assertion or the Arch wrapper's invocation-owned container cleanup fix.
+The pre-freeze Arch diagnostic (`private-arch-regression`) also exited 0:
+all ten real pacman/Ed25519 lifecycle cases plus uninstall. The corrected wrapper
+removed only its own randomized guest and retained shared build volumes. This
+dirty-source diagnostic likewise remains separate from final clean-SHA evidence.
+
 Final commands/process exits are recorded by run-local-matrix.py Windows1/2,
 Arch1/2, Integration1/2 plus the private prepared/prebuilt E2E receipts. Their complete
 process manifests and final PR report determine PASS; this procedure alone is not

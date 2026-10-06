@@ -39,6 +39,17 @@ def sha(path):
     return h.hexdigest()
 
 
+def verify_rejected_handoff(journal, install, original_hashes):
+    # Authenticode is checked after preparing the transaction, before spawning
+    # its independent helper. A rejected candidate therefore remains prepared.
+    if json.loads(journal.read_text()).get('phase') != 'prepared':
+        raise RuntimeError('Rejected signature unexpectedly advanced the transaction')
+    if (journal.parent / 'helper-ready.json').exists():
+        raise RuntimeError('Rejected signature unexpectedly launched the helper')
+    if any(sha(install / name) != digest for name, digest in original_hashes.items()):
+        raise RuntimeError('Rejected signature changed an installed executable')
+
+
 class Feed(http.server.BaseHTTPRequestHandler):
     objects = {}
     mode = 'valid'
@@ -653,6 +664,7 @@ def main():
             install.mkdir(parents=True)
             with zipfile.ZipFile(io.BytesIO(original)) as archive:
                 archive.extractall(install)
+            original_hashes = {name: sha(install / name) for name in ['orbitchat.exe', 'orbitchat-update.exe']}
             data = candidate
             if case == 'helper-failure':
                 with zipfile.ZipFile(io.BytesIO(candidate)) as archive:
@@ -749,6 +761,8 @@ def main():
                 owner._handle.Close()
             sanitized_log(raw_log,evidence/'owner.log')
             transactions = list(case_root.glob('.orbitchat-update-*/journal.json'))
+            if private_mode and case in ['unsigned-package', 'wrong-certificate', 'tampered-executable'] and len(transactions) != 1:
+                raise RuntimeError('Signature rejection must reach exactly one prepared handoff')
             if case == 'interruption':
                 journal_path = wait_for(lambda: next((p for p in transactions if json.loads(p.read_text()).get('phase') == 'starting'), None))
                 transaction = journal_path.parent
@@ -773,7 +787,13 @@ def main():
             if transactions:
                 if case == 'helper-failure':
                     run([install / 'orbitchat-update.exe', 'recover-windows-auto', case_root / 'updates', install], case_root, runtime_env)
-                wait_for(lambda: all(json.loads(p.read_text()).get('phase') in ['complete', 'rolled-back'] for p in transactions), 180)
+                if private_mode and case in ['unsigned-package', 'wrong-certificate', 'tampered-executable']:
+                    for journal_path in transactions:
+                        verify_rejected_handoff(journal_path, install, original_hashes)
+                    if not any(request['path'] == artifact_path for request in Feed.requests):
+                        raise RuntimeError('Signature rejection did not exercise the candidate download')
+                else:
+                    wait_for(lambda: all(json.loads(p.read_text()).get('phase') in ['complete', 'rolled-back'] for p in transactions), 180)
                 for journal_path in transactions:
                     for name in ['journal.json', 'helper-ready.json', 'startup-ready.json', 'startup-exit.json', 'failure.json', 'manifest.json']:
                         path = journal_path.parent / name
