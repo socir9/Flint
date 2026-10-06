@@ -21,7 +21,7 @@ node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/native-depen
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch
-for native_package in artifacts/distribution/arch/orbitchat-rust-*-2-x86_64.pkg.tar.zst; do
+for native_package in artifacts/distribution/arch/orbitchat-rust-*-x86_64.pkg.tar.zst; do
     python scripts/audit-runtime-package.py "$native_package" --output artifacts/arch-runtime-audit.json
     pacman -Qp "$native_package"
     pacman -U --noconfirm "$native_package"

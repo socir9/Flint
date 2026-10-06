@@ -53,14 +53,16 @@ def main():
     cfg=json.loads(public.read_text())
     private_profile=cfg.get('profile')=='private-self-signed'
     if cfg.get('profile') not in {'production','private-self-signed'}:raise RuntimeError('Release rejects development/fixture trust')
-    if not (args.source_ref=='refs/heads/main' or args.source_ref.startswith('refs/tags/v') or (private_profile and args.source_ref in {'refs/heads/integration','refs/heads/feat/private-self-signed-release'})):raise RuntimeError('Production source requires main or an explicit release tag')
+    if not (args.source_ref=='refs/heads/main' or args.source_ref.startswith('refs/tags/v') or (private_profile and args.source_ref in {'refs/heads/integration','refs/heads/feat/private-self-signed-release','refs/heads/release/0.1.1-live'})):raise RuntimeError('Production source requires an approved release ref')
     if run(['git','rev-parse',args.source_ref+'^{commit}'],repository,clean).strip()!=head:raise RuntimeError('Release ref does not identify the reviewed source HEAD')
     output=Path(args.output).resolve()
     if not output.is_relative_to((native/'artifacts').resolve()) or output.exists():raise RuntimeError('New production output must be under native/artifacts')
     unsigned=Path(args.unsigned_windows).resolve();arch=Path(args.arch).resolve();public=Path(args.public_trust).resolve()
     cfg=json.loads(public.read_text())
     if cfg.get('profile') not in {'production','private-self-signed'}:raise RuntimeError('Release rejects development/fixture trust')
-    tool=native/'target/release/orbitchat-release.exe'
+    target=Path(clean.get('CARGO_TARGET_DIR',str(native/'target')))
+    if not target.is_absolute():target=native/target
+    tool=target/'release/orbitchat-release.exe'
     if not tool.is_file():raise RuntimeError('Build the release authority with no credentials first')
     output.mkdir()
     context=dict(clean,EXPECTED_REPOSITORY='socir9/OrbitChat',EXPECTED_SHA=head,EXPECTED_REF=args.source_ref,EXPECTED_RUN_ID='local-'+head,EXPECTED_RUN_ATTEMPT='1')

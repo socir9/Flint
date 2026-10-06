@@ -99,15 +99,22 @@ def legacy_parent_negative(setup, output, public_trust, authority_tool):
         raise RuntimeError('Expected early legacy rejection before root mutation; baseline accepted this owned legacy parent')
     print('PASS: legacy-parent rejection preceded runtime/lock/registry/shortcut mutation; existing Desktop preserved')
 
-def main():
+def argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--setup',type=Path,required=True)
     parser.add_argument('--next-setup',type=Path)
+    parser.add_argument('--base-version',default='0.1.0',help='Actual version expected from --setup, including reinstall')
+    parser.add_argument('--next-version',default='0.1.1',help='Actual version expected from --next-setup; may equal --base-version')
     parser.add_argument('--public-trust',type=Path,required=True)
     parser.add_argument('--authority-tool',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--install-root',type=Path,help='Fresh controlled per-user acceptance root; existing installation is always refused')
     parser.add_argument('--legacy-parent-negative',action='store_true',help='Only the owned fakelegacy early-rejection proof; preserve existing Desktop namespace')
+    return parser
+
+
+def main():
+    parser=argument_parser()
     args=parser.parse_args()
     if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('Local Windows only')
     if args.legacy_parent_negative:
@@ -128,7 +135,7 @@ def main():
     env={k:v for k,v in os.environ.items() if not k.startswith(('GST_','SLINT_','SYSTEM_DEPS_','ORBITCHAT_'))}
     env.update(DISABLE_TELEMETRY='1',PATH=str(Path(os.environ['SystemRoot'])/'System32'))
     source=subprocess.check_output(['git','rev-parse','HEAD'],cwd=NATIVE,text=True).strip()
-    report={'source':'local-process','source_head':source,'checks':[],'observations':[]}
+    report={'source':'local-process','source_head':source,'base_version':args.base_version,'next_version':args.next_version,'checks':[],'observations':[]}
     def save():
         (output/'manifest.json').write_text(json.dumps(report,indent=2)+'\n')
     def run(command,*,failure=False,runtime=False):
@@ -202,7 +209,7 @@ def main():
         if (install/'runtime').exists() or menu.exists() or desktop.exists() or registration() is not None:raise RuntimeError('Uninstall retained managed runtime/shortcuts/registration')
         preserved()
     setup(args.setup,'desktopicon')
-    uninstaller=installed('0.1.0',True)
+    uninstaller=installed(args.base_version,True)
     original_marker=(install/'runtime/native-install.json').read_bytes()
     original_app=(install/'runtime/orbitchat.exe').read_bytes()
     def rejected_uninstall():
@@ -234,9 +241,9 @@ def main():
     run([install/'runtime/orbitchat-update.exe','installer-preflight',install/'runtime',sys.executable],failure=True,runtime=True)
     uninstall(uninstaller)
     setup(args.setup,'')
-    installed('0.1.0',False)
+    installed(args.base_version,False)
     setup(args.next_setup,'')
-    uninstaller=installed('0.1.1',False)
+    uninstaller=installed(args.next_version,False)
     uninstall(uninstaller)
     report['status']='PASS';save()
     # Only the uniquely owned sentinel is removed; never enumerate user data.

@@ -1,6 +1,6 @@
 pkgname=orbitchat-rust
-pkgver=0.1.0
-pkgrel=2
+pkgver=0.1.1
+pkgrel=1
 pkgdesc='OrbitChat native Rust + Slint desktop client'
 arch=('x86_64')
 url='https://github.com/socir9/OrbitChat'

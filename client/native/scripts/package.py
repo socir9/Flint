@@ -108,7 +108,10 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         inputs = ["orbitchat", "orbitchat-update", "build-identity.json", "orbitchat-rust.desktop", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses.tar"]
         checksums = "sha256sums=(" + " ".join("'" + hashlib.sha256((stage / name).read_bytes()).hexdigest() + "'" for name in inputs) + ")"
         template = (root / "packaging/PKGBUILD").read_text()
-        (stage / "PKGBUILD").write_text(template.replace("sha256sums=()", checksums).replace("pkgver=0.1.0", "pkgver=" + version), encoding="utf-8")
+        template, version_fields = re.subn(r"(?m)^pkgver=[^\r\n]*", "pkgver=" + version, template)
+        if version_fields != 1:
+            raise SystemExit("Expected exactly one Arch package version assignment")
+        (stage / "PKGBUILD").write_text(template.replace("sha256sums=()", checksums), encoding="utf-8")
         # This temporary directory is the sole package staging directory; no repo or host ownership changes.
         subprocess.run(["chown", "-R", "nobody:nobody", str(stage)], check=True)
         stage.chmod(0o755)

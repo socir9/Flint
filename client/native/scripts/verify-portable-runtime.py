@@ -3,7 +3,7 @@ from pathlib import Path
 import importlib.util,json,os,shutil,subprocess,tempfile,zipfile,hashlib
 root=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('pe_imports',root/'scripts/pe-imports.py');pe=importlib.util.module_from_spec(spec);spec.loader.exec_module(pe)
-archive_path=root/'artifacts/distribution/windows/OrbitChat-Rust-0.1.0-native-runtime-windows-x86_64.zip'
+archive_path=root/'artifacts/distribution/windows/OrbitChat-Rust-0.1.1-native-runtime-windows-x86_64.zip'
 with zipfile.ZipFile(archive_path) as archive:
     assert archive.testzip() is None,'Corrupt package'
     names=set(archive.namelist());assert {'orbitchat.exe','orbitchat-update.exe','native-install.json','licenses/inventory.json','media-inventory.json','licenses/libwebrtc-native/LICENSE.md'}<=names

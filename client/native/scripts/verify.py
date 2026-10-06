@@ -27,6 +27,8 @@ commands = [
      "../../.github/scripts/test-evidence.test.mjs", "../../.github/scripts/verify-machine-evidence.test.mjs"],
     ["python", "scripts/test_fixture_networks.py"],
     ["python", "scripts/test_runtime_package.py"],
+    ["python", "scripts/test_package_version.py"],
+    ["python", "scripts/test_windows_version_resource.py"],
     ["python", "scripts/test_dependency_audit.py"],
     ["python", "scripts/test_signed_repack.py"],
     ["python", "scripts/test_actual_update_rejection.py"],
@@ -43,6 +45,7 @@ commands = [
     [str(binary), "--verify-media"],
 ]
 if sys.platform == "win32":
+    commands.insert(10, ["python", "scripts/test_live_update_inputs.py"])
     commands.insert(10, ["python", "scripts/test_windows_signing.py"])
     commands.insert(11, ["python", "scripts/test_private_release_key.py"])
     commands.insert(12, ["python", "scripts/test_private_release_source.py"])
