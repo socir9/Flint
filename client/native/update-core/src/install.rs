@@ -1057,6 +1057,7 @@ impl PortableTransaction {
             return self.recover();
         }
         self.phase(Phase::Complete)?;
+        self.reconcile_metadata();
         Ok(Phase::Complete)
     }
     pub fn record_failure(&self, error: &Error) -> Result<()> {
@@ -1080,6 +1081,7 @@ impl PortableTransaction {
     }
     pub fn recover(&mut self) -> Result<Phase> {
         if matches!(self.journal.phase, Phase::Complete | Phase::RolledBack) {
+            self.reconcile_metadata();
             return Ok(self.journal.phase);
         }
         self.phase(Phase::RollingBack)?;
@@ -1121,6 +1123,33 @@ impl PortableTransaction {
         fs::sync_dir(&self.parent)?;
         fs::sync_dir(&self.dir)?;
         self.phase(Phase::RolledBack)?;
+        self.reconcile_metadata();
         Ok(Phase::RolledBack)
+    }
+    fn reconcile_metadata(&self) {
+        #[cfg(windows)]
+        {
+            // A metadata-only rejection must not roll back a confirmed running candidate.
+            let result = match crate::windows_metadata::sync_display_version(&self.install_path()) {
+                Ok(true) => serde_json::json!({"status":"updated","phase":self.journal.phase}),
+                Ok(false) => {
+                    serde_json::json!({"status":"portable-no-registration","phase":self.journal.phase})
+                }
+                Err(error) => {
+                    serde_json::json!({"status":"rejected","code":error.code,"phase":self.journal.phase})
+                }
+            };
+            if fs::atomic_write(
+                &self.dir,
+                "metadata-sync.json",
+                &serde_json::to_vec(&result).unwrap(),
+            )
+            .is_err()
+            {
+                eprintln!(
+                    "Installation metadata result could not be persisted; runtime state retained"
+                );
+            }
+        }
     }
 }

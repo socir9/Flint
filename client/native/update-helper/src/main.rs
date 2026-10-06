@@ -109,6 +109,8 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                     staged.open_verified_package()?,
                     distribution,
                 )?;
+                #[cfg(windows)]
+                orbitchat_update_core::authority::verify_windows_download(&staged)?;
                 let mut rollback_id = None;
                 let mut rollback_error = None;
                 if distribution == Distribution::LinuxPacman {

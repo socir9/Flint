@@ -177,6 +177,11 @@ def verify_rejected_handoff(journal, install, original_hashes):
         raise RuntimeError('Rejected signature changed an installed executable')
 
 
+def installer_identity_preserved(observed,original,runtime_version):
+    if observed.get('registration_version')!=runtime_version:return False
+    comparable=dict(observed);comparable['registration_version']=original['registration_version']
+    return comparable==original
+
 def installed_windows_identity(root):
     import winreg
     registry='Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{06A61DE5-408C-46E3-8688-98F6C342A80A}_is1'
@@ -1050,7 +1055,7 @@ def main():
                 'requests': Feed.requests, 'exit_code': 0}
             stop_owned_fixture_children(install,evidence)
             if args.installed_setup:
-                if installed_windows_identity(installer_root)!=installer_identity:raise RuntimeError('Updater changed the signed uninstaller or Start Menu shortcut')
+                if not installer_identity_preserved(installed_windows_identity(installer_root),installer_identity,case_result['installed_version']):raise RuntimeError('Updater metadata/runtime version or retained installer identity differs')
                 profile_record=json.loads((evidence/'0.1.0-exited.json').read_text())
                 if Path(profile_record['profile_root'])!=profile_root or profile_sentinel.read_text()!='Owned profile retained through updater and uninstall':raise RuntimeError('Updater lost its actual owned profile sentinel')
                 uninstallers=list((installer_root/'uninstall').glob('unins*.exe'))

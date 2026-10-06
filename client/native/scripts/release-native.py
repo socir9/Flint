@@ -53,7 +53,7 @@ def main():
     cfg=json.loads(public.read_text())
     private_profile=cfg.get('profile')=='private-self-signed'
     if cfg.get('profile') not in {'production','private-self-signed'}:raise RuntimeError('Release rejects development/fixture trust')
-    if not (args.source_ref=='refs/heads/main' or args.source_ref.startswith('refs/tags/v') or (private_profile and args.source_ref in {'refs/heads/integration','refs/heads/feat/private-self-signed-release','refs/heads/release/0.1.1-live'})):raise RuntimeError('Production source requires an approved release ref')
+    if not (args.source_ref=='refs/heads/main' or args.source_ref.startswith('refs/tags/v') or (private_profile and args.source_ref in {'refs/heads/integration','refs/heads/feat/private-self-signed-release','refs/heads/release/0.1.1-live','refs/heads/fix/updater-automation-metadata'})):raise RuntimeError('Production source requires an approved release ref')
     if run(['git','rev-parse',args.source_ref+'^{commit}'],repository,clean).strip()!=head:raise RuntimeError('Release ref does not identify the reviewed source HEAD')
     output=Path(args.output).resolve()
     if not output.is_relative_to((native/'artifacts').resolve()) or output.exists():raise RuntimeError('New production output must be under native/artifacts')

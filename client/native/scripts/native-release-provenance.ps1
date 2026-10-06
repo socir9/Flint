@@ -23,7 +23,7 @@ foreach ($key in @('EXPECTED_REPOSITORY', 'EXPECTED_SHA', 'EXPECTED_REF', 'EXPEC
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) { throw "Missing origin context: $key" }
 }
 if ($env:EXPECTED_SHA -notmatch '^[a-fA-F0-9]{40}$' -or
-    ($env:EXPECTED_REF -cne 'refs/heads/main' -and $env:EXPECTED_REF -cnotlike 'refs/tags/v*' -and -not ($privateProfile -and $env:EXPECTED_REF -cmatch '^refs/heads/(integration|feat/private-self-signed-release|release/0\.1\.1-live)$'))) { throw 'Untrusted release origin' }
+    ($env:EXPECTED_REF -cne 'refs/heads/main' -and $env:EXPECTED_REF -cnotlike 'refs/tags/v*' -and -not ($privateProfile -and $env:EXPECTED_REF -cmatch '^refs/heads/(integration|feat/private-self-signed-release|release/0\.1\.1-live|fix/updater-automation-metadata)$'))) { throw 'Untrusted release origin' }
 if (Test-Path -LiteralPath $Output) { throw 'Provenance output already exists' }
 
 function Assert-Origin($Manifest, [string]$Stage) {

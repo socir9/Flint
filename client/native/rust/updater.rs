@@ -70,10 +70,26 @@ mod controller {
     pub struct Binding {
         cancel: CancellationToken,
         restart: Arc<std::sync::atomic::AtomicBool>,
+        automatic_timers: Vec<slint::Timer>,
     }
     impl Binding {
         pub fn restart_requested(&self) -> bool {
             self.restart.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn enable_automatic(&mut self, app: &OrbitChat, startup: Duration, periodic: Duration) {
+            for (mode, duration) in [
+                (slint::TimerMode::SingleShot, startup),
+                (slint::TimerMode::Repeated, periodic),
+            ] {
+                let timer = slint::Timer::default();
+                let weak = app.as_weak();
+                timer.start(mode, duration, move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.invoke_update_action("automatic".into());
+                    }
+                });
+                self.automatic_timers.push(timer);
+            }
         }
     }
     impl Drop for Binding {
@@ -281,6 +297,7 @@ mod controller {
             let Some(app)=weak.upgrade()else{return};
             if action=="cancel" {if app.get_update_cancellable() && let Some(active)=active.lock().unwrap().as_ref(){active.cancel();}return;}
             if action=="back" {app.invoke_preference_command("About OrbitChat".into());return;}
+            let automatic=action=="automatic" || action=="automatic-download";
             let mut current=state.lock().unwrap();
             let request=match (&*current,action.as_str()) {
                 (State::Busy,_)=>return,
@@ -296,6 +313,8 @@ mod controller {
                 }
                 (State::Available,"primary")=>Request::Download,
                 (State::Idle,"primary")=>Request::Check,
+                (State::Idle|State::Available,"automatic")=>Request::Check,
+                (State::Available,"automatic-download")=>Request::Download,
                 _=>return,
             };
             let installing=matches!(request,Request::Install{..});
@@ -309,13 +328,14 @@ mod controller {
                 let _=weak.upgrade_in_event_loop(move|app|{
                     *active.lock().unwrap()=None;let mut state=state.lock().unwrap();
                     let mut restart=false;
+                    let mut automatic_download=false;
                     match result {
                         Ok(reply)=>match reply.status.as_str(){
-                            "available"=>{*state=State::Available;present(&app,&format!("Verified native update {} is available.",reply.version.unwrap_or_default()),"Download",false,false);}
+                            "available"=>{*state=State::Available;present(&app,&format!("Verified native update {} is available.",reply.version.unwrap_or_default()),"Download",false,false);automatic_download=automatic;}
                             "downloaded"=>{
                                 if let Some(stage)=reply.stage {
                                     if cfg!(target_os="linux") && reply.rollback.is_none(){*state=State::Available;present(&app,&format!("Package verified. Installation needs a signed rollback package. {}",reply.rollback_error.unwrap_or_default()),"Retry download",false,false);}
-                                    else{*state=State::Ready{stage,rollback:reply.rollback};present(&app,"Native package verified and ready. Installation requires confirmation.","Install…",false,false);}
+                                    else{*state=State::Ready{stage,rollback:reply.rollback};present(&app,&format!("OrbitChat {} is ready to install. Installation requires confirmation.",reply.version.unwrap_or_default()),"Install…",false,false);}
                                 }else{*state=State::Idle;present(&app,"Updater returned no verified package.","Check again",false,false);}
                             }
                             "prepared"|"complete"|"installed"=>{*state=State::Idle;present(&app,"Verified update prepared. Restart OrbitChat to continue.","Check again",false,false);restart=installing&&ready_to_restart(&app);}
@@ -325,15 +345,18 @@ mod controller {
                             "incompatible"=>{*state=State::Idle;present(&app,"This update cannot upgrade the installed version.","Check again",false,false);}
                             _=>{*state=State::Idle;present(&app,"Unsupported updater response.","Check again",false,false);}
                         },
-                        Err(error)=>{*state=State::Idle;present(&app,&error,"Retry",false,false);}
+                        Err(error)=>{if automatic{eprintln!("Background update operation failed: {error}");}*state=State::Idle;present(&app,&error,"Retry",false,false);}
                     }
-                    drop(state);if restart{app.invoke_update_exit();}
+                    drop(state);
+                    if automatic_download{app.invoke_update_action("automatic-download".into());}
+                    if restart{app.invoke_update_exit();}
                 });
             });
         });
         Binding {
             cancel,
             restart: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            automatic_timers: Vec::new(),
         }
     }
     pub fn bind_native(
@@ -392,6 +415,13 @@ mod controller {
             }),
         );
         binding.restart = restart;
+        if orbitchat_update_core::config::embedded()?.is_some() {
+            binding.enable_automatic(
+                app,
+                Duration::from_secs(25),
+                Duration::from_secs(6 * 60 * 60),
+            );
+        }
         Ok(binding)
     }
     #[cfg(windows)]
@@ -711,7 +741,7 @@ mod controller {
         window.set_size(slint::PhysicalSize::new(1280, 800));
         let runtime = tokio::runtime::Runtime::new()?;
         let calls = Arc::new(AtomicUsize::new(0));
-        let binding = bind(
+        let initial_binding = bind(
             &app,
             &runtime,
             Arc::new(Fixture {
@@ -738,6 +768,63 @@ mod controller {
         };
         let output = PathBuf::from("artifacts/updater-ui").join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(&output)?;
+        // Exercise the same scheduler/callback path used by normal Windows and Arch startup.
+        drop(initial_binding);
+        {
+            struct AutomaticFixture {
+                calls: Arc<AtomicUsize>,
+            }
+            impl Runner for AutomaticFixture {
+                fn run(&self, request: Request, _cancel: CancellationToken) -> Pending {
+                    let index = self.calls.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async move {
+                        match (index,request) {
+                            (0,Request::Check)=>Err("Network unavailable".into()),
+                            (1,Request::Check)=>Ok(serde_json::from_value(serde_json::json!({"status":"up-to-date"})).unwrap()),
+                            (2|4,Request::Check)=>Ok(serde_json::from_value(serde_json::json!({"status":"available","version":"0.2.0"})).unwrap()),
+                            (3,Request::Download)=>Err("Artifact verification failed".into()),
+                            (5,Request::Download)=>Ok(serde_json::from_value(serde_json::json!({"status":"downloaded","stage":Uuid::from_u128(1),"rollback":Uuid::from_u128(2),"version":"0.2.0"})).unwrap()),
+                            _=>panic!("Automatic updater installed, duplicated or reordered requests"),
+                        }
+                    })
+                }
+            }
+            let mut automatic = bind(
+                &app,
+                &runtime,
+                Arc::new(AutomaticFixture {
+                    calls: calls.clone(),
+                }),
+            );
+            automatic.enable_automatic(&app, Duration::from_millis(20), Duration::from_millis(100));
+            pump(&|| app.get_update_button() == "Install…")?;
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                6,
+                "startup and periodic checks must retry quietly and chain only verified download"
+            );
+            assert!(
+                app.get_dialog_title().is_empty(),
+                "background updater must not open a modal"
+            );
+            assert_eq!(
+                exits.get(),
+                0,
+                "automatic download must never install/restart"
+            );
+            assert!(app.get_update_status().contains("0.2.0"));
+            assert_eq!(automatic.automatic_timers.len(), 2);
+            assert!(automatic.automatic_timers[1].running());
+        }
+        calls.store(0, Ordering::SeqCst);
+        let binding = bind(
+            &app,
+            &runtime,
+            Arc::new(Fixture {
+                requests: calls.clone(),
+                slow: false,
+            }),
+        );
         app.invoke_preference_command("About OrbitChat".into());
         app.invoke_update_action("primary".into());
         app.invoke_update_action("primary".into());

@@ -19,6 +19,14 @@ use std::{
 pub fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+/// Private stable feeds need a practical renewal window; public/fixture policy stays unchanged.
+pub fn default_validity_hours(profile: Profile) -> i64 {
+    if profile == Profile::PrivateSelfSigned {
+        720
+    } else {
+        24
+    }
+}
 fn error(message: &'static str) -> Error {
     Error::new("publication", message)
 }
@@ -530,6 +538,62 @@ pub fn publish_rollback(
     write_new(&dir, &pointer, signed)?;
     dir.rename(&pointer, &dir, "native-update-manifest.json")?;
     orbitchat_update_core::release_fs::sync(&dir)?;
+    Ok(())
+}
+/// Renew only the signed current metadata; never rebuild or replace immutable objects.
+pub fn publish_current(
+    config: &Configuration,
+    signed: &[u8],
+    path: &Path,
+    expected: &str,
+) -> Result<()> {
+    if config.profile == Profile::Development {
+        return Err(error("Development publication disabled"));
+    }
+    let trust = config.trust()?.ok_or_else(|| error("No public trust"))?;
+    let release = manifest::verify(signed, &trust, chrono::Utc::now())?;
+    let root = open_root(path)?;
+    let lock = root
+        .open_with(
+            ".publication.lock",
+            orbitchat_update_core::release_fs::options()
+                .read(true)
+                .write(true)
+                .create(true),
+        )?
+        .into_std();
+    lock.try_lock()
+        .map_err(|_| error("Another publisher owns the feed"))?;
+    let old = read(&root, "native-update-manifest.json")?
+        .ok_or_else(|| error("Current metadata missing"))?;
+    if sha256(&old) != expected {
+        return Err(error("Stale current metadata compare-and-swap guard"));
+    }
+    let previous = historical(config, &old)?;
+    let old_envelope: serde_json::Value =
+        serde_json::from_slice(&old).map_err(|_| error("Prior envelope invalid"))?;
+    let new_envelope: serde_json::Value =
+        serde_json::from_slice(signed).map_err(|_| error("Renewed envelope invalid"))?;
+    let mut before =
+        serde_json::to_value(previous.payload()).map_err(|_| error("Invalid prior metadata"))?;
+    let mut after =
+        serde_json::to_value(release.payload()).map_err(|_| error("Invalid renewed metadata"))?;
+    for field in ["publishedAt", "expiresAt"] {
+        before.as_object_mut().unwrap().remove(field);
+        after.as_object_mut().unwrap().remove(field);
+    }
+    if before != after
+        || old_envelope["keyId"] != new_envelope["keyId"]
+        || release.payload().published_at < previous.payload().published_at
+    {
+        return Err(error(
+            "Current renewal may only refresh signed times under the retained key",
+        ));
+    }
+    let pointer = format!(".manifest-{}", uuid::Uuid::new_v4());
+    write_new(&root, &pointer, signed)?;
+    root.rename(&pointer, &root, "native-update-manifest.json")?;
+    orbitchat_update_core::release_fs::sync(&root)?;
     Ok(())
 }
 fn read(dir: &Dir, name: &str) -> Result<Option<Vec<u8>>> {

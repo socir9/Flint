@@ -5,6 +5,64 @@ use crate::{
 };
 use std::path::Path;
 
+/// Authenticate both Windows executables before reporting a downloaded package as ready.
+/// The immutable, hash-verified ZIP is scanned first; no executable is run here.
+#[cfg(windows)]
+pub fn verify_windows_download(staged: &crate::download::Staged) -> Result<()> {
+    use std::{io::Write, os::windows::io::AsRawHandle};
+    let public = config::public()?;
+    if public.profile == Profile::Fixture {
+        return Ok(());
+    }
+    let policy = public
+        .windows_publisher
+        .as_ref()
+        .ok_or_else(|| Error::new("authority", "No Windows publisher policy"))?;
+    crate::archive::inspect(
+        staged.open_verified_package()?,
+        crate::manifest::Distribution::WindowsZip,
+    )?;
+    let directory =
+        crate::fs::create_dir(&staged.dir, &format!("authority-{}", uuid::Uuid::new_v4()))?;
+    let mut archive = zip::ZipArchive::new(staged.open_verified_package()?)
+        .map_err(|_| Error::new("archive", "Invalid Windows ZIP"))?;
+    for name in ["orbitchat.exe", "orbitchat-update.exe"] {
+        let mut entry = archive
+            .by_name(name)
+            .map_err(|_| Error::new("archive", "Windows executable missing"))?;
+        let mut file = directory
+            .open_with(
+                name,
+                crate::fs::options().read(true).write(true).create_new(true),
+            )?
+            .into_std();
+        std::io::copy(&mut entry, &mut file)?;
+        file.flush()?;
+        file.sync_all()?;
+        let mut path = vec![0u16; 32768];
+        let length = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                path.as_mut_ptr(),
+                path.len() as u32,
+                0,
+            )
+        } as usize;
+        if length == 0 || length >= path.len() {
+            return Err(Error::new(
+                "authority",
+                "Cannot bind staged executable path",
+            ));
+        }
+        let path = std::path::PathBuf::from(
+            String::from_utf16(&path[..length])
+                .map_err(|_| Error::new("authority", "Invalid staged path"))?,
+        );
+        verify_windows_file_for_profile(&path, policy, public.profile)?;
+    }
+    Ok(())
+}
+
 pub fn verify_windows_package(root: &Path) -> Result<()> {
     let config = config::public()?;
     match config.profile {

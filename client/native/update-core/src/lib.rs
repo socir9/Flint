@@ -6,6 +6,8 @@ pub mod download;
 mod fs;
 pub mod install;
 pub mod manifest;
+#[cfg(windows)]
+pub mod windows_metadata;
 /// Reuse the same no-follow/permission boundary for publication, not a second
 /// path-based filesystem implementation.
 pub mod release_fs {

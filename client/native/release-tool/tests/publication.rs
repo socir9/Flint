@@ -4,6 +4,72 @@ use orbitchat_update_core::config;
 use serde_json::json;
 use std::{fs, io::Write};
 
+#[test]
+fn private_stable_default_uses_the_existing_inclusive_thirty_day_limit() {
+    assert_eq!(
+        orbitchat_release::default_validity_hours(config::Profile::PrivateSelfSigned),
+        720
+    );
+    assert_eq!(
+        orbitchat_release::default_validity_hours(config::Profile::Production),
+        24
+    );
+    assert_eq!(
+        orbitchat_release::default_validity_hours(config::Profile::Fixture),
+        24
+    );
+}
+
+#[test]
+fn current_refresh_preserves_version_objects_and_rejects_stale_cas() {
+    let temp = tempfile::tempdir().unwrap();
+    let (cfg, key, package) = fixture(temp.path());
+    let feed = temp.path().join("feed");
+    let signed = orbitchat_release::create(
+        &cfg,
+        &key,
+        "fixture",
+        orbitchat_release::ReleaseSpec {
+            version: &"0.1.1".parse().unwrap(),
+            minimum: &"0.1.0".parse().unwrap(),
+            hours: 24,
+        },
+        &package,
+        None,
+    )
+    .unwrap();
+    orbitchat_release::publish(&cfg, &signed, &package, None, &feed, None).unwrap();
+    let renewed = orbitchat_release::refresh_manifest(&cfg, &key, "fixture", &signed, 720).unwrap();
+    assert!(orbitchat_release::refresh_manifest(&cfg, &key, "fixture", &signed, 721).is_err());
+    let prior: serde_json::Value = serde_json::from_slice(&signed).unwrap();
+    let after: serde_json::Value = serde_json::from_slice(&renewed).unwrap();
+    assert_eq!(
+        prior["payload"]["releaseVersion"],
+        after["payload"]["releaseVersion"]
+    );
+    assert_eq!(prior["payload"]["artifacts"], after["payload"]["artifacts"]);
+    let immutable = fs::read(feed.join("releases/0.1.1/native.zip")).unwrap();
+    assert!(orbitchat_release::publish_current(&cfg, &renewed, &feed, &"0".repeat(64)).is_err());
+    assert_eq!(
+        fs::read(feed.join("native-update-manifest.json")).unwrap(),
+        signed
+    );
+    orbitchat_release::publish_current(&cfg, &renewed, &feed, &orbitchat_release::sha256(&signed))
+        .unwrap();
+    assert_eq!(
+        fs::read(feed.join("native-update-manifest.json")).unwrap(),
+        renewed
+    );
+    assert_eq!(
+        fs::read(feed.join("releases/0.1.1/native.zip")).unwrap(),
+        immutable
+    );
+    assert_eq!(
+        fs::read(feed.join("releases/0.1.1/native-update-manifest.json")).unwrap(),
+        signed
+    );
+}
+
 fn fixture(temp: &std::path::Path) -> (config::Configuration, SigningKey, std::path::PathBuf) {
     let mut seed = [0; 32];
     getrandom::fill(&mut seed).unwrap();
