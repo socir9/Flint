@@ -43,6 +43,10 @@ jednoznaczny własny uninstaller. Zmieniany jest tylko DisplayVersion. Brak
 wpisu oznacza portable/no-write; obcy lub uszkodzony wpis jest zachowany.
 Błąd samych metadata jest jawnie raportowany i nie cofa działającego już
 potwierdzonego procesu. Nie powstaje nowa pozycja Installed Apps.
+Wynik trafia do `metadata-sync.json`; osobny worker zachowuje także
+`result.json`/`error.json` we własnym katalogu transakcji. Weryfikacja podpisu
+przed stanem Ready trzyma plik tylko do odczytu, blokuje jego podmianę
+i porównuje hash z wcześniej zweryfikowanym ZIP-em.
 
 Setup.exe jest bootstrap installerem. Normalna aktualizacja nie reinstaluje
 Setup ani uninstallera; właściwym artefaktem updatera pozostaje ZIP.
@@ -58,6 +62,14 @@ Pacman wykonuje transakcję; restart wraca do uwierzytelnionego wywołującego
 UID/GID/HOME/XDG/profilu. Nieudany health/startup przywraca poprzednią paczkę,
 a journal pozwala odzyskać przerwaną transakcję. Updater nie omija pacmana.
 Nie zapisuje sudo password, nie dodaje NOPASSWD i nie osłabia polkit.
+
+Wymagane rollback metadata również muszą być świeże. Refresh `current` nie
+odnawia historycznych metadata rollbacku. Użyj istniejącej procedury
+`refresh-manifest`/`publish-rollback` z [operacji release](verification/rust-production-release.md),
+z kluczem pozostającym na signing host i atomic/CAS publication. Publiczne
+metadata 0.1.0 odczytane 6 października 2026 wygasają 7 października o 13:22:30 UTC;
+bez odnowienia Arch 0.1.0 nie będzie mógł przygotować pełnej aktualizacji do 0.1.1.
+Ten follow-up odnowił wyłącznie `current` 0.1.1, bez zmian historycznych release.
 
 ## Po tej zmianie kodu
 
