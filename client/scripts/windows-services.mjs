@@ -1,12 +1,12 @@
 // Real disposable services only. No Windows service installation or host-device access.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile, rm, access, readdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm, access, readdir, mkdtemp, realpath, lstat } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import net from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { redact } from "../../.github/scripts/test-evidence.mjs";
@@ -26,6 +26,29 @@ export function ownedPath(root, candidate) {
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
     throw new Error("Refusing operation outside the owned service directory");
   return path.resolve(candidate);
+}
+
+const minioTemporaryOwners = new WeakMap();
+export async function createMinioDataDirectory(base = tmpdir()) {
+  base = await realpath(base);
+  const directory = await mkdtemp(path.join(base, "orbitchat-native-minio-"));
+  const identity = await lstat(directory, { bigint: true });
+  const owner = Object.freeze({ path: directory });
+  minioTemporaryOwners.set(owner, { base, dev: identity.dev, ino: identity.ino });
+  return owner;
+}
+export async function removeMinioDataDirectory(owner, processStopped) {
+  const expected = minioTemporaryOwners.get(owner);
+  if (!expected) throw new Error("MinIO data cleanup requires an exclusively owned temporary directory");
+  if (processStopped !== true) throw new Error("MinIO data must be retained until its owned process stopped");
+  const directory = ownedPath(expected.base, owner.path);
+  const identity = await lstat(directory, { bigint: true });
+  if (path.dirname(directory) !== expected.base || await realpath(directory) !== directory ||
+      identity.isSymbolicLink() || !identity.isDirectory() || identity.dev !== expected.dev || identity.ino !== expected.ino) {
+    throw new Error("MinIO temporary directory identity changed; preserve unknown state");
+  }
+  await rm(directory, { recursive: true, force: false, maxRetries: 8, retryDelay: 250 });
+  minioTemporaryOwners.delete(owner);
 }
 export function postgresIdentity(contents, directory) {
   const [pidText, dataDirectory] = contents.trim().split(/\r?\n/);
@@ -67,6 +90,8 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
   const records = [];
   let stopped = false;
   let failed = false;
+  let minioDataOwner;
+  let minioDataCleaned = false;
   const serviceEnv = {
     ...env,
     UV_CACHE_DIR: path.join(cache, "uv-cache"),
@@ -172,6 +197,12 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       );
     if (!errors.length) {
       try {
+        if (minioDataOwner) {
+          const minio = records.find((record) => record.name === "minio");
+          const processStopped = !minio || Boolean(minio.exit) || (!minio.child.pid && Boolean(minio.error));
+          await removeMinioDataDirectory(minioDataOwner, processStopped);
+          minioDataCleaned = true;
+        }
         await rm(ownedPath(evidence, runtime), {
           recursive: true,
           force: true,
@@ -189,6 +220,8 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
           platform: process.platform,
           result: failed || errors.length ? "FAIL" : "PASS",
           cleaned: errors.length === 0,
+          minio_data_location: "owned-os-temp",
+          minio_data_cleaned: minioDataCleaned,
           services: records.map((r) => ({
             name: r.name,
             pid: r.managed ? r.pid : r.child.pid,
@@ -347,8 +380,10 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       ["--bind", "127.0.0.1", "--port", "16379", "--save", "", "--appendonly", "no"],
       path.dirname(binaries.redis),
     );
-    const data = path.join(runtime, "minio");
-    await mkdir(data);
+    // Keep MinIO's free-space reserve intact when the build/cache volume is nearly full.
+    // Only this newly allocated fixture data moves; cache and historical evidence stay owned separately.
+    minioDataOwner = await createMinioDataDirectory();
+    const data = minioDataOwner.path;
     start("minio", binaries.minio, [
       "server",
       data,

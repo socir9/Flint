@@ -23,7 +23,10 @@ if [[ "${ORBITCHAT_PRIVATE_RUNTIME_VERIFY:-0}" == 1 ]]; then
     private_verify=(--private-runtime --public-trust "$ORBITCHAT_UPDATE_TRUST_FILE")
 fi
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json "${private_verify[@]}"
-node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
+# This test installs deliberately synthetic fixture-profile executables. Keep
+# its test helper in the original disabled configuration; the shipped private
+# release app/helper and their installed identity checks remain unchanged.
+node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env -u ORBITCHAT_UPDATE_TRUST_FILE ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch
 # SHA256SUMS is written by this package producer, so retained packages cannot
 # become the installed/tested candidate merely because they match a glob.

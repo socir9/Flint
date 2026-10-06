@@ -19,6 +19,17 @@ checks the compiled app/helper policy and the deliberate rejection of that
 disabled-only diagnostic. This negative guard is not a successful update test:
 the separate real signed installed update and LIVE acceptance remain required.
 
+Windows fixture storage uses an exclusively owned OS-temp MinIO directory.
+The workspace-volume fixture rejected the genuine multipart request with
+`HTTP 507 / XMinioStorageFull`; relocating only fresh fixture data restored the
+actual Rust upload test, while preserving MinIO's reserve guard and historical
+data. Cleanup verifies directory identity and confirmed process termination.
+
+The isolated Arch pacman transaction test compiles its fixture helper without
+the private policy environment: its deliberately synthetic fixture-profile
+executables are not the shipped app/helper. The installed release package is
+verified independently against its exact producer bytes and private policy.
+
 Hosted CI is not used for validation. Final process evidence, signed payload
 receipts, public download hashes and server rollback/health receipts belong in
 the immutable `I:\OrbitChat-Releases\0.1.1-<source-sha>` directory. A successful
