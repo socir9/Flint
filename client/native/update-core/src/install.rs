@@ -916,7 +916,77 @@ impl PortableTransaction {
         }
         fs::atomic_write(&dir, "startup-ready.json", &serde_json::to_vec(&serde_json::json!({
             "schema":1,"pid":std::process::id(),"nonce":nonce,"version":version,"update_trust_identity":identity
-        })).map_err(|e| Error::new("startup", e.to_string()))?)
+        })).map_err(|e| Error::new("startup", e.to_string()))?)?;
+        #[cfg(windows)]
+        if let Err(error) = Self::launch_metadata_worker(path, &target, &dir) {
+            let _ = fs::atomic_write(
+                &dir,
+                "metadata-sync.json",
+                &serde_json::to_vec(
+                    &serde_json::json!({"status":"worker-not-started","code":error.code}),
+                )
+                .unwrap(),
+            );
+        }
+        Ok(())
+    }
+    #[cfg(windows)]
+    fn launch_metadata_worker(path: &Path, target: &Path, transaction: &Dir) -> Result<()> {
+        use std::os::windows::process::CommandExt;
+        crate::authority::verify_windows_package(target)?;
+        let installed = fs::open_root(target, false)?;
+        let marker = marker(&installed)?;
+        let name = format!("metadata-helper-{}", Uuid::new_v4());
+        let worker = fs::create_dir(transaction, &name)?;
+        for file in [
+            "orbitchat-update.exe",
+            "msvcp140.dll",
+            "vcruntime140.dll",
+            "vcruntime140_1.dll",
+        ] {
+            let expected = marker
+                .files
+                .iter()
+                .find(|entry| entry.path == file)
+                .ok_or_else(|| Error::new("metadata", "Metadata helper dependency missing"))?;
+            let mut input = installed.open_with(file, fs::options().read(true))?;
+            let mut output = worker.open_with(file, fs::options().write(true).create_new(true))?;
+            std::io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
+            let (size, hash) = hash_file(&worker, file)?;
+            if size != expected.size || hash != expected.sha256 {
+                return Err(Error::new("metadata", "Metadata helper dependency changed"));
+            }
+        }
+        fs::sync_dir(&worker)?;
+        let child = std::process::Command::new(path.join(name).join("orbitchat-update.exe"))
+            .arg("metadata-windows")
+            .arg(path)
+            .creation_flags(0x08000000)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        fs::atomic_write(
+            transaction,
+            "metadata-worker.json",
+            &serde_json::to_vec(&serde_json::json!({"pid":child.id(),"version":marker.version}))
+                .unwrap(),
+        )?;
+        Ok(())
+    }
+    /// Metadata-only worker survives a legacy helper's candidate fixture exit.
+    /// It takes the same installation lock, then reconciles only a terminal journal.
+    pub fn reconcile_terminal_metadata(path: &Path, trust: &Trust) -> Result<bool> {
+        let transaction = Self::open(path, trust)?;
+        if !matches!(
+            transaction.journal.phase,
+            Phase::Complete | Phase::RolledBack
+        ) {
+            return Ok(false);
+        }
+        transaction.reconcile_metadata();
+        Ok(true)
     }
     pub fn acknowledge_helper(&self, pid: u32) -> Result<()> {
         fs::atomic_write(

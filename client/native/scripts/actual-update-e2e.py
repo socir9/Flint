@@ -1055,6 +1055,7 @@ def main():
                 'requests': Feed.requests, 'exit_code': 0}
             stop_owned_fixture_children(install,evidence)
             if args.installed_setup:
+                wait_for(lambda:installer_identity_preserved(installed_windows_identity(installer_root),installer_identity,case_result['installed_version']),seconds=30)
                 if not installer_identity_preserved(installed_windows_identity(installer_root),installer_identity,case_result['installed_version']):raise RuntimeError('Updater metadata/runtime version or retained installer identity differs')
                 profile_record=json.loads((evidence/'0.1.0-exited.json').read_text())
                 if Path(profile_record['profile_root'])!=profile_root or profile_sentinel.read_text()!='Owned profile retained through updater and uninstall':raise RuntimeError('Updater lost its actual owned profile sentinel')

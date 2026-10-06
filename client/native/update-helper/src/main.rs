@@ -86,6 +86,20 @@ async fn run(mut args: Vec<String>) -> Result<()> {
     };
     let store_path = Path::new(argument(&args, 1)?);
     match action {
+        #[cfg(windows)]
+        "metadata-windows" => {
+            let path = Path::new(argument(&args, 1)?);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+            loop {
+                match PortableTransaction::reconcile_terminal_metadata(path, &trust) {
+                    Ok(_) => return Ok(()),
+                    Err(error) if error.code == "busy" && std::time::Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(100))
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         "check" | "download" => {
             let current: semver::Version = argument(&args, 2)?
                 .parse()

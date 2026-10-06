@@ -25,6 +25,10 @@ wywoływał `Request::Check`; kolejny klik `Request::Download`, a potwierdzenie
    instalację. App zamyka się dopiero po potwierdzonym handoff.
 6. Transakcja zachowuje poprzedni runtime, wymienia całe zweryfikowane drzewo
    i uruchamia nową aplikację.
+   Gdy handoff rozpoczął starszy helper 0.1.0, nowy runtime uruchamia własny
+   zweryfikowany metadata-only worker. Kopia helpera/dependencies jest odrębna
+   od wymienianego runtime; worker czeka na ten sam installation lock i zapisuje
+   metadata dopiero po terminalnym Complete/RolledBack.
 7. Potwierdzenie startupu wiąże PID, nonce, wersję, trust identity i gotowość
    Slint/profilu. Nieudany startup powoduje rollback; przerwana transakcja ma
    recovery przed następnym startem.
