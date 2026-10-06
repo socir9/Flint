@@ -59,7 +59,25 @@ def publish(target,password_prompt,program):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+',target):raise RuntimeError('Explicit user@host SSH target required')
     if password_prompt:
         import paramiko
-        user,host=target.split('@');client=paramiko.SSHClient();client.load_system_host_keys();client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        user,host=target.split('@');client=paramiko.SSHClient()
+        # An unrelated malformed known_hosts record must not break this exact target;
+        # never skip a matching invalid key or accept an unknown/changed target.
+        found=False
+        for line in (Path.home()/'.ssh/known_hosts').read_text().splitlines():
+            if not line.strip()or line.lstrip().startswith('#'):continue
+            names=line.split()[0].split(',')
+            matching=host in names
+            for name in names:
+                if name.startswith('|1|'):
+                    matching=matching or paramiko.HostKeys.hash_host(host,name)==name
+            if not matching:continue
+            entry=paramiko.hostkeys.HostKeyEntry.from_line(line)
+            if not entry or not entry.key:raise RuntimeError('Invalid previously trusted target host key')
+            kind=entry.key.get_name();existing=client.get_host_keys().lookup(host)
+            if existing and kind in existing and existing[kind]!=entry.key:raise RuntimeError('Conflicting target host keys')
+            client.get_host_keys().add(host,kind,entry.key);found=True
+        if not found:raise RuntimeError('No previously trusted target host key')
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
         password=getpass.getpass('SSH/sudo password (not stored): ')
         try:
             client.connect(host,username=user,password=password,look_for_keys=False,allow_agent=False,timeout=15)
