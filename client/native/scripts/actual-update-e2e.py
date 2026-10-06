@@ -557,9 +557,9 @@ def main():
                     sign_env['SIGNING_CERTIFICATE_THUMBPRINT']=public_config['windowsPublisher']['thumbprints'][0]
                     run(['pwsh','-NoProfile','-NonInteractive','-File',NATIVE/'scripts/windows-authenticode-sign.ps1','-InputDirectory',signature_dir,'-PublicTrust',trust,'-Output',private/('signature-'+version+'.json')],env=sign_env)
                     version_output=report/('signed-'+version);version_output.mkdir()
-                repacked=version_output/destination.name
-                run([sys.executable,NATIVE/'scripts/repack-signed-windows.py','--unsigned',produced[0],'--signed',signature_dir,'--output',repacked],env=env)
-                shutil.copy2(repacked,destination)
+                    repacked=version_output/destination.name
+                    run([sys.executable,NATIVE/'scripts/repack-signed-windows.py','--unsigned',produced[0],'--signed',signature_dir,'--output',repacked],env=env)
+                    shutil.copy2(repacked,destination)
                     manifest.setdefault('authenticode',[]).append(json.loads((private/('signature-'+version+'.json')).read_text()))
                 else:shutil.copy2(produced[0], destination)
                 packages[version] = destination
