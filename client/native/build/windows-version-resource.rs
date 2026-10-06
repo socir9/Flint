@@ -53,13 +53,12 @@ fn resource_compiler() -> Result<PathBuf, String> {
             .then_some(path)
             .ok_or_else(|| "ORBITCHAT_WINDOWS_RC must name an existing Windows SDK rc.exe".into());
     }
-    if let Some(path) = env::var_os("PATH") {
-        if let Some(compiler) = env::split_paths(&path)
+    if let Some(path) = env::var_os("PATH")
+        && let Some(compiler) = env::split_paths(&path)
             .map(|directory| directory.join("rc.exe"))
             .find(|candidate| candidate.is_file())
-        {
-            return Ok(compiler);
-        }
+    {
+        return Ok(compiler);
     }
     let host_arch = match env::consts::ARCH {
         "x86_64" => "x64",

@@ -39,7 +39,7 @@ the public endpoint, after signature and hash verification.
     {
       "platform": "Windows",
       "kind": "automated",
-      "area": "security",
+      "area": "client",
       "command": "python scripts/test_private_release_source.py",
       "environment": "Local Windows; temporary dirty repository; no real signing credentials",
       "result": "PASS",

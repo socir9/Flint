@@ -21,11 +21,31 @@ node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/native-depen
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch
-for native_package in artifacts/distribution/arch/orbitchat-rust-*-x86_64.pkg.tar.zst; do
-    python scripts/audit-runtime-package.py "$native_package" --output artifacts/arch-runtime-audit.json
-    pacman -Qp "$native_package"
-    pacman -U --noconfirm "$native_package"
-done
+# SHA256SUMS is written by this package producer, so retained packages cannot
+# become the installed/tested candidate merely because they match a glob.
+read -r package_sha package_name < artifacts/distribution/arch/SHA256SUMS.txt
+[[ "$package_sha" =~ ^[a-f0-9]{64}$ && "$package_name" =~ ^orbitchat-rust-[0-9A-Za-z.+-]+-x86_64\.pkg\.tar\.zst$ ]]
+native_package="artifacts/distribution/arch/$package_name"
+(
+    cd artifacts/distribution/arch
+    sha256sum --check SHA256SUMS.txt --status
+)
+python scripts/audit-runtime-package.py "$native_package" --output artifacts/arch-runtime-audit.json
+pacman -Qp "$native_package"
+pacman -U --noconfirm "$native_package"
+python - "$native_package" <<'PY'
+import json, os, subprocess, sys
+from pathlib import Path
+built = Path(os.environ.get('CARGO_TARGET_DIR', 'target')) / 'release/orbitchat'
+expected = json.loads(subprocess.check_output([str(built), '--build-info']))
+installed = Path('/usr/bin/orbitchat-rust')
+for member, destination in [('usr/bin/orbitchat-rust', installed),
+                            ('usr/bin/orbitchat-update', Path('/usr/bin/orbitchat-update'))]:
+    packaged = subprocess.check_output(['tar', '-xOf', sys.argv[1], member])
+    assert destination.read_bytes() == packaged, 'Installed binary differs from the current package'
+assert json.loads(subprocess.check_output([str(installed), '--build-info'])) == expected
+print('PASS: exact current producer bytes and installed version ' + expected['version'])
+PY
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-ui.json -- /usr/bin/orbitchat-rust --verify-ui
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-fonts.json -- /usr/bin/orbitchat-rust --verify-fonts
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-updater.json -- /usr/bin/orbitchat-rust --verify-updater

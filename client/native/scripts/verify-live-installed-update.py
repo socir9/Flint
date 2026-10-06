@@ -30,7 +30,8 @@ harness=importlib.util.module_from_spec(spec);spec.loader.exec_module(harness)
 def argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ['series','prebuilt-series','private-policy','authority-tool','installed-setup']:
-        parser.add_argument('--'+name,required=True)
+        parser.add_argument('--'+name)
+    parser.add_argument('--cleanup-report',type=Path,help='Guarded recovery of only the fresh installation recorded in this owned failed manifest')
     parser.add_argument('--expected-manifest-sha256',help='Optional exact published public manifest byte pin')
     parser.add_argument('--install-root',type=Path,help='New owned root under per-user Programs')
     return parser
@@ -75,9 +76,106 @@ def verify_runtime(install,files):
             raise RuntimeError('Current installed runtime differs from candidate: '+name)
 
 
+def retained_recovery(record,manifest):
+    return {'status':'RETAINED','installation_root':record['install_root'],
+            'profile_and_evidence_preserved':True,'owner_pid':record.get('owner_pid'),
+            'lifecycle_evidence':str(manifest.parent/'lifecycle'),
+            'command':[sys.executable,str(Path(__file__).resolve()),'--cleanup-report',str(manifest)],
+            'action':'Allow the documented owned lifecycle processes to settle, then run this guarded cleanup command. '
+                     'If ownership, hashes, namespace or locks differ, preserve state and inspect the cited evidence; '
+                     'do not delete registry entries, shortcuts, profiles or unknown files.'}
+
+
+def failure_cleanup_plan(record,programs):
+    """Verify every ownership boundary before returning an executable uninstaller."""
+    context=record.get('recovery_context',{})
+    install_root=Path(record['install_root']).absolute();programs=programs.resolve()
+    if (record.get('kind')!='live-installed-update' or record.get('source_state')!='clean' or
+            record.get('setup_started') is not True or
+            any(context.get(name) is not True for name in ['fresh_root','registration_absent','shortcuts_absent']) or
+            context.get('install_root')!=str(install_root) or install_root.resolve()!=install_root or
+            not install_root.is_relative_to(programs) or install_root==programs or
+            context.get('setup_sha256')!=harness.HISTORICAL_PINS['OrbitChat-Setup-0.1.0-x86_64.exe']):
+        raise RuntimeError('Cleanup lacks the exact fresh owned root and qualified Setup preflight')
+    install=install_root/'runtime'
+    for path in [install_root,*install_root.rglob('*')]:
+        if path.is_symlink() or getattr(path.lstat(),'st_file_attributes',0)&0x400:
+            raise RuntimeError('Cleanup namespace contains a redirect; preserve it')
+    marker_path=install/'native-install.json'
+    if harness.sha(marker_path) not in context.get('native_marker_sha256s',[]):
+        raise RuntimeError('Cleanup runtime marker is not the qualified baseline/current marker')
+    marker=json.loads(marker_path.read_text())
+    expected={entry['path'] for entry in marker['files']}|{'native-install.json'}
+    actual={path.relative_to(install).as_posix() for path in install.rglob('*') if path.is_file()}
+    if actual!=expected:raise RuntimeError('Cleanup runtime has missing/unknown files; preserve it')
+    for entry in marker['files']:
+        path=install/entry['path']
+        if path.stat().st_size!=entry['size'] or harness.sha(path)!=entry['sha256']:
+            raise RuntimeError('Cleanup runtime bytes changed; preserve them')
+    identity=harness.installed_windows_identity(install_root)
+    expected_uninstaller=harness.HISTORICAL_PINS['OrbitChat-Uninstall-0.1.0-x86_64.exe']
+    if (identity.get('registration_version')!='0.1.0' or identity.get('uninstaller_sha256')!=expected_uninstaller or
+            (record.get('installer_identity') is not None and identity!=record['installer_identity'])):
+        raise RuntimeError('Cleanup registry/shortcut/uninstaller identity differs; preserve it')
+    uninstallers=list((install_root/'uninstall').glob('unins*.exe'))
+    if len(uninstallers)!=1 or harness.sha(uninstallers[0])!=expected_uninstaller:
+        raise RuntimeError('Cleanup lacks the exact qualified signed uninstaller')
+    authority=Path(context['authority_tool']);policy=Path(context['public_trust_path'])
+    if harness.sha(authority)!=context['authority_sha256'] or harness.sha(policy)!=context['public_trust_sha256']:
+        raise RuntimeError('Cleanup authority/public policy changed; preserve state')
+    public=json.loads(policy.read_text())
+    if public.get('profile')!='private-self-signed' or public.get('source')!=LIVE_SOURCE:
+        raise RuntimeError('Cleanup public policy is not the compiled private Ghostdrive policy')
+    return {'install_root':install_root,'uninstaller':uninstallers[0],'authority':authority,'policy':policy}
+
+
+def cleanup_retained_report(manifest):
+    """Explicit recovery never edits registration/files directly or stops arbitrary PIDs."""
+    manifest=manifest.resolve();artifacts=(NATIVE/'artifacts').resolve()
+    if not manifest.is_relative_to(artifacts) or manifest.name!='manifest.json':
+        raise RuntimeError('Cleanup report must be an owned native/artifacts manifest.json')
+    record=json.loads(manifest.read_text())
+    recovery=retained_recovery(record,manifest)
+    recovery['checks']=record.get('recovery',{}).get('checks',[])
+    record['recovery']=recovery
+    def save():manifest.write_text(json.dumps(record,indent=2)+'\n',encoding='utf-8')
+    def run(command,environment):
+        log=manifest.parent/f'recovery-{len(recovery["checks"])+1:02d}.log'
+        result=subprocess.run(list(map(str,command)),cwd=manifest.parent,env=environment,capture_output=True,text=True,
+                              timeout=240,creationflags=subprocess.CREATE_NO_WINDOW)
+        log.write_text(result.stdout+result.stderr,encoding='utf-8');harness.sanitized_log(log,log)
+        recovery['checks'].append({'command':list(map(str,command)),'exit_code':result.returncode,'log':log.name});save()
+        if result.returncode:raise RuntimeError('Guarded cleanup child failed; see '+log.name)
+    save()
+    try:
+        plan=failure_cleanup_plan(record,(Path(os.environ['LOCALAPPDATA'])/'Programs'))
+        environment=runtime_environment(plan['install_root']/'runtime',manifest.parent/'owned-profile')
+        run([plan['authority'],'verify-windows-file','--config',plan['policy'],'--file',plan['uninstaller']],environment)
+        recovery['lock_release_before_cleanup_seconds']=harness.wait_windows_installation_idle(plan['install_root'])
+        # Recheck registry, exact bytes and namespace after waiting/verifying.
+        plan=failure_cleanup_plan(record,(Path(os.environ['LOCALAPPDATA'])/'Programs'))
+        run([plan['uninstaller'],'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],environment)
+        recovery['lock_release_after_cleanup_seconds']=harness.wait_windows_installation_idle(plan['install_root'])
+        if (plan['install_root']/'runtime').exists():raise RuntimeError('Guarded cleanup retained managed runtime')
+        harness.installed_windows_clean_namespace()
+        recovery['status']='CLEANED';save()
+        print('Owned failed LIVE installation uninstalled; profile and evidence retained')
+        return 0
+    except Exception as error:
+        recovery['reason']=str(error);save()
+        print('Owned LIVE recovery retained state: '+str(error),file=sys.stderr)
+        return 1
+
+
 def main():
-    args=argument_parser().parse_args()
+    parser=argument_parser();args=parser.parse_args()
     if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('LIVE acceptance is local Windows only')
+    if args.cleanup_report:
+        if any(getattr(args,name) is not None for name in ['series','prebuilt_series','private_policy','authority_tool','installed_setup','install_root','expected_manifest_sha256']):
+            parser.error('--cleanup-report is a separate guarded recovery mode')
+        return cleanup_retained_report(args.cleanup_report)
+    for name in ['series','prebuilt_series','private_policy','authority_tool','installed_setup']:
+        if getattr(args,name) is None:parser.error('--'+name.replace('_','-')+' is required for LIVE acceptance')
     head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPOSITORY,text=True).strip()
     if subprocess.check_output(['git','status','--porcelain'],cwd=REPOSITORY,text=True).strip():
         raise RuntimeError('LIVE acceptance requires the exact clean committed current source')
@@ -123,6 +221,15 @@ def main():
             'private_self_signed':True,'fixture_trust':False,'production_signature':False,'transport':'normal compiled HTTPS updater',
             'isolated_installer_feed':False,'source_url':LIVE_SOURCE,'manifest_sha256':public_hash,'artifact_url':artifact['url'],
             'candidate_sha256':candidate_entry['sha256'],'prepared_provenance':origin,'install_root':str(install_root),'checks':[]}
+    baseline_receipt=Path(origin['validated_historical_producer']['root'])/'installer-payload-receipt.json'
+    if harness.sha(baseline_receipt)!=harness.HISTORICAL_PINS['installer-payload-receipt.json']:
+        raise RuntimeError('Historical receipt changed before recovery pins were recorded')
+    record['recovery_context']={'fresh_root':True,'registration_absent':True,'shortcuts_absent':True,
+        'install_root':str(install_root),'setup_sha256':setup_pin,
+        'native_marker_sha256s':[json.loads(baseline_receipt.read_text())['native_marker_sha256'],
+                                hashlib.sha256(files['native-install.json']).hexdigest()],
+        'public_trust_path':str(policy_path),'public_trust_sha256':harness.sha(policy_path),
+        'authority_tool':str(authority),'authority_sha256':harness.sha(authority)}
     def save():
         (report/'manifest.json').write_text(json.dumps(record,indent=2)+'\n',encoding='utf-8')
     def run(command):
@@ -140,10 +247,14 @@ def main():
         owned_setup=report/'baseline-setup.exe';shutil.copy2(setup,owned_setup)
         if harness.sha(owned_setup)!=setup_pin:raise RuntimeError('Baseline Setup changed during snapshot')
         verify_signature(owned_setup)
+        harness.installed_windows_clean_namespace()
+        if install_root.exists():raise RuntimeError('Fresh LIVE installation root changed before Setup')
+        record['setup_started']=True;save()
         run([owned_setup,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=',f'/DIR={install_root}'])
         if json.loads((install/'native-install.json').read_text())['version']!='0.1.0':
             raise RuntimeError('Historical Setup did not install the qualified N runtime')
         installer_identity=harness.installed_windows_identity(install_root)
+        record['installer_identity']=installer_identity;save()
         if installer_identity['registration_version']!='0.1.0':raise RuntimeError('Historical Installed Apps version differs')
         if installer_identity['uninstaller_sha256']!=origin['validated_historical_producer']['pins']['OrbitChat-Uninstall-0.1.0-x86_64.exe']:
             raise RuntimeError('Historical signed uninstaller differs')
@@ -159,6 +270,7 @@ def main():
         with owner_log.open('w',encoding='utf-8') as log:
             owner=subprocess.Popen([str(install/'orbitchat.exe'),'--fixture-update',str(config)],cwd=root,env=environment,
                                    stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+            record['owner_pid']=owner.pid;save()
             try:
                 owner_code=owner.wait(timeout=240)
             except subprocess.TimeoutExpired:
@@ -220,7 +332,14 @@ def main():
         owner_log=root/'owner-raw.log'
         if owner_log.is_file():
             harness.sanitized_log(owner_log,owner_log);shutil.copy2(owner_log,evidence/'owner.log')
-        record.update(status='FAIL',reason=str(error));save();raise
+        record.update(status='FAIL',reason=str(error))
+        record['recovery']=retained_recovery(record,report/'manifest.json')
+        try:failure_cleanup_plan(record,programs)
+        except Exception as ownership_error:record['recovery']['ownership_check']=str(ownership_error)
+        else:record['recovery']['ownership_check']='verified; guarded command rechecks before execution'
+        save()
+        print('LIVE failure retained owned state. Guarded recovery command: '+subprocess.list2cmdline(record['recovery']['command']),file=sys.stderr)
+        raise
     print('PASS: installed historical N updated through real Ghostdrive to current 0.1.1; actual readiness/exit, exact runtime, installer/profile preservation and uninstall')
     return 0
 

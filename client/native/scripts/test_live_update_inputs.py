@@ -210,5 +210,109 @@ class LiveInputTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):live.verify_runtime(root,expected)
 
 
+class RetainedRecoveryTests(unittest.TestCase):
+    def fixture(self,scratch):
+        local=scratch/'LocalAppData';programs=local/'Programs';install_root=programs/'owned-live';runtime=install_root/'runtime'
+        runtime.mkdir(parents=True);uninstall=install_root/'uninstall';uninstall.mkdir()
+        app=runtime/'orbitchat.exe';app.write_bytes(b'owned application')
+        uninstaller=uninstall/'unins000.exe';uninstaller.write_bytes(b'owned signed uninstaller')
+        marker={'version':'0.1.1','files':[{'path':'orbitchat.exe','size':len(app.read_bytes()),'sha256':driver.sha(app)}]}
+        marker_path=runtime/'native-install.json';marker_path.write_text(json.dumps(marker))
+        report=scratch/'report';report.mkdir();profile=report/'owned-profile';profile.mkdir()
+        (profile/'sentinel.txt').write_text('preserve owned profile');(report/'lifecycle').mkdir()
+        policy=report/'public.json';policy.write_text(json.dumps({'profile':'private-self-signed','source':live.LIVE_SOURCE}))
+        authority=report/'authority.exe';authority.write_bytes(b'owned authority')
+        pins={**driver.HISTORICAL_PINS,'OrbitChat-Uninstall-0.1.0-x86_64.exe':driver.sha(uninstaller)}
+        identity={'uninstaller_sha256':driver.sha(uninstaller),'shortcut_sha256':'a'*64,
+                  'shortcut_target':str(app),'registration_version':'0.1.0'}
+        record={'kind':'live-installed-update','status':'FAIL','source_state':'clean','source_head':CURRENT_HEAD,
+                'install_root':str(install_root),'setup_started':True,'installer_identity':identity,
+                'recovery_context':{'fresh_root':True,'registration_absent':True,'shortcuts_absent':True,
+                    'install_root':str(install_root),'setup_sha256':pins['OrbitChat-Setup-0.1.0-x86_64.exe'],
+                    'native_marker_sha256s':[driver.sha(marker_path)],'public_trust_path':str(policy),
+                    'public_trust_sha256':driver.sha(policy),'authority_tool':str(authority),'authority_sha256':driver.sha(authority)}}
+        manifest=report/'manifest.json';manifest.write_text(json.dumps(record))
+        return local,programs,install_root,manifest,record,pins,identity
+
+    def test_cleanup_plan_requires_fresh_root_marker_and_original_installer_identity(self):
+        self.assertTrue(hasattr(live,'failure_cleanup_plan'),'Failure recovery must verify ownership before uninstall')
+        with tempfile.TemporaryDirectory(dir=SCRIPTS.parent/'artifacts') as temporary:
+            _,programs,install_root,_,record,pins,identity=self.fixture(Path(temporary))
+            with patch.object(live.harness,'HISTORICAL_PINS',pins),patch.object(live.harness,'installed_windows_identity',return_value=identity):
+                plan=live.failure_cleanup_plan(record,programs)
+                self.assertEqual(plan['uninstaller'],install_root/'uninstall/unins000.exe')
+                for mutation in ['not-fresh','marker','identity','outside']:
+                    broken=copy.deepcopy(record)
+                    if mutation=='not-fresh':broken['recovery_context']['fresh_root']=False
+                    if mutation=='marker':broken['recovery_context']['native_marker_sha256s']=['0'*64]
+                    if mutation=='identity':broken['installer_identity']['shortcut_sha256']='b'*64
+                    if mutation=='outside':broken['install_root']=str(programs.parent/'external')
+                    with self.subTest(mutation=mutation),self.assertRaises(RuntimeError):
+                        live.failure_cleanup_plan(broken,programs)
+
+    def test_unknown_runtime_state_is_retained_with_guarded_retry_and_no_uninstaller(self):
+        self.assertTrue(hasattr(live,'cleanup_retained_report'),'Retained failures need an executable guarded recovery command')
+        with tempfile.TemporaryDirectory(dir=SCRIPTS.parent/'artifacts') as temporary:
+            local,_,install_root,manifest,_,pins,identity=self.fixture(Path(temporary))
+            unknown=install_root/'runtime/unknown.txt';unknown.write_text('preserve unknown bytes')
+            with patch.dict(os.environ,{'LOCALAPPDATA':str(local)}),patch.object(live.harness,'HISTORICAL_PINS',pins), \
+                    patch.object(live.harness,'installed_windows_identity',return_value=identity),patch.object(live.subprocess,'run') as child:
+                self.assertEqual(live.cleanup_retained_report(manifest),1)
+            child.assert_not_called()
+            result=json.loads(manifest.read_text())
+            self.assertEqual(result['recovery']['status'],'RETAINED')
+            self.assertEqual(result['recovery']['command'][-2:],['--cleanup-report',str(manifest)])
+            self.assertEqual(unknown.read_text(),'preserve unknown bytes')
+            self.assertEqual((manifest.parent/'owned-profile/sentinel.txt').read_text(),'preserve owned profile')
+
+    def test_changed_registration_is_never_uninstalled(self):
+        self.assertTrue(hasattr(live,'cleanup_retained_report'),'Retained failures need bounded recovery')
+        with tempfile.TemporaryDirectory(dir=SCRIPTS.parent/'artifacts') as temporary:
+            local,_,install_root,manifest,_,pins,_=self.fixture(Path(temporary))
+            with patch.dict(os.environ,{'LOCALAPPDATA':str(local)}),patch.object(live.harness,'HISTORICAL_PINS',pins), \
+                    patch.object(live.harness,'installed_windows_identity',side_effect=RuntimeError('Registration belongs elsewhere')), \
+                    patch.object(live.subprocess,'run') as child:
+                self.assertEqual(live.cleanup_retained_report(manifest),1)
+            child.assert_not_called();self.assertTrue((install_root/'runtime/orbitchat.exe').is_file())
+
+    def test_guarded_cleanup_verifies_signature_then_uninstalls_only_owned_state(self):
+        self.assertTrue(hasattr(live,'cleanup_retained_report'),'Retained failures need bounded recovery')
+        with tempfile.TemporaryDirectory(dir=SCRIPTS.parent/'artifacts') as temporary:
+            local,_,install_root,manifest,_,pins,identity=self.fixture(Path(temporary));commands=[]
+            def child(command,**kwargs):
+                commands.append(command)
+                if Path(command[0]).name=='unins000.exe':
+                    for name in ['orbitchat.exe','native-install.json']:(install_root/'runtime'/name).unlink()
+                    (install_root/'runtime').rmdir()
+                return live.subprocess.CompletedProcess(command,0,stdout='owned child complete',stderr='')
+            with patch.dict(os.environ,{'LOCALAPPDATA':str(local)}),patch.object(live.harness,'HISTORICAL_PINS',pins), \
+                    patch.object(live.harness,'installed_windows_identity',return_value=identity), \
+                    patch.object(live.harness,'wait_windows_installation_idle',return_value=0), \
+                    patch.object(live.harness,'installed_windows_clean_namespace'),patch.object(live.subprocess,'run',side_effect=child):
+                self.assertEqual(live.cleanup_retained_report(manifest),0)
+            self.assertEqual(commands[0][1:3],['verify-windows-file','--config'])
+            self.assertEqual(commands[0][-2:],['--file',str(install_root/'uninstall/unins000.exe')])
+            self.assertEqual(commands[1],[str(install_root/'uninstall/unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'])
+            self.assertEqual(json.loads(manifest.read_text())['recovery']['status'],'CLEANED')
+            self.assertEqual((manifest.parent/'owned-profile/sentinel.txt').read_text(),'preserve owned profile')
+
+    def test_signature_failure_or_busy_lock_retains_state_without_starting_uninstaller(self):
+        for failure in ['signature','busy-lock']:
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory(dir=SCRIPTS.parent/'artifacts') as temporary:
+                local,_,install_root,manifest,_,pins,identity=self.fixture(Path(temporary));commands=[]
+                def child(command,**kwargs):
+                    commands.append(command)
+                    return live.subprocess.CompletedProcess(command,1 if failure=='signature' else 0,stdout='',stderr='owned check')
+                with patch.dict(os.environ,{'LOCALAPPDATA':str(local)}),patch.object(live.harness,'HISTORICAL_PINS',pins), \
+                        patch.object(live.harness,'installed_windows_identity',return_value=identity), \
+                        patch.object(live.harness,'wait_windows_installation_idle',side_effect=TimeoutError('Owned installation busy')), \
+                        patch.object(live.subprocess,'run',side_effect=child):
+                    self.assertEqual(live.cleanup_retained_report(manifest),1)
+                self.assertEqual(len(commands),1)
+                self.assertEqual(Path(commands[0][0]).name,'authority.exe')
+                self.assertEqual(json.loads(manifest.read_text())['recovery']['status'],'RETAINED')
+                self.assertEqual((install_root/'runtime/orbitchat.exe').read_bytes(),b'owned application')
+
+
 if __name__ == "__main__":
     unittest.main()
