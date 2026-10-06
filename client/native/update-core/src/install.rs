@@ -959,13 +959,19 @@ impl PortableTransaction {
             }
         }
         fs::sync_dir(&worker)?;
+        let result = worker
+            .open_with("result.json", fs::options().write(true).create_new(true))?
+            .into_std();
+        let error = worker
+            .open_with("error.json", fs::options().write(true).create_new(true))?
+            .into_std();
         let child = std::process::Command::new(path.join(name).join("orbitchat-update.exe"))
             .arg("metadata-windows")
             .arg(path)
             .creation_flags(0x08000000)
             .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stdout(result)
+            .stderr(error)
             .spawn()?;
         fs::atomic_write(
             transaction,

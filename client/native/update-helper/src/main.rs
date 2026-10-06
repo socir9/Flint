@@ -92,7 +92,19 @@ async fn run(mut args: Vec<String>) -> Result<()> {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
             loop {
                 match PortableTransaction::reconcile_terminal_metadata(path, &trust) {
-                    Ok(_) => return Ok(()),
+                    Ok(true) => {
+                        println!("{}", serde_json::json!({"status":"metadata-reconciled"}));
+                        return Ok(());
+                    }
+                    Ok(false) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(100))
+                    }
+                    Ok(false) => {
+                        return Err(Error::new(
+                            "metadata-not-terminal",
+                            "Metadata reconciliation timed out waiting for a terminal journal",
+                        ));
+                    }
                     Err(error) if error.code == "busy" && std::time::Instant::now() < deadline => {
                         std::thread::sleep(std::time::Duration::from_millis(100))
                     }
