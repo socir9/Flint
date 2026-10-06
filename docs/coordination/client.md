@@ -538,3 +538,14 @@ serialize installations and require actual restarted app readiness before Comple
 Windows has startup recovery and Arch uses authenticated polkit/pacman handoff.
 The existing signing boundary now feeds the canonical local signed metadata/atomic
 publication operation. See [release operations/evidence](../../client/docs/verification/rust-production-release.md).
+
+## 2026-10-06 — Windows native Setup
+
+The native Windows installer uses Inno Setup over the canonical signed runtime
+ZIP. The per-user root has sibling `runtime` and `uninstall` directories; the
+existing updater continues to replace only `runtime`. One signed helper owns
+installer preflight/current-marker cleanup. Existing AppData profiles are outside
+the managed installation. No backend contract, production server/feed, Caddy or
+database change is part of this task. See the
+[installation guide](../../client/docs/verification/windows-installation.md) and
+[independent review](../../client/docs/verification/windows-installer-review.md).

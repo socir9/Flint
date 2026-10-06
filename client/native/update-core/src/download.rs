@@ -15,6 +15,71 @@ use std::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+// Explicit private headless installer acceptance only. Default interactive
+// clients never set this: URL/key/certificate/hash policy remains unchanged.
+static INSTALLER_FIXTURE_HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn installer_fixture_resolution(
+    profile: crate::config::Profile,
+    source: &str,
+) -> Result<(String, std::net::SocketAddr)> {
+    if profile != crate::config::Profile::PrivateSelfSigned {
+        return Err(Error::new(
+            "fixture",
+            "Only explicit private releases permit installer fixture transport",
+        ));
+    }
+    let url = url::Url::parse(source)
+        .map_err(|_| Error::new("fixture", "Invalid reviewed fixture source"))?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("ghostdrive.zapto.org")
+        || url.port_or_known_default() != Some(443)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::new(
+            "fixture",
+            "Installer acceptance requires the reviewed Ghostdrive HTTPS source",
+        ));
+    }
+    Ok((
+        "ghostdrive.zapto.org".into(),
+        std::net::SocketAddr::from(([127, 0, 0, 1], 48443)),
+    ))
+}
+
+/// Only the explicit installed-app headless test CLI enables this. Production
+/// profile is rejected, TLS verification and immutable public trust stay active.
+pub fn enable_installer_fixture_transport() -> Result<()> {
+    let cfg = crate::config::public()?;
+    let (host, _) = installer_fixture_resolution(
+        cfg.profile,
+        cfg.source
+            .as_deref()
+            .ok_or_else(|| Error::new("fixture", "No reviewed source"))?,
+    )?;
+    INSTALLER_FIXTURE_HOST
+        .set(host)
+        .map_err(|_| Error::new("fixture", "Fixture transport already initialized"))
+}
+
+/// Preserve the reviewed HTTPS hostname (including TLS/SNI) while routing an
+/// explicit private diagnostic to the reserved local acceptance port. Callers
+/// must validate the original URL with Trust before using this transport URL.
+pub fn installer_fixture_request_url(
+    profile: crate::config::Profile,
+    source: &url::Url,
+) -> Result<url::Url> {
+    installer_fixture_resolution(profile, source.as_str())?;
+    let mut target = source.clone();
+    target
+        .set_port(Some(48443))
+        .map_err(|_| Error::new("fixture", "Invalid fixture transport port"))?;
+    Ok(target)
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StageMetadata {
@@ -34,11 +99,15 @@ pub struct Recovery {
     pub reason: String,
 }
 fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(15 * 60))
+        .timeout(Duration::from_secs(15 * 60));
+    if let Some(host) = INSTALLER_FIXTURE_HOST.get() {
+        builder = builder.resolve(host, std::net::SocketAddr::from(([127, 0, 0, 1], 48443)));
+    }
+    builder
         .build()
         .map_err(|e| Error::new("network", e.to_string()))
 }
@@ -50,7 +119,12 @@ async fn response(
     let client = client()?;
     for redirects in 0..=3 {
         trust.artifact_url(url.as_str())?;
-        let response = tokio::select! {biased; _=cancel.cancelled()=>return Err(Error::new("cancelled","Update cancelled")),r=client.get(url.clone()).send()=>r.map_err(|e|Error::new("network",e.to_string()))?};
+        let request_url = if INSTALLER_FIXTURE_HOST.get().is_some() {
+            installer_fixture_request_url(crate::config::profile()?, &url)?
+        } else {
+            url.clone()
+        };
+        let response = tokio::select! {biased; _=cancel.cancelled()=>return Err(Error::new("cancelled","Update cancelled")),r=client.get(request_url).send()=>r.map_err(|e|Error::new("network",e.to_string()))?};
         if response.status().is_redirection() {
             if redirects == 3 {
                 return Err(Error::new("redirect", "Too many update redirects"));

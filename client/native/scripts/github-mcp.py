@@ -70,7 +70,7 @@ class GitHubMcp:
             pr = self.call("pull_request_read", {"owner": OWNER, "repo": REPO, "pullNumber": arguments["pullNumber"], "method": "get"})[0]
             if (pr.get("base", {}).get("ref") != "integration" or pr.get("head", {}).get("sha") != arguments["expectedHeadSha"]
                     or pr.get("draft") is not False or pr.get("merged") is True
-                    or (arguments["pullNumber"] != 121 and pr.get("head",{}).get("ref") != "feat/private-self-signed-release")
+                    or (arguments["pullNumber"] != 121 and pr.get("head",{}).get("ref") not in {"feat/private-self-signed-release", "feat/windows-native-installer"})
                     or pr.get("mergeable_state") not in {"clean","unstable","has_hooks","blocked"}):
                 raise ValueError("PR121 target/head/readiness/mergeability preflight failed")
             # MCP's PR projection omits GitHub's mergeable boolean. Prove the

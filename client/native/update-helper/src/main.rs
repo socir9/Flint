@@ -22,12 +22,34 @@ fn argument(args: &[String], index: usize) -> Result<&str> {
         .map(String::as_str)
         .ok_or_else(|| Error::new("arguments", "Missing native updater argument"))
 }
-async fn run(args: Vec<String>) -> Result<()> {
+async fn run(mut args: Vec<String>) -> Result<()> {
+    if args
+        .last()
+        .is_some_and(|value| value == "--isolated-installer-feed")
+    {
+        args.pop();
+        if !matches!(argument(&args, 0)?, "check" | "download") {
+            return Err(Error::new(
+                "fixture",
+                "Installer fixture transport only applies to check/download diagnostics",
+            ));
+        }
+        orbitchat_update_core::download::enable_installer_fixture_transport()?;
+    }
     let action = argument(&args, 0)?;
+    if action.starts_with("installer-") {
+        #[cfg(windows)]
+        return orbitchat_update::installer::run(&args);
+        #[cfg(not(windows))]
+        return Err(Error::new(
+            "platform",
+            "Windows installer lifecycle is unavailable on this platform",
+        ));
+    }
     if action == "--build-info" {
         println!(
             "{}",
-            serde_json::json!({"name":"OrbitChat native updater","version":env!("CARGO_PKG_VERSION"),"runtime":"Rust","javascript_runtime":false,"source_configured":config::embedded()?.is_some(),"update_profile":config::profile()?.as_str(),"update_trust_identity":config::identity()?,"update_trust_public":config::public()?})
+            serde_json::json!({"name":"OrbitChat native updater","version":env!("CARGO_PKG_VERSION"),"runtime":"Rust","javascript_runtime":false,"installer_lifecycle":cfg!(windows),"source_configured":config::embedded()?.is_some(),"update_profile":config::profile()?.as_str(),"update_trust_identity":config::identity()?,"update_trust_public":config::public()?})
         );
         return Ok(());
     }
