@@ -2,14 +2,27 @@ param(
     [Parameter(Mandatory)][string]$InputDirectory,
     [Parameter(Mandatory)][string]$PublicTrust,
     [Parameter(Mandatory)][string]$Output,
-    [string]$TimestampUrl='http://timestamp.digicert.com'
+    [string]$TimestampUrl='http://timestamp.digicert.com',
+    [ValidateSet('native-runtime','installer')][string]$SigningPurpose='native-runtime',
+    [ValidateSet('','setup','uninstaller')][string]$InstallerRole='',
+    [string]$InstallerVersion=''
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $env:DISABLE_TELEMETRY='1'
 # Autoload only the shell's installed Microsoft modules in the credential child.
 $env:PSModulePath=Join-Path $PSHOME 'Modules'
-$names=@('orbitchat.exe','orbitchat-update.exe')
+if(-not(Test-Path Variable:SigningPurpose)){$SigningPurpose='native-runtime'}
+if($SigningPurpose -ceq 'native-runtime'){$names=@('orbitchat.exe','orbitchat-update.exe')}
+elseif($SigningPurpose -ceq 'installer'){
+    if($InstallerRole -cnotin @('setup','uninstaller') -or $InstallerVersion -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or $InstallerVersion.Length -gt 64){throw 'Explicit installer role and canonical version required'}
+    $stem=if($InstallerRole -ceq 'setup'){'OrbitChat-Setup-'}else{'OrbitChat-Uninstall-'}
+    $names=@($stem+$InstallerVersion+'-x86_64.exe')
+    $inputItem=Get-Item -LiteralPath $InputDirectory
+    if(-not $inputItem.PSIsContainer -or ($inputItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe installer signing directory'}
+    $entries=@(Get-ChildItem -LiteralPath $InputDirectory -Force)
+    if($entries.Count -ne 1 -or $entries[0].Name -cne $names[0]){throw 'Installer signing accepts exactly its one owned bootstrap executable'}
+}else{throw 'Unknown signing purpose'}
 $config=Get-Content -LiteralPath $PublicTrust -Raw | ConvertFrom-Json
 $privateProfile=$config.profile -ceq 'private-self-signed'
 if($config.profile -cnotin @('production','private-self-signed') -or -not $config.windowsPublisher -or

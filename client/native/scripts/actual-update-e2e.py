@@ -50,6 +50,68 @@ def verify_rejected_handoff(journal, install, original_hashes):
         raise RuntimeError('Rejected signature changed an installed executable')
 
 
+def installed_windows_identity(root):
+    import winreg
+    registry='Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{06A61DE5-408C-46E3-8688-98F6C342A80A}_is1'
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,registry,0,winreg.KEY_READ|winreg.KEY_WOW64_64KEY) as key:
+        location=Path(winreg.QueryValueEx(key,'InstallLocation')[0])
+        if location.resolve()!=root.resolve():raise RuntimeError('Installed Apps points outside this owned acceptance installation')
+    shortcut=Path(os.environ['APPDATA'])/'Microsoft/Windows/Start Menu/Programs/OrbitChat/OrbitChat.lnk'
+    powershell=shutil.which('pwsh')
+    script="$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:OC_SHORTCUT);$s.TargetPath"
+    target=Path(subprocess.check_output([powershell,'-NoProfile','-NonInteractive','-Command',script],env={**os.environ,'OC_SHORTCUT':str(shortcut)},text=True).strip())
+    if not shortcut.is_file() or target.resolve()!=root/'runtime/orbitchat.exe':raise RuntimeError('Installed Start Menu shortcut target differs')
+    uninstallers=list((root/'uninstall').glob('unins*.exe'))
+    if len(uninstallers)!=1:raise RuntimeError('Unique installed uninstaller missing')
+    return {'uninstaller_sha256':sha(uninstallers[0]),'shortcut_sha256':sha(shortcut),'shortcut_target':str(target)}
+
+
+def installed_windows_clean_namespace():
+    import winreg
+    registry='Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{06A61DE5-408C-46E3-8688-98F6C342A80A}_is1'
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,registry,0,winreg.KEY_READ|winreg.KEY_WOW64_64KEY):
+            raise RuntimeError('Existing OrbitChat installer registration must be preserved; /DIR does not isolate AppId')
+    except FileNotFoundError:
+        pass
+    menu=Path(os.environ['APPDATA'])/'Microsoft/Windows/Start Menu/Programs/OrbitChat/OrbitChat.lnk'
+    desktop=Path(subprocess.check_output([shutil.which('pwsh'),'-NoProfile','-NonInteractive','-Command',"[Environment]::GetFolderPath('Desktop')"],text=True).strip())/'OrbitChat.lnk'
+    if menu.exists() or desktop.exists():raise RuntimeError('Existing OrbitChat installer shortcuts must be preserved')
+
+
+def wait_windows_installation_idle(root, seconds=30):
+    """Wait for the exact installation's whole-file lock, without stopping it."""
+    if os.name!='nt':raise RuntimeError('Windows installer lock probe requires Windows')
+    lock=Path(root)/'.orbitchat-install.lock'
+    started=time.monotonic();deadline=started+seconds
+    kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+    kernel.CreateFileW.restype=ctypes.c_void_p
+    kernel.CreateFileW.argtypes=[ctypes.c_wchar_p,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_void_p,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_void_p]
+    kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+    for name in ['LockFile','UnlockFile']:
+        getattr(kernel,name).argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_ulong]
+    while True:
+        if not lock.exists():return round(time.monotonic()-started,3)
+        metadata=lock.lstat()
+        if lock.is_symlink() or getattr(metadata,'st_file_attributes',0)&0x400 or not lock.is_file():
+            raise RuntimeError('Owned installer lock is redirected or not a regular file')
+        # OPEN_EXISTING + OPEN_REPARSE_POINT: never create or follow a new lock.
+        handle=kernel.CreateFileW(str(lock),0xC0000000,7,None,3,0x00200080,None)
+        if handle in (None,ctypes.c_void_p(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if kernel.LockFile(handle,0,0,0xFFFFFFFF,0xFFFFFFFF):
+                kernel.UnlockFile(handle,0,0,0xFFFFFFFF,0xFFFFFFFF)
+                return round(time.monotonic()-started,3)
+            error=ctypes.get_last_error()
+            if error!=33:raise ctypes.WinError(error)
+        finally:
+            kernel.CloseHandle(handle)
+        if time.monotonic()>=deadline:
+            raise TimeoutError('Owned temporary uninstaller still holds its installation lock; no next setup started')
+        time.sleep(.02)
+
+
 class Feed(http.server.BaseHTTPRequestHandler):
     objects = {}
     mode = 'valid'
@@ -78,7 +140,7 @@ class Feed(http.server.BaseHTTPRequestHandler):
                 pass
 
 
-def tls_material(root):
+def tls_material(root, hostname='localhost'):
     cert, key, ca = root / 'localhost-cert.pem', root / 'localhost-key.pem', root / 'localhost-ca.pem'
     if sys.platform == 'win32':
         # This creates only an ephemeral TLS certificate/PKCS8 PEM, never a PFX.
@@ -102,7 +164,7 @@ $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509B
 $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new([Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -bor [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyEncipherment,$true))
 $usage=[Security.Cryptography.OidCollection]::new();$usage.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.1'))|Out-Null
 $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($usage,$true))
-$san=[Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new();$san.AddDnsName('localhost');$san.AddIpAddress([Net.IPAddress]::Loopback);$request.CertificateExtensions.Add($san.Build())
+$san=[Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new();$san.AddDnsName('localhost');$san.AddDnsName($env:OC_TLS_HOST);$san.AddIpAddress([Net.IPAddress]::Loopback);$request.CertificateExtensions.Add($san.Build())
 $serial=[Security.Cryptography.RandomNumberGenerator]::GetBytes(20)
 $cert=$request.Create($issuer,[DateTimeOffset]::UtcNow.AddMinutes(-5),[DateTimeOffset]::UtcNow.AddDays(1),$serial)
 [IO.File]::WriteAllText($env:OC_TLS_CERT,$cert.ExportCertificatePem())
@@ -111,7 +173,7 @@ $cert=$request.Create($issuer,[DateTimeOffset]::UtcNow.AddMinutes(-5),[DateTimeO
 $cert.Dispose();$issuer.Dispose();$rsa.Dispose();$issuerRsa.Dispose()
 ''', encoding='utf-8')
         subprocess.run(['pwsh', '-NoProfile', '-File', str(script)], check=True,
-                       env={**os.environ, 'OC_TLS_CERT': str(cert), 'OC_TLS_KEY': str(key), 'OC_TLS_CA':str(ca)},
+                       env={**os.environ, 'OC_TLS_CERT': str(cert), 'OC_TLS_KEY': str(key), 'OC_TLS_CA':str(ca), 'OC_TLS_HOST':hostname},
                        stdout=subprocess.DEVNULL)
     else:
         ca_key=root/'ca-private.pem'
@@ -231,11 +293,11 @@ def sanitized_log(path,destination):
     destination.write_text('\n'.join(safe)+'\n',encoding='utf-8')
 
 
-def stop_owned_fixture_children(case_root,evidence):
+def stop_owned_fixture_children(install,evidence):
     for receipt in evidence.glob('*-booting.json'):
         value=json.loads(receipt.read_text())
-        owned_stop(value['pid'],case_root/'app/orbitchat.exe')
-    for receipt in case_root.glob('.orbitchat-update-*/helper-ready.json'):
+        owned_stop(value['pid'],install/'orbitchat.exe')
+    for receipt in install.parent.glob('.orbitchat-update-*/helper-ready.json'):
         value=json.loads(receipt.read_text())
         owned_stop(value['pid'],receipt.parent/'orbitchat-update.exe')
 
@@ -426,6 +488,8 @@ def main():
     parser.add_argument('--wrong-cert-thumbprint',help='Owned temporary trusted negative certificate, never the real release pin')
     parser.add_argument('--private-policy',type=Path,help='Reviewed public private-self-signed trust; no fixture key')
     parser.add_argument('--prepare-only',action='store_true',help='Build/package versions with no metadata key in memory')
+    parser.add_argument('--installer-feed-isolation',action='store_true',help='Owned private HTTPS loopback443 with the reviewed Ghostdrive hostname; no server/host DNS changes')
+    parser.add_argument('--installed-setup',type=Path,help='Signed Setup N used to bootstrap each Windows acceptance root instead of ZIP extraction')
     parser.add_argument('--prebuilt-series',help='Prior genuine prepare-only report under artifacts')
     parser.add_argument('--companion-series',help='Other platform genuine packages, required for private metadata')
     parser.add_argument('--private-key-stdin',action='store_true',help='Private metadata key over anonymous stdin only, after prebuilt package preparation')
@@ -439,6 +503,10 @@ def main():
         raise RuntimeError('Actual local acceptance does not dispatch hosted jobs')
     if (args.platform == 'windows') != (sys.platform == 'win32'):
         raise RuntimeError('Run the matching native platform')
+    if args.installed_setup:
+        if args.platform!='windows' or not private_mode or not args.prebuilt_series or not args.installer_feed_isolation:
+            raise RuntimeError('Installed acceptance requires prepared signed Windows packages and explicit private isolated transport')
+        installed_windows_clean_namespace()
     if args.platform == 'arch' and (not Path('/.dockerenv').is_file() or os.environ.get('ORBITCHAT_ISOLATED_UPDATER') != '1'):
         raise RuntimeError('Arch acceptance requires a fresh explicitly owned Docker guest')
     report = (NATIVE / 'artifacts' / args.series).resolve()
@@ -490,21 +558,24 @@ def main():
         if private_mode and (public_config.get('profile')!='private-self-signed' or len(public_config.get('keys',{}))!=1):raise RuntimeError('Explicit private release public policy required')
         key_id=next(iter(public_config['keys'])) if private_mode else 'fixture-key'
         keys={'public':public_config['keys'][key_id],'private':None} if private_mode else json.loads(subprocess.check_output(['node', '-e', KEYGEN], text=True))
-        cert, key, ca = tls_material(private)
-        requested_port=urlparse(public_config['source']).port if private_mode else 0
-        if private_mode and (urlparse(public_config['source']).hostname!='localhost' or not requested_port):raise RuntimeError('Controlled local acceptance requires the reviewed localhost HTTPS port')
+        isolated_ghost=bool(args.installer_feed_isolation)
+        if isolated_ghost and (not private_mode or public_config['source']!='https://ghostdrive.zapto.org/native/' or (args.platform!='windows' and not args.prepare_only)):
+            raise RuntimeError('Installer isolation requires exact private Ghostdrive policy and Windows acceptance (Arch package preparation only)')
+        cert, key, ca = tls_material(private,'ghostdrive.zapto.org' if isolated_ghost else 'localhost')
+        requested_port=(0 if args.prepare_only else 48443) if isolated_ghost else (urlparse(public_config['source']).port if private_mode else 0)
+        if private_mode and not isolated_ghost and (urlparse(public_config['source']).hostname!='localhost' or not requested_port):raise RuntimeError('Controlled local acceptance requires the reviewed localhost HTTPS port')
         server = http.server.ThreadingHTTPServer(('127.0.0.1', requested_port), Feed)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        source = f'https://localhost:{server.server_port}/native/'
+        source = public_config['source'] if isolated_ghost else f'https://localhost:{server.server_port}/native/'
         trust = private / 'public-trust.json'
         trust.write_text(json.dumps(public_config if private_mode else {'profile': 'fixture', 'source': source, 'keys': {'fixture-key': keys['public']}}), encoding='utf-8')
         manifest['public_trust'] = json.loads(trust.read_text())
         env = {**os.environ, 'DISABLE_TELEMETRY': '1', 'CARGO_INCREMENTAL': '0',
-               'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0', 'CARGO_BUILD_JOBS': '1',
+               'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0', 'CARGO_BUILD_JOBS': os.environ.get('CARGO_BUILD_JOBS','1'),
                'ORBITCHAT_UPDATE_TRUST_FILE': str(trust), 'SSL_CERT_FILE': str(ca)}
         if sys.platform == 'win32':
             env['ORBITCHAT_GSTREAMER_SDK'] = os.environ.get('ORBITCHAT_GSTREAMER_SDK',str(REPOSITORY / '.tmp/native-deps/gstreamer'))
@@ -660,10 +731,26 @@ def main():
             evidence = report / case
             evidence.mkdir()
             case_root = private / case
-            install = case_root / 'app'
-            install.mkdir(parents=True)
-            with zipfile.ZipFile(io.BytesIO(original)) as archive:
-                archive.extractall(install)
+            if args.installed_setup:
+                if args.platform!='windows' or not private_mode:
+                    raise RuntimeError('Installed acceptance requires the real Windows private Setup')
+                installer_root=case_root/'installed'
+                installed_windows_clean_namespace()
+                case_root.mkdir(parents=True)
+                run([args.installed_setup.resolve(),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=',f'/DIR={installer_root}'],case_root,env)
+                install=installer_root/'runtime'
+                if json.loads((install/'native-install.json').read_text())['version']!='0.1.0':
+                    raise RuntimeError('Setup did not install the genuine N runtime')
+                installer_identity=installed_windows_identity(installer_root)
+                profile_root=case_root/'profiles/default'/hashlib.sha256(b'http://127.0.0.1:9/api/v1/').hexdigest()
+                profile_root.mkdir(parents=True,exist_ok=True)
+                profile_sentinel=profile_root/'owned-installer-preservation.txt'
+                profile_sentinel.write_text('Owned profile retained through updater and uninstall')
+            else:
+                install = case_root / 'app'
+                install.mkdir(parents=True)
+                with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                    archive.extractall(install)
             original_hashes = {name: sha(install / name) for name in ['orbitchat.exe', 'orbitchat-update.exe']}
             data = candidate
             if case == 'helper-failure':
@@ -686,10 +773,14 @@ def main():
                     mutation=case_root/'unsigned-mutation';mutation.mkdir()
                     tools=sorted((Path(os.environ['ProgramFiles(x86)'])/'Windows Kits/10/bin').glob('*/x64/signtool.exe'))
                     if not tools:raise RuntimeError('Microsoft SignTool required for actual signature removal')
-                    for name in ['orbitchat.exe','orbitchat-update.exe']:
-                        executable=mutation/name;executable.write_bytes(files[name]);run([tools[-1],'remove','/s',executable],case_root,env);files[name]=executable.read_bytes()
-                    if case=='wrong-certificate':
-                        if not args.wrong_cert_thumbprint:raise RuntimeError('Owned trusted wrong certificate required')
+                    if case=='wrong-certificate' and not args.wrong_cert_thumbprint:
+                        # Existing OS-trusted Microsoft SDK PE proves exact
+                        # publisher/pin rejection without creating/importing keys.
+                        for name in ['orbitchat.exe','orbitchat-update.exe']:files[name]=tools[-1].read_bytes()
+                    else:
+                        for name in ['orbitchat.exe','orbitchat-update.exe']:
+                            executable=mutation/name;executable.write_bytes(files[name]);run([tools[-1],'remove','/s',executable],case_root,env);files[name]=executable.read_bytes()
+                    if case=='wrong-certificate' and args.wrong_cert_thumbprint:
                         wrong_policy=json.loads(json.dumps(public_config));wrong_policy['windowsPublisher']['thumbprints']=[args.wrong_cert_thumbprint]
                         wrong_path=mutation/'wrong-public-policy.json';wrong_path.write_text(json.dumps(wrong_policy))
                         signer_env={k:v for k,v in env.items() if k not in ['SIGNING_CERTIFICATE_PFX_BASE64','SIGNING_CERTIFICATE_PASSWORD','ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64']};signer_env['SIGNING_CERTIFICATE_THUMBPRINT']=args.wrong_cert_thumbprint
@@ -730,7 +821,8 @@ def main():
             config.write_text(json.dumps({'root': str(case_root), 'evidence': str(evidence), 'target_version': '0.1.1',
                 'expect_failure': case not in ['valid', 'restart-failure', 'locked-files', 'interruption'],
                 'fail_startup_version': '0.1.1' if case == 'restart-failure' else None,
-                'startup_delay_ms': 5000 if case == 'interruption' else 0}), encoding='utf-8')
+                'startup_delay_ms': 5000 if case == 'interruption' else 0,
+                'isolated_installer_feed':isolated_ghost}), encoding='utf-8')
             runtime_env = {k: v for k, v in env.items() if not k.startswith(('GST_', 'SYSTEM_DEPS_', 'SLINT_', 'ORBITCHAT_'))}
             runtime_env.update(DISABLE_TELEMETRY='1', SSL_CERT_FILE=str(ca),
                                PATH=str(install)+os.pathsep+str(Path(os.environ['SystemRoot']) / 'System32'), GST_REGISTRY=str(case_root / 'gst-registry.bin'))
@@ -749,7 +841,7 @@ def main():
                 try:
                     owner_code = owner.wait(timeout=240)
                 except subprocess.TimeoutExpired:
-                    stop_owned_fixture_children(case_root,evidence)
+                    stop_owned_fixture_children(install,evidence)
                     owner.kill();owner_code=owner.wait(timeout=10)
                     manifest['cases'].append({'case':case,'owner_pid':owner.pid,'owner_exit_code':owner_code,'exit_code':1,'reason':'actual owner timed out; only owned fixture processes were stopped'})
                     save()
@@ -760,7 +852,7 @@ def main():
                 # handle remains open. Close only our Popen handle before cleanup.
                 owner._handle.Close()
             sanitized_log(raw_log,evidence/'owner.log')
-            transactions = list(case_root.glob('.orbitchat-update-*/journal.json'))
+            transactions = list(install.parent.glob('.orbitchat-update-*/journal.json'))
             if private_mode and case in ['unsigned-package', 'wrong-certificate', 'tampered-executable'] and len(transactions) != 1:
                 raise RuntimeError('Signature rejection must reach exactly one prepared handoff')
             if case == 'interruption':
@@ -817,12 +909,28 @@ def main():
             if case == 'interruption':
                 wait_for(lambda: (evidence/'0.1.0-exited.json').is_file() and json.loads((evidence/'0.1.0-exited.json').read_text())['pid']!=owner.pid)
                 time.sleep(.5)
-            manifest['cases'].append({'case': case, 'owner_exit_code': owner_code, 'owner_pid': owner.pid,
+            case_result={'case': case, 'owner_exit_code': owner_code, 'owner_pid': owner.pid,
                 'installed_version': version, 'app_sha256': sha(install / 'orbitchat.exe'),
                 'helper_sha256': sha(install / 'orbitchat-update.exe'), 'transactions': len(transactions),
-                'requests': Feed.requests, 'exit_code': 0})
+                'requests': Feed.requests, 'exit_code': 0}
+            stop_owned_fixture_children(install,evidence)
+            if args.installed_setup:
+                if installed_windows_identity(installer_root)!=installer_identity:raise RuntimeError('Updater changed the signed uninstaller or Start Menu shortcut')
+                profile_record=json.loads((evidence/'0.1.0-exited.json').read_text())
+                if Path(profile_record['profile_root'])!=profile_root or profile_sentinel.read_text()!='Owned profile retained through updater and uninstall':raise RuntimeError('Updater lost its actual owned profile sentinel')
+                uninstallers=list((installer_root/'uninstall').glob('unins*.exe'))
+                if len(uninstallers)!=1:raise RuntimeError('Installed updater lost its unique signed uninstaller')
+                run([uninstallers[0],'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],case_root,runtime_env)
+                case_result['uninstaller_lock_release_seconds']=wait_windows_installation_idle(installer_root)
+                if (install/'orbitchat.exe').exists():raise RuntimeError('Uninstall retained a managed runtime executable')
+                if profile_sentinel.read_text()!='Owned profile retained through updater and uninstall':raise RuntimeError('Uninstall lost the updater profile')
+                if install.exists():raise RuntimeError('Uninstall retained the current managed runtime')
+                installed_windows_clean_namespace()
+                case_result['installer_identity_preserved']=True
+                case_result['profile_preserved']=True
+                case_result['installed_uninstall_complete']=True
+            manifest['cases'].append(case_result)
             save()
-            stop_owned_fixture_children(case_root,evidence)
         server.shutdown()
         server.server_close()
     print('PASS: actual native private Authenticode/Ed25519 update cases' if private_mode else 'PASS: actual native fixture update cases, production signing NOT RUN', flush=True)

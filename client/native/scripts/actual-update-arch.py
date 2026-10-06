@@ -14,6 +14,7 @@ parser.add_argument('--require-clean-source',action='store_true')
 parser.add_argument('--cases', default='valid,tampered-artifact,bad-hash,bad-signature,feed-down,incomplete-stage,helper-failure,restart-failure,locked-files,interruption')
 parser.add_argument('--private-policy',type=Path)
 parser.add_argument('--prepare-only',action='store_true')
+parser.add_argument('--installer-feed-isolation',action='store_true',help='Ghostdrive companion package preparation only; no production requests')
 parser.add_argument('--prebuilt-series')
 parser.add_argument('--companion-series')
 parser.add_argument('--published-series')
@@ -31,12 +32,14 @@ for value in [target, cargo]:
     if not re.fullmatch(r'orbitchat-rust-ci-[a-z0-9-]+', value):
         raise RuntimeError('Only explicitly owned native CI volumes are accepted')
 container_name = 'orbitchat-actual-updater-' + secrets.token_hex(6)
+build_jobs=os.environ.get('ORBITCHAT_ARCH_BUILD_JOBS','1')
+if not re.fullmatch(r'[1-9][0-9]*',build_jobs):raise RuntimeError('Arch build jobs must be an explicit positive number')
 command = ['docker', 'run', '--name', container_name, '--init',
            '--mount', f'type=bind,source={root},target=/workspace',
            '--mount', f'type=volume,source={target},target=/build',
            '--mount', f'type=volume,source={cargo},target=/cargo',
            '-w', '/workspace/client/native', '-e', 'CARGO_TARGET_DIR=/build', '-e', 'CARGO_HOME=/cargo',
-           '-e', 'CARGO_BUILD_JOBS=1', '-e', 'CC=clang', '-e', 'CXX=clang++',
+           '-e', 'CARGO_BUILD_JOBS='+build_jobs, '-e', 'CC=clang', '-e', 'CXX=clang++',
            '-e', 'DISABLE_TELEMETRY=1', '-e', 'ORBITCHAT_ISOLATED_UPDATER=1',
            '-e', 'ORBITCHAT_SOURCE_SHA='+source_head, '-e', 'ORBITCHAT_SOURCE_CLEAN='+('0' if source_status else '1'),
            'orbitchat-slint-arch', 'python', 'scripts/actual-update-e2e.py', 'arch',
@@ -44,6 +47,9 @@ command = ['docker', 'run', '--name', container_name, '--init',
 if args.require_clean_source:command.append('--require-clean-source')
 if args.private_policy:command+=['--private-policy','/workspace/'+policy.relative_to(root).as_posix()]
 if args.prepare_only:command.append('--prepare-only')
+if args.installer_feed_isolation:
+    if not args.prepare_only:raise RuntimeError('Arch Ghostdrive isolation only prepares companion packages')
+    command.append('--installer-feed-isolation')
 for name in ['prebuilt-series','companion-series','published-series']:
     value=getattr(args,name.replace('-','_'))
     if value:command+=['--'+name,value]

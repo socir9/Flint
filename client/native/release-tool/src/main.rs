@@ -45,6 +45,36 @@ fn run() -> Result<()> {
     let windows = options.get("--windows").map(Path::new);
     let arch = options.get("--arch").map(Path::new);
     match action.as_str() {
+        "verify-windows-file" => {
+            if options
+                .keys()
+                .any(|name| !matches!(*name, "--config" | "--file"))
+            {
+                return Err(fail("Unknown Windows verification argument"));
+            }
+            if !matches!(
+                config.profile,
+                config::Profile::Production | config::Profile::PrivateSelfSigned
+            ) {
+                return Err(fail(
+                    "Trusted Windows bootstrap requires production/private policy",
+                ));
+            }
+            let policy = config
+                .windows_publisher
+                .as_ref()
+                .ok_or_else(|| fail("Missing Windows publisher"))?;
+            let file = Path::new(get("--file")?);
+            orbitchat_update_core::authority::verify_windows_file_for_profile(
+                file,
+                policy,
+                config.profile,
+            )?;
+            println!(
+                "{}",
+                serde_json::json!({"status":"OS-valid","profile":config.profile.as_str(),"file":file,"bytes":fs::metadata(file)?.len(),"sha256":orbitchat_release::sha256(&fs::read(file)?)})
+            );
+        }
         "manifest" | "sign-fixture" | "refresh-manifest" => {
             if options.keys().any(|name| {
                 !matches!(

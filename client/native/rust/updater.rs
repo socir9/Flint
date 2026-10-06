@@ -88,6 +88,7 @@ mod controller {
         pid: u32,
         restart_args: Vec<std::ffi::OsString>,
         user_profile: String,
+        isolated_installer_feed: bool,
     }
     async fn bounded_output(
         mut reader: impl tokio::io::AsyncRead + Unpin,
@@ -114,6 +115,7 @@ mod controller {
             let pid = self.pid;
             let restart_args = self.restart_args.clone();
             let user_profile = self.user_profile.clone();
+            let isolated_installer_feed = self.isolated_installer_feed;
             Box::pin(async move {
                 #[cfg(windows)]
                 if orbitchat_update_core::config::embedded()
@@ -191,6 +193,9 @@ mod controller {
                                 .args(restart_args);
                         }
                     }
+                }
+                if isolated_installer_feed && !installing {
+                    command.arg("--isolated-installer-feed");
                 }
                 #[cfg(windows)]
                 command.creation_flags(0x08000000);
@@ -383,6 +388,7 @@ mod controller {
                 restart_args,
                 user_profile: std::env::var("ORBITCHAT_PROFILE")
                     .unwrap_or_else(|_| "default".into()),
+                isolated_installer_feed: false,
             }),
         );
         binding.restart = restart;
@@ -404,6 +410,7 @@ mod controller {
             pid: std::process::id(),
             restart_args: args,
             user_profile: std::env::var("ORBITCHAT_PROFILE").unwrap_or_else(|_| "default".into()),
+            isolated_installer_feed: false,
         };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -446,6 +453,8 @@ mod controller {
             expect_failure: bool,
             #[serde(default)]
             startup_delay_ms: u64,
+            #[serde(default)]
+            isolated_installer_feed: bool,
         }
         if !config_path.is_absolute() || std::fs::metadata(config_path)?.len() > 4096 {
             return Err("Invalid owned fixture configuration".into());
@@ -573,6 +582,7 @@ mod controller {
                     config_path.as_os_str().to_owned(),
                 ],
                 user_profile: user_profile.clone(),
+                isolated_installer_feed: config.isolated_installer_feed,
             }),
         );
         let restart = binding.restart.clone();
@@ -816,6 +826,7 @@ mod controller {
                 pid: std::process::id(),
                 restart_args: vec![],
                 user_profile: "default".into(),
+                isolated_installer_feed: false,
             }),
         );
         app.invoke_preference_command("About OrbitChat".into());

@@ -12,13 +12,302 @@ use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
 const MARKER: &str = "native-install.json";
+/// A bounded installer inspection. The caller must hold the same parent
+/// `.orbitchat-install.lock` used by the updater for the entire lifecycle.
+/// This API deliberately does not acquire it again.
+pub struct ManagedInstallation {
+    parent: Dir,
+    dir: Dir,
+    path: PathBuf,
+    name: String,
+    marker: InstallMarker,
+    directories: BTreeMap<String, Dir>,
+}
+impl ManagedInstallation {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn version(&self) -> &semver::Version {
+        &self.marker.version
+    }
+    pub fn files(&self) -> &[Entry] {
+        &self.marker.files
+    }
+
+    /// Recheck the held runtime capability immediately before any mutation.
+    pub fn revalidate(&self) -> Result<()> {
+        let current = installer_marker(&self.dir)?.0;
+        if current.version != self.marker.version
+            || content(&Inventory {
+                files: current.files,
+                bytes: 0,
+            }) != content(&Inventory {
+                files: self.marker.files.clone(),
+                bytes: 0,
+            })
+        {
+            return Err(Error::new(
+                "installation",
+                "Installation changed after inspection",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Remove only the current marker's files and their empty parent directories.
+    /// Never recursively remove a tree or touch an installation sibling/profile.
+    pub fn remove_owned(mut self) -> Result<()> {
+        self.revalidate()?;
+        #[cfg(windows)]
+        let delete_guards = self.delete_guards()?;
+        self.revalidate()?;
+        for entry in &self.marker.files {
+            let (directory, name) = installer_parent(&entry.path);
+            let dir = if directory.is_empty() {
+                &self.dir
+            } else {
+                self.directories.get(directory).ok_or_else(|| {
+                    Error::new("installation", "Missing owned directory capability")
+                })?
+            };
+            fs::check_entry(dir, name, false)?;
+            dir.remove_file(name)?;
+        }
+        fs::check_entry(&self.dir, MARKER, false)?;
+        self.dir.remove_file(MARKER)?;
+        #[cfg(windows)]
+        drop(delete_guards);
+        let mut paths: Vec<_> = self.directories.keys().cloned().collect();
+        paths.sort_by_key(|path| std::cmp::Reverse(path.matches('/').count()));
+        for path in paths {
+            // Windows directory handles deny deletion until the child is closed.
+            drop(self.directories.remove(&path));
+            let (parent, name) = installer_parent(&path);
+            let dir = if parent.is_empty() {
+                &self.dir
+            } else {
+                &self.directories[parent]
+            };
+            fs::check_entry(dir, name, true)?;
+            dir.remove_dir(name)?;
+        }
+        fs::sync_dir(&self.dir)?;
+        drop(self.directories);
+        drop(self.dir);
+        fs::check_entry(&self.parent, &self.name, true)?;
+        self.parent.remove_dir(&self.name)?;
+        fs::sync_dir(&self.parent)
+    }
+
+    #[cfg(windows)]
+    fn delete_guards(&self) -> Result<Vec<cap_std::fs::File>> {
+        use cap_std::fs::OpenOptionsExt;
+        let mut guards = Vec::with_capacity(self.marker.files.len() + 1);
+        for path in self
+            .marker
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .chain(std::iter::once(MARKER))
+        {
+            let (directory, name) = installer_parent(path);
+            let dir = if directory.is_empty() {
+                &self.dir
+            } else {
+                &self.directories[directory]
+            };
+            fs::check_entry(dir, name, false)?;
+            // Ask for DELETE access to every file before removing any of them.
+            // Share READ+DELETE, withholding WRITE through the removal phase.
+            // A non-delete-shared locked payload therefore fails without partial
+            // removal. Capability options still reject redirected leaf paths.
+            let mut options = fs::options();
+            options
+                .read(true)
+                .access_mode(0x80000000 | 0x00010000)
+                .share_mode(5);
+            guards.push(dir.open_with(name, &options).map_err(|error| {
+                Error::new(
+                    "busy",
+                    format!(
+                        "Owned runtime file cannot be removed; installation preserved: {error}"
+                    ),
+                )
+            })?);
+        }
+        Ok(guards)
+    }
+}
+
+/// Inspect an existing strictly managed installation or a fresh missing child.
+/// Every ancestor must already exist and be a canonical no-follow directory.
+/// No directories/files are created and no parent lock is acquired here.
+pub fn inspect_install_destination(path: &Path) -> Result<Option<ManagedInstallation>> {
+    if !path.is_absolute()
+        || path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::CurDir | std::path::Component::ParentDir
+            )
+        })
+    {
+        return Err(Error::new(
+            "unsafe-path",
+            "Absolute canonical installation path required",
+        ));
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| Error::new("unsafe-path", "Missing installation directory name"))?;
+    archive::safe_path(name)?;
+    let parent = fs::open_root(
+        path.parent()
+            .ok_or_else(|| Error::new("unsafe-path", "Missing installation parent"))?,
+        false,
+    )?;
+    match parent.symlink_metadata(name) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+        Ok(_) => fs::check_entry(&parent, name, true)?,
+    }
+    let dir = parent.open_dir_nofollow(name)?;
+    let (marker, directories) = installer_marker(&dir)?;
+    Ok(Some(ManagedInstallation {
+        parent,
+        dir,
+        path: path.to_owned(),
+        name: name.to_owned(),
+        marker,
+        directories,
+    }))
+}
+
+fn installer_parent(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+fn installer_marker(dir: &Dir) -> Result<(InstallMarker, BTreeMap<String, Dir>)> {
+    let marker = marker_header(dir)?;
+    let mut owned = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    for entry in &marker.files {
+        archive::safe_path(&entry.path)?;
+        if entry.path == MARKER
+            || !seen.insert(entry.path.to_ascii_lowercase())
+            || entry.size > 1024 * 1024 * 1024
+            || entry.sha256.len() != 64
+            || !entry.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(Error::new(
+                "installation",
+                "Invalid or duplicate owned file",
+            ));
+        }
+        let parts: Vec<_> = entry.path.split('/').collect();
+        if parts.len() > 64 {
+            return Err(Error::new(
+                "installation",
+                "Installation depth exceeds limit",
+            ));
+        }
+        for end in 1..parts.len() {
+            owned.insert(parts[..end].join("/"));
+        }
+        if owned.len() > 20_000 {
+            return Err(Error::new(
+                "installation",
+                "Installation directories exceed limit",
+            ));
+        }
+    }
+    let mut directories = BTreeMap::new();
+    let mut scanned = 0;
+    installer_directories(dir, "", &owned, &mut directories, &mut scanned)?;
+    // Reuse the updater's current marker/hash check after bounding the namespace.
+    let validated = self::marker(dir)?;
+    if validated.version != marker.version
+        || content(&Inventory {
+            files: validated.files,
+            bytes: 0,
+        }) != content(&Inventory {
+            files: marker.files.clone(),
+            bytes: 0,
+        })
+    {
+        return Err(Error::new(
+            "installation",
+            "Installation marker changed during inspection",
+        ));
+    }
+    Ok((marker, directories))
+}
+
+fn installer_directories(
+    dir: &Dir,
+    prefix: &str,
+    owned: &BTreeSet<String>,
+    directories: &mut BTreeMap<String, Dir>,
+    scanned: &mut usize,
+) -> Result<()> {
+    for entry in dir.entries()? {
+        *scanned += 1;
+        if *scanned > 40_001 {
+            return Err(Error::new(
+                "installation",
+                "Installation namespace exceeds limit",
+            ));
+        }
+        let name = entry?
+            .file_name()
+            .into_string()
+            .map_err(|_| Error::new("installation", "Non-Unicode installation path"))?;
+        let path = format!("{prefix}{name}");
+        archive::safe_path(&path)?;
+        let metadata = dir.symlink_metadata(&name)?;
+        if fs::is_redirect(&metadata) || (!metadata.is_dir() && !metadata.is_file()) {
+            return Err(Error::new(
+                "unsafe-path",
+                "Installation contains a link/reparse or special file",
+            ));
+        }
+        if metadata.is_dir() {
+            if !owned.contains(&path) {
+                return Err(Error::new(
+                    "installation",
+                    "Installation contains an unowned directory",
+                ));
+            }
+            let child = dir.open_dir_nofollow(&name)?;
+            installer_directories(&child, &format!("{path}/"), owned, directories, scanned)?;
+            directories.insert(path, child);
+        } else {
+            let opened = dir.open_with(&name, fs::options().read(true))?;
+            let metadata = opened.metadata()?;
+            #[cfg(any(windows, unix))]
+            let unique = {
+                use cap_fs_ext::MetadataExt;
+                metadata.nlink() == 1
+            };
+            #[cfg(not(any(windows, unix)))]
+            let unique = false;
+            if fs::is_redirect(&metadata) || !metadata.is_file() || !unique {
+                return Err(Error::new(
+                    "unsafe-path",
+                    "Installation file is linked or has no unique identity",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstallMarker {
@@ -163,7 +452,7 @@ fn content(inventory: &Inventory) -> BTreeMap<&str, (u64, &str)> {
 fn matches(dir: &Dir, expected: &Inventory) -> Result<bool> {
     Ok(content(&snapshot(dir)?) == content(expected))
 }
-fn marker(dir: &Dir) -> Result<InstallMarker> {
+fn marker_header(dir: &Dir) -> Result<InstallMarker> {
     let bytes = fs::read_file(dir, MARKER, 8 * 1024 * 1024)?;
     let marker: InstallMarker =
         serde_json::from_slice(&bytes).map_err(|e| Error::new("installation", e.to_string()))?;
@@ -174,6 +463,10 @@ fn marker(dir: &Dir) -> Result<InstallMarker> {
     {
         return Err(Error::new("installation", "Unmanaged native installation"));
     }
+    Ok(marker)
+}
+fn marker(dir: &Dir) -> Result<InstallMarker> {
+    let marker = marker_header(dir)?;
     let actual = snapshot(dir)?;
     let expected = Inventory {
         files: marker.files.clone(),
