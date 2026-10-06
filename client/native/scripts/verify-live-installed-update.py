@@ -114,8 +114,8 @@ def failure_cleanup_plan(record,programs):
             raise RuntimeError('Cleanup runtime bytes changed; preserve them')
     identity=harness.installed_windows_identity(install_root)
     expected_uninstaller=harness.HISTORICAL_PINS['OrbitChat-Uninstall-0.1.0-x86_64.exe']
-    if (identity.get('registration_version')!='0.1.0' or identity.get('uninstaller_sha256')!=expected_uninstaller or
-            (record.get('installer_identity') is not None and identity!=record['installer_identity'])):
+    if (identity.get('registration_version')!=marker['version'] or identity.get('uninstaller_sha256')!=expected_uninstaller or
+            (record.get('installer_identity') is not None and not harness.installer_identity_preserved(identity,record['installer_identity'],marker['version']))):
         raise RuntimeError('Cleanup registry/shortcut/uninstaller identity differs; preserve it')
     uninstallers=list((install_root/'uninstall').glob('unins*.exe'))
     if len(uninstallers)!=1 or harness.sha(uninstallers[0])!=expected_uninstaller:
@@ -310,7 +310,7 @@ def main():
             verify_signature(install/name)
             if json.loads(run([install/name,'--build-info']))['version']!='0.1.1':
                 raise RuntimeError('Actual current executable version differs')
-        if harness.installed_windows_identity(install_root)!=installer_identity or sentinel.read_text()!='Owned LIVE profile preserved':
+        if not harness.installer_identity_preserved(harness.installed_windows_identity(install_root),installer_identity,'0.1.1') or sentinel.read_text()!='Owned LIVE profile preserved':
             raise RuntimeError('LIVE update changed installer identity or owned profile')
         record.update(runtime_version='0.1.1',original_installer_version=installer_identity['registration_version'],owner_exit_code=owner_code,
                       restarted_pid=ready['pid'],startup_process_exit=process_exit,installer_identity_preserved=True,

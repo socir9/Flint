@@ -86,6 +86,32 @@ async fn run(mut args: Vec<String>) -> Result<()> {
     };
     let store_path = Path::new(argument(&args, 1)?);
     match action {
+        #[cfg(windows)]
+        "metadata-windows" => {
+            let path = Path::new(argument(&args, 1)?);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+            loop {
+                match PortableTransaction::reconcile_terminal_metadata(path, &trust) {
+                    Ok(true) => {
+                        println!("{}", serde_json::json!({"status":"metadata-reconciled"}));
+                        return Ok(());
+                    }
+                    Ok(false) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(100))
+                    }
+                    Ok(false) => {
+                        return Err(Error::new(
+                            "metadata-not-terminal",
+                            "Metadata reconciliation timed out waiting for a terminal journal",
+                        ));
+                    }
+                    Err(error) if error.code == "busy" && std::time::Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(100))
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         "check" | "download" => {
             let current: semver::Version = argument(&args, 2)?
                 .parse()
@@ -109,6 +135,8 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                     staged.open_verified_package()?,
                     distribution,
                 )?;
+                #[cfg(windows)]
+                orbitchat_update_core::authority::verify_windows_download(&staged)?;
                 let mut rollback_id = None;
                 let mut rollback_error = None;
                 if distribution == Distribution::LinuxPacman {

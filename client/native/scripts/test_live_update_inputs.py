@@ -224,9 +224,9 @@ class RetainedRecoveryTests(unittest.TestCase):
         authority=report/'authority.exe';authority.write_bytes(b'owned authority')
         pins={**driver.HISTORICAL_PINS,'OrbitChat-Uninstall-0.1.0-x86_64.exe':driver.sha(uninstaller)}
         identity={'uninstaller_sha256':driver.sha(uninstaller),'shortcut_sha256':'a'*64,
-                  'shortcut_target':str(app),'registration_version':'0.1.0'}
+                  'shortcut_target':str(app),'registration_version':'0.1.1'}
         record={'kind':'live-installed-update','status':'FAIL','source_state':'clean','source_head':CURRENT_HEAD,
-                'install_root':str(install_root),'setup_started':True,'installer_identity':identity,
+                'install_root':str(install_root),'setup_started':True,'installer_identity':{**identity,'registration_version':'0.1.0'},
                 'recovery_context':{'fresh_root':True,'registration_absent':True,'shortcuts_absent':True,
                     'install_root':str(install_root),'setup_sha256':pins['OrbitChat-Setup-0.1.0-x86_64.exe'],
                     'native_marker_sha256s':[driver.sha(marker_path)],'public_trust_path':str(policy),

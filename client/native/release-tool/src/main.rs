@@ -45,6 +45,18 @@ fn run() -> Result<()> {
     let windows = options.get("--windows").map(Path::new);
     let arch = options.get("--arch").map(Path::new);
     match action.as_str() {
+        "verify-manifest" => {
+            let bytes = fs::read(get("--manifest")?)?;
+            let verified = orbitchat_update_core::manifest::verify(
+                &bytes,
+                &config.trust()?.ok_or_else(|| fail("No public trust"))?,
+                chrono::Utc::now(),
+            )?;
+            println!(
+                "{}",
+                serde_json::json!({"status":"verified","version":verified.payload().release_version,"manifest_sha256":orbitchat_release::sha256(&bytes)})
+            );
+        }
         "verify-windows-file" => {
             if options
                 .keys()
@@ -137,8 +149,10 @@ fn run() -> Result<()> {
                     .map_err(|_| fail("Invalid minimum version"))?;
                 let hours = options
                     .get("--hours")
-                    .unwrap_or(&"24")
-                    .parse()
+                    .map(|value| value.parse())
+                    .unwrap_or_else(|| {
+                        Ok(orbitchat_release::default_validity_hours(config.profile))
+                    })
                     .map_err(|_| fail("Invalid validity window"))?;
                 orbitchat_release::create_platforms(
                     &config,
@@ -160,8 +174,10 @@ fn run() -> Result<()> {
                     &fs::read(get("--previous-manifest")?)?,
                     options
                         .get("--hours")
-                        .unwrap_or(&"24")
-                        .parse()
+                        .map(|value| value.parse())
+                        .unwrap_or_else(|| {
+                            Ok(orbitchat_release::default_validity_hours(config.profile))
+                        })
                         .map_err(|_| fail("Invalid validity window"))?,
                 )?
             } else {
@@ -196,7 +212,7 @@ fn run() -> Result<()> {
                 serde_json::json!({"status":"signed","sha256":orbitchat_release::sha256(&signed),"profile":config.profile.as_str()})
             );
         }
-        "publish" | "publish-rollback" => {
+        "publish" | "publish-rollback" | "publish-current" => {
             if options.keys().any(|name| {
                 !matches!(
                     *name,
@@ -211,7 +227,14 @@ fn run() -> Result<()> {
                 return Err(fail("Unknown publication argument"));
             }
             let signed = fs::read(get("--manifest")?)?;
-            if action == "publish-rollback" {
+            if action == "publish-current" {
+                orbitchat_release::publish_current(
+                    &config,
+                    &signed,
+                    Path::new(get("--feed-dir")?),
+                    get("--expected-current-sha256")?,
+                )?;
+            } else if action == "publish-rollback" {
                 orbitchat_release::publish_rollback(
                     &config,
                     &signed,

@@ -4,6 +4,28 @@ use orbitchat_update_core::manifest::{self, Availability};
 use serde_json::{Value, json};
 const SOURCE: &str = "https://updates.example.invalid/native/";
 #[test]
+fn exact_thirty_days_is_accepted_but_longer_expired_and_unsigned_are_rejected() {
+    let mut value = payload(SOURCE, b"zip");
+    value["expiresAt"] = json!((now() + chrono::Duration::days(30)).to_rfc3339());
+    let signed = sign(value.clone());
+    assert!(manifest::verify(&signed, &trust(SOURCE), now()).is_ok());
+    value["expiresAt"] =
+        json!((now() + chrono::Duration::days(30) + chrono::Duration::seconds(1)).to_rfc3339());
+    assert!(manifest::verify(&sign(value.clone()), &trust(SOURCE), now()).is_err());
+    value["expiresAt"] = json!(now().to_rfc3339());
+    assert!(manifest::verify(&sign(value), &trust(SOURCE), now()).is_err());
+    let mut unsigned: Value = serde_json::from_slice(&signed).unwrap();
+    unsigned["signature"] = json!("");
+    assert!(
+        manifest::verify(
+            &serde_json::to_vec(&unsigned).unwrap(),
+            &trust(SOURCE),
+            now()
+        )
+        .is_err()
+    );
+}
+#[test]
 fn tampering_unknown_key_duplicate_keys_and_bad_encoding_are_rejected() {
     let signed = sign(payload(SOURCE, b"zip"));
     let mut v: Value = serde_json::from_slice(&signed).unwrap();
