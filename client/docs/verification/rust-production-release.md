@@ -153,8 +153,8 @@ files and sanitized hashes/receipts.
 Local genuine fixture N=0.1.0/N+1=0.1.1 acceptance commands:
 
 ```text
-python client/native/scripts/actual-update-e2e.py windows --series updater-final-windows --profile debug --require-clean-source
-python client/native/scripts/actual-update-arch.py --series updater-final-arch --profile debug --require-clean-source
+python client/native/scripts/actual-update-e2e.py windows --series updater-final-windows-v5 --profile debug --require-clean-source
+python client/native/scripts/actual-update-arch.py --series updater-final-arch-v5 --profile debug --require-clean-source
 ```
 
 Each builds actual application/helper binaries and complete packages, serves a
@@ -165,6 +165,14 @@ access is used. Arch runs a private guest DBus/polkit and actual pacman. The ten
 cases cover success, changed artifact/hash/signature, feed-down, incomplete stage,
 invalid helper, restart failure, file contention and helper interruption/recovery.
 TLS keys remain outside the repository; update signing keys remain in memory.
+The Arch contention harness waits for the acknowledged original helper to exit
+before releasing its owned pacman lock and starting recovery; a RollingBack
+journal phase alone does not prove that the store lock has been released.
+Focused kernel pidfd/file-lock regressions executed in an owned Arch guest:
+`python scripts/test_actual_update_harness.py`, exit 0, two tests passed.
+Receipt: `artifacts/update-context-20261006/arch-harness-locks.json`.
+Earlier failed attempts remain retained; final v5 commands above require clean
+source and their complete process manifests determine acceptance.
 
 ## Test Evidence
 

@@ -177,8 +177,24 @@ def owned_stop(pid, expected):
             if Path(actual_name) != expected.resolve():
                 raise RuntimeError('Fixture PID image differs; preserved')
             signal.pidfd_send_signal(fd, signal.SIGTERM)
+            if not select.select([fd],[],[],10)[0]:
+                raise TimeoutError('Owned fixture signal target did not exit; recovery was not started')
         finally:
             os.close(fd)
+
+
+def wait_owned_helper_exit(pid, seconds=180):
+    """Wait only for the acknowledged fixture helper; do not signal it."""
+    import select
+    try:
+        fd=os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        if not select.select([fd],[],[],seconds)[0]:
+            raise TimeoutError('Original fixture helper did not exit; its store and package locks were preserved')
+    finally:
+        os.close(fd)
 
 
 def wait_for(predicate, seconds=180):
@@ -328,6 +344,13 @@ def arch_cases(args, private, report, env, cert, packages, envelope, run, manife
             owned_stop(child_pid, Path('/usr/bin/orbitchat-rust'))
         elif case == 'locked-files':
             wait_for(lambda: any(json.loads(p.read_text()).get('phase') == 'rolling-back' for p in transactions))
+            # RollingBack precedes package-manager work and actual old startup.
+            # Keep our own db lock until the original helper exits, releasing
+            # its store/transaction locks before a second recovery invocation.
+            for journal in transactions:
+                helper_pid=json.loads((journal.parent/'helper-ready.json').read_text())['pid']
+                wait_owned_helper_exit(helper_pid)
+                (evidence/'original-helper-exited.json').write_text(json.dumps({'fixture_only':True,'pid':helper_pid,'observed_process_exit':True,'journal_phase':json.loads(journal.read_text())['phase']}))
             if lock.read_text() != 'owned actual updater fixture lock\n':
                 raise RuntimeError('pacman lock ownership changed; preserve it')
             lock.unlink()
