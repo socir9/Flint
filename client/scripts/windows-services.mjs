@@ -34,7 +34,7 @@ export async function createMinioDataDirectory(base = tmpdir()) {
   const directory = await mkdtemp(path.join(base, "orbitchat-native-minio-"));
   const identity = await lstat(directory, { bigint: true });
   const owner = Object.freeze({ path: directory });
-  minioTemporaryOwners.set(owner, { base, dev: identity.dev, ino: identity.ino });
+  minioTemporaryOwners.set(owner, { base, dev: identity.dev, ino: identity.ino, birthtimeNs: identity.birthtimeNs });
   return owner;
 }
 export async function removeMinioDataDirectory(owner, processStopped) {
@@ -44,7 +44,8 @@ export async function removeMinioDataDirectory(owner, processStopped) {
   const directory = ownedPath(expected.base, owner.path);
   const identity = await lstat(directory, { bigint: true });
   if (path.dirname(directory) !== expected.base || await realpath(directory) !== directory ||
-      identity.isSymbolicLink() || !identity.isDirectory() || identity.dev !== expected.dev || identity.ino !== expected.ino) {
+      identity.isSymbolicLink() || !identity.isDirectory() || identity.dev !== expected.dev || identity.ino !== expected.ino ||
+      expected.birthtimeNs <= 0n || identity.birthtimeNs !== expected.birthtimeNs) {
     throw new Error("MinIO temporary directory identity changed; preserve unknown state");
   }
   await rm(directory, { recursive: true, force: false, maxRetries: 8, retryDelay: 250 });
