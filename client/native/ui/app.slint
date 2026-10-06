@@ -1,0 +1,654 @@
+import { ListView, ScrollView, LineEdit, TextEdit, Palette, AboutSlint, Slider } from "std-widgets.slint";
+import { Theme, ActionButton, InteractiveRow, Label, Avatar } from "widgets.slint";
+export { Theme }
+
+export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
+export struct EmojiChoice { glyph: string, label: string }
+export struct MessageRow { id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
+
+export component OrbitTray inherits SystemTrayIcon {
+    in property <image> tray-image: @image-url("../assets/tray-icon.png");
+    in property <bool> authenticated;
+    in property <bool> dnd;
+    in property <bool> call-connected;
+    in property <bool> microphone-on;
+    icon: root.tray-image;
+    tooltip: "OrbitChat";
+    title: "OrbitChat";
+    callback action(string);
+    clicked => { root.action("open"); }
+    Menu {
+        MenuItem { title: "Open OrbitChat"; activated => { root.action("open"); } }
+        MenuItem { title: "Preferences"; activated => { root.action("settings"); } }
+        MenuItem { title: root.dnd ? "Disable do not disturb" : "Enable do not disturb"; activated => { root.action("dnd"); } }
+        MenuItem { title: root.microphone-on ? "Mute microphone" : "Unmute microphone"; enabled: root.authenticated && root.call-connected; activated => { root.action("microphone"); } }
+        MenuSeparator {}
+        MenuItem { title: "Quit OrbitChat"; activated => { root.action("quit"); } }
+    }
+}
+
+// Uses the same font selection and Label as actual chat content.
+export component GlyphProbe inherits Window {
+    width: 128px; height: 80px; background: #000000;
+    default-font-family: Theme.font-family;
+    in-out property <string> glyph;
+    Label { width: root.width; height: root.height; text: root.glyph; font-size: 32px; color: #ffffff; horizontal-alignment: center; }
+}
+
+export component OrbitChat inherits Window {
+    init => { Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark; }
+    title: "OrbitChat";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 640px;
+    min-height: 480px;
+    background: Theme.canvas;
+    default-font-family: Theme.font-family;
+    default-font-size: 14px;
+    in property <bool> authenticated: false;
+    in property <string> session-key;
+    in-out property <bool> emoji-open: false;
+    in property <[EmojiChoice]> emoji-choices;
+    callback open-emoji();
+    callback close-emoji();
+    callback pick-emoji(string);
+    open-emoji => { if root.background-interactive && root.can-send { root.ptt-reset(); root.emoji-open = true; } }
+    close-emoji => { root.emoji-open = false; root.focus-composer(); }
+    changed session-key => { root.view-state-changed(); root.ptt-reset(); if root.emoji-open { root.close-emoji(); } }
+    changed emoji-open => { root.view-state-changed(); if root.emoji-open { root.ptt-reset(); } }
+    changed scope-id => { root.view-state-changed(); if root.emoji-open { root.close-emoji(); } }
+    changed dialog-title => { root.view-state-changed(); root.ptt-reset(); if root.dialog-title != "" && root.emoji-open { root.close-emoji(); } }
+    in-out property <bool> clock-24h: true;
+    in-out property <bool> notification-sound: true;
+    in-out property <bool> do-not-disturb: false;
+    in-out property <bool> close-to-tray: false;
+    in-out property <bool> desktop-notifications: false;
+    callback desktop-notification(string, string);
+    callback notifications-state-changed();
+    callback view-state-changed();
+    in property <int> unread-total;
+    in property <int> mention-total;
+    in property <string> notification-rules-data;
+    in-out property <string> notification-target: "global";
+    changed desktop-notifications => { root.notifications-state-changed(); }
+    callback preference-quiet-command(string);
+    callback desktop-state-changed();
+    callback tray-action(string);
+    changed authenticated => { root.view-state-changed(); root.ptt-reset(); root.desktop-state-changed(); root.notifications-state-changed(); }
+    changed do-not-disturb => { root.desktop-state-changed(); root.notifications-state-changed(); }
+    changed call-status => { root.ptt-reset(); root.desktop-state-changed(); }
+    changed microphone-on => { root.desktop-state-changed(); }
+    in-out property <string> input-device;
+    in-out property <string> output-device;
+    in-out property <string> camera-device;
+    changed clock-24h => { root.action("redraw"); }
+    in property <bool> busy: false;
+    in property <string> error;
+    in property <string> connection;
+    in property <string> username;
+    in property <string> user-initials;
+    in property <image> user-avatar;
+    in property <string> user-avatar-key;
+    in property <string> sidebar-title: "OrbitChat";
+    in property <string> conversation-title: "Friends";
+    in property <string> scope-id;
+    in property <string> history-focus;
+    in property <string> server-id;
+    in property <[NavRow]> servers;
+    in property <[string]> server-actions;
+    in property <[NavRow]> navigation;
+    in property <[NavRow]> members;
+    in property <[NavRow]> friends;
+    in property <string> home-title: "Friends";
+    in property <[MessageRow]> messages;
+    in property <bool> can-send: false;
+    in property <bool> can-submit: false;
+    in property <string> send-restriction;
+    in property <bool> has-attachments: false;
+    in property <string> upload-summary;
+    in-out property <string> draft;
+    in-out property <bool> members-open: true;
+    in-out property <bool> sidebar-open: false;
+    in-out property <bool> register-mode: false;
+    in-out property <string> login-name;
+    in-out property <string> login-password;
+    in-out property <string> display-name;
+    in property <string> reply-preview;
+    in property <string> typing-text;
+    in property <bool> voice-channel: false;
+    in property <string> call-status: "idle";
+    in property <string> update-status: "Updates have not been checked.";
+    in property <string> update-button: "Check for updates";
+    in property <bool> update-busy: false;
+    in property <bool> update-cancellable: false;
+    callback update-action(string);
+    callback update-exit();
+    in property <bool> microphone-on: false;
+    in property <bool> camera-on: false;
+    in property <bool> sharing-screen: false;
+    in property <bool> recording: false;
+    in-out property <bool> media-open: false;
+    in property <image> media-image;
+    in property <image> local-video-image;
+    in property <image> call-video-image;
+    in property <bool> call-video-visible: false;
+    in property <bool> local-video-visible: false;
+    in property <float> upload-progress;
+    in property <bool> uploading: false;
+    in property <float> input-level;
+    in property <string> media-status;
+    in property <string> media-kind: "audio";
+    in property <string> media-state: "idle";
+    in property <string> media-error;
+    pure function playback-time(milliseconds: float) -> string {
+        let seconds = floor(max(0, milliseconds) / 1000);
+        let remainder = mod(seconds, 60);
+        return floor(seconds / 60) + ":" + (remainder < 10 ? "0" : "") + remainder;
+    }
+    in property <float> media-duration;
+    in-out property <float> media-position;
+    in-out property <float> media-volume: 1;
+    in property <string> incoming-caller;
+    in property <bool> direct-call-active: false;
+    in property <string> dialog-title;
+    in property <bool> dialog-busy: false;
+    in property <bool> dialog-read-only;
+    in property <string> dialog-description;
+    in property <string> dialog-kind;
+    in property <string> field-label;
+    in property <string> second-label;
+    in-out property <string> field-value;
+    in-out property <string> second-value;
+    in property <[NavRow]> dialog-rows;
+    in property <[string]> dialog-actions;
+    private property <bool> background-interactive: root.dialog-title == "" && !root.media-open && !root.emoji-open;
+    changed media-open => { root.view-state-changed(); root.ptt-reset();
+        if root.media-open && root.emoji-open { root.close-emoji(); }
+        if root.background-interactive { root.focus-composer(); }
+    }
+    callback dialog-action(string);
+    callback dialog-row(string);
+    callback close-dialog();
+    callback home-action(string);
+    callback authenticate(string, string, string, bool);
+    callback select-server(string);
+    callback select-scope(string);
+    callback action(string);
+    callback preference-open();
+    callback preference-command(string);
+    callback preference-device(string,string);
+    callback preference-account(string);
+    in-out property <bool> ptt-enabled;
+    in-out property <bool> ptt-window-focused;
+    in-out property <bool> ptt-held;
+    in property <string> ptt-key-name: "v";
+    in property <bool> ptt-control;
+    in property <bool> ptt-shift;
+    in property <bool> ptt-alt;
+    in property <bool> ptt-meta;
+    in-out property <bool> composer-editing;
+    callback ptt-key(string,bool,bool,bool,bool,bool) -> bool;
+    callback physical-ptt-key(string,bool,bool,bool,bool,bool,bool) -> bool;
+    callback ptt-reset();
+    callback ptt-state-changed();
+    changed ptt-held => { root.ptt-state-changed(); }
+    changed ptt-enabled => { root.ptt-reset(); root.ptt-state-changed(); }
+
+    callback media-action(string, string, string);
+    callback send(string);
+    callback draft-changed(string);
+    callback message-action(string, string);
+    callback load-earlier();
+    callback scroll-to-bottom();
+    callback focus-composer();
+    callback focus-dialog();
+    private property <int> composer-focus-revision;
+    private property <int> dialog-focus-revision;
+    focus-composer => { if root.background-interactive { root.ptt-reset(); root.composer-focus-revision += 1; } }
+    focus-dialog => { root.dialog-focus-revision += 1; }
+    private property <int> scroll-revision;
+    scroll-to-bottom => { root.scroll-revision += 1; }
+
+    FocusScope {
+        width: root.width; height: root.height;
+        focus-on-click: false; focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if root.ptt-key(event.text,true,event.modifiers.control,event.modifiers.shift,event.modifiers.alt,event.modifiers.meta) { return accept; }
+            return reject;
+        }
+        key-released(event) => {
+            if root.ptt-key(event.text,false,event.modifiers.control,event.modifiers.shift,event.modifiers.alt,event.modifiers.meta) { return accept; }
+            return reject;
+        }
+    if root.authenticated && root.unread-total>0: Text { x:root.width - 230px; y:2px; width:220px; height:18px; font-size:10px; color:Theme.muted; text:root.unread-total + " unread · " + root.mention-total + " mentions"; accessible-label:root.unread-total+" unread messages, "+root.mention-total+" unread mentions"; }
+    if !authenticated: VerticalLayout {
+        padding: 40px;
+        padding-left: max(40px, (root.width - 440px) / 2);
+        padding-right: max(40px, (root.width - 440px) / 2);
+        alignment: center;
+        spacing: 16px;
+        Label { text: "OrbitChat"; font-size: 32px; font-weight: 700; horizontal-alignment: center; }
+        Label { text: root.register-mode ? "Create your account" : "Welcome back"; horizontal-alignment: center; }
+        LineEdit { text <=> root.login-name; placeholder-text: "Username"; accessible-label: "Username"; enabled: !root.busy && root.background-interactive; }
+        if register-mode: LineEdit { text <=> root.display-name; placeholder-text: "Display name"; accessible-label: "Display name"; enabled: !root.busy && root.background-interactive; }
+        LineEdit { text <=> root.login-password; placeholder-text: "Password"; accessible-label: "Password"; input-type: password; enabled: !root.busy && root.background-interactive; }
+        Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+        ActionButton { interactive: root.background-interactive;
+            text: root.busy ? "Connecting…" : root.register-mode ? "Create account" : "Sign in";
+            primary: true; enabled: !root.busy;
+            clicked => { root.authenticate(root.login-name, root.login-password, root.display-name, root.register-mode); }
+        }
+        ActionButton { interactive: root.background-interactive; text: root.register-mode ? "Already have an account? Sign in" : "Create an account"; clicked => { root.register-mode = !root.register-mode; } }
+        ActionButton { interactive: root.background-interactive; text: "Appearance and preferences"; clicked => { root.action("settings"); } }
+    }
+
+    if authenticated: HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 75.2px; background: Theme.rail;
+            VerticalLayout {
+                padding-top: 12px; padding-bottom: 12px; padding-left: 8px; padding-right: 8px; spacing: 8px;
+                ActionButton { interactive: root.background-interactive; text: "◉"; height: 48px; primary: true; clicked => { root.select-server(""); } }
+                Rectangle { height: 1px; background: Theme.border; }
+                ActionButton { interactive: root.background-interactive; text: "⌂"; height: 48px; clicked => { root.select-server(""); } }
+                ListView {
+                    for server in root.servers: Rectangle {
+                        height: 56px;
+                        ActionButton { interactive: root.background-interactive; y: 4px; height: 48px; width: parent.width; text: server.initials; selected: root.server-id == server.id; clicked => { root.select-server(server.id); } }
+                    }
+                }
+                ActionButton { interactive: root.background-interactive; text: "+"; clicked => { root.action("add-community"); } }
+                ActionButton { interactive: root.background-interactive; text: "⚙"; height: 48px; clicked => { root.action("settings"); } }
+            }
+        }
+        if root.width > 760px || root.sidebar-open: Rectangle {
+            width: root.width > 1050px ? 248px : 216px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                spacing: 0px;
+                Rectangle {
+                    height: 58.4px;
+                    Label { x: 16px; width: parent.width - 32px; text: root.sidebar-title; font-weight: 700; }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                for action in root.server-actions: ActionButton { interactive: root.background-interactive; text: action; clicked => { root.action(action); } }
+                if root.server-id == "": HorizontalLayout {
+                    padding: 8px; spacing: 6px;
+                    ActionButton { interactive: root.background-interactive; text: "Friends"; clicked => { root.action("friends"); } }
+                    ActionButton { interactive: root.background-interactive; text: "Requests"; clicked => { root.action("requests"); } }
+                }
+                ListView {
+                    for item in root.navigation: InteractiveRow {
+                        interactive: root.background-interactive;
+                        enabled: true;
+                        accessible-label: item.title;
+                        clicked => { if item.category {root.action("toggle-category:"+item.id);} else {root.select-scope(item.id);root.sidebar-open=false;} }
+                        height: item.category ? 44px : root.server-id != "" ? 42px : 58px;
+                        background: root.scope-id == item.id ? Theme.hover : Theme.sidebar;
+                        border-radius: 10px;
+                        HorizontalLayout {
+                            padding: 8px; spacing: 10px;
+                            Avatar { picture: item.avatar; initials: item.initials; }
+                            VerticalLayout {
+                                Label { text: item.title; color: item.category ? Theme.muted : Theme.text; }
+                                if item.subtitle != "": Label { text: item.subtitle; color: Theme.muted; font-size: 11px; }
+                            }
+                            if item.unread > 0: Label { text: item.unread; color: Theme.accent; }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding: 12px; height: 60px; spacing: 8px;
+                    Avatar { picture: root.user-avatar; initials: root.user-initials; }
+                    Label { text: root.username; font-weight: 700; }
+                    ActionButton { interactive: root.background-interactive; text: "..."; width: 36px; clicked => { root.action("profile"); } }
+                }
+            }
+        }
+        Rectangle {
+            background: Theme.canvas;
+            VerticalLayout {
+                spacing: 0px;
+                HorizontalLayout {
+                    height: 58.4px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 20px; spacing: 12px;
+                    if root.width <= 760px: ActionButton { interactive: root.background-interactive; text: "☰"; clicked => { root.sidebar-open = !root.sidebar-open; } }
+                    Label { text: root.conversation-title; font-weight: 700; horizontal-stretch: 1; }
+                    if root.server-id == "" && root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Call"; enabled: root.call-status == "idle" && !root.direct-call-active; clicked => { root.action("start-direct-call"); } }
+                    ActionButton { interactive: root.background-interactive; text: "Search"; clicked => { root.action("search"); } }
+                    ActionButton { interactive: root.background-interactive; text: "Pins"; clicked => { root.action("pins"); } }
+                    ActionButton { interactive: root.background-interactive; text: "Members"; clicked => { root.members-open = !root.members-open; } }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                if root.connection != "" && root.connection != "connected": Label { text: root.connection; color: Theme.secondary; }
+                if root.incoming-caller != "": HorizontalLayout {
+                    height: 60px; padding: 10px; spacing: 8px;
+                    Label { text: root.incoming-caller + " is calling"; }
+                    ActionButton { interactive: root.background-interactive; text: "Accept"; primary: true; clicked => { root.action("accept-call"); } }
+                    ActionButton { interactive: root.background-interactive; text: "Decline"; clicked => { root.action("decline-call"); } }
+                }
+                if root.voice-channel || root.call-status != "idle" || root.direct-call-active: HorizontalLayout {
+                    height: 60px; padding: 10px; spacing: 8px;
+                    Label { text: "Voice · " + root.call-status; }
+                    ActionButton { interactive: root.background-interactive; text: root.call-status == "idle" && !root.direct-call-active ? "Join voice" : "Leave"; clicked => { root.action(root.call-status == "idle" && !root.direct-call-active ? "join-voice" : "leave-call"); } }
+                    if root.call-status == "connected": ActionButton { interactive: root.background-interactive; text: root.microphone-on ? "Mute" : "Unmute"; clicked => { root.action("toggle-microphone"); } }
+                    if root.call-status == "connected": ActionButton { interactive: root.background-interactive; text: root.camera-on ? "Stop camera" : "Camera"; clicked => { root.action("toggle-camera"); } }
+                    if root.call-status == "connected": ActionButton { interactive: root.background-interactive; text: root.sharing-screen ? "Stop share" : "Share"; clicked => { root.action("screen-share"); } }
+                    ActionButton { interactive: root.background-interactive; text: "Devices"; clicked => { root.action("audio-devices"); } }
+                    if root.call-status == "connected": ActionButton { interactive: root.background-interactive; text: "Cameras"; clicked => { root.action("camera-devices"); } }
+                }
+                if root.call-status == "connected" && (root.call-video-visible || root.local-video-visible): HorizontalLayout {
+                    height: min(220px,root.height / 3); spacing: 8px;
+                    if root.call-video-visible: Image { source: root.call-video-image; image-fit: contain; horizontal-stretch: 1; }
+                    if root.local-video-visible: Image { source: root.local-video-image; image-fit: contain; preferred-width: 200px; max-width: 240px; }
+                }
+                HorizontalLayout {
+                    spacing: 0px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        if root.scope-id != "": ActionButton {
+                            interactive: root.background-interactive;
+                            text: root.history-focus != "" ? "Back to latest messages" : "Load earlier messages";
+                            enabled: !root.busy;
+                            clicked => { if root.history-focus != "" { root.action("latest-messages"); root.scroll-to-bottom(); } else { root.load-earlier(); } }
+                        }
+                        timeline := ListView {
+                            visible: root.scope-id != "" && root.messages.length > 0;
+                            private property <int> revision: root.scroll-revision;
+                            private property <bool> follow-tail: true;
+                            changed revision => { self.follow-tail = true; self.content-y = min(0px, self.visible-height - self.content-height); }
+                            changed content-height => {
+                                if self.follow-tail { self.content-y = min(0px, self.visible-height - self.content-height); }
+                            }
+                            scrolled => { self.follow-tail = self.content-height + self.content-y <= self.visible-height + 24px; }
+                            for message in root.messages: Rectangle {
+                                height: max(76px, content.preferred-height + 56px + (message.thumbnail-key != "" ? 154px : 0px));
+                                HorizontalLayout {
+                                    padding-top: 12px; padding-bottom: 12px; padding-left: 20px; padding-right: 20px; spacing: 12px;
+                                    Avatar { picture: message.avatar; initials: message.initials; }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            Label { text: message.author; font-weight: 700; }
+                                            Label { text: message.time; color: Theme.muted; font-size: 11px; }
+                                            ActionButton { interactive: root.background-interactive; text: "..."; width: 36px; height: 24px; clicked => { root.message-action(message.id, "menu"); } }
+                                        }
+                                        if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
+                                        content := Label { text: message.content; wrap: word-wrap; overflow: clip; }
+                                        if message.thumbnail-key != "": InteractiveRow {
+                                            height: 150px; preferred-width: 300px; max-width: 300px; min-width: 80px; horizontal-stretch: 0; background: Theme.surface; border-radius: 8px; clip: true;
+                                            interactive: root.background-interactive;
+                                            accessible-label: message.thumbnail.width > 0 ? "Open image preview" : "Retry image preview";
+                                            if message.thumbnail.width > 0: Image { width: parent.width; height: parent.height; source: message.thumbnail; image-fit: contain; }
+                                            if message.thumbnail.width == 0: Label { text: message.thumbnail-state == "error" ? "Image unavailable · activate to retry" : "Loading image…"; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+                                            clicked => { root.media-action(message.thumbnail.width > 0 ? "attachment:image/" : "retry-image",message.thumbnail-key,"Image"); }
+                                        }
+                                        if message.status != "": Label { text: message.status; color: Theme.muted; font-size: 11px; }
+                                    }
+                                }
+                            }
+                        }
+                        if root.messages.length == 0: VerticalLayout {
+                            alignment: center;
+                            Label { text: root.scope-id == "" ? "Your conversations" : "This is the beginning"; font-size: 20px; font-weight: 700; horizontal-alignment: center; }
+                            Label { text: root.scope-id == "" ? "Choose a friend or community to get started." : "Start a thoughtful conversation in " + root.conversation-title + "."; color: Theme.secondary; horizontal-alignment: center; }
+                        }
+                        if root.scope-id == "": VerticalLayout {
+                            padding: 20px; spacing: 12px;
+                            HorizontalLayout {
+                                Label { text: root.home-title; font-size: 20px; font-weight: 700; }
+                                ActionButton { interactive: root.background-interactive; text: "Add friend"; clicked => { root.action("add-friend"); } }
+                            }
+                            ListView {
+                                for friend in root.friends: InteractiveRow {
+                                    interactive: root.background-interactive;
+                                    accessible-label: friend.title;
+                                    clicked => { root.home-action(friend.id); }
+                                    height: 64px;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Avatar { picture: friend.avatar; initials: friend.initials; }
+                                        VerticalLayout { Label { text: friend.title; } Label { text: friend.subtitle; color: Theme.secondary; } }
+                                        ActionButton { interactive: root.background-interactive; text: "Open"; width: 64px; clicked => { root.home-action(friend.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.scope-id != "": VerticalLayout {
+                            padding-top: 12px; padding-bottom: 12px; padding-left: 20px; padding-right: 20px; spacing: 6px;
+                            if root.reply-preview != "": HorizontalLayout {
+                                Label { text: "Replying to " + root.reply-preview; color: Theme.secondary; }
+                                ActionButton { interactive: root.background-interactive; text: "Cancel reply"; clicked => { root.action("cancel-reply"); } }
+                            }
+                            if root.typing-text != "": Label { text: root.typing-text; color: Theme.muted; font-size: 11px; }
+                            if root.upload-summary != "": ActionButton { interactive: root.background-interactive; text: root.upload-summary; clicked => { root.action("uploads"); } }
+                            Rectangle {
+                                min-height: 48px; background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding: 6px; spacing: 8px;
+                                    ActionButton { interactive: root.background-interactive; text: "+"; width: 36px; clicked => { root.action("attach"); } }
+                                    ActionButton { interactive: root.background-interactive; text: root.recording ? "Stop" : "Voice"; enabled: !root.uploading; clicked => { root.action("record-voice"); } }
+                                    ActionButton { interactive: root.background-interactive; text: "☺"; width: 36px; font-size: 22px; accessible-label: "Add emoji"; enabled: root.can-send; clicked => { root.open-emoji(); } }
+                                    if root.uploading: ActionButton { interactive: root.background-interactive; text: "Cancel " + round(root.upload-progress * 100) + "%"; clicked => { root.media-action("cancel-upload", "", ""); } }
+                                    FocusScope {
+                                        horizontal-stretch: 1;
+                                        min-width: 80px;
+                                        focus-on-click: false;
+                                        focus-on-tab-navigation: false;
+                                        capture-key-pressed(event) => {
+                                            if event.text == "\n" && !event.modifiers.shift {
+                                                if root.can-submit && !root.busy && (root.draft != "" || root.has-attachments) { root.send(root.draft); }
+                                                return accept;
+                                            }
+                                            return reject;
+                                        }
+                                        composer := TextEdit {
+                                            changed has-focus => { root.composer-editing=self.has-focus; if self.has-focus { root.ptt-reset(); } }
+                                            init => { if root.background-interactive && root.can-send { self.focus(); } }
+                                            private property <int> focus-revision: root.composer-focus-revision;
+                                            changed focus-revision => { if root.background-interactive && root.can-send { self.focus(); } }
+                                            width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send && !root.busy && root.background-interactive; accessible-label: "Message composer"; edited => { root.draft-changed(root.draft); }
+                                        }
+                                    }
+                                    ActionButton { interactive: root.background-interactive; text: "Send"; primary: true; enabled: root.can-submit && !root.busy && (root.draft != "" || root.has-attachments); clicked => { root.send(root.draft); } }
+                                }
+                            }
+                            if root.send-restriction!="": Label { text:root.send-restriction; color:Theme.muted; accessible-label:"Sending restriction"; }
+                            Label { text: root.can-send ? "Enter to send · Shift+Enter for a new line" : "You cannot send messages in this channel."; color: Theme.muted; font-size: 10px; }
+                        }
+                    }
+                    if root.members-open && root.width > 1050px && root.scope-id != "": Rectangle {
+                        width: 232px; background: Theme.sidebar;
+                        VerticalLayout {
+                            padding: 12px; spacing: 12px;
+                            Label { text: "MEMBERS — " + root.members.length; color: Theme.muted; font-size: 11px; }
+                            ListView {
+                                for member in root.members: InteractiveRow {
+                                    interactive: root.background-interactive;
+                                    accessible-label: member.title;
+                                    clicked => { root.action("user:" + member.id); }
+                                    height: 56px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Avatar { picture: member.avatar; initials: member.initials; }
+                                        VerticalLayout {
+                                            Label { text: member.title; font-weight: 700; }
+                                            Label { text: member.subtitle; color: Theme.muted; font-size: 11px; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.dialog-title != "" && !root.media-open: Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { root.close-dialog(); } }
+        Rectangle {
+            x: max(16px, (root.width - self.width) / 2); y: max(16px, (root.height - self.height) / 2);
+            width: min(600px, root.width - 32px); height: min(root.dialog-kind == "settings" ? 640px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
+            background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
+            TouchArea { }
+            popup-input := FocusScope {
+              init => { self.focus(); }
+              private property <int> focus-revision: root.dialog-focus-revision;
+              changed focus-revision => { self.focus(); }
+              capture-key-pressed(event) => {
+                if event.text == Key.Escape { root.close-dialog(); return accept; }
+                return reject;
+              }
+              VerticalLayout {
+                padding: 24px; spacing: 12px;
+                HorizontalLayout {
+                    height: 40px;
+                    Label { text: root.dialog-title; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
+                    ActionButton { text: "X"; width: 36px; height: 36px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
+                }
+                ScrollView {
+                  horizontal-scrollbar-policy: always-off;
+                  VerticalLayout {
+                    spacing: 12px;
+                    if root.dialog-kind == "audio-devices": Label { text: "Local input level: " + round(root.input-level * 100) + "% · local test is audible and never published"; color: Theme.muted; wrap: word-wrap; }
+                Label { text: root.dialog-description; wrap: word-wrap; color: Theme.secondary; }
+                if root.dialog-kind == "about": VerticalLayout {
+                    spacing: 8px;
+                    Label { text: root.update-status; wrap: word-wrap; color: Theme.secondary; }
+                    HorizontalLayout {
+                        ActionButton { text: root.update-button; enabled: !root.update-busy; clicked => { root.update-action("primary"); } }
+                        if root.update-cancellable: ActionButton { text: "Cancel"; clicked => { root.update-action("cancel"); } }
+                    }
+                    AboutSlint { height: 140px; }
+                }
+                if root.field-label != "": VerticalLayout {
+                    spacing: 4px;
+                    Label { text: root.field-label; }
+                    LineEdit { text <=> root.field-value; enabled: !root.dialog-read-only; accessible-label: root.field-label; }
+                }
+                if root.second-label != "": VerticalLayout {
+                    spacing: 4px;
+                    Label { text: root.second-label; }
+                    LineEdit { text <=> root.second-value; enabled: !root.dialog-read-only; accessible-label: root.second-label; }
+                }
+                if root.dialog-rows.length > 0: VerticalLayout {
+                    for row in root.dialog-rows: InteractiveRow {
+                        height: 64px;
+                        accessible-label: row.title;
+                        clicked => { root.dialog-row(row.id); }
+                        VerticalLayout { padding: 8px; Label { text: row.title; } Label { text: row.subtitle; color: Theme.secondary; } }
+                    }
+                }
+                Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                VerticalLayout {
+                    spacing: 6px;
+                    for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
+                }
+                  }
+                }
+              }
+            }
+        }
+    }
+    if root.media-open: Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { root.media-action("close-player", "", ""); } }
+        Rectangle {
+            width: root.media-kind == "audio" ? min(680px, root.width - 32px) : root.width - 32px;
+            height: root.media-kind == "audio" ? min(300px, root.height - 32px) : root.height - 32px;
+            x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+            background: Theme.surface; border-radius: 12px;
+            TouchArea { }
+            media-input := FocusScope {
+              init => { self.focus(); }
+              focus-on-click: false;
+              focus-on-tab-navigation: false;
+              capture-key-pressed(event) => {
+                if event.text == Key.Escape { root.media-action("close-player", "", ""); return accept; }
+                return reject;
+              }
+              VerticalLayout {
+                padding: 16px; spacing: 10px;
+                HorizontalLayout {
+                    height: 36px;
+                    Label { text: root.media-status; horizontal-stretch: 1; }
+                    ActionButton { text: "X"; width: 36px; accessible-label: "Close media preview"; clicked => { root.media-action("close-player", "", ""); } }
+                }
+                if root.media-error != "": Label { text: root.media-error; color: Theme.error; wrap: word-wrap; }
+                if root.media-kind == "audio": Label {
+                    text: root.media-state == "loading" ? "Loading audio…" : root.media-state == "playing" ? "Playing" : root.media-state == "error" ? "Playback unavailable" : "Paused";
+                    color: Theme.secondary;
+                }
+                if root.media-kind != "audio": Rectangle {
+                    vertical-stretch: 1; min-height: 40px;
+                    Image { width: parent.width; height: parent.height; source: root.media-image; image-fit: contain; }
+                    if root.media-image.width == 0: Label {
+                        text: root.media-state == "loading" ? "Loading media…" : root.media-state == "error" ? "Preview unavailable" : "Press Play to start";
+                        horizontal-alignment: center; color: Theme.muted;
+                    }
+                }
+                if root.media-kind != "image": VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 10px; height: 36px;
+                        ActionButton { text: "Play"; width: 64px; enabled: root.media-state == "paused"; clicked => { root.media-action("play", "", ""); } }
+                        ActionButton { text: "Pause"; width: 64px; enabled: root.media-state == "playing"; clicked => { root.media-action("pause", "", ""); } }
+                        Label { text: root.playback-time(root.media-position) + " / " + (root.media-duration > 0 ? root.playback-time(root.media-duration) : "–:––"); horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px; height: 28px;
+                        Label { text: "Position"; width: 60px; color: Theme.secondary; }
+                        Slider { horizontal-stretch: 1; enabled: root.media-duration > 0 && (root.media-state == "paused" || root.media-state == "playing"); accessible-label: "Playback position"; value <=> root.media-position; minimum: 0; maximum: max(1, root.media-duration); changed(value) => { root.media-action("seek:" + round(value), "", ""); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px; height: 28px;
+                        Label { text: "Volume"; width: 60px; color: Theme.secondary; }
+                        Slider { horizontal-stretch: 1; enabled: root.media-state == "paused" || root.media-state == "playing"; accessible-label: "Playback volume"; value <=> root.media-volume; minimum: 0; maximum: 1; changed(value) => { root.media-action("volume:" + value, "", ""); } }
+                        Label { width: 44px; text: round(root.media-volume * 100) + "%"; horizontal-alignment: right; }
+                    }
+                }
+              }
+            }
+        }
+    }
+    if root.emoji-open: Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { root.close-emoji(); } }
+        Rectangle {
+            width: min(360px, root.width - 32px); height: 220px;
+            x: (root.width - self.width) / 2;
+            y: max(16px, root.height - self.height - 96px);
+            background: Theme.surface; border-radius: 12px;
+            accessible-role: groupbox; accessible-label: "Emoji picker";
+            TouchArea { }
+            FocusScope {
+                init => { self.focus(); }
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if event.text == Key.Escape { root.close-emoji(); return accept; }
+                    return reject;
+                }
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    HorizontalLayout {
+                        height: 36px;
+                        Label { text: "Emoji"; font-weight: 700; horizontal-stretch: 1; }
+                        ActionButton { text: "X"; width: 36px; accessible-label: "Close emoji picker"; clicked => { root.close-emoji(); } }
+                    }
+                    for row in 2: HorizontalLayout {
+                        spacing: 8px;
+                        for column in 3: ActionButton {
+                            private property <EmojiChoice> choice: root.emoji-choices[row * 3 + column];
+                            text: self.choice.glyph; font-size: 26px * Theme.scale;
+                            accessible-label: "Insert " + self.choice.label;
+                            clicked => { root.pick-emoji(self.choice.glyph); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

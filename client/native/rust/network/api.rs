@@ -1,0 +1,856 @@
+use super::{endpoints::Endpoints, models::*, vault::SecretStore};
+use futures_util::StreamExt;
+use reqwest::{
+    Client, Method, StatusCode, Url,
+    cookie::{CookieStore, Jar},
+    header,
+};
+use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+use tokio::sync::{Mutex, Semaphore};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+const JSON_LIMIT: usize = 4 * 1024 * 1024;
+pub struct UploadFile<'a> {
+    pub path: &'a std::path::Path,
+    pub content_type: &'a str,
+    pub purpose: &'a str,
+    pub scope: Option<Scope>,
+}
+/// One user-selected transfer. Keep this value across an explicit retry, and
+/// drop it on discard/account change. Never serialize presigned storage fields.
+#[derive(Default)]
+pub struct UploadAttempt {
+    binding: Option<(u64, Value)>,
+    prepare_started: bool,
+    prepared: Option<PreparedUpload>,
+    stored: bool,
+}
+#[derive(Debug, Clone)]
+pub struct ApiError {
+    pub status: u16,
+    pub code: String,
+    pub message: String,
+    pub retry_after_seconds: Option<u64>,
+}
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+impl std::error::Error for ApiError {}
+impl ApiError {
+    pub fn local(code: &str, message: &str) -> Self {
+        Self {
+            status: 0,
+            code: code.into(),
+            message: message.into(),
+            retry_after_seconds: None,
+        }
+    }
+    pub fn cancelled() -> Self {
+        Self::local("cancelled", "The operation was cancelled")
+    }
+}
+struct AuthState {
+    token: Option<SecretString>,
+    jar: Arc<Jar>,
+    cookies: HashMap<String, String>,
+    expires: Option<chrono::DateTime<chrono::Utc>>,
+    access_expires: Option<chrono::DateTime<chrono::Utc>>,
+    cancel: CancellationToken,
+}
+impl Default for AuthState {
+    fn default() -> Self {
+        Self {
+            token: None,
+            jar: Arc::new(Jar::default()),
+            cookies: HashMap::new(),
+            expires: None,
+            access_expires: None,
+            cancel: CancellationToken::new(),
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+struct SavedSession {
+    cookies: HashMap<String, String>,
+    expires: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Deserialize)]
+struct AuthResponse {
+    access_token: String,
+    session: Value,
+    expires_in: Option<i64>,
+}
+#[derive(Clone)]
+pub struct ApiClient {
+    pub endpoints: Endpoints,
+    http: Client,
+    requests: Arc<Semaphore>,
+    state: Arc<Mutex<AuthState>>,
+    refresh_gate: Arc<Mutex<()>>,
+    persist_gate: Arc<Mutex<()>>,
+    epoch: Arc<AtomicU64>,
+    vault: Arc<dyn SecretStore>,
+    pub persistence_error: Arc<Mutex<Option<String>>>,
+}
+impl ApiClient {
+    pub fn new(endpoints: Endpoints, vault: Arc<dyn SecretStore>) -> Result<Self, ApiError> {
+        let http = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .user_agent("OrbitChat-Rust/0.1")
+            .build()
+            .map_err(|_| ApiError::local("transport", "Could not initialize HTTPS"))?;
+        Ok(Self {
+            endpoints,
+            http,
+            requests: Arc::new(Semaphore::new(6)),
+            state: Arc::new(Mutex::new(AuthState::default())),
+            refresh_gate: Arc::new(Mutex::new(())),
+            persist_gate: Arc::new(Mutex::new(())),
+            epoch: Arc::new(AtomicU64::new(0)),
+            vault,
+            persistence_error: Arc::new(Mutex::new(None)),
+        })
+    }
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
+    }
+    pub async fn cancel_token(&self) -> CancellationToken {
+        self.state.lock().await.cancel.clone()
+    }
+    pub async fn access_token(&self) -> Result<String, ApiError> {
+        self.state
+            .lock()
+            .await
+            .token
+            .as_ref()
+            .map(|t| t.expose_secret().to_owned())
+            .ok_or_else(|| ApiError::local("unauthenticated", "Sign in first"))
+    }
+    pub async fn invalidate(&self) {
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        let mut state = self.state.lock().await;
+        state.cancel.cancel();
+        *state = AuthState::default();
+        drop(state);
+        let _serial = self.persist_gate.lock().await;
+        let vault = self.vault.clone();
+        if tokio::task::spawn_blocking(move || vault.clear())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .is_none()
+        {
+            *self.persistence_error.lock().await =
+                Some("Protected session could not be cleared".into());
+        }
+    }
+    async fn persist(&self, epoch: u64) -> Result<(), ApiError> {
+        let _serial = self.persist_gate.lock().await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let state = self.state.lock().await;
+        let snapshot = state.expires.map(|expires| SavedSession {
+            cookies: state.cookies.clone(),
+            expires,
+        });
+        drop(state);
+        let Some(snapshot) = snapshot else {
+            return Ok(());
+        };
+        let encoded = serde_json::to_string(&snapshot)
+            .map_err(|_| ApiError::local("storage", "Could not encode protected session"))?;
+        let vault = self.vault.clone();
+        let saved = tokio::task::spawn_blocking(move || vault.write(&encoded))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .is_some();
+        if !saved {
+            *self.persistence_error.lock().await =
+                Some("Session-only sign-in: protected storage is unavailable".into());
+        }
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        Ok(())
+    }
+    pub async fn restore(&self) -> Result<Option<User>, ApiError> {
+        let epoch = self.epoch();
+        let vault = self.vault.clone();
+        let encoded = match tokio::task::spawn_blocking(move || vault.read()).await {
+            Ok(Ok(value)) => value,
+            _ => {
+                *self.persistence_error.lock().await =
+                    Some("Protected storage unavailable; sign in for this session".into());
+                return Ok(None);
+            }
+        };
+        let Some(encoded) = encoded else {
+            return Ok(None);
+        };
+        let saved: SavedSession = serde_json::from_str(&encoded)
+            .map_err(|_| ApiError::local("storage", "Protected session is invalid"))?;
+        if saved.expires <= chrono::Utc::now() {
+            self.invalidate().await;
+            return Ok(None);
+        }
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let mut state = self.state.lock().await;
+        let auth_url = self.endpoints.api.join("auth/refresh").unwrap();
+        for (name, cookie) in &saved.cookies {
+            if !["orbitchat_refresh", "__Host-orbitchat_refresh"].contains(&name.as_str()) {
+                return Err(ApiError::local(
+                    "storage",
+                    "Protected session cookie is invalid",
+                ));
+            }
+            state.jar.add_cookie_str(cookie, &auth_url);
+        }
+        state.cookies = saved.cookies;
+        state.expires = Some(saved.expires);
+        drop(state);
+        match self.refresh(epoch, None).await {
+            Ok(()) => self.get("users/me").await.map(Some),
+            Err(error) if error.status == 401 => {
+                self.invalidate().await;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+    pub async fn authenticate(
+        &self,
+        username: &str,
+        password: &str,
+        display_name: Option<&str>,
+    ) -> Result<User, ApiError> {
+        self.invalidate().await;
+        let epoch = self.epoch();
+        let mut body =
+            json!({"username":username,"password":password,"device_name":"OrbitChat Rust"});
+        let endpoint = if let Some(name) = display_name {
+            body["display_name"] = name.into();
+            "auth/register"
+        } else {
+            "auth/login"
+        };
+        let response: AuthResponse = self
+            .raw_json(Method::POST, endpoint, Some(body), None, epoch, JSON_LIMIT)
+            .await?;
+        self.accept_auth(response, epoch).await?;
+        self.get("users/me").await
+    }
+    async fn accept_auth(&self, response: AuthResponse, epoch: u64) -> Result<(), ApiError> {
+        let mut state = self.state.lock().await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        state.token = Some(SecretString::from(response.access_token));
+        state.access_expires = Some(
+            chrono::Utc::now()
+                + chrono::Duration::seconds(response.expires_in.unwrap_or(600).clamp(1, 86400)),
+        );
+        state.expires = response
+            .session
+            .get("expires_at")
+            .and_then(Value::as_str)
+            .and_then(|v| v.parse().ok());
+        drop(state);
+        self.persist(epoch).await
+    }
+    async fn refresh(&self, epoch: u64, previous: Option<String>) -> Result<(), ApiError> {
+        let _single = self.refresh_gate.lock().await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        if let Some(previous) = previous {
+            let state = self.state.lock().await;
+            if state
+                .token
+                .as_ref()
+                .is_some_and(|t| t.expose_secret() != previous)
+            {
+                return Ok(());
+            }
+        }
+        let response: Result<AuthResponse, ApiError> = self
+            .raw_json(Method::POST, "auth/refresh", None, None, epoch, JSON_LIMIT)
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(error) => {
+                if error.status == 401 {
+                    self.invalidate().await;
+                }
+                return Err(error);
+            }
+        };
+        self.accept_auth(response, epoch).await
+    }
+    pub async fn logout(&self, all: bool) -> Result<(), ApiError> {
+        let url = self
+            .endpoints
+            .api
+            .join(if all {
+                "auth/logout-all"
+            } else {
+                "auth/logout"
+            })
+            .map_err(|_| ApiError::local("endpoint", "Invalid logout endpoint"))?;
+        let state = self.state.lock().await;
+        let token = state
+            .token
+            .as_ref()
+            .map(|token| token.expose_secret().to_owned());
+        let cookie = state.jar.cookies(&url);
+        drop(state);
+        self.invalidate().await;
+        let mut request = self
+            .http
+            .post(url)
+            .header(header::ORIGIN, "orbitchat://app");
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = request.send().await.map_err(|_| {
+            ApiError::local(
+                "logout",
+                "Signed out locally; server revocation could not be confirmed",
+            )
+        })?;
+        if !response.status().is_success() && response.status() != StatusCode::UNAUTHORIZED {
+            return Err(ApiError::local(
+                "logout",
+                "Signed out locally; server revocation was rejected",
+            ));
+        }
+        Ok(())
+    }
+    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
+        self.request(Method::GET, path, None, None).await
+    }
+    pub async fn mutate<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<T, ApiError> {
+        self.request(method, path, body, None).await
+    }
+    pub async fn request<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        nonce: Option<Uuid>,
+    ) -> Result<T, ApiError> {
+        let epoch = self.epoch();
+        let token = self.access_token().await.ok();
+        let result = self
+            .raw_json(method.clone(), path, body.clone(), nonce, epoch, JSON_LIMIT)
+            .await;
+        if result.as_ref().is_err_and(|e: &ApiError| e.status == 401)
+            && (method == Method::GET || nonce.is_some())
+        {
+            self.refresh(epoch, token).await?;
+            self.raw_json(method, path, body, nonce, epoch, JSON_LIMIT)
+                .await
+        } else {
+            result
+        }
+    }
+    async fn raw_json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        nonce: Option<Uuid>,
+        epoch: u64,
+        limit: usize,
+    ) -> Result<T, ApiError> {
+        let bytes = self
+            .raw_bytes(method, path, body, nonce, epoch, limit)
+            .await?;
+        let value = if bytes.is_empty() {
+            b"null".as_slice()
+        } else {
+            &bytes
+        };
+        serde_json::from_slice(value).map_err(|error| {
+            let detail = error.to_string();
+            let missing = if detail.starts_with("missing field ") {
+                detail.split(" at line").next().unwrap_or("schema mismatch")
+            } else {
+                "schema mismatch"
+            };
+            ApiError::local(
+                "protocol",
+                &format!(
+                    "Invalid server data for {}: {missing}",
+                    path.split('?').next().unwrap_or("API")
+                ),
+            )
+        })
+    }
+    pub async fn download(&self, id: Uuid, limit: usize) -> Result<Vec<u8>, ApiError> {
+        let epoch = self.epoch();
+        let previous = self
+            .state
+            .lock()
+            .await
+            .token
+            .as_ref()
+            .map(|token| token.expose_secret().to_owned());
+        let path = format!("uploads/{id}/content");
+        let result = self
+            .raw_bytes(
+                Method::GET,
+                &path,
+                None,
+                None,
+                epoch,
+                limit.min(100 * 1024 * 1024),
+            )
+            .await;
+        if result.as_ref().is_err_and(|error| error.status == 401) {
+            self.refresh(epoch, previous).await?;
+            self.raw_bytes(
+                Method::GET,
+                &path,
+                None,
+                None,
+                epoch,
+                limit.min(100 * 1024 * 1024),
+            )
+            .await
+        } else {
+            result
+        }
+    }
+    /// Reconnects renew expiring access credentials through the same single-flight gate as REST.
+    pub async fn realtime_token(&self, renew: bool) -> Result<String, ApiError> {
+        let epoch = self.epoch();
+        let state = self.state.lock().await;
+        let previous = state
+            .token
+            .as_ref()
+            .map(|token| token.expose_secret().to_owned());
+        let expired = state
+            .access_expires
+            .is_some_and(|expires| expires <= chrono::Utc::now() + chrono::Duration::seconds(30));
+        drop(state);
+        if renew || expired {
+            self.refresh(epoch, previous).await?;
+        }
+        self.access_token().await
+    }
+    async fn raw_bytes(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        nonce: Option<Uuid>,
+        epoch: u64,
+        limit: usize,
+    ) -> Result<Vec<u8>, ApiError> {
+        if path.starts_with('/') || path.contains("..") || path.contains('#') {
+            return Err(ApiError::local("endpoint", "Invalid API path"));
+        }
+        let url = self
+            .endpoints
+            .api
+            .join(path)
+            .map_err(|_| ApiError::local("endpoint", "Invalid API path"))?;
+        if url.origin() != self.endpoints.api.origin() {
+            return Err(ApiError::local("endpoint", "API request changed origin"));
+        }
+        let state = self.state.lock().await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let cancel = state.cancel.clone();
+        let jar = state.jar.clone();
+        let mut request = self
+            .http
+            .request(method, url.clone())
+            .header(header::ORIGIN, "orbitchat://app");
+        if let Some(token) = &state.token {
+            request = request.bearer_auth(token.expose_secret())
+        }
+        if let Some(cookies) = jar.cookies(&url) {
+            request = request.header(header::COOKIE, cookies)
+        }
+        if let Some(nonce) = nonce {
+            request = request.header("Idempotency-Key", nonce.to_string())
+        }
+        drop(state);
+        if let Some(body) = body {
+            request = request.json(&body)
+        }
+        let _permit = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),permit=self.requests.acquire()=>permit.map_err(|_|ApiError::cancelled())?};
+        let response = tokio::select! {_ = cancel.cancelled()=>return Err(ApiError::cancelled()),response=request.send()=>response.map_err(|_|ApiError::local("network","Could not reach the server; check the address and connection"))?};
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let status = response.status();
+        let cookies: Vec<String> = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
+            .collect();
+        if !cookies.is_empty() {
+            let mut state = self.state.lock().await;
+            if epoch != self.epoch() {
+                return Err(ApiError::cancelled());
+            }
+            for cookie in cookies {
+                let name = cookie.split('=').next().unwrap_or_default();
+                if ["orbitchat_refresh", "__Host-orbitchat_refresh"].contains(&name) {
+                    state.jar.add_cookie_str(&cookie, &url);
+                    if cookie.to_ascii_lowercase().contains("max-age=0") {
+                        state.cookies.remove(name);
+                    } else {
+                        state.cookies.insert(name.into(), cookie);
+                    }
+                }
+            }
+        }
+        if response
+            .content_length()
+            .is_some_and(|size| size > limit as u64)
+        {
+            return Err(ApiError::local(
+                "size",
+                "Server response exceeds the size limit",
+            ));
+        }
+        let mut stream = response.bytes_stream();
+        let mut bytes = Vec::new();
+        loop {
+            let chunk = tokio::select! {_ = cancel.cancelled()=>return Err(ApiError::cancelled()),chunk=stream.next()=>chunk};
+            let Some(chunk) = chunk else { break };
+            let chunk =
+                chunk.map_err(|_| ApiError::local("network", "The download was interrupted"))?;
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err(ApiError::local(
+                    "size",
+                    "Server response exceeds the size limit",
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        if !status.is_success() {
+            let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let code = value
+                .pointer("/error/code")
+                .and_then(Value::as_str)
+                .filter(|v| {
+                    v.len() <= 80 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+                .unwrap_or("request_failed");
+            return Err(ApiError {
+                status: status.as_u16(),
+                code: code.into(),
+                retry_after_seconds: value
+                    .pointer("/error/details/retry_after_seconds")
+                    .and_then(Value::as_u64)
+                    .filter(|s| *s <= 21600),
+                message: match status {
+                    StatusCode::UNAUTHORIZED => "Session expired; sign in again",
+                    StatusCode::FORBIDDEN => "You do not have permission for this action",
+                    StatusCode::TOO_MANY_REQUESTS => "Please wait before trying again",
+                    StatusCode::CONFLICT => "This action conflicts with the current server state",
+                    _ => "The server rejected the request",
+                }
+                .to_owned()
+                    + " ("
+                    + path.split('?').next().unwrap_or("API")
+                    + ")",
+            });
+        }
+        Ok(bytes)
+    }
+    pub async fn send_message(
+        &self,
+        scope: Scope,
+        content: &str,
+        nonce: Uuid,
+        reply: Option<Uuid>,
+        attachments: &[Uuid],
+    ) -> Result<Message, ApiError> {
+        self.request(Method::POST,&format!("{}/messages",scope.path()),Some(json!({"content":if content.is_empty(){Value::Null}else{content.into()},"client_nonce":nonce,"reply_to_id":reply,"attachment_ids":attachments})),Some(nonce)).await
+    }
+    pub async fn upload_file(
+        &self,
+        path: &std::path::Path,
+        content_type: &str,
+        purpose: &str,
+        scope: Option<Scope>,
+        cancel: CancellationToken,
+    ) -> Result<Upload, ApiError> {
+        self.upload_file_observed(
+            path,
+            content_type,
+            purpose,
+            scope,
+            cancel,
+            Arc::new(|_, _| {}),
+        )
+        .await
+    }
+    pub async fn upload_file_observed(
+        &self,
+        path: &std::path::Path,
+        content_type: &str,
+        purpose: &str,
+        scope: Option<Scope>,
+        cancel: CancellationToken,
+        progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> Result<Upload, ApiError> {
+        self.resume_upload(
+            UploadFile {
+                path,
+                content_type,
+                purpose,
+                scope,
+            },
+            &mut UploadAttempt::default(),
+            cancel,
+            progress,
+        )
+        .await
+    }
+    pub async fn resume_upload(
+        &self,
+        source: UploadFile<'_>,
+        attempt: &mut UploadAttempt,
+        cancel: CancellationToken,
+        progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> Result<Upload, ApiError> {
+        let session = self.cancel_token().await;
+        if cancel.is_cancelled() {
+            return Err(ApiError::cancelled());
+        }
+        tokio::select! {
+            _=cancel.cancelled()=>Err(ApiError::cancelled()),
+            _=session.cancelled()=>Err(ApiError::cancelled()),
+            result=self.upload_attempt(source,attempt,cancel.clone(),progress)=>result,
+        }
+    }
+    async fn upload_attempt(
+        &self,
+        source: UploadFile<'_>,
+        attempt: &mut UploadAttempt,
+        cancel: CancellationToken,
+        progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> Result<Upload, ApiError> {
+        use futures_util::TryStreamExt;
+        use sha2::{Digest, Sha256};
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let UploadFile {
+            path,
+            content_type,
+            purpose,
+            scope,
+        } = source;
+        let epoch = self.epoch();
+        if attempt
+            .binding
+            .as_ref()
+            .is_some_and(|(owner, _)| *owner != epoch)
+        {
+            return Err(ApiError::local(
+                "upload_session",
+                "Transfer belongs to a previous session",
+            ));
+        }
+        let mut file = tokio::fs::File::open(path)
+            .await
+            .map_err(|_| ApiError::local("file", "Could not open selected file"))?;
+        let size = file
+            .metadata()
+            .await
+            .map_err(|_| ApiError::local("file", "Could not inspect selected file"))?
+            .len();
+        if size == 0 || size > 100 * 1024 * 1024 {
+            return Err(ApiError::local(
+                "size",
+                "File must be between 1 byte and 100 MiB",
+            ));
+        }
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; 65536];
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .await
+                .map_err(|_| ApiError::local("file", "File read failed"))?;
+            if count == 0 {
+                break;
+            }
+            if cancel.is_cancelled() || self.epoch() != epoch {
+                return Err(ApiError::cancelled());
+            }
+            hash.update(&buffer[..count]);
+        }
+        file.rewind()
+            .await
+            .map_err(|_| ApiError::local("file", "Could not rewind selected file"))?;
+        let filename = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| ApiError::local("file", "Invalid selected filename"))?;
+        let mut body = scope.map(Scope::target).unwrap_or_else(|| json!({}));
+        body["filename"] = filename.into();
+        body["content_type"] = content_type.into();
+        body["size"] = size.into();
+        body["checksum_sha256"] = format!("{:x}", hash.finalize()).into();
+        body["purpose"] = purpose.into();
+        if attempt
+            .binding
+            .as_ref()
+            .is_some_and(|(_, binding)| *binding != body)
+        {
+            return Err(ApiError::local(
+                "upload_changed",
+                "The selected file or destination changed; discard this attempt before selecting again",
+            ));
+        }
+        attempt.binding = Some((epoch, body.clone()));
+        if attempt.prepared.is_none() {
+            if attempt.prepare_started {
+                // The server currently has no prepare idempotency key. A lost
+                // response is ambiguous, so an automatic second POST is unsafe.
+                return Err(ApiError::local(
+                    "upload_prepare_unconfirmed",
+                    "Upload preparation was not confirmed. Discard this attempt before selecting again",
+                ));
+            }
+            attempt.prepare_started = true;
+            attempt.prepared = Some(
+                self.mutate(Method::POST, "uploads/prepare", Some(body))
+                    .await?,
+            );
+        }
+        let prepared = attempt.prepared.as_ref().unwrap().clone();
+        let url = Url::parse(&prepared.upload_url)
+            .map_err(|_| ApiError::local("storage_origin", "Invalid storage URL"))?;
+        if prepared.upload_method != "POST"
+            || url.origin() != self.endpoints.storage_origin.origin()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(ApiError::local(
+                "storage_origin",
+                "Upload URL is outside the configured storage origin",
+            ));
+        }
+        if !attempt.stored {
+            let mut transferred = 0u64;
+            let stream =
+                tokio_util::io::ReaderStream::with_capacity(file, 65536).inspect_ok(move |chunk| {
+                    transferred += chunk.len() as u64;
+                    progress(transferred, size);
+                });
+            let part = reqwest::multipart::Part::stream_with_length(
+                reqwest::Body::wrap_stream(stream),
+                size,
+            )
+            .file_name(filename.to_owned())
+            .mime_str(content_type)
+            .map_err(|_| ApiError::local("mime", "Unsupported media type"))?;
+            let mut form = reqwest::multipart::Form::new();
+            for (key, value) in prepared.upload_fields {
+                form = form.text(key, value);
+            }
+            form = form.part("file", part);
+            let session_cancel = self.cancel_token().await;
+            let response = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),_=session_cancel.cancelled()=>return Err(ApiError::cancelled()),value=self.http.post(url).multipart(form).timeout(Duration::from_secs(300)).send()=>value.map_err(|_|ApiError::local("upload","Storage upload failed"))?};
+            if !response.status().is_success() {
+                return Err(ApiError::local("upload", "Storage rejected the file"));
+            }
+            if self.epoch() != epoch || cancel.is_cancelled() {
+                return Err(ApiError::cancelled());
+            }
+            attempt.stored = true;
+        }
+        let session_cancel = self.cancel_token().await;
+        let mut upload: Upload = self
+            .mutate(
+                Method::POST,
+                &format!("uploads/{}/complete", prepared.id),
+                Some(json!({})),
+            )
+            .await?;
+        for _ in 0..60 {
+            match upload.state.as_str() {
+                "ready" => return Ok(upload),
+                "rejected" | "deleted" => {
+                    return Err(ApiError::local(
+                        "scan",
+                        "The upload was rejected by server validation",
+                    ));
+                }
+                _ => {}
+            }
+            tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),_=session_cancel.cancelled()=>return Err(ApiError::cancelled()),_=tokio::time::sleep(Duration::from_secs(1))=>{}}
+            upload = self.get(&format!("uploads/{}", upload.id)).await?;
+        }
+        Err(ApiError::local(
+            "scan_pending",
+            "Server validation is still pending; check the upload before retrying",
+        ))
+    }
+    pub async fn media_token(
+        &self,
+        id: Uuid,
+        kind: &str,
+        sources: &[&str],
+    ) -> Result<MediaToken, ApiError> {
+        let token: MediaToken = self
+            .mutate(
+                Method::POST,
+                "media/token",
+                Some(json!({"resource_type":kind,"resource_id":id,"publish_sources":sources})),
+            )
+            .await?;
+        let url = Url::parse(&token.server_url)
+            .map_err(|_| ApiError::local("media_origin", "Invalid media origin"))?;
+        if url.origin() != self.endpoints.media_origin.origin()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(ApiError::local(
+                "media_origin",
+                "Media server is outside the configured allowlist",
+            ));
+        }
+        Ok(token)
+    }
+}

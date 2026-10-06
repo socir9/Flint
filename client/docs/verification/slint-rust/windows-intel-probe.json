@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"target/release/orbitchat.exe\",\"--gpu-probe\",\"artifacts/windows-intel-gpu.png\",\"intel\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-03T21:27:37.589Z",
+  "finished": "2026-10-03T21:27:37.917Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

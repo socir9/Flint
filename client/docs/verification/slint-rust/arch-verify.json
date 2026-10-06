@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"python\",\"scripts/verify.py\",\"--output\",\"artifacts/arch-verification.json\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-03T22:06:53.999Z",
+  "finished": "2026-10-03T22:06:59.100Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

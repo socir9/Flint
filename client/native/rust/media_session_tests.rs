@@ -1,0 +1,582 @@
+//! Controller regressions with offscreen Slint and owned synthetic sources only.
+use super::*;
+use orbitchat::network::{endpoints::Endpoints, vault::MemoryVault};
+use slint::platform::{
+    Platform, WindowAdapter,
+    software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+type UiEvent = Box<dyn FnOnce() + Send>;
+struct Proxy(std::sync::mpsc::SyncSender<UiEvent>);
+impl slint::platform::EventLoopProxy for Proxy {
+    fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+        Ok(())
+    }
+    fn invoke_from_event_loop(&self, event: UiEvent) -> Result<(), slint::EventLoopError> {
+        self.0
+            .try_send(event)
+            .map_err(|_| slint::EventLoopError::EventLoopTerminated)
+    }
+}
+struct TestPlatform {
+    window: Rc<MinimalSoftwareWindow>,
+    sender: std::sync::mpsc::SyncSender<UiEvent>,
+}
+impl Platform for TestPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn slint::platform::EventLoopProxy>> {
+        Some(Box::new(Proxy(self.sender.clone())))
+    }
+}
+fn offscreen() -> (OrbitChat, std::sync::mpsc::Receiver<UiEvent>) {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(256);
+    slint::platform::set_platform(Box::new(TestPlatform {
+        window: MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer),
+        sender,
+    }))
+    .unwrap();
+    (OrbitChat::new().unwrap(), receiver)
+}
+fn pump(
+    receiver: &std::sync::mpsc::Receiver<UiEvent>,
+    condition: impl Fn() -> bool,
+    timeout: Duration,
+) -> bool {
+    let started = Instant::now();
+    loop {
+        while let Ok(event) = receiver.try_recv() {
+            event();
+        }
+        slint::platform::update_timers_and_animations();
+        if condition() {
+            return true;
+        }
+        if started.elapsed() >= timeout {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+fn api(url: &str, media: Option<&str>) -> Arc<ApiClient> {
+    let mut endpoints = Endpoints::new(url, true).unwrap();
+    if let Some(media) = media {
+        endpoints.media_origin = media.parse().unwrap();
+    }
+    Arc::new(ApiClient::new(endpoints, Arc::new(MemoryVault::default())).unwrap())
+}
+fn native_track() -> livekit::track::LocalAudioTrack {
+    use libwebrtc::{audio_source::native::NativeAudioSource, prelude::*};
+    livekit::track::LocalAudioTrack::create_audio_track(
+        "owned-synthetic-microphone",
+        RtcAudioSource::Native(NativeAudioSource::new(
+            AudioSourceOptions::default(),
+            48000,
+            1,
+            100,
+        )),
+    )
+}
+
+#[test]
+fn account_cancellation_closes_native_gate_and_clears_old_preview_visibility() {
+    const NAME: &str = "media_presentation::media_session_tests::account_cancellation_closes_native_gate_and_clears_old_preview_visibility";
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() != Ok(NAME) {
+        // Slint's event-loop proxy is process-wide. Keep this actual offscreen
+        // controller test independent of the existing preview test's platform.
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--nocapture"])
+            .env("ORBITCHAT_MEDIA_SESSION_CHILD", NAME);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let status = command.status().unwrap();
+        assert!(
+            status.success(),
+            "isolated native media cancellation test failed: {status}"
+        );
+        return;
+    }
+    let runtime = runtime();
+    let (app, receiver) = offscreen();
+    let api = api("http://127.0.0.1:1/api/v1/", None);
+    let track = native_track();
+    let transmit_track = Arc::new(Mutex::new(Some(track.clone())));
+    let state = Session {
+        synthetic_output: true,
+        transmit_track,
+        ptt_enabled: true,
+        ptt_held: true,
+        ..Default::default()
+    };
+    app.set_call_status("connected".into());
+    app.set_microphone_on(true);
+    app.set_camera_on(true);
+    app.set_local_video_visible(true);
+    app.set_input_level(0.5);
+    app.set_media_open(true);
+    let (commands, _commands_rx) = mpsc::channel(4);
+    let (_actions, actions_rx) = mpsc::channel(4);
+    let (_transmit, transmit_rx) = tokio::sync::watch::channel((true, true));
+    let stop = CancellationToken::new();
+    let worker = runtime.spawn(run(
+        (actions_rx, transmit_rx),
+        app.as_weak(),
+        api.clone(),
+        commands,
+        Arc::new(Mutex::new(CancellationToken::new())),
+        stop.clone(),
+        state,
+    ));
+    runtime.block_on(api.invalidate());
+    let cleared = pump(
+        &receiver,
+        || app.get_call_status() == "idle" && !app.get_media_open(),
+        Duration::from_secs(2),
+    );
+    stop.cancel();
+    runtime.block_on(worker).unwrap();
+    assert!(cleared, "cancelled account did not clear its media view");
+    assert!(
+        track.is_muted(),
+        "old native microphone retained an open gate"
+    );
+    assert!(
+        !app.get_local_video_visible(),
+        "old local camera preview remained visible"
+    );
+    assert_eq!(
+        app.get_input_level(),
+        0.,
+        "old microphone meter survived cancellation"
+    );
+}
+
+#[test]
+fn latest_ptt_release_overrides_a_stale_held_snapshot_when_reasserting_audio() {
+    let (transmit, receive) = tokio::sync::watch::channel((true, true));
+    let track = native_track();
+    let state = Session {
+        ptt_enabled: true,
+        ptt_held: true,
+        transmit_state: Some(receive),
+        transmit_track: Arc::new(Mutex::new(Some(track.clone()))),
+        ..Default::default()
+    };
+    transmit.send_replace((true, false));
+    assert!(
+        state.reassert_audio_gate(false).unwrap(),
+        "device completion used a stale held key"
+    );
+    assert!(track.is_muted(), "orphaned native source kept an open gate");
+    transmit.send_replace((false, false));
+    assert!(
+        !state.reassert_audio_gate(false).unwrap(),
+        "disabling PTT did not release its policy gate"
+    );
+    assert!(
+        state.reassert_audio_gate(true).unwrap(),
+        "PTT preference overrode manual mute"
+    );
+}
+
+#[test]
+#[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_frames() {
+    use axum::{Router, extract::State, routing::post};
+    let media =
+        std::env::var("ORBITCHAT_MEDIA_TEST_SERVER").expect("owned LiveKit server required");
+    let token = std::env::var("ORBITCHAT_MEDIA_TEST_TOKEN").expect("owned LiveKit grant required");
+    assert!(media.starts_with("ws://127.0.0.1:"));
+    let runtime = runtime();
+    let (app, receiver) = offscreen();
+    let room_name = std::env::var("ORBITCHAT_MEDIA_TEST_ROOM").unwrap();
+    async fn media_token(
+        State(config): State<serde_json::Value>,
+        axum::Json(body): axum::Json<serde_json::Value>,
+    ) -> axum::Json<serde_json::Value> {
+        axum::Json(serde_json::json!({
+            "server_url":config["media"], "participant_token":config["token"], "room_name":config["room"],
+            "resource_id":body["resource_id"], "resource_type":body["resource_type"], "publish_sources":body["publish_sources"],
+        }))
+    }
+    let router = Router::new()
+        .route("/api/v1/media/token", post(media_token))
+        .with_state(serde_json::json!({"media":media, "token":token, "room":room_name}));
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = runtime.spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let api = api(&format!("http://{address}/api/v1/"), Some(&media));
+    let id = Uuid::from_u128(91);
+    app.set_ptt_enabled(true);
+    let (commands, _commands_rx) = mpsc::channel(4);
+    let bound = MediaPresentation::bind_synthetic(&app, api.clone(), commands, &runtime);
+    app.invoke_media_action("join".into(), id.to_string().into(), "direct_call".into());
+    assert!(
+        pump(
+            &receiver,
+            || app.get_call_status() == "connected",
+            Duration::from_secs(5)
+        ),
+        "bound synthetic call did not join"
+    );
+    assert!(
+        !app.get_microphone_on(),
+        "first call ignored the saved PTT preference"
+    );
+    runtime.block_on(bound.shutdown());
+    app.set_ptt_enabled(false);
+    let (commands, _commands_rx) = mpsc::channel(4);
+    let mut state = Session {
+        synthetic_output: true,
+        ..Default::default()
+    };
+    runtime
+        .block_on(join(
+            &mut state,
+            &api,
+            id,
+            "direct_call",
+            app.as_weak(),
+            vec!["microphone".into()],
+        ))
+        .unwrap();
+    runtime
+        .block_on(media_action(
+            &mut state,
+            &app.as_weak(),
+            &api,
+            &commands,
+            ("toggle-microphone", "", "", api.epoch()),
+            CancellationToken::new(),
+        ))
+        .unwrap();
+    runtime
+        .block_on(require_source(&mut state, &app.as_weak(), &api, "camera"))
+        .unwrap();
+    pump(&receiver, || false, Duration::from_millis(50));
+    let preserved = state.muted;
+    let microphone_visible = app.get_microphone_on();
+    state.muted = false;
+    state.ptt_enabled = true;
+    state.ptt_held = true;
+    app.set_ptt_enabled(true);
+    runtime
+        .block_on(require_source(
+            &mut state,
+            &app.as_weak(),
+            &api,
+            "screen_share",
+        ))
+        .unwrap();
+    pump(&receiver, || false, Duration::from_millis(50));
+    assert!(
+        !state.ptt_held && !app.get_microphone_on(),
+        "same-call rejoin retained an open PTT hold"
+    );
+    state.preferences.input_device = Some("previous-input".into());
+    state.preferences.output_device = Some("previous-output".into());
+    // The synthetic call has no platform ADM. Rejected choices must preserve
+    // preferences; this is software failure coverage, not physical enumeration.
+    state.synthetic_output = false;
+    for kind in ["input", "output"] {
+        assert!(
+            runtime
+                .block_on(media_action(
+                    &mut state,
+                    &app.as_weak(),
+                    &api,
+                    &commands,
+                    (
+                        "select-device",
+                        &format!("{kind}:unavailable"),
+                        "",
+                        api.epoch()
+                    ),
+                    CancellationToken::new()
+                ))
+                .is_err()
+        );
+        assert!(
+            !state.ptt_held && !app.get_microphone_on(),
+            "failed audio choice opened PTT"
+        );
+    }
+    assert_eq!(
+        state.preferences.input_device.as_deref(),
+        Some("previous-input")
+    );
+    assert_eq!(
+        state.preferences.output_device.as_deref(),
+        Some("previous-output")
+    );
+    state.synthetic_output = true;
+    // The old camera is real GStreamer videotestsrc, published to the real SFU.
+    let callback = frames(
+        app.as_weak(),
+        api.clone(),
+        api.epoch(),
+        state.camera_generation.clone(),
+        FrameTarget::Local,
+    );
+    state.camera = Some(
+        runtime
+            .block_on(Publisher::camera(
+                state.call.as_ref().unwrap().room.clone(),
+                true,
+                None,
+                callback.clone(),
+            ))
+            .unwrap(),
+    );
+    assert!(
+        pump(
+            &receiver,
+            || app.get_local_video_image().size().width > 0,
+            Duration::from_secs(3)
+        ),
+        "synthetic publisher produced no actual preview"
+    );
+    app.set_camera_on(true);
+    app.set_local_video_visible(true);
+    state.preferences.camera_device = Some("previous-camera".into());
+    let publications = state
+        .call
+        .as_ref()
+        .unwrap()
+        .room
+        .local_participant()
+        .track_publications();
+    assert_eq!(publications.len(), 1);
+    let previous_sid = publications.keys().next().unwrap().clone();
+    runtime
+        .block_on(media_action(
+            &mut state,
+            &app.as_weak(),
+            &api,
+            &commands,
+            ("select-camera", "owned-generated-camera", "", api.epoch()),
+            CancellationToken::new(),
+        ))
+        .unwrap();
+    assert!(pump(
+        &receiver,
+        || app.get_camera_on()
+            && app.get_local_video_visible()
+            && app.get_local_video_image().size().width == 640,
+        Duration::from_secs(3)
+    ));
+    let publications = state
+        .call
+        .as_ref()
+        .unwrap()
+        .room
+        .local_participant()
+        .track_publications();
+    assert_eq!(
+        publications.len(),
+        1,
+        "camera replacement left the previous track published"
+    );
+    assert!(
+        !publications.contains_key(&previous_sid),
+        "camera replacement retained its old publication"
+    );
+    assert_eq!(
+        state.preferences.camera_device.as_deref(),
+        Some("owned-generated-camera")
+    );
+    let callback = frames(
+        app.as_weak(),
+        api.clone(),
+        api.epoch(),
+        state.camera_generation.clone(),
+        FrameTarget::Local,
+    );
+    let call_stamp = state.call_generation.load(Ordering::SeqCst);
+    // Closing the owned room forces constructor failure before any physical Capture is reached.
+    runtime
+        .block_on(state.call.as_ref().unwrap().room.close())
+        .unwrap();
+    state.synthetic_output = false;
+    let switched = runtime.block_on(media_action(
+        &mut state,
+        &app.as_weak(),
+        &api,
+        &commands,
+        ("select-camera", "unavailable-camera", "", api.epoch()),
+        CancellationToken::new(),
+    ));
+    callback(Frame {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16],
+        timestamp_us: 0,
+    });
+    pump(&receiver, || false, Duration::from_millis(50));
+    let stale_visible = app.get_camera_on()
+        || app.get_local_video_visible()
+        || app.get_local_video_image().size().width > 0;
+    let choice = state.preferences.camera_device.clone();
+    runtime.block_on(leave(&mut state));
+    assert_eq!(
+        state.call_generation.load(Ordering::SeqCst),
+        call_stamp + 1,
+        "camera switching invalidated remote-call callbacks"
+    );
+    state.synthetic_output = true;
+    runtime
+        .block_on(join(
+            &mut state,
+            &api,
+            id,
+            "direct_call",
+            app.as_weak(),
+            vec!["microphone".into(), "camera".into()],
+        ))
+        .unwrap();
+    let room = state.call.as_ref().unwrap().room.clone();
+    let camera_frames = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let received = camera_frames.clone();
+    let local = frames(
+        app.as_weak(),
+        api.clone(),
+        api.epoch(),
+        state.camera_generation.clone(),
+        FrameTarget::Local,
+    );
+    state.camera = Some(
+        runtime
+            .block_on(Publisher::camera(
+                room.clone(),
+                true,
+                None,
+                Arc::new(move |frame| {
+                    received.fetch_add(1, Ordering::SeqCst);
+                    local(frame);
+                }),
+            ))
+            .unwrap(),
+    );
+    let output =
+        std::path::PathBuf::from(std::env::var_os("ORBITCHAT_MEDIA_TEST_ARTIFACTS").unwrap())
+            .join("cancelled-session.ogg");
+    assert!(
+        !output.exists(),
+        "historical synthetic recording must be preserved"
+    );
+    let recording = Recording::start(output, true, None)
+        .unwrap()
+        .finalize(true)
+        .unwrap();
+    state.player = Some(
+        Playback::open(
+            &recording.path,
+            true,
+            frames(
+                app.as_weak(),
+                api.clone(),
+                api.epoch(),
+                state.player_generation.clone(),
+                FrameTarget::Player,
+            ),
+        )
+        .unwrap(),
+    );
+    state.player.as_ref().unwrap().play().unwrap();
+    state.mic_test = Some(MicTest::start(true, None, None).unwrap());
+    let old_track = native_track();
+    state.transmit_track = Arc::new(Mutex::new(Some(old_track.clone())));
+    assert!(pump(
+        &receiver,
+        || camera_frames.load(Ordering::SeqCst) > 1,
+        Duration::from_secs(3)
+    ));
+    app.set_camera_on(true);
+    app.set_local_video_visible(true);
+    app.set_media_open(true);
+    let (_actions, actions_rx) = mpsc::channel(4);
+    let (_transmit, transmit_rx) = tokio::sync::watch::channel((true, false));
+    let stop = CancellationToken::new();
+    let worker = runtime.spawn(run(
+        (actions_rx, transmit_rx),
+        app.as_weak(),
+        api.clone(),
+        commands,
+        Arc::new(Mutex::new(CancellationToken::new())),
+        stop.clone(),
+        state,
+    ));
+    runtime.block_on(api.invalidate());
+    let cancelled = pump(
+        &receiver,
+        || {
+            app.get_call_status() == "idle"
+                && !app.get_media_open()
+                && !app.get_local_video_visible()
+        },
+        Duration::from_secs(3),
+    );
+    let stopped_count = camera_frames.load(Ordering::SeqCst);
+    pump(&receiver, || false, Duration::from_millis(150));
+    let retained_source = camera_frames.load(Ordering::SeqCst) != stopped_count;
+    stop.cancel();
+    runtime.block_on(worker).unwrap();
+    server.abort();
+    assert!(
+        switched.is_err(),
+        "closed owned room unexpectedly accepted a publisher"
+    );
+    assert_eq!(
+        choice.as_deref(),
+        Some("owned-generated-camera"),
+        "failed camera switch saved an unavailable choice"
+    );
+    assert!(
+        !stale_visible,
+        "failed camera replacement retained its on state or stale preview frame"
+    );
+    assert!(
+        preserved && !microphone_visible,
+        "same-call source escalation discarded manual mute"
+    );
+    assert!(
+        cancelled && !retained_source,
+        "account cancellation retained the old synthetic camera or player"
+    );
+    assert!(
+        old_track.is_muted(),
+        "cancelled account retained an open native microphone"
+    );
+    assert!(
+        room.local_participant().track_publications().is_empty(),
+        "cancelled account retained an SFU publication"
+    );
+    // Explicit SDK close leaves connection_state() as its last snapshot. The
+    // owned handle must be closed and all published tracks must be removed.
+    assert!(matches!(
+        runtime.block_on(room.close()),
+        Err(livekit::RoomError::AlreadyClosed)
+    ));
+    assert_eq!(app.get_media_state(), "idle");
+    assert_eq!(app.get_input_level(), 0.);
+}

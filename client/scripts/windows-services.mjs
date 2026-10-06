@@ -1,11 +1,12 @@
 // Real disposable services only. No Windows service installation or host-device access.
 import { spawn } from "node:child_process";
-import { createHash, X509Certificate } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, rm, access, readdir } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import net from "node:net";
+import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { redact } from "../../.github/scripts/test-evidence.mjs";
@@ -264,7 +265,7 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       ORBITCHAT_MINIO_ACCESS_KEY: env.MINIO_ROOT_USER,
       ORBITCHAT_MINIO_SECRET_KEY: env.MINIO_ROOT_PASSWORD,
       ORBITCHAT_LIVEKIT_URL: "http://127.0.0.1:17880",
-      ORBITCHAT_LIVEKIT_PUBLIC_URL: "wss://media.orbitchat.example",
+      ORBITCHAT_LIVEKIT_PUBLIC_URL: "ws://127.0.0.1:17880",
       ORBITCHAT_LIVEKIT_API_KEY: env.LIVEKIT_API_KEY,
       ORBITCHAT_LIVEKIT_API_SECRET: env.LIVEKIT_API_SECRET,
       ORBITCHAT_AUTH_RATE_LIMIT_ATTEMPTS: "100",
@@ -356,6 +357,18 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       "--console-address",
       "127.0.0.1:19001",
     ]);
+    // libwebrtc excludes loopback ICE candidates. Use the disposable runner's
+    // private interface for RTC only; HTTP/signaling/storage stay on loopback.
+    const rtcAddress = Object.values(networkInterfaces())
+      .flat()
+      .find(
+        (entry) =>
+          entry &&
+          entry.family === "IPv4" &&
+          !entry.internal &&
+          /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(entry.address),
+      )?.address;
+    if (!rtcAddress) throw new Error("No private runner interface for synthetic RTC");
     start(
       "livekit",
       binaries.livekit,
@@ -366,12 +379,15 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
         "--port",
         "17880",
         "--node-ip",
-        "127.0.0.1",
+        rtcAddress,
         "--udp-port",
         "7882",
       ],
       runtime,
-      { LIVEKIT_KEYS: env.LIVEKIT_API_KEY + ": " + env.LIVEKIT_API_SECRET },
+      {
+        LIVEKIT_KEYS: env.LIVEKIT_API_KEY + ": " + env.LIVEKIT_API_SECRET,
+        LIVEKIT_CONFIG: "rtc:\n  use_external_ip: false\n  tcp_port: 7881\n  udp_port: 7882\n",
+      },
     );
     await ready("http://127.0.0.1:19000/minio/health/live");
     await ready("http://127.0.0.1:17880/");
@@ -396,60 +412,6 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
     await run(python, ["-m", "alembic", "upgrade", "head"], {
       cwd: path.join(repository, "server"),
     });
-    let openssl = "openssl";
-    for (const candidate of [
-      path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/usr/bin/openssl.exe"),
-      path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/mingw64/bin/openssl.exe"),
-    ]) {
-      try {
-        await access(candidate);
-        openssl = candidate;
-        break;
-      } catch {
-        /* PATH fallback */
-      }
-    }
-    const certificate = path.join(runtime, "media.crt");
-    const key = path.join(runtime, "media.key");
-    await run(openssl, [
-      "req",
-      "-x509",
-      "-newkey",
-      "rsa:2048",
-      "-nodes",
-      "-days",
-      "2",
-      "-subj",
-      "/CN=media.orbitchat.example",
-      "-addext",
-      "subjectAltName=DNS:media.orbitchat.example",
-      "-keyout",
-      key,
-      "-out",
-      certificate,
-    ]);
-    const spki = createHash("sha256")
-      .update(
-        new X509Certificate(await readFile(certificate)).publicKey.export({
-          type: "spki",
-          format: "der",
-        }),
-      )
-      .digest("base64");
-    start(
-      "media-proxy",
-      process.execPath,
-      [path.join(repository, "client/scripts/integration-media-proxy.mjs")],
-      runtime,
-      {
-        ORBITCHAT_MEDIA_KEY: key,
-        ORBITCHAT_MEDIA_CERT: certificate,
-        ORBITCHAT_MEDIA_HOST: "127.0.0.1",
-        ORBITCHAT_MEDIA_PORT: "17880",
-        ORBITCHAT_MEDIA_LISTEN_HOST: "127.0.0.1",
-        ORBITCHAT_MEDIA_LISTEN_PORT: "18443",
-      },
-    );
     start(
       "api",
       python,
@@ -466,7 +428,7 @@ export async function startWindowsServices({ repository, evidence, env, run }) {
       path.join(repository, "server"),
     );
     await ready("http://127.0.0.1:18000/api/v1/health/ready");
-    return { spki, stop };
+    return { stop };
   } catch (error) {
     failed = true;
     await stop();

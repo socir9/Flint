@@ -19,3 +19,4 @@ graphify-out
 docker-report.txt
 RTK.md
 .worktrees/
+/.tmp/

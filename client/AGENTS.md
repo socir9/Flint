@@ -1,3 +1,16 @@
 # Client ownership
 
-Own `client/**`, client workflow, and client coordination documentation. Keep Electron code isolated from portable domain/client API code. Require `contextIsolation: true`, `nodeIntegration: false`, sandboxed renderers where compatible, typed/narrow preload IPC, CSP, navigation/window allowlists, and no renderer secrets. Tests are headless (`CI=1 ELECTRON_TEST_MODE=1 PLAYWRIGHT_HTML_OPEN=never`); never launch a visible Electron/browser window or real media prompt.
+Own `client/**`, client CI and client coordination documentation. Rust/Slint is
+the canonical application. Preserve backend/shared contract/service fixture
+boundaries and extend the existing native verification/packaging paths.
+
+Tests are local and headless. Use owned synthetic sources/private containers;
+never launch visible host GUIs or access host camera, microphone, audio, screen,
+notifications, X11, Wayland or PipeWire. Set `DISABLE_TELEMETRY=1`. Preserve
+historical artifacts, unrelated processes/worktrees and credentials. Never
+force-push, rewrite shared history or merge to main.
+
+Run applicable tests and include structured Test Evidence with exact commands,
+platform, process exits, artifacts and limitations. Do not treat self-reported
+PASS, an upload or a routing contract as platform/hardware/portal acceptance.
+No production or hosted validation is authorized for PR #121.

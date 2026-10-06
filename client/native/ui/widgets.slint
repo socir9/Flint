@@ -1,0 +1,101 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <string> font-family: "Inter";
+    in-out property <bool> light: false;
+    in-out property <bool> navy: false;
+    in-out property <float> scale: 1;
+    out property <color> canvas: light ? #f4f4f5 : navy ? #0b1020 : #161618;
+    out property <color> rail: light ? #ffffff : navy ? #0e1424 : #1b1b1d;
+    out property <color> sidebar: light ? #ededee : navy ? #131b2e : #202022;
+    out property <color> surface: light ? #ffffff : navy ? #182238 : #29292b;
+    out property <color> control: light ? #eeeeef : navy ? #202d44 : #303032;
+    out property <color> hover: light ? #dddddf : navy ? #26344f : #363638;
+    out property <color> pressed: light ? #cccccf : navy ? #30415e : #414143;
+    out property <color> border: light ? #c7c7cb : navy ? #2b3852 : #49494b;
+    out property <color> text: light ? #18181b : #f6f6f7;
+    out property <color> secondary: light ? #414145 : #d1d1d3;
+    out property <color> muted: light ? #55555a : #b3b3b7;
+    out property <color> disabled-text: light ? #66666b : #a3a3a7;
+    out property <color> focus: light ? #16745e : #83efcf;
+    out property <color> error: light ? #a82038 : #ff94a3;
+    out property <color> warning: light ? #805400 : #f3cb77;
+    out property <color> overlay: #00000090;
+    out property <color> on-accent: #10271f;
+    in-out property <color> accent: #67e8ca;
+    changed light => { Palette.color-scheme = light ? ColorScheme.light : ColorScheme.dark; }
+}
+
+export component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    in property <bool> interactive: true;
+    in property <length> font-size: 14px * Theme.scale;
+    callback clicked();
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 10px;
+    background: !enabled ? Theme.surface : touch.pressed ? Theme.pressed : primary ? Theme.accent : selected || touch.has-hover ? Theme.hover : Theme.control;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled && interactive;
+    accessible-action-default => { if root.enabled && root.interactive { root.clicked(); } }
+    focus := FocusScope {
+        enabled: root.enabled && root.interactive;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+    Text {
+        text: root.text;
+        color: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
+        font-size: root.font-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea { enabled: root.enabled && root.interactive; clicked => { focus.focus(); root.clicked(); } }
+}
+
+// A row has the same keyboard and accessibility contract as a button, while its
+// content remains ordinary Slint layout children.
+export component InteractiveRow inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> interactive: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-enabled: enabled && interactive;
+    accessible-action-default => { if root.enabled && root.interactive { root.clicked(); } }
+    border-width: keyboard.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+    keyboard := FocusScope {
+        enabled: root.enabled && root.interactive;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { enabled: root.enabled && root.interactive; clicked => { keyboard.focus(); root.clicked(); } }
+    @children
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 14px * Theme.scale;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Avatar inherits Rectangle {
+    in property <image> picture;
+    in property <string> initials;
+    width: 32px; height: 32px; border-radius: 16px; clip: true; background: Theme.control;
+    if picture.width > 0: Image { width: root.width; height: root.height; source: root.picture; image-fit: cover; }
+    if picture.width == 0: Label { text: root.initials; color: Theme.accent; horizontal-alignment: center; }
+}

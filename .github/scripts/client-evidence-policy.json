@@ -68,40 +68,6 @@
       ]
     },
     {
-      "id": "windows-package",
-      "name": "Windows NSIS packaging",
-      "suites": [
-        "packaging"
-      ],
-      "commands": {
-        "packaging": [
-          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win\"]"
-        ]
-      },
-      "artifacts": [
-        "windows-x64-package-{sha}"
-      ]
-    },
-    {
-      "id": "windows-installer",
-      "name": "Windows NSIS install startup and uninstall",
-      "suites": [
-        "build-opt-in-startup-smoke-package",
-        "exercise-silent-per-user-install-and-uninstall"
-      ],
-      "commands": {
-        "build-opt-in-startup-smoke-package": [
-          "[\"cmd\",\"/d\",\"/s\",\"/c\",\"npm\",\"run\",\"dist:win\"]"
-        ],
-        "exercise-silent-per-user-install-and-uninstall": [
-          "[\"pwsh\",\"-NoProfile\",\"-File\",\"scripts/windows-installer-smoke.ps1\"]"
-        ]
-      },
-      "artifacts": [
-        "windows-x64-installer-{sha}"
-      ]
-    },
-    {
       "id": "windows-electron",
       "name": "Windows hidden Electron security",
       "suites": [
@@ -202,7 +168,7 @@
           "[\"npm\",\"run\",\"build\"]"
         ],
         "production-endpoint-smoke": [
-          "[\"npm\",\"run\",\"test:e2e:electron:production-endpoint\"]"
+          "[\"xvfb-run\",\"--auto-servernum\",\"dbus-run-session\",\"--\",\"npm\",\"run\",\"test:e2e:electron:production-endpoint\"]"
         ],
         "dependency-audit": [
           "[\"npm\",\"audit\",\"--audit-level=high\"]"
@@ -213,40 +179,6 @@
       },
       "artifacts": [
         "linux-quality-{sha}"
-      ]
-    },
-    {
-      "id": "linux-package",
-      "name": "Linux AppImage and deb packaging",
-      "suites": [
-        "packaging"
-      ],
-      "commands": {
-        "packaging": [
-          "[\"npm\",\"run\",\"dist:linux\"]"
-        ]
-      },
-      "artifacts": [
-        "linux-x64-package-{sha}"
-      ]
-    },
-    {
-      "id": "linux-package-smoke",
-      "name": "Linux AppImage and deb installed startup",
-      "suites": [
-        "build-opt-in-startup-smoke-packages",
-        "install-launch-and-remove-linux-packages"
-      ],
-      "commands": {
-        "build-opt-in-startup-smoke-packages": [
-          "[\"npm\",\"run\",\"dist:linux\"]"
-        ],
-        "install-launch-and-remove-linux-packages": [
-          "[\"sh\",\"scripts/linux-package-smoke.sh\"]"
-        ]
-      },
-      "artifacts": [
-        "linux-x64-installed-{sha}"
       ]
     },
     {

@@ -1,0 +1,94 @@
+{
+  "source": "local-process",
+  "platform": "win32",
+  "checks": [
+    {
+      "command": ["cargo", "fmt", "--all", "--", "--check"],
+      "exit_code": 0,
+      "seconds": 0.572
+    },
+    {
+      "command": ["cargo", "check", "--workspace", "--locked"],
+      "exit_code": 0,
+      "seconds": 71.456
+    },
+    {
+      "command": ["cargo", "test", "--workspace", "--locked"],
+      "exit_code": 0,
+      "seconds": 100.0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 15.541
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--no-default-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 33.741
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "desktop",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 32.007
+    },
+    {
+      "command": ["node", "--test", "tests/theme-contract.test.mjs"],
+      "exit_code": 0,
+      "seconds": 0.175
+    },
+    {
+      "command": ["cargo", "build", "--release", "--locked"],
+      "exit_code": 0,
+      "seconds": 144.166
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+        "--verify-ui"
+      ],
+      "exit_code": 0,
+      "seconds": 0.571
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+        "--build-info"
+      ],
+      "exit_code": 0,
+      "seconds": 0.106
+    }
+  ]
+}

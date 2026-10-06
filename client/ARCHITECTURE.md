@@ -1,4 +1,17 @@
-# Desktop execution boundaries
+# Native client architecture
+
+The canonical architecture is Rust actors/typed HTTP/WS state, compiled Slint
+views, native GStreamer/libwebrtc and the independent signed updater helper.
+See [RUST_CLIENT.md](native/docs/RUST_CLIENT.md) and
+[final migration coverage](docs/verification/rust-final-coverage.md).
+Account/profile/epoch boundaries, bounded persistent drafts, permission-guarded
+canonical UI refresh, native PTT and visibility-gated read receipts are covered
+by native software tests. No React/Electron application runtime remains.
+
+The following is preserved historical architecture/measurement evidence from
+the retired implementation. It is not a current build path or native PASS.
+
+## Historical React/Electron architecture
 
 Linux uses Electron 43's native Wayland session default, with a narrowly scoped
 fallback for launchers supplying only WAYLAND_DISPLAY and an explicit user X11

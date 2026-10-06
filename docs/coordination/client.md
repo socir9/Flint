@@ -1,5 +1,57 @@
 # Client coordination
 
+## 2026-10-05 - Final native retirement and quality scope
+
+Rust/Slint is canonical; 259 obsolete client files and18CI sections were retired
+after native behavioral coverage transfer. Draft/profile/account, admin/moderation,
+PTT and accessibility replacements have actual local tests. Native device/portal
+implementation is separate from unexecuted physical/host acceptance. The operator
+deferred only VAD#122, RTCdetail#123, preview#124 and quantitative coverage#125.
+The older85%/critical100% numerical policy below is historical for React/Electron;
+Rust line/branch percentages are NOT MEASURED, while every required behavior test
+remains. RustSec/npm advisory audits are mandatory, not replaced by license lists.
+See client/docs/verification/rust-final-coverage.md and rust-advisory-audit.md for
+exact source/process evidence, remaining limitations and final repeated HEAD.
+No backend contract, production, merge or hosted validation change.
+
+## 2026-10-04 — Rust API, realtime and native multimedia
+
+The active executable now owns HTTPS/cookies/protected sessions, WebSocket v1,
+application/chat state, file transfers, GStreamer recording/playback and LiveKit
+voice/video in Rust. It compiles the supplied UI rather than running the copied
+Node presentation. Native C/C++ libraries are explicit dependencies. Queues,
+observers, images and UI callbacks are bounded; account epochs and call intent
+prevent stale/replayed results from starting devices or replacing a new session.
+
+Headless acceptance uses the unchanged disposable backend, real MinIO/LiveKit and
+synthetic media. Both Windows and Arch builds are recorded separately from actual
+hardware support. The original 49-source checkpoint and owner checkout are intact.
+No backend files/contracts, production settings, shared history or legacy artifacts
+were changed/deleted. Reference sources and old CI remain until broader parity,
+physical devices/portal, signed updates, storage and OS RAM gates pass.
+
+See [runtime evidence](../../client/docs/verification/rust-native-runtime.md),
+[media decisions](../architecture/media-playback.md) and the recorded WebM detector
+request. Draft PR #121 remains aimed at integration; no automatic merge/review.
+
+## 2026-10-03 — Rust/Slint migration checkpoint
+
+The supplied native client is Slint + TypeScript; it contained no Rust crate.
+The migration compiles the same UI with Rust under `client/native`, preserving
+the original checkout and TypeScript reference sources. Shared theme tokens now
+provide neutral dark, light and navy; Rust preferences persist the explicit theme,
+text scale and 24h/12h choice before showing the window. Offscreen tests exercise
+the actual composer, modal focus/Escape and preference callbacks without a host
+window or physical media. WGPU rendering supports cross-vendor desktop drivers;
+actual AMD/Intel results are recorded separately from compiled capabilities.
+
+Windows and Arch build/package jobs extend the existing client workflow. Legacy
+client and backend CI remain while feature parity is incomplete. No backend
+contract or production change is made. Authentication, realtime, media, updater
+and legacy removal remain migration work; the new binaries are development
+checkpoints. See [plan](../migration/slint-rust-plan.md) and
+[structured evidence](../../client/docs/verification/slint-rust-migration.md).
+
 ## 2026-09-30 — DDNS production endpoints
 
 The production API remains `https://ghostdrive.zapto.org/api/v1/`, with realtime derived at
@@ -440,3 +492,37 @@ MCP gateway response rather than OrbitChat; backend refresh-cookie/CORS and publ
 endpoints remain unresolved. Automatic port/firewall management is not implemented in this
 client-owned branch; no router or host firewall was changed. See [CR-015](client-contract-requests.md)
 and the [DDNS verification report](../../client/docs/verification/ddns-production-endpoint.md).
+
+## 2026-10-04 — PR #121 native CI repair
+
+CI-only continuation, with no new product features or backend/production changes.
+Native Windows/Arch process checks and artifact publication now have distinct
+required gates. Four obsolete NSIS/AppImage/deb package/install jobs were replaced
+after actual native local lifecycle checks. Remaining broader legacy
+accessibility/updater/device/Wayland/security coverage is retained.
+The test-only MinIO image is built from the official SHA-256-verified historical
+release; root Compose remains unchanged. See
+[the runtime/CI report](../../client/docs/verification/rust-native-runtime.md) and
+[the complete legacy mapping](../../client/docs/verification/rust-ci-legacy-map.md).
+PR #121 remains draft while final hosted results/publication/parity are incomplete.
+
+## 2026-10-04 — PR #121 switches to local validation
+
+The latest user instruction replaces the hosted final-matrix execution step with
+local Windows and Arch/Docker validation. Reuse existing native/service scripts,
+preserve earlier generated packages and reports, and keep artifact publication
+outside local PASS/FAIL. No workflow dispatch or retry, production operation,
+contract change, feature work or further legacy removal is part of this step.
+See [local commands and evidence](../../client/docs/verification/rust-local-validation.md).
+PR #121 remains draft; broader legacy parity gaps still apply.
+
+## 2026-10-05 — Native release/updater continuation
+
+User explicitly authorized production release tooling and conditional PR121 merge
+to integration, replacing the earlier no-merge/draft instruction. Production
+credentials are unavailable; all builds/tests remain local. No backend contract,
+production service, router, firewall or Caddy change. Native transactions now
+serialize installations and require actual restarted app readiness before Complete;
+Windows has startup recovery and Arch uses authenticated polkit/pacman handoff.
+The existing signing boundary now feeds the canonical local signed metadata/atomic
+publication operation. See [release operations/evidence](../../client/docs/verification/rust-production-release.md).

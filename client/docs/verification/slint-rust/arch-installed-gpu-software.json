@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"/usr/bin/orbitchat-rust\",\"--gpu-probe\",\"artifacts/arch-wgpu-software.png\",\"cpu\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-03T22:07:14.580Z",
+  "finished": "2026-10-03T22:07:14.969Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

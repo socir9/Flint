@@ -1,0 +1,305 @@
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode},
+    routing::{get, post},
+};
+use futures_util::SinkExt;
+use orbitchat::network::{
+    api::ApiClient,
+    endpoints::Endpoints,
+    vault::{MemoryVault, SecretStore},
+};
+use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+#[derive(Clone, Default)]
+struct Fixture {
+    refreshes: Arc<AtomicUsize>,
+    posts: Arc<AtomicUsize>,
+    connections: Arc<AtomicUsize>,
+    acknowledgements: Arc<AtomicUsize>,
+    reject_refresh: Arc<std::sync::atomic::AtomicBool>,
+}
+async fn login() -> (HeaderMap, Json<Value>) {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "set-cookie",
+        HeaderValue::from_static(
+            "orbitchat_refresh=fixture; HttpOnly; Path=/api/v1/auth; SameSite=Strict",
+        ),
+    );
+    (
+        headers,
+        Json(json!({"access_token":"fixture-old","session":{"expires_at":"2099-01-01T00:00:00Z"}})),
+    )
+}
+async fn refresh(State(state): State<Fixture>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    assert_eq!(headers.get("origin").unwrap(), "orbitchat://app");
+    assert!(
+        headers.get("cookie").is_some(),
+        "Refresh needs the scoped cookie"
+    );
+    state.refreshes.fetch_add(1, Ordering::SeqCst);
+    if state.reject_refresh.load(Ordering::SeqCst) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":{"code":"expired"}})),
+        );
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    (
+        StatusCode::OK,
+        Json(json!({"access_token":"fixture-new","session":{"expires_at":"2099-01-01T00:00:00Z"}})),
+    )
+}
+async fn me(headers: HeaderMap) -> Json<Value> {
+    assert!(
+        headers.get("cookie").is_none(),
+        "Refresh cookie must not escape auth path"
+    );
+    Json(
+        json!({"id":"00000000-0000-4000-8000-000000000001","username":"fixture","display_name":"Fixture","avatar_storage_id":null,"bio":null}),
+    )
+}
+async fn secure(headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    if headers
+        .get("authorization")
+        .is_some_and(|header| header == "Bearer fixture-new")
+    {
+        (StatusCode::OK, Json(json!({"ok":true})))
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":{"code":"expired"}})),
+        )
+    }
+}
+async fn mutation(State(state): State<Fixture>) -> (StatusCode, Json<Value>) {
+    state.posts.fetch_add(1, Ordering::SeqCst);
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({"error":{"code":"expired"}})),
+    )
+}
+async fn delayed() -> (HeaderMap, Json<Value>) {
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    login().await
+}
+async fn delayed_logout() -> (HeaderMap, Json<Value>) {
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    login().await
+}
+async fn fixture() -> (
+    ApiClient,
+    Fixture,
+    Arc<MemoryVault>,
+    tokio::task::JoinHandle<()>,
+) {
+    let state = Fixture::default();
+    let app = Router::new()
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/refresh", post(refresh))
+        .route("/api/v1/users/me", get(me))
+        .route("/api/v1/secure", get(secure))
+        .route("/api/v1/mutation", post(mutation))
+        .route("/api/v1/delayed", get(delayed))
+        .route("/api/v1/auth/logout", post(delayed_logout))
+        .route("/api/v1/realtime", get(websocket))
+        .with_state(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let vault = Arc::new(MemoryVault::default());
+    let client = ApiClient::new(
+        Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+        vault.clone(),
+    )
+    .unwrap();
+    (client, state, vault, server)
+}
+
+async fn websocket(
+    State(state): State<Fixture>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+    headers: HeaderMap,
+    upgrade: axum::extract::WebSocketUpgrade,
+) -> axum::response::Response {
+    assert_eq!(headers.get("origin").unwrap(), "orbitchat://app");
+    let protocol = headers
+        .get("sec-websocket-protocol")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(protocol.contains("orbitchat.token.fixture-"));
+    let number = state.connections.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(
+        query.get("after").map(String::as_str),
+        Some(if number == 0 { "0" } else { "1" })
+    );
+    upgrade.protocols(["orbitchat.v1"]).on_upgrade(move|mut socket|async move {
+        let envelope=|sequence,kind:&str,id:uuid::Uuid|json!({"version":1,"event_id":id,"type":kind,"sequence":sequence,"occurred_at":"2026-10-04T00:00:00Z","data":{}}).to_string();
+        socket.send(axum::extract::ws::Message::Text(envelope(0,"connection.ready",uuid::Uuid::new_v4()).into())).await.unwrap();
+        let sequence=if number==0{1}else{2};
+        let message=envelope(sequence,"message.created",uuid::Uuid::new_v4());
+        socket.send(axum::extract::ws::Message::Text(message.clone().into())).await.unwrap();
+        socket.send(axum::extract::ws::Message::Text(message.into())).await.unwrap();
+        while let Some(Ok(axum::extract::ws::Message::Text(value)))=socket.recv().await{
+            let command:Value=serde_json::from_str(&value).unwrap();
+            if command["op"]=="ack" {
+                assert_eq!(command["sequence"],sequence);
+                state.acknowledgements.fetch_add(1,Ordering::SeqCst);
+                if number==0 {let _=socket.close().await;break}
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn realtime_reconnect_replays_cursor_deduplicates_acks_and_cancels() {
+    use orbitchat::network::realtime;
+    let (client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let epoch = client.epoch();
+    let (events, mut receiver) = tokio::sync::mpsc::channel(16);
+    let (_commands, incoming) = tokio::sync::mpsc::channel(16);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(realtime::run(
+        Arc::new(client),
+        cancel.clone(),
+        events,
+        incoming,
+    ));
+    let mut received = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        while received.len() < 2 {
+            let event = receiver.recv().await.unwrap();
+            assert_eq!(event.epoch(), epoch);
+            if let realtime::Event::Envelope(_, event) = event
+                && event.sequence > 0
+            {
+                received.push(event.sequence)
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(received, vec![1, 2]);
+    cancel.cancel();
+    tokio::time::timeout(std::time::Duration::from_secs(2), worker)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(state.connections.load(Ordering::SeqCst), 2);
+    assert_eq!(state.refreshes.load(Ordering::SeqCst), 1);
+    assert!(state.acknowledgements.load(Ordering::SeqCst) >= 1);
+    server.abort();
+}
+#[tokio::test]
+async fn concurrent_401_requests_refresh_once_and_preserve_cookie_path() {
+    let (client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let mut tasks = Vec::new();
+    for _ in 0..12 {
+        let api = client.clone();
+        tasks.push(tokio::spawn(async move {
+            api.get::<Value>("secure").await.unwrap()
+        }));
+    }
+    for task in tasks {
+        assert_eq!(task.await.unwrap()["ok"], true)
+    }
+    assert_eq!(state.refreshes.load(Ordering::SeqCst), 1);
+    server.abort();
+}
+#[tokio::test]
+async fn non_idempotent_post_is_not_replayed_after_401() {
+    let (client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    assert!(
+        client
+            .mutate::<Value>(reqwest::Method::POST, "mutation", Some(json!({})))
+            .await
+            .is_err()
+    );
+    assert_eq!(state.posts.load(Ordering::SeqCst), 1);
+    assert_eq!(state.refreshes.load(Ordering::SeqCst), 0);
+    server.abort();
+}
+
+#[tokio::test]
+async fn expired_refresh_erases_protected_session_and_old_access() {
+    let (client, state, vault, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let epoch = client.epoch();
+    state.reject_refresh.store(true, Ordering::SeqCst);
+    assert_eq!(client.get::<Value>("secure").await.unwrap_err().status, 401);
+    assert!(client.epoch() > epoch);
+    assert!(client.access_token().await.is_err());
+    assert!(vault.read().unwrap().is_none());
+    server.abort();
+}
+#[tokio::test]
+async fn logout_cancels_late_responses_and_clears_protected_material() {
+    let (client, _, vault, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    assert!(vault.read().unwrap().is_some());
+    let api = client.clone();
+    let pending = tokio::spawn(async move { api.get::<Value>("delayed").await });
+    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    client.invalidate().await;
+    assert_eq!(pending.await.unwrap().unwrap_err().code, "cancelled");
+    assert!(client.access_token().await.is_err());
+    assert!(vault.read().unwrap().is_none());
+    server.abort();
+}
+#[tokio::test]
+async fn restored_protected_cookie_refreshes_without_storing_access_token() {
+    let (client, _, vault, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let material = vault.read().unwrap().unwrap();
+    assert!(!material.contains("fixture-old"));
+    let restored = ApiClient::new(client.endpoints.clone(), vault).unwrap();
+    assert!(restored.restore().await.unwrap().is_some());
+    server.abort();
+}
+#[tokio::test]
+async fn logout_invalidates_immediately_even_while_server_ack_is_delayed() {
+    let (client, _, vault, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let copy = client.clone();
+    let pending = tokio::spawn(async move { copy.logout(false).await });
+    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    assert!(
+        client.access_token().await.is_err(),
+        "Local session must end before the server acknowledges logout"
+    );
+    assert!(vault.read().unwrap().is_none());
+    let _ = pending.await;
+    assert!(vault.read().unwrap().is_none());
+    server.abort();
+}

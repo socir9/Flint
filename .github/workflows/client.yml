@@ -5,903 +5,202 @@ concurrency:
   group: client-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 env:
-  CI: '1'
-  ELECTRON_TEST_MODE: '1'
-  PLAYWRIGHT_HTML_OPEN: never
-  DISABLE_TELEMETRY: '1'
+  CI: "1"
+  DISABLE_TELEMETRY: "1"
   ORBITCHAT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  arch-package:
-    name: Arch pacman package and native Wayland
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - name: Build disposable Arch environment
-      run: docker build -f client/Dockerfile.arch -t orbitchat-arch:${{ github.sha }} .
-    - name: Build inspect install native Wayland X11 and remove package
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/arch.json -- docker run --name orbitchat-arch --init --shm-size=1g --security-opt seccomp=client/scripts/chromium-seccomp.json orbitchat-arch:${{ github.sha }}
-    - name: Installed native Wayland portal acceptance
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/arch-screen-share.json -- node client/scripts/run-wayland-stack.mjs
-      env:
-        ORBITCHAT_ARCH_IMAGE: orbitchat-arch:${{ github.sha }}
-    - name: Extract compiled package and sanitized test summaries
-      if: always()
-      run: |
-        mkdir -p dist/arch client/artifacts/arch
-        docker cp orbitchat-arch:/workspace/dist/arch/. dist/arch/
-        docker cp orbitchat-arch:/workspace/client/artifacts/arch/. client/artifacts/arch/
-    - name: Upload standalone Arch package
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: arch-x86_64-${{ github.sha }}
-        path: |
-          dist/arch/*.pkg.tar.zst
-          dist/arch/SHA256SUMS.txt
-        if-no-files-found: error
-        retention-days: 14
-    - name: Upload Arch process and compositor evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: arch-evidence-${{ github.sha }}
-        path: |
-          client/artifacts/evidence/arch.json
-          client/artifacts/evidence/arch-screen-share.json
-          client/artifacts/arch
-        if-no-files-found: error
-        retention-days: 14
-    - name: Remove owned test container
-      if: always()
-      run: docker rm -f orbitchat-arch
-  renderer-e2e:
-    name: Linux renderer E2E
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: client
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-        cache: npm
-        cache-dependency-path: client/package-lock.json
-    - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Install pinned Playwright Chromium
-      run: npx playwright install --with-deps chromium
-    - name: Run headless renderer workflows
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-renderer.json -- npm run test:e2e:renderer
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: run-headless-renderer-workflows
-    - name: Export sanitized evidence only
-      if: ${{ always() }}
-      working-directory: .
-      run: python client/scripts/sanitize-artifacts.py client/artifacts/renderer-e2e --purge-raw
-    - name: Upload renderer E2E evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-x64-renderer-${{ github.sha }}
-        path: client/artifacts/renderer-e2e/public
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-renderer-e2e-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-x64-renderer-${{ github.sha }}
-  electron-e2e:
-    name: Linux Electron E2E under Xvfb
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - name: Build pinned isolated E2E image
-      run: docker build --file client/Dockerfile.e2e --tag orbitchat-client-e2e:${{ github.sha }} client
-    - name: Run hidden Electron with deterministic devices
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/linux-electron.json -- docker run --name orbitchat-client-e2e
-        --security-opt seccomp=client/scripts/chromium-seccomp.json --init --shm-size=1g orbitchat-client-e2e:${{ github.sha
-        }}
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: run-hidden-electron-with-deterministic-devices
-    - name: Copy Electron evidence from container
-      if: always()
-      run: 'mkdir -p client/artifacts/electron-container
-
-        docker cp orbitchat-client-e2e:/app/artifacts/. client/artifacts/electron-container/ || true
-
-        docker rm -f orbitchat-client-e2e || true
-
-        '
-    - name: Export sanitized evidence only
-      if: ${{ always() }}
-      working-directory: .
-      run: python client/scripts/sanitize-artifacts.py client/artifacts/electron-container --purge-raw
-    - name: Upload Electron evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-x64-electron-${{ github.sha }}
-        path: client/artifacts/electron-container/public
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-electron-e2e-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-x64-electron-${{ github.sha }}
-  windows-package:
-    name: Windows NSIS packaging
+  rust-windows:
+    name: Rust Slint Windows build and headless UI
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 120
+    outputs:
+      publication: ${{ steps.native-artifact.outcome }}
     defaults:
       run:
-        working-directory: client
+        working-directory: client/native
     steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-        cache: npm
-        cache-dependency-path: client/package-lock.json
-    - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Run reconnect and synchronization behavior tests
-      run: npm run test:reconnect
-    - name: Build unsigned signing-ready installer
-      env:
-        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        WIN_CSC_LINK: ''
-        WIN_CSC_KEY_PASSWORD: ''
-        ORBITCHAT_EVIDENCE_SUITE: packaging
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-packaging.json -- cmd /d /s /c npm run
-        dist:win
-    - name: Smoke-check and checksum Windows artifacts
-      shell: pwsh
-      env:
-        ORBITCHAT_SIGNING_REQUIRED: '0'
-      run: "$installer = Get-ChildItem ../dist/windows -Filter '*.exe' | Where-Object Length -GT 0 | Select-Object -First\
-        \ 1\nif (-not $installer) { throw 'NSIS installer not produced' }\nif (-not (Test-Path ../dist/win-unpacked/OrbitChat.exe\
-        \ -PathType Leaf)) { throw 'Unpacked executable not produced' }\nif (-not (Test-Path ../dist/win-unpacked/resources/app.asar\
-        \ -PathType Leaf)) { throw 'Packaged application ASAR not produced' }\n$signature = Get-AuthenticodeSignature $installer.FullName\n\
-        if ($env:ORBITCHAT_SIGNING_REQUIRED -eq '1' -and $signature.Status -ne 'Valid') {\n  throw \"Authenticode signature\
-        \ is required but status is $($signature.Status)\"\n}\nif ($env:ORBITCHAT_SIGNING_REQUIRED -ne '1' -and $signature.Status\
-        \ -ne 'NotSigned') {\n  throw \"Unsigned CI path produced unexpected signature status $($signature.Status)\"\n}\n\"\
-        Status=$($signature.Status)`nStatusMessage=$($signature.StatusMessage)\" | Set-Content ../dist/windows/SIGNING_STATUS.txt\n\
-        Get-ChildItem ../dist/windows -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { \"$($_.Hash)  $($_.Path |\
-        \ Split-Path -Leaf)\" } | Set-Content ../dist/windows/SHA256SUMS.txt\n"
-    - name: Upload Windows packages
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: windows-x64-package-${{ github.sha }}
-        path: 'dist/windows/*.exe
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.1
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: 3.12.10
+      - name: Install locked native development tooling
+        run: npm ci --prefix .. --ignore-scripts --no-audit --no-fund
+      - name: Install pinned real-service dependency tooling
+        run: python -m pip install uv==0.11.8
+      - name: Install supported Rust toolchain
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal --component clippy --component rustfmt
+          rustup default 1.98.0
+      - name: Cache locked native dependencies and build intermediates
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            client/native/target
+          key: native-win-rust198-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/.cargo/config.toml') }}
+      - name: Prepare verified native libraries without an installer
+        run: >
+          $vsInstall = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires
+          Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 
-          dist/windows/SHA256SUMS.txt
+          $msvcTools = Get-ChildItem -LiteralPath "$vsInstall/VC/Tools/MSVC" -Directory | Sort-Object Name -Descending | Select-Object
+          -First 1
 
-          dist/windows/SIGNING_STATUS.txt'
-        if-no-files-found: error
-        retention-days: 14
-      if: always()
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-windows-package-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: windows-x64-package-${{ github.sha }}
-  linux-package:
-    name: Linux AppImage and deb packaging
+          $crtRuntime = Get-Item -Path "$vsInstall/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending |
+          Select-Object -First 1
+
+          if (-not $msvcTools -or -not $crtRuntime) { throw 'MSVC compiler and redistributable runtime are required' }
+
+          python scripts/prepare-gstreamer-windows.py --root "$env:GITHUB_WORKSPACE/.tmp/native-deps" --msvc "$($msvcTools.FullName)"
+
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "ORBITCHAT_GSTREAMER_SDK=$env:GITHUB_WORKSPACE/.tmp/native-deps/gstreamer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding
+          utf8
+
+          "ORBITCHAT_VC_REDIST=$($crtRuntime.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Verify canonical Rust Slint build tests and native runtime
+        run: >-
+          node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust.json -- pwsh -NoProfile -File
+          scripts/verify-windows.ps1
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: native-quality-runtime
+      - name: Package portable Windows binary and dependency licenses
+        run: node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-package.json -- python scripts/package.py windows
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: native-package
+      - name: Verify portable DLL dependencies and extracted native start
+        run: >-
+          node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-portable.json -- python
+          scripts/verify-windows-package.py
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: native-installed-start
+      - name: Real two-account Rust HTTP WebSocket uploads playback and SFU
+        run: >-
+          node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-rust-api.json -- pwsh -NoProfile -File
+          scripts/verify-windows-api.ps1
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: native-api-rtc
+      - name: Stage only complete native package and sanitized evidence
+        id: native-stage
+        run: python scripts/prepare-ci-artifact.py windows
+      - name: Publish native Windows package and process evidence
+        id: native-artifact
+        if: always() && steps.native-stage.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: machine-evidence-rust-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: client/native/artifacts/ci-upload/windows
+          if-no-files-found: error
+          retention-days: 3
+  rust-arch:
+    name: Rust Slint Arch build install and offscreen WGPU
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: client
+    timeout-minutes: 120
+    outputs:
+      publication: ${{ steps.native-artifact.outcome }}
     steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-        cache: npm
-        cache-dependency-path: client/package-lock.json
-    - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Install deterministic package inspection tools
-      run: sudo apt-get update && sudo apt-get install --yes binutils xz-utils xvfb dbus-x11
-    - name: Build Linux packages
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-packaging.json -- npm run dist:linux
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: packaging
-    - name: Smoke-check and checksum Linux artifacts
-      run: "appimage=\"$(find ../dist/linux -maxdepth 1 -type f -size +0c -name '*.AppImage' -print -quit)\"\ndeb=\"$(find\
-        \ ../dist/linux -maxdepth 1 -type f -size +0c -name '*.deb' -print -quit)\"\ntest -n \"$appimage\"\ntest -n \"$deb\"\
-        \nchmod +x \"$appimage\"\n\"$appimage\" --appimage-extract >/dev/null\ntest -f squashfs-root/resources/app.asar\n\
-        test -s squashfs-root/resources/LICENSE\ntest -s squashfs-root/resources/THIRD_PARTY_NOTICES.md\ndesktop=\"$(find\
-        \ squashfs-root -maxdepth 1 -name '*.desktop' -print -quit)\"\ntest -n \"$desktop\"\ngrep -Fxq 'Exec=AppRun %U' \"\
-        $desktop\"\nif grep -Fq -- '--no-sandbox' \"$desktop\"; then\n  echo 'Unconditional Chromium sandbox bypass found\
-        \ in AppImage desktop entry' >&2\n  exit 1\nfi\ndpkg-deb --field \"$deb\" Package Version Architecture Maintainer\
-        \ Homepage > ../dist/linux/DEB_METADATA.txt\ndpkg-deb --contents \"$deb\" > ../dist/linux/DEB_CONTENTS.txt\ngrep -Fq\
-        \ './opt/OrbitChat/resources/app.asar' ../dist/linux/DEB_CONTENTS.txt\ngrep -Fq './opt/OrbitChat/resources/LICENSE'\
-        \ ../dist/linux/DEB_CONTENTS.txt\ngrep -Fq './opt/OrbitChat/resources/THIRD_PARTY_NOTICES.md' ../dist/linux/DEB_CONTENTS.txt\n\
-        cd ../dist/linux\nsha256sum *.AppImage *.deb > SHA256SUMS.txt\n"
-    - name: Upload Linux packages
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-x64-package-${{ github.sha }}
-        path: 'dist/linux/*.AppImage
-
-          dist/linux/*.deb
-
-          dist/linux/SHA256SUMS.txt
-
-          dist/linux/DEB_METADATA.txt
-
-          dist/linux/DEB_CONTENTS.txt'
-        if-no-files-found: error
-        retention-days: 14
-      if: always()
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-linux-package-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-x64-package-${{ github.sha }}
-  visual-two-account-linux:
-    name: Linux two-account visual and negative regression
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - name: Disposable backend and hidden production Electron
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/linux-visual.json -- node client/scripts/run-visual-stack.mjs
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: disposable-backend-and-hidden-production-electron
-    - name: Upload both clients and backend evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-x64-visual-media-${{ github.sha }}
-        path: 'client/artifacts/visual-stack/*/public
-
-          client/artifacts/evidence/linux-visual.json'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-visual-two-account-linux-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_VISUAL_NEGATIVE: '1'
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-x64-visual-media-${{ github.sha }}
-  linux-quality:
-    name: Linux quality, unit, component and security
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: client
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-        cache: npm
-        cache-dependency-path: client/package-lock.json
-    - name: Validate locked dependencies
-      run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Artifact export regression
-      run: python scripts/sanitize-artifacts.test.py
-    - name: Verify formatting
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-3.json -- npm run format:check
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: verify-formatting
-    - name: Lint
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-4.json -- npm run lint
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: lint
-    - name: TypeScript
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-5.json -- npm run typecheck
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: typescript
-    - name: Unit tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-6.json -- npm run test:unit
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: unit-tests
-    - name: Updater trust-chain and platform handoff tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-updater.json -- npm run test:updater
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: updater-flow-tests
-    - name: Packaging output regression tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-7.json -- npm run test:packaging
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: packaging-output-regression-tests
-    - name: Component tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-8.json -- npm run test:component
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: component-tests
-    - name: Accessibility checks
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-9.json -- npm run test:a11y
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: accessibility-checks
-    - name: Electron security tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-10.json -- npm run test:security
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: electron-security-tests
-    - name: Coverage gate
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-11.json -- npm run test:coverage
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: coverage-gate
-    - name: Production build
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-12.json -- npm run build
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: production-build
-    - name: Hidden production-renderer DDNS endpoint smoke
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-production-endpoint.json -- npm run test:e2e:electron:production-endpoint
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: production-endpoint-smoke
-        ORBITCHAT_E2E_PRODUCTION_RENDERER: '1'
-    - name: Dependency audit
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-13.json -- npm audit --audit-level=high
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: dependency-audit
-    - name: Evidence and workflow contracts
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-workflow.json -- node --test ../.github/scripts/test-evidence.test.mjs
-        ../.github/scripts/verify-machine-evidence.test.mjs scripts/render-profile.test.mjs scripts/workflow-contract.test.mjs scripts/windows-services.test.mjs
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: evidence-and-workflow-contracts
-    - name: Upload coverage and test evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-quality-${{ github.sha }}
-        path: 'client/artifacts/coverage
-
-          client/artifacts/evidence'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-linux-quality-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-quality-${{ github.sha }}
-  windows-quality:
-    name: Windows quality, unit, component and security
-    runs-on: windows-2022
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: client
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-        cache: npm
-        cache-dependency-path: client/package-lock.json
-    - name: Validate locked dependencies
-      run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Artifact export regression
-      run: python scripts/sanitize-artifacts.test.py
-    - name: Verify formatting
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-3.json -- cmd /d /s /c npm run format:check
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: verify-formatting
-    - name: Lint
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-4.json -- cmd /d /s /c npm run lint
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: lint
-    - name: TypeScript
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-5.json -- cmd /d /s /c npm run typecheck
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: typescript
-    - name: Unit tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-6.json -- cmd /d /s /c npm run test:unit
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: unit-tests
-    - name: Updater trust-chain and platform handoff tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-updater.json -- cmd /d /s /c npm run test:updater
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: updater-flow-tests
-    - name: Packaging output regression tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-7.json -- cmd /d /s /c npm run test:packaging
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: packaging-output-regression-tests
-    - name: Component tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-8.json -- cmd /d /s /c npm run test:component
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: component-tests
-    - name: Accessibility checks
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-9.json -- cmd /d /s /c npm run test:a11y
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: accessibility-checks
-    - name: Electron security tests
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-10.json -- cmd /d /s /c npm run test:security
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: electron-security-tests
-    - name: Coverage gate
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-11.json -- cmd /d /s /c npm run test:coverage
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: coverage-gate
-    - name: Production build
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-12.json -- cmd /d /s /c npm run build
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: production-build
-    - name: Hidden production-renderer DDNS endpoint smoke
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-production-endpoint.json -- cmd /d /s /c npm run test:e2e:electron:production-endpoint
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: production-endpoint-smoke
-        ORBITCHAT_E2E_PRODUCTION_RENDERER: '1'
-    - name: Dependency audit
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-13.json -- cmd /d /s /c npm audit --audit-level=high
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: dependency-audit
-    - name: Evidence and workflow contracts
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-workflow.json -- node --test ../.github/scripts/test-evidence.test.mjs
-        ../.github/scripts/verify-machine-evidence.test.mjs scripts/render-profile.test.mjs scripts/workflow-contract.test.mjs scripts/windows-services.test.mjs
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: evidence-and-workflow-contracts
-    - name: Upload coverage and test evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: windows-quality-${{ github.sha }}
-        path: 'client/artifacts/coverage
-
-          client/artifacts/evidence'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-windows-quality-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: windows-quality-${{ github.sha }}
-  visual-two-account-windows:
-    name: Windows two-account visual and negative regression
-    runs-on: windows-2022
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
-      with:
-        python-version: '3.12.10'
-    - name: Install pinned real-service dependency tooling
-      run: python -m pip install uv==0.11.8
-    - name: Install client dependencies
-      run: npm ci --prefix client --no-audit --no-fund && npm run contracts:install --prefix client
-    - name: Disposable backend and hidden production Electron
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/windows-visual.json -- node client/scripts/run-visual-stack.mjs
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: disposable-backend-and-hidden-production-electron
-    - name: Upload both clients and backend evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: windows-x64-visual-media-${{ github.sha }}
-        path: 'client/artifacts/visual-stack/*/public
-
-          client/artifacts/evidence/windows-visual.json'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-visual-two-account-windows-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_VISUAL_NEGATIVE: '1'
-      ORBITCHAT_EVIDENCE_ARTIFACTS: windows-x64-visual-media-${{ github.sha }}
-  windows-required:
-    name: Windows required
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.1
+      - name: Cache owned native build directories
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .tmp/native-ci/cargo
+            .tmp/native-ci/target
+          key: native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}
+      - name: Reserve disk on the disposable hosted runner without deleting test artifacts
+        run: python client/native/scripts/reclaim-hosted-runner.py
+      - name: Build owned Arch Rust environment
+        run: docker build -t orbitchat-slint-arch -f client/native/packaging/Dockerfile.arch client/native/packaging
+      - name: Build verify package install render and uninstall
+        run: >-
+          node .github/scripts/test-evidence.mjs run client/native/artifacts/evidence/arch-platform.json -- python
+          client/native/scripts/run-arch-ci.py
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: native-platform
+      - name: Stage only complete native package and sanitized evidence
+        id: native-stage
+        run: python client/native/scripts/prepare-ci-artifact.py arch
+      - name: Publish Arch package and isolated native evidence
+        id: native-artifact
+        if: always() && steps.native-stage.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: machine-evidence-rust-arch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: client/native/artifacts/ci-upload/arch
+          if-no-files-found: error
+          retention-days: 3
+      - name: Record runner disk after native checks
+        if: always()
+        run: df -h "$GITHUB_WORKSPACE"
+  native-machine-evidence:
+    name: Native Rust evidence (${{ matrix.platform }})
     runs-on: ubuntu-24.04
     if: ${{ always() }}
     needs:
-    - windows-quality
-    - windows-package
-    - visual-two-account-windows
-    - windows-electron
-    - windows-media
-    - windows-installer
-    - windows-machine-evidence
-    steps:
-    - name: Require every platform job
-      env:
-        RESULTS: ${{ toJSON(needs) }}
-      run: 'node -e ''const jobs=JSON.parse(process.env.RESULTS); for(const [name,job] of Object.entries(jobs)){console.log(name,job.result);if(job.result!=="success")process.exitCode=1;}'' '
-  linux-required:
-    name: Linux required
-    runs-on: ubuntu-24.04
-    if: ${{ always() }}
-    needs:
-    - arch-package
-    - linux-quality
-    - linux-package
-    - renderer-e2e
-    - electron-e2e
-    - visual-two-account-linux
-    - linux-media
-    - linux-package-smoke
-    - linux-machine-evidence
-    steps:
-    - name: Require every platform job
-      env:
-        RESULTS: ${{ toJSON(needs) }}
-      run: 'node -e ''const jobs=JSON.parse(process.env.RESULTS); for(const [name,job] of Object.entries(jobs)){console.log(name,job.result);if(job.result!=="success")process.exitCode=1;}'' '
-  release-ready:
-    name: Both platforms release readiness
-    runs-on: ubuntu-24.04
-    if: ${{ always() }}
-    needs:
-    - windows-required
-    - linux-required
-    - linux-gpu
-    steps:
-    - env:
-        WINDOWS: ${{ needs.windows-required.result }}
-        LINUX: ${{ needs.linux-required.result }}
-        GPU_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.gpu && '1' || '0' }}
-        GPU: ${{ needs.linux-gpu.result }}
-      run: test "$WINDOWS" = success && test "$LINUX" = success && { test "$GPU_REQUESTED" != 1 || test "$GPU" = success;
-        }
-  windows-electron:
-    name: Windows hidden Electron security
-    runs-on: windows-2022
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: client
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-        cache: npm
-        cache-dependency-path: client/package-lock.json
-    - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Install pinned Playwright Chromium
-      run: npx playwright install chromium
-    - name: Exercise native hidden Electron
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-electron.json -- cmd /d /s /c npm run
-        test:e2e:electron
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: exercise-native-hidden-electron
-    - name: Export sanitized evidence only
-      if: ${{ always() }}
-      working-directory: .
-      run: python client/scripts/sanitize-artifacts.py client/artifacts/electron-e2e --purge-raw
-    - name: Upload renderer E2E evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: windows-x64-electron-${{ github.sha }}
-        path: 'client/artifacts/electron-e2e/public
-
-          client/artifacts/evidence/windows-electron.json'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-windows-electron-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: windows-x64-electron-${{ github.sha }}
-  windows-media:
-    name: Windows microphone and camera media
-    runs-on: windows-2022
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
-      with:
-        python-version: '3.12.10'
-    - name: Install pinned real-service dependency tooling
-      run: python -m pip install uv==0.11.8
-    - name: Install client dependencies
-      run: npm ci --prefix client --no-audit --no-fund && npm run contracts:install --prefix client
-    - name: Disposable backend and hidden production Electron
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/windows-media.json -- node client/scripts/run-visual-stack.mjs
-        --project=dark-desktop
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: disposable-backend-and-hidden-production-electron
-    - name: Upload both clients and backend evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: windows-x64-media-${{ github.sha }}
-        path: 'client/artifacts/visual-stack/*/public
-
-          client/artifacts/evidence/windows-media.json'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-windows-media-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_VISUAL_NEGATIVE: '0'
-      ORBITCHAT_EVIDENCE_ARTIFACTS: windows-x64-media-${{ github.sha }}
-  linux-media:
-    name: Linux microphone and camera media
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - name: Disposable backend and hidden production Electron
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/linux-media.json -- node client/scripts/run-visual-stack.mjs
-        --project=dark-desktop
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: disposable-backend-and-hidden-production-electron
-    - name: Upload both clients and backend evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-x64-media-${{ github.sha }}
-        path: 'client/artifacts/visual-stack/*/public
-
-          client/artifacts/evidence/linux-media.json'
-        if-no-files-found: warn
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-linux-media-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_VISUAL_NEGATIVE: '0'
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-x64-media-${{ github.sha }}
-  windows-installer:
-    name: Windows NSIS install startup and uninstall
-    runs-on: windows-2022
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: client
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - name: Build opt-in packaged startup-smoke installer
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-installer-package.json -- cmd /d /s /c npm run dist:win
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: build-opt-in-startup-smoke-package
-        ORBITCHAT_PACKAGE_STARTUP_SMOKE: '1'
-        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        WIN_CSC_LINK: ''
-        WIN_CSC_KEY_PASSWORD: ''
-    - name: Exercise silent per-user install and uninstall
-      shell: pwsh
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/windows-installer.json -- pwsh -NoProfile -File
-        scripts/windows-installer-smoke.ps1
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: exercise-silent-per-user-install-and-uninstall
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: windows-x64-installer-${{ github.sha }}
-        path: client/artifacts/package-smoke/windows
-        if-no-files-found: error
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-windows-installer-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: windows-x64-installer-${{ github.sha }}
-  linux-package-smoke:
-    name: Linux AppImage and deb installed startup
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: client
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - run: npm ci --no-audit --no-fund && npm run contracts:install
-    - run: sudo apt-get update && sudo apt-get install --yes xvfb dbus-x11 libnss3 libgtk-3-0 libasound2t64
-    - name: Build opt-in packaged startup-smoke AppImage and deb
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-package-smoke-build.json -- npm run dist:linux
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: build-opt-in-startup-smoke-packages
-        ORBITCHAT_PACKAGE_STARTUP_SMOKE: '1'
-    - name: Install launch and remove Linux packages
-      run: node ../.github/scripts/test-evidence.mjs run artifacts/evidence/linux-installed.json -- sh scripts/linux-package-smoke.sh
-      env:
-        ORBITCHAT_EVIDENCE_SUITE: install-launch-and-remove-linux-packages
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: linux-x64-installed-${{ github.sha }}
-        path: client/artifacts/package-smoke
-        if-no-files-found: error
-        retention-days: 14
-    - name: Upload authoritative process manifests
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: machine-evidence-linux-package-smoke-${{ github.run_id }}-${{ github.run_attempt }}
-        path: client/artifacts/evidence
-        if-no-files-found: error
-        retention-days: 14
-    env:
-      ORBITCHAT_EVIDENCE_ARTIFACTS: linux-x64-installed-${{ github.sha }}
-  linux-gpu:
-    name: Linux GPU packaged rendering and media
-    runs-on: ${{ fromJSON(vars.ORBITCHAT_LINUX_GPU_RUNNER || '["self-hosted","Linux","X64","orbitchat-gpu-ephemeral"]') }}
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - name: Disposable backend and hidden production Electron
-      run: node .github/scripts/test-evidence.mjs run client/artifacts/evidence/linux-gpu.json -- node client/scripts/run-visual-stack.mjs
-        --project=dark-desktop
-    - name: Upload both clients and backend evidence
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-x64-gpu-${{ github.sha }}
-        path: 'client/artifacts/visual-stack/*/public
-
-          client/artifacts/evidence/linux-gpu.json'
-        if-no-files-found: warn
-        retention-days: 14
-    env:
-      ORBITCHAT_RENDER_PROFILE: gpu
-      ORBITCHAT_GPU_DEVICE: ${{ vars.ORBITCHAT_GPU_DEVICE }}
-      ORBITCHAT_VISUAL_NEGATIVE: '0'
-    if: github.event_name == 'workflow_dispatch' && inputs.gpu == true
-  windows-machine-evidence:
-    name: Windows machine evidence
-    runs-on: ubuntu-24.04
-    if: ${{ always() }}
-    needs:
-    - windows-quality
-    - windows-package
-    - windows-installer
-    - windows-electron
-    - visual-two-account-windows
-    - windows-media
+      - rust-windows
+      - rust-arch
     permissions:
       contents: read
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win32
+            native-job: rust-windows
+          - platform: linux
+            native-job: rust-arch
     steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: machine-evidence-*
-        path: machine-evidence
-        merge-multiple: false
-    - name: Verify actual run jobs commands and artifacts
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-      run: node .github/scripts/verify-machine-evidence.mjs win32 machine-evidence .github/scripts/client-evidence-policy.json
-        verified-windows.json
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: windows-verified-evidence-${{ github.sha }}
-        path: verified-windows.json
-        if-no-files-found: error
-        retention-days: 14
-  linux-machine-evidence:
-    name: Linux machine evidence
-    runs-on: ubuntu-24.04
-    if: ${{ always() }}
-    needs:
-    - linux-quality
-    - linux-package
-    - linux-package-smoke
-    - renderer-e2e
-    - electron-e2e
-    - visual-two-account-linux
-    - linux-media
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: 22.23.1
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: machine-evidence-*
-        path: machine-evidence
-        merge-multiple: false
-    - name: Verify actual run jobs commands and artifacts
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-      run: node .github/scripts/verify-machine-evidence.mjs linux machine-evidence .github/scripts/client-evidence-policy.json
-        verified-linux.json
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: linux-verified-evidence-${{ github.sha }}
-        path: verified-linux.json
-        if-no-files-found: error
-        retention-days: 14
-'on':
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.1
+      - name: Distinguish native process failures from blocked publication
+        env:
+          NATIVE_RESULT: ${{ needs[matrix.native-job].result }}
+          PUBLICATION: ${{ needs[matrix.native-job].outputs.publication }}
+        run: |
+          if [ "$NATIVE_RESULT" != success ]; then
+            echo '::error::Native process job did not complete successfully. Inspect its failing step; this is not an artifact-quota diagnosis.'
+            exit 1
+          fi
+          if [ "$PUBLICATION" != success ]; then
+            echo '::error::BLOCKED: native tests completed, but package/evidence publication failed. Inspect the upload step for the exact quota/network error. No historical artifacts were deleted.'
+            exit 1
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: machine-evidence-rust-*
+          path: machine-evidence
+          merge-multiple: false
+      - name: Verify actual native process commands job SHA and package artifact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          node .github/scripts/verify-machine-evidence.mjs ${{ matrix.platform }} machine-evidence
+          .github/scripts/native-client-evidence-policy.json verified-native.json
+"on":
   pull_request: {}
   push:
     branches:
-    - agent/client
-    - integration
-  workflow_dispatch:
-    inputs:
-      gpu:
-        description: Require real Linux GPU rendering; software fallback fails
-        required: false
-        type: boolean
-        default: false
+      - agent/client
+      - integration

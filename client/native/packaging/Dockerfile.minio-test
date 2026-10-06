@@ -1,0 +1,12 @@
+# CI fixture only. Root Compose and production images are unchanged.
+FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
+ENV DISABLE_TELEMETRY=1 PYTHONDONTWRITEBYTECODE=1
+RUN python - <<'PY'
+import hashlib, pathlib, urllib.request
+url = 'https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z'
+destination = pathlib.Path('/usr/local/bin/minio')
+urllib.request.urlretrieve(url, destination)
+assert hashlib.sha256(destination.read_bytes()).hexdigest() == '7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f', 'Official test dependency digest mismatch'
+destination.chmod(0o755)
+PY
+ENTRYPOINT ["/usr/local/bin/minio"]

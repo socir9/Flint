@@ -1,14 +1,63 @@
 services:
-  renderer-test:
-    build: {context: ./client, dockerfile: Dockerfile.e2e}
-    command: ["npm", "test"]
+  native-quality:
+    build:
+      context: .
+      dockerfile: client/native/packaging/Dockerfile.arch
+    working_dir: /workspace/client/native
     profiles: [e2e]
-    environment: {CI: '1', ELECTRON_TEST_MODE: '1', PLAYWRIGHT_HTML_OPEN: never}
-    volumes: ["./artifacts:/artifacts"]
+    init: true
+    command:
+      - bash
+      - -lc
+      - >-
+        set -euo pipefail;
+        install -d -m 700 /tmp/orbitchat-native-quality;
+        npm ci --prefix /workspace/client --ignore-scripts --no-audit --no-fund;
+        node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/compose-native-quality.json --
+        python scripts/verify.py --output artifacts/compose-native-verification.json
+    environment:
+      CI: "1"
+      DISABLE_TELEMETRY: "1"
+      CARGO_HOME: /cargo
+      CARGO_TARGET_DIR: /build
+      CARGO_BUILD_JOBS: "4"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TERM_COLOR: never
+      CC: clang
+      CXX: clang++
+      XDG_RUNTIME_DIR: /tmp/orbitchat-native-quality
+      ORBITCHAT_EVIDENCE_SUITE: native-quality-runtime
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+        read_only: true
+      - type: volume
+        source: native-quality-target
+        target: /build
+        volume:
+          nocopy: true
+      - type: volume
+        source: native-quality-cargo
+        target: /cargo
+        volume:
+          nocopy: true
+      - type: volume
+        source: native-quality-node-tools
+        target: /workspace/client/node_modules
+        volume:
+          nocopy: true
+      - type: volume
+        source: native-quality-evidence
+        target: /workspace/client/native/artifacts
+        volume:
+          nocopy: true
     security_opt: [no-new-privileges:true]
-  electron-e2e:
-    image: node:22-bookworm-slim
-    profiles: [e2e]
-    command: ["sh", "-c", "echo 'PENDING: install pinned Xvfb/Electron E2E runner when client suite exists' && exit 1"]
-    environment: {CI: '1', ELECTRON_TEST_MODE: '1', PLAYWRIGHT_HTML_OPEN: never}
-    security_opt: [no-new-privileges:true]
+
+volumes:
+  native-quality-target:
+  native-quality-cargo:
+  native-quality-node-tools:
+  native-quality-evidence:
