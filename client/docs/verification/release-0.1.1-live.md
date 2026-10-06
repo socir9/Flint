@@ -13,6 +13,12 @@ uses the compiled `https://ghostdrive.zapto.org/native/` policy and forbids the
 isolated transport flag. Runtime version is checked independently of the
 original installer's retained registration/uninstaller identity.
 
+Generic CI uses disabled updater trust and its `--verify-updater` diagnostic.
+For a private configured build, `verify.py --private-runtime --public-trust FILE`
+checks the compiled app/helper policy and the deliberate rejection of that
+disabled-only diagnostic. This negative guard is not a successful update test:
+the separate real signed installed update and LIVE acceptance remain required.
+
 Hosted CI is not used for validation. Final process evidence, signed payload
 receipts, public download hashes and server rollback/health receipts belong in
 the immutable `I:\OrbitChat-Releases\0.1.1-<source-sha>` directory. A successful

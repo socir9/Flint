@@ -18,7 +18,11 @@ if modules.is_symlink() or not modules.is_dir() or not os.path.ismount(modules):
 PY
 npm ci --prefix .. --ignore-scripts --no-audit --no-fund
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/native-dependency-audit.json -- python scripts/audit-dependencies.py
-node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json
+private_verify=()
+if [[ "${ORBITCHAT_PRIVATE_RUNTIME_VERIFY:-0}" == 1 ]]; then
+    private_verify=(--private-runtime --public-trust "$ORBITCHAT_UPDATE_TRUST_FILE")
+fi
+node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-verify.json -- python scripts/verify.py --output artifacts/arch-verification.json "${private_verify[@]}"
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-updater-transaction.json -- env ORBITCHAT_ISOLATED_UPDATER=1 cargo test -p orbitchat-update --test arch-native --locked -- --ignored --nocapture
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-package.json -- python scripts/package.py arch
 # SHA256SUMS is written by this package producer, so retained packages cannot
@@ -48,7 +52,11 @@ print('PASS: exact current producer bytes and installed version ' + expected['ve
 PY
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-ui.json -- /usr/bin/orbitchat-rust --verify-ui
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-fonts.json -- /usr/bin/orbitchat-rust --verify-fonts
-node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-updater.json -- /usr/bin/orbitchat-rust --verify-updater
+if [[ "${ORBITCHAT_PRIVATE_RUNTIME_VERIFY:-0}" == 1 ]]; then
+    node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-updater.json -- python scripts/verify-private-updater-guard.py /usr/bin/orbitchat-rust --public-trust "$ORBITCHAT_UPDATE_TRUST_FILE"
+else
+    node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-updater.json -- /usr/bin/orbitchat-rust --verify-updater
+fi
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-tray-controls.json -- /usr/bin/orbitchat-rust --verify-tray
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-tray-system.json -- env ORBITCHAT_ISOLATED_DESKTOP=1 WINIT_UNIX_BACKEND=x11 dbus-run-session -- xvfb-run -a /usr/bin/orbitchat-rust --verify-tray-system
 node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/arch-installed-notification-controls.json -- /usr/bin/orbitchat-rust --verify-notifications

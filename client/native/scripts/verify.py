@@ -10,7 +10,11 @@ import time
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", default="artifacts/verification.json")
 parser.add_argument("--feature-matrix", action="store_true", help="Also lint non-shipped optional feature configurations")
+parser.add_argument("--private-runtime", action="store_true", help="Verify a configured private runtime; actual signed-update acceptance is a separate release gate")
+parser.add_argument("--public-trust", type=Path, help="Reviewed public policy compiled into the private runtime")
 args = parser.parse_args()
+if args.private_runtime and not args.public_trust:
+    parser.error("--private-runtime requires --public-trust")
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 os.environ["DISABLE_TELEMETRY"] = "1"
@@ -30,6 +34,7 @@ commands = [
     ["python", "scripts/test_package_version.py"],
     ["python", "scripts/test_windows_version_resource.py"],
     ["python", "scripts/test_dependency_audit.py"],
+    ["python", "scripts/test_private_updater_guard.py"],
     ["python", "scripts/test_signed_repack.py"],
     ["python", "scripts/test_actual_update_rejection.py"],
     ["python", "../scripts/sanitize-artifacts.test.py"],
@@ -53,6 +58,11 @@ if args.feature_matrix:
     commands[4:4] = [
         ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],
         ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "desktop", "--locked", "--", "-D", "warnings"],
+    ]
+if args.private_runtime:
+    commands[commands.index([str(binary), "--verify-updater"])] = [
+        sys.executable, "scripts/verify-private-updater-guard.py", str(binary),
+        "--public-trust", str(args.public_trust.resolve()),
     ]
 entries = []
 report = Path(args.output)
