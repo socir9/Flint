@@ -50,6 +50,10 @@ commands = [
     [str(binary), "--verify-media"],
 ]
 if sys.platform == "win32":
+    commands.insert(commands.index([str(binary), "--verify-ui"]), [
+        "python", "scripts/verify-windows-subsystem.py", str(binary),
+        str(binary.with_name("orbitchat-update.exe")),
+    ])
     commands.insert(10, ["python", "scripts/test_live_update_inputs.py"])
     commands.insert(10, ["python", "scripts/test_windows_signing.py"])
     commands.insert(11, ["python", "scripts/test_private_release_key.py"])
