@@ -35,14 +35,26 @@ process tests cover commit/cancel/EOF and confirmed child cleanup. Slint tests
 cover real progress, Later, new work during handoff, fresh retry, the final modal
 input guard, and the runtime version. No host GUI or physical media device was opened.
 
-The current Windows synthetic protocol run passed all10 cases. Arch's first
-synthetic run hit a harness outer timeout: live process evidence shows hashing
-running at one CPU, completed preparation around109s and owner handoff around203s,
-not a deadlocked pipe/lock. The former180s watchdog was shorter than the four
-bounded150s UI operations; it is now630s. Production timeouts, crypto and locking
-are unchanged. Corrected Arch lifecycle replay is pending in this preliminary report.
+Windows synthetic current-code acceptance passed all10 cases; Arch passed8 archived-pair
+replays, including actual commit/start, three rollback/recovery paths and four
+negative cases. Final current-source clippy/unit/build/Slint checks passed on both
+platforms. Both private-policy release packages were built and headlessly verified
+without signing credentials on build source3cc6963f8c0a621be7f71a4414c3cb46bc38c2e3.
 
-Merge and live publication are authorized by the user only after local acceptance.
+The first Arch synthetic run hit an outer fixture watchdog. Live process evidence
+showed CPU-bound hashing, prepared state around109s and approved handoff around203s;
+the same exact bytes completed normally around211s with the owner reaped normally.
+The old180s watchdog was shorter than the four bounded150s UI operations. Its
+corrected630s budget passed remaining cases. Production timeouts, crypto, package
+checks and locking were not relaxed. Initial FAIL evidence remains preserved.
+
+Independent review found no remaining concrete blocker after fixes. Local acceptance
+is complete; signing/publication is a separate step whose live evidence will be
+included with the delivered release. The old installed helper cannot fix its own
+inherited working directory retroactively; a safe working directory or new Setup
+bootstraps affected0.1.1/0.1.2 installations without profile deletion.
+
+The user authorized integration merge and live publication after local acceptance.
 Backend, data, Caddy and network configuration are outside scope.
 
 ## Test Evidence
@@ -96,17 +108,6 @@ Backend, data, Caddy and network configuration are outside scope.
       "reason": "First7 commands passed. Synthetic valid case hit obsolete180s outer owner watchdog during measured CPU-bound debug verification, before operation budget elapsed. Watchdog corrected to4*150+30; real archived-byte replay pending."
     },
     {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "integration",
-      "command": "Archived signed synthetic-pair replay with corrected owner watchdog",
-      "environment": "Owned network-none Arch guests, loopback HTTPS only",
-      "result": "NOT RUN",
-      "source": "self-reported",
-      "artifact": "client/native/artifacts/updater-progress/arch-live-debug",
-      "reason": "In progress; no release/merge claim until terminal evidence."
-    },
-    {
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
@@ -138,13 +139,47 @@ Backend, data, Caddy and network configuration are outside scope.
       "source": "self-reported",
       "artifact": "client/native/artifacts/updater-progress/arch-matrix.log",
       "reason": "Stopped own superseded release build after review fixes; exit143. Final matrix passed."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python artifacts/updater-progress/diagnose_arch_handoff.py (arch_cases replay of exact archived signed bytes)",
+      "environment": "Owned network-none Arch guests; loopback HTTPS, real polkit/pacman and unprivileged Slint",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/arch-live-debug/terminal-summary.json",
+      "reason": "8/8: valid, restart-failure, locked-files, interruption, tampered-artifact, bad-signature, feed-down, incomplete-stage; terminal journals and actual startup/uninstall checked."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python artifacts/release-0.1.3/build-private.py",
+      "environment": "Local windows; reviewed existing public private-release policy; no signing credentials",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/release-0.1.3/windows-private-build.json",
+      "reason": "Release build, package, compiled trust guard, build identity, Slint and synthetic media all exited0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python artifacts/release-0.1.3/build-private.py",
+      "environment": "Local arch; reviewed existing public private-release policy; no signing credentials",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/release-0.1.3/arch-private-build.json",
+      "reason": "Release build, package, compiled trust guard, build identity, Slint and synthetic media all exited0."
     }
   ],
   "limitations": [
-    "HOSTED_CI: NOT USED FOR VALIDATION.",
+    "HOSTED_CI: NOT USED FOR VALIDATION; pushes may auto-trigger workflows, never dispatched/retried/waited for.",
     "Synthetic0.1.0/0.1.1 pairs exercise current0.1.3 source; they do not qualify historical/public binaries.",
-    "Signed0.1.3 packages and live publication pending completion of local acceptance.",
-    "Real user installation/profiles untouched; installed binary remains0.1.1.",
+    "Arch bad-hash/helper-failure were not replayed after loss of the ephemeral synthetic signing key; Windows actual cases and common Rust/Arch package tests cover these rejection branches.",
+    "Signed0.1.3 staging and actual public0.1.2-to0.1.3 acceptance are separate release steps after approved integration merge.",
+    "Real user installation/profiles untouched by tests; installed binary observed0.1.1.",
     "Physical devices, desktop polkit UI and hardware GPU acceptance NOT RUN."
   ]
 }
