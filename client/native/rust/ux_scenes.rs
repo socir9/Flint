@@ -1,6 +1,6 @@
 //! Synthetic data for actual Slint screenshot acceptance, never normal startup.
 use crate::{AttachmentRow, CallParticipantRow, MessageRow, NavRow, OrbitChat};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 
 fn picture(width: u32, height: u32) -> slint::Image {
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
@@ -28,7 +28,12 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 pub fn apply(app: &OrbitChat, scene: &str) {
     if matches!(
         scene,
-        "call-panel" | "call-failed" | "chat-attachments" | "chat-grouped" | "image-zoom"
+        "call-panel"
+            | "call-failed"
+            | "chat-attachments"
+            | "chat-media-posters"
+            | "chat-grouped"
+            | "image-zoom"
     ) {
         app.set_dialog_title("".into());
         app.set_settings_open(false);
@@ -84,6 +89,8 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                 content_type: "video/mp4".into(),
                 kind: "video".into(),
                 size: "2.4 MB".into(),
+                poster: picture(320, 180),
+                preview_state: "ready".into(),
             };
             app.set_messages(ModelRc::new(VecModel::from(vec![
                 MessageRow {
@@ -110,6 +117,22 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                     ..Default::default()
                 },
             ])));
+            if scene == "chat-media-posters" {
+                let messages = app.get_messages();
+                let mut last = messages.row_data(2).unwrap();
+                let mut attachments: Vec<_> = last.attachments.iter().collect();
+                attachments.push(AttachmentRow {
+                    id: "synthetic-audio".into(),
+                    filename: "Voice message.ogg".into(),
+                    content_type: "audio/ogg".into(),
+                    kind: "audio".into(),
+                    size: "27 KB".into(),
+                    ..Default::default()
+                });
+                last.attachments = ModelRc::new(VecModel::from(attachments));
+                messages.set_row_data(2, last);
+                app.set_media_open(false);
+            }
             if scene == "chat-attachments" {
                 app.set_media_open(true);
                 app.set_media_inline(true);

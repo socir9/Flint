@@ -190,13 +190,20 @@ fn start_with_storage(
         });
     });
     let sender = application.commands.clone();
+    let activity = app.as_weak();
     app.on_select_server(move |value| {
+        if let Some(app) = activity.upgrade() {
+            app.invoke_update_action("work-started".into());
+        }
         let id = value.parse().ok();
         let _ = sender.try_send(Command::SelectServer(id));
     });
     let weak = app.as_weak();
     let sender = application.commands.clone();
     app.on_select_scope(move |value| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_update_action("work-started".into());
+        }
         if let Ok(id) = value.parse() {
             let scope = if weak
                 .upgrade()
@@ -213,6 +220,7 @@ fn start_with_storage(
     let weak = app.as_weak();
     app.on_send(move |content| {
         if let Some(app) = weak.upgrade() {
+            app.invoke_update_action("work-started".into());
             app.set_busy(true);
         }
         if let Some(app) = weak.upgrade()
@@ -224,6 +232,11 @@ fn start_with_storage(
     let sender = application.draft_changes.clone();
     let weak = app.as_weak();
     app.on_draft_changed(move |value| {
+        if !value.is_empty()
+            && let Some(app) = weak.upgrade()
+        {
+            app.invoke_update_action("work-started".into());
+        }
         if let Some(app) = weak.upgrade()
             && let Some(command) = scoped_command(&app, Command::Draft(value.to_string()))
         {
@@ -246,6 +259,9 @@ fn start_with_storage(
     let sender = application.commands.clone();
     let weak = app.as_weak();
     app.on_action(move |value| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_update_action("work-started".into());
+        }
         if matches!(
             value.as_str(),
             "settings" | "audio-devices" | "camera-devices"
@@ -271,6 +287,7 @@ fn start_with_storage(
     let weak = app.as_weak();
     app.on_settings_profile_action(move |action| {
         let Some(app) = weak.upgrade() else { return };
+        app.invoke_update_action("work-started".into());
         if !app.get_authenticated() || app.get_dialog_kind() != "profile" { return; }
         if action == "Save profile" && (app.get_field_value().trim().is_empty() || app.get_field_value().chars().count()>64 || app.get_second_value().chars().count()>500) {
             app.set_error("Use a display name of 1–64 characters and an about section of at most 500 characters.".into());
@@ -618,6 +635,16 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                             }
                             .into(),
                             size: format_attachment_size(attachment.size).into(),
+                            poster: images
+                                .thumbnails
+                                .get(&attachment.upload_id.to_string())
+                                .cloned()
+                                .unwrap_or_default(),
+                            preview_state: images
+                                .states
+                                .get(&attachment.upload_id.to_string())
+                                .cloned()
+                                .unwrap_or_default(),
                         })
                         .collect::<Vec<_>>(),
                 )),
@@ -872,6 +899,18 @@ fn existing_images(app: &OrbitChat) -> UiImages {
         }
     }
     for row in app.get_messages().iter() {
+        for attachment in row.attachments.iter() {
+            if attachment.poster.size().width > 0 {
+                images
+                    .thumbnails
+                    .insert(attachment.id.to_string(), attachment.poster);
+            }
+            if images.states.len() < 128 && !attachment.preview_state.is_empty() {
+                images
+                    .states
+                    .insert(attachment.id.to_string(), attachment.preview_state);
+            }
+        }
         if row.avatar.size().width > 0 {
             images
                 .avatars
@@ -898,6 +937,25 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
     }
     let images = existing_images(app);
     let mut requested = std::collections::HashSet::new();
+    for attachment in state
+        .messages
+        .iter()
+        .rev()
+        .flat_map(|message| message.attachments.iter().rev())
+        .filter(|attachment| attachment.content_type.starts_with("video/"))
+        .filter(|attachment| {
+            !images
+                .thumbnails
+                .contains_key(&attachment.upload_id.to_string())
+        })
+        .take(32)
+    {
+        app.invoke_media_action(
+            "cache-video".into(),
+            attachment.upload_id.to_string().into(),
+            "".into(),
+        );
+    }
     for id in state
         .profiles
         .values()
