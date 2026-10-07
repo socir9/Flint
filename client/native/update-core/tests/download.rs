@@ -12,6 +12,11 @@ use orbitchat_update_core::{
     store::Store,
 };
 use serde_json::json;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 async fn server(mode: &str) -> (String, tokio::task::JoinHandle<()>) {
@@ -53,11 +58,351 @@ async fn server(mode: &str) -> (String, tokio::task::JoinHandle<()>) {
     (source, task)
 }
 fn current_release(source: &str) -> manifest::VerifiedRelease {
-    let mut v = payload(source, b"zip");
+    progress_release(source, b"zip", Distribution::WindowsZip, "0.2.0")
+}
+fn progress_release(
+    source: &str,
+    bytes: &[u8],
+    distribution: Distribution,
+    version: &str,
+) -> manifest::VerifiedRelease {
+    let mut v = payload(source, bytes);
+    v["releaseVersion"] = json!(version);
+    if distribution == Distribution::LinuxPacman {
+        let artifact = v["artifacts"]
+            .as_object_mut()
+            .unwrap()
+            .remove("windows-zip")
+            .unwrap();
+        v["artifacts"]["linux-pacman"] = artifact;
+    }
     let now = chrono::Utc::now();
     v["publishedAt"] = json!((now - chrono::Duration::minutes(1)).to_rfc3339());
     v["expiresAt"] = json!((now + chrono::Duration::days(1)).to_rfc3339());
     manifest::verify(&sign(v), &trust(source), now).unwrap()
+}
+
+/// The next HTTP body chunk is withheld until its predecessor has actually been
+/// observed. This guarantees intermediate samples without relying on sleeps or
+/// assuming that TCP/reqwest preserves the server's individual chunk boundaries.
+struct ChunkServer {
+    source: String,
+    gate: Arc<Semaphore>,
+    boundaries: Vec<u64>,
+    task: tokio::task::JoinHandle<()>,
+}
+impl ChunkServer {
+    async fn start(chunks: Vec<Vec<u8>>) -> Self {
+        assert!(!chunks.is_empty());
+        let mut boundaries = Vec::new();
+        let mut received = 0;
+        for chunk in chunks.iter().take(chunks.len() - 1) {
+            received += chunk.len() as u64;
+            boundaries.push(received);
+        }
+        let gate = Arc::new(Semaphore::new(1));
+        let body_gate = gate.clone();
+        let router = Router::new().route(
+            "/native/test.zip",
+            get(move || {
+                let chunks = chunks.clone().into_iter();
+                let gate = body_gate.clone();
+                async move {
+                    let stream = futures_util::stream::unfold(
+                        (chunks, gate),
+                        |(mut chunks, gate)| async move {
+                            let chunk = chunks.next()?;
+                            gate.acquire().await.unwrap().forget();
+                            Some((Ok::<_, std::io::Error>(chunk), (chunks, gate)))
+                        },
+                    );
+                    Response::new(Body::from_stream(stream))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let source = format!("http://{}/native/", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        Self {
+            source,
+            gate,
+            boundaries,
+            task,
+        }
+    }
+
+    fn record(&self, samples: &Mutex<Vec<download::Progress>>, progress: download::Progress) {
+        samples.lock().unwrap().push(progress);
+        if self.boundaries.contains(&progress.received) {
+            self.gate.add_permits(1);
+        }
+    }
+}
+impl Drop for ChunkServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn progress_chunks() -> Vec<Vec<u8>> {
+    vec![vec![b'a'; 23], vec![b'b'; 41], vec![b'c'; 67]]
+}
+
+fn assert_completed_progress(samples: &[download::Progress], total: u64) {
+    assert_eq!(
+        samples.first(),
+        Some(&download::Progress { received: 0, total })
+    );
+    assert_eq!(
+        samples.last(),
+        Some(&download::Progress {
+            received: total,
+            total
+        })
+    );
+    assert!(
+        samples
+            .iter()
+            .all(|p| p.total == total && p.received <= total)
+    );
+    assert!(
+        samples
+            .windows(2)
+            .all(|pair| pair[0].received <= pair[1].received)
+    );
+    for expected in [23, 64] {
+        assert!(
+            samples.iter().any(|p| p.received == expected),
+            "missing observed chunk boundary {expected}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn progress_reports_zero_actual_intermediate_bytes_and_signed_size() {
+    let chunks = progress_chunks();
+    let bytes = chunks.concat();
+    let server = ChunkServer::start(chunks).await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(&temp.path().join("updates")).unwrap();
+    let release = progress_release(&server.source, &bytes, Distribution::WindowsZip, "0.2.0");
+    let samples = Mutex::new(Vec::new());
+    let observer = |p| server.record(&samples, p);
+    let staged = tokio::time::timeout(
+        Duration::from_secs(5),
+        store.download_with_progress(
+            &"0.1.0".parse().unwrap(),
+            &release,
+            Distribution::WindowsZip,
+            &trust(&server.source),
+            &CancellationToken::new(),
+            &observer,
+        ),
+    )
+    .await
+    .expect("controlled download stalled")
+    .unwrap();
+    assert_completed_progress(&samples.lock().unwrap(), bytes.len() as u64);
+    let mut package = Vec::new();
+    std::io::Read::read_to_end(&mut staged.open_verified_package().unwrap(), &mut package).unwrap();
+    assert_eq!(package, bytes);
+    assert!(
+        store
+            .recover_staging(&trust(&server.source), chrono::Utc::now())
+            .unwrap()[0]
+            .ready
+    );
+}
+
+#[tokio::test]
+async fn progress_reaching_signed_size_does_not_make_tampered_bytes_ready() {
+    let signed_bytes = progress_chunks().concat();
+    let mut tampered = progress_chunks();
+    tampered[1][0] ^= 1;
+    let server = ChunkServer::start(tampered).await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(&temp.path().join("updates")).unwrap();
+    let release = progress_release(
+        &server.source,
+        &signed_bytes,
+        Distribution::WindowsZip,
+        "0.2.0",
+    );
+    let samples = Mutex::new(Vec::new());
+    let observer = |p| server.record(&samples, p);
+    let error = tokio::time::timeout(
+        Duration::from_secs(5),
+        store.download_with_progress(
+            &"0.1.0".parse().unwrap(),
+            &release,
+            Distribution::WindowsZip,
+            &trust(&server.source),
+            &CancellationToken::new(),
+            &observer,
+        ),
+    )
+    .await
+    .expect("controlled tamper download stalled")
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "hash");
+    assert_completed_progress(&samples.lock().unwrap(), signed_bytes.len() as u64);
+    let recovery = store
+        .recover_staging(&trust(&server.source), chrono::Utc::now())
+        .unwrap();
+    assert_eq!(recovery.len(), 1);
+    assert!(!recovery[0].ready);
+    let directory = temp.path().join("updates").join(recovery[0].id.to_string());
+    assert!(directory.join("package.part").exists());
+    assert!(!directory.join("package").exists());
+    assert_eq!(store.floor().unwrap().unwrap(), "0.2.0".parse().unwrap());
+}
+
+#[tokio::test]
+async fn cancelling_from_intermediate_progress_preserves_partial_and_retries_fresh() {
+    let chunks = progress_chunks();
+    let bytes = chunks.concat();
+    let server = ChunkServer::start(chunks).await;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("updates");
+    let store = Store::open(&root).unwrap();
+    let release = progress_release(&server.source, &bytes, Distribution::WindowsZip, "0.2.0");
+    let cancel = CancellationToken::new();
+    let samples = Mutex::new(Vec::new());
+    let observer = |p: download::Progress| {
+        samples.lock().unwrap().push(p);
+        if p.received == 23 {
+            cancel.cancel();
+        }
+    };
+    let error = tokio::time::timeout(
+        Duration::from_secs(5),
+        store.download_with_progress(
+            &"0.1.0".parse().unwrap(),
+            &release,
+            Distribution::WindowsZip,
+            &trust(&server.source),
+            &cancel,
+            &observer,
+        ),
+    )
+    .await
+    .expect("progress cancellation stalled")
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "cancelled");
+    assert_eq!(samples.lock().unwrap().first().unwrap().received, 0);
+    assert_eq!(samples.lock().unwrap().last().unwrap().received, 23);
+    assert!(
+        samples
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|p| p.received < p.total && p.total == bytes.len() as u64)
+    );
+    let recovery = store
+        .recover_staging(&trust(&server.source), chrono::Utc::now())
+        .unwrap();
+    assert_eq!(recovery.len(), 1);
+    assert!(!recovery[0].ready);
+    let cancelled_id = recovery[0].id;
+    let partial = root.join(cancelled_id.to_string()).join("package.part");
+    assert_eq!(std::fs::read(&partial).unwrap(), bytes[..23]);
+    assert!(!root.join(cancelled_id.to_string()).join("package").exists());
+    assert_eq!(store.floor().unwrap().unwrap(), "0.2.0".parse().unwrap());
+
+    let retry_server = ChunkServer::start(progress_chunks()).await;
+    let retry_release = progress_release(
+        &retry_server.source,
+        &bytes,
+        Distribution::WindowsZip,
+        "0.2.0",
+    );
+    let retry_samples = Mutex::new(Vec::new());
+    let retry_observer = |p| retry_server.record(&retry_samples, p);
+    let staged = tokio::time::timeout(
+        Duration::from_secs(5),
+        store.download_with_progress(
+            &"0.1.0".parse().unwrap(),
+            &retry_release,
+            Distribution::WindowsZip,
+            &trust(&retry_server.source),
+            &CancellationToken::new(),
+            &retry_observer,
+        ),
+    )
+    .await
+    .expect("controlled retry stalled")
+    .unwrap();
+    assert_ne!(staged.id, cancelled_id);
+    assert_completed_progress(&retry_samples.lock().unwrap(), bytes.len() as u64);
+    assert_eq!(std::fs::read(partial).unwrap(), bytes[..23]);
+    let recovered = store
+        .recover_staging(&trust(&retry_server.source), chrono::Utc::now())
+        .unwrap();
+    assert_eq!(recovered.len(), 2);
+    assert_eq!(recovered.iter().filter(|stage| stage.ready).count(), 1);
+}
+
+#[tokio::test]
+async fn rollback_progress_retains_exact_version_and_observed_floor_guards() {
+    let chunks = progress_chunks();
+    let bytes = chunks.concat();
+    let server = ChunkServer::start(chunks).await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(&temp.path().join("updates")).unwrap();
+    let installed = "0.2.0".parse().unwrap();
+    let newer = progress_release(&server.source, &bytes, Distribution::LinuxPacman, "0.3.0");
+    store.observe(&installed, &newer).unwrap();
+    let rollback = progress_release(&server.source, &bytes, Distribution::LinuxPacman, "0.2.0");
+    let samples = Mutex::new(Vec::new());
+    let observer = |p| server.record(&samples, p);
+    let rejected = store
+        .download_rollback_with_progress(
+            &"0.1.0".parse().unwrap(),
+            &rollback,
+            &trust(&server.source),
+            &CancellationToken::new(),
+            &observer,
+        )
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(rejected.code, "rollback");
+    assert!(samples.lock().unwrap().is_empty());
+
+    let staged = tokio::time::timeout(
+        Duration::from_secs(5),
+        store.download_rollback_with_progress(
+            &installed,
+            &rollback,
+            &trust(&server.source),
+            &CancellationToken::new(),
+            &observer,
+        ),
+    )
+    .await
+    .expect("controlled rollback download stalled")
+    .unwrap();
+    assert_completed_progress(&samples.lock().unwrap(), bytes.len() as u64);
+    assert_eq!(store.floor().unwrap().unwrap(), "0.3.0".parse().unwrap());
+    assert!(
+        store
+            .staged(staged.id, &trust(&server.source), chrono::Utc::now())
+            .is_err()
+    );
+    assert!(
+        store
+            .rollback_stage(
+                staged.id,
+                &trust(&server.source),
+                chrono::Utc::now(),
+                &installed
+            )
+            .is_ok()
+    );
 }
 #[tokio::test]
 async fn real_http_download_and_recovery_revalidate_hashes() {

@@ -1,16 +1,11 @@
 # Aktualizacje OrbitChat
 
 OrbitChat używa przypiętego feedu `https://ghostdrive.zapto.org/native/`.
-Wersja produktu pozostaje 0.1.1. Zmiana automatyki i DisplayVersion wymaga nowego
-binary klienta/helpera: jest testowana lokalnie, lecz ten PR nie publikuje go na
-live feed. Obecne publiczne binaries 0.1.1 zachowują zachowanie z release #128.
-
-## Co działało przed tym PR
-
-Check był ręczny: callback `update-action("primary")` w `rust/updater.rs`
-wywoływał `Request::Check`; kolejny klik `Request::Download`, a potwierdzenie
-`Request::Install`. `bind_native` nie uruchamiał timera. Helper w
-`update-helper/src/main.rs` wykonuje te trzy operacje osobno.
+Panel „About & updates” pokazuje wersję uruchomionego programu z
+`CARGO_PKG_VERSION`, niezależnie od wersji oferowanej przez serwer.
+Od 0.1.3 pobieranie pokazuje rzeczywiste odebrane bajty i procent podpisanego
+rozmiaru. Weryfikacja podpisów i przygotowanie mają osobny wskaźnik bez
+udawanego procentu. Odebranie 100% bajtów nie oznacza poprawnej weryfikacji.
 
 ## Windows
 
@@ -21,18 +16,21 @@ wywoływał `Request::Check`; kolejny klik `Request::Download`, a potwierdzenie
 4. Size, SHA256/SHA512 i bezpieczna zawartość ZIP są weryfikowane. Przed stanem
    „ready to install” helper dodatkowo weryfikuje OS Authenticode app/helper,
    oczekiwanego publishera i dozwolony certyfikat. Niczego z ZIP nie uruchamia.
-5. Independent `orbitchat-update.exe` ponownie weryfikuje staging i przejmuje
-   instalację. App zamyka się dopiero po potwierdzonym handoff.
-6. Transakcja zachowuje poprzedni runtime, wymienia całe zweryfikowane drzewo
+5. „Install” rozpakowuje i weryfikuje osobną transakcję. Aplikacja pozostaje
+   otwarta i wyświetla „Restart now” oraz „Later”. Nowa wersja nie jest jeszcze
+   aktywna. „Later” zamyka ustawienia i pozostawia przygotowaną aktualizację.
+6. Dopiero „Restart now” ponownie weryfikuje transakcję i uruchamia niezależny
+   helper. App zamyka się po potwierdzonym handoff.
+7. Transakcja zachowuje poprzedni runtime, wymienia całe zweryfikowane drzewo
    i uruchamia nową aplikację.
    Gdy handoff rozpoczął starszy helper 0.1.0, nowy runtime uruchamia własny
    zweryfikowany metadata-only worker. Kopia helpera/dependencies jest odrębna
    od wymienianego runtime; worker czeka na ten sam installation lock i zapisuje
    metadata dopiero po terminalnym Complete/RolledBack.
-7. Potwierdzenie startupu wiąże PID, nonce, wersję, trust identity i gotowość
+8. Potwierdzenie startupu wiąże PID, nonce, wersję, trust identity i gotowość
    Slint/profilu. Nieudany startup powoduje rollback; przerwana transakcja ma
    recovery przed następnym startem.
-8. Dopiero po zakończeniu transakcji DisplayVersion istniejącego wpisu Inno
+9. Dopiero po zakończeniu transakcji DisplayVersion istniejącego wpisu Inno
    jest synchronizowany z wersją zweryfikowanego bieżącego runtime. Rollback i
    idempotentne recovery odczytują bieżące drzewo, nie wersję starego journalu.
 
@@ -57,8 +55,10 @@ Check i Ed25519/time/origin działają tak samo. Helper pobiera `.pkg.tar.zst`,
 weryfikuje rozmiar, SHA256/SHA512 i namespace paczki. Przed instalacją potrzebne
 są także podpisane aktualne rollback metadata i poprzednia paczka.
 
-Instalacja wywołuje zainstalowany `/usr/bin/orbitchat-update` przez `pkexec`.
-Pacman wykonuje transakcję; restart wraca do uwierzytelnionego wywołującego
+Przygotowanie i późniejszy restart wywołują zainstalowany
+`/usr/bin/orbitchat-update` przez `pkexec`. Przygotowanie zachowuje zweryfikowane
+paczki kandydata/rollbacku oraz kontekst użytkownika; nie zmienia instalacji.
+Po wybraniu restartu pacman wykonuje transakcję; restart wraca do uwierzytelnionego wywołującego
 UID/GID/HOME/XDG/profilu. Nieudany health/startup przywraca poprzednią paczkę,
 a journal pozwala odzyskać przerwaną transakcję. Updater nie omija pacmana.
 Nie zapisuje sudo password, nie dodaje NOPASSWD i nie osłabia polkit.
@@ -66,10 +66,9 @@ Nie zapisuje sudo password, nie dodaje NOPASSWD i nie osłabia polkit.
 Wymagane rollback metadata również muszą być świeże. Refresh `current` nie
 odnawia historycznych metadata rollbacku. Użyj istniejącej procedury
 `refresh-manifest`/`publish-rollback` z [operacji release](verification/rust-production-release.md),
-z kluczem pozostającym na signing host i atomic/CAS publication. Publiczne
-metadata 0.1.0 odczytane 6 października 2026 wygasają 7 października o 13:22:30 UTC;
-bez odnowienia Arch 0.1.0 nie będzie mógł przygotować pełnej aktualizacji do 0.1.1.
-Ten follow-up odnowił wyłącznie `current` 0.1.1, bez zmian historycznych release.
+z kluczem pozostającym na signing host i atomic/CAS publication.
+Aktualną ważność należy odczytać z podpisanego manifestu, także dla wersji
+zainstalowanej przez użytkownika.
 
 ## Po tej zmianie kodu
 
@@ -77,21 +76,49 @@ Ten follow-up odnowił wyłącznie `current` 0.1.1, bez zmian historycznych rele
 |---|---|---|
 | 1: automatic check | YES | YES |
 | 2: download + verification | YES | YES |
-| 3: install/restart | Potwierdzenie użytkownika | Potwierdzenie użytkownika i polkit |
+| 3: przygotowanie | „Install”, bez zamykania aplikacji | „Install” i polkit, bez zamykania aplikacji |
+| 4: aktywacja/restart | Osobne „Restart now” | Osobne „Restart now” i polkit |
 
 Pierwszy check działa w tle po 25 sekundach; potem co 6 godzin. Startup nie
 czeka na sieć. Busy/ready updater nie uruchamia duplikatów. Dostępna wersja jest
 pobierana przez ten sam helper; dopiero zweryfikowany staging otrzymuje status
-`OrbitChat <version> is ready to install` w istniejącym panelu About.
+gotowości do przygotowania instalacji w panelu About.
 Automatyka nie otwiera modali ani nie uruchamia host notification. Failure
 zostawia aplikację działającą, zapisuje diagnostykę i ponawia dopiero przy
 następnym okresowym checku. Ręczne sterowanie nadal działa.
 
-`Install and restart` pozostaje decyzją użytkownika. Call/direct call, recording,
+Instalacja i restart pozostają oddzielnymi decyzjami użytkownika. Call/direct call, recording,
 upload, draft/attachments, media preview, screen sharing oraz busy dialog
 blokują restart. Nawet idle nie oznacza zgody na silent forced restart.
 Arch bez już udzielonej polityką autoryzacji wymaga polkit authentication przy
-instalacji, a nie przy check/download. Ten PR nie wdraża unattended install.
+przygotowaniu/aktywowaniu, a nie przy check/download. Nie ma unattended install.
+
+## Nieudany restart i katalog roboczy Windows
+
+Helper pracuje poza wymienianym `runtime`. Skróty nowego Setup ustawiają katalog
+roboczy na katalog aplikacji, a procesy updatera jawnie wybierają bezpieczny
+katalog. Chroni to przed blokadą przeniesienia `runtime` przez odziedziczony
+Windows current directory. Testy rzeczywistego updatera uruchamiają właściciela
+z `cwd=runtime`, aby odtworzyć także stare skróty.
+
+Po rollbacku About pokazuje, że aktualizacja nie została zainstalowana, oraz
+wersję nadal działającej aplikacji. Dla tego stanu automatyczne ponawianie jest
+wstrzymane do ręcznego „Retry update”. Raport jest odczytywany z ograniczonych,
+podpisem powiązanych metadanych transakcji; nie ujawnia surowych ścieżek/logów.
+Przygotowana transakcja bez uruchomionego helpera nie wymusza restartu przy
+następnym otwarciu aplikacji. Samo zamknięcie po „Later” nie aktywuje aktualizacji.
+
+Przed uruchomieniem transakcji helper czeka na osobny sygnał commit. Ostatnia
+kontrola aktywnej pracy i blokada interakcji UI poprzedzają ten sygnał.
+Odwołanie lub zerwanie połączenia przed commit zatrzymuje wyłącznie własny
+oczekujący proces i potwierdza jego zakończenie. Utrata odpowiedzi po commit
+nie przywraca przycisku ponowienia: aplikacja kończy zatwierdzony restart.
+Odłożona transakcja jest ponownie sprawdzana pod kątem ważności obu manifestów.
+
+Aktualizacja kodu helpera nie zmienia wstecz helperów już zainstalowanych.
+Jeżeli stara wersja utknęła przy `moving-old`, jednorazowy Setup 0.1.3 naprawia
+bootstrap i skróty, zachowując profil. Historyczne testy uruchamiające proces
+spoza `runtime` nie stanowiły dowodu działania starego skrótu.
 
 ## Ważność i odnowienie metadata
 

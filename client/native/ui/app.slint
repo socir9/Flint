@@ -1,6 +1,6 @@
 import { ListView, ScrollView, LineEdit, TextEdit, Palette, AboutSlint, Slider } from "std-widgets.slint";
 import { Theme, ActionButton, InteractiveRow, Label, Avatar } from "widgets.slint";
-import { SettingsPage } from "settings.slint";
+import { SettingsPage, UpdateProgress } from "settings.slint";
 export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
@@ -150,10 +150,17 @@ export component OrbitChat inherits Window {
     in property <string> typing-text;
     in property <bool> voice-channel: false;
     in property <string> call-status: "idle";
+    in property <string> app-version;
     in property <string> update-status: "Updates have not been checked.";
     in property <string> update-button: "Check for updates";
+    in property <bool> update-restarting: false;
     in property <bool> update-busy: false;
     in property <bool> update-cancellable: false;
+    in property <float> update-progress: 0;
+    in property <bool> update-progress-visible: false;
+    in property <bool> update-progress-indeterminate: false;
+    in property <string> update-progress-text;
+    in property <bool> update-restart-ready: false;
     callback update-action(string);
     callback update-exit();
     in property <bool> microphone-on: false;
@@ -194,7 +201,7 @@ export component OrbitChat inherits Window {
     in-out property <string> second-value;
     in property <[NavRow]> dialog-rows;
     in property <[string]> dialog-actions;
-    private property <bool> background-interactive: root.dialog-title == "" && !root.media-open && !root.emoji-open && !root.settings-open;
+    private property <bool> background-interactive: !root.update-restarting && root.dialog-title == "" && !root.media-open && !root.emoji-open && !root.settings-open;
     changed media-open => { root.view-state-changed(); root.ptt-reset();
         if root.media-open && root.emoji-open { root.close-emoji(); }
         if root.background-interactive { root.focus-composer(); }
@@ -535,7 +542,7 @@ export component OrbitChat inherits Window {
         width: root.width; height: root.height;
         visible: root.settings-open; opened: root.settings-open;
         authenticated: root.authenticated; busy: root.busy;
-        interactive: root.dialog-title == "" || root.dialog-kind == "profile";
+        interactive: !root.update-restarting && (root.dialog-title == "" || root.dialog-kind == "profile");
         section: root.settings-section; username: root.username; avatar: root.user-avatar; initials: root.user-initials; error: root.error;
         profile-name <=> root.field-value; profile-bio <=> root.second-value;
         input-names: root.input-device-names; output-names: root.output-device-names; camera-names: root.camera-device-names;
@@ -546,7 +553,9 @@ export component OrbitChat inherits Window {
         camera-quality: root.camera-quality; screen-quality: root.screen-quality; screen-source: root.screen-source-preference; codec: root.video-codec; audio-bitrate: root.audio-bitrate; receive-quality: root.receive-quality;
         call-quality: root.call-quality; connection: root.connection; call-status: root.call-status;
         notification-sound: root.notification-sound; desktop-notifications: root.desktop-notifications; dnd: root.do-not-disturb; close-to-tray: root.close-to-tray; clock-24h: root.clock-24h;
-        update-status: root.update-status; update-button: root.update-button; update-busy: root.update-busy;
+        app-version: root.app-version;
+        update-status: root.update-status; update-button: root.update-button; update-busy: root.update-busy; update-cancellable: root.update-cancellable;
+        update-progress: root.update-progress; update-progress-visible: root.update-progress-visible; update-progress-indeterminate: root.update-progress-indeterminate; update-progress-text: root.update-progress-text; update-restart-ready: root.update-restart-ready;
         navigate(section) => { root.settings-navigate(section); }
         close => { root.settings-close(); }
         preference(action) => { if action == "Notification rules" { root.preference-command(action); } else { root.preference-quiet-command(action); } }
@@ -563,17 +572,19 @@ export component OrbitChat inherits Window {
     }
     if root.dialog-title != "" && !root.media-open && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
         background: Theme.overlay;
-        TouchArea { clicked => { root.close-dialog(); } }
+        TouchArea { enabled: !root.update-restarting; clicked => { root.close-dialog(); } }
         Rectangle {
             x: max(16px, (root.width - self.width) / 2); y: max(16px, (root.height - self.height) / 2);
             width: min(600px, root.width - 32px); height: min(root.dialog-kind == "settings" ? 640px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
             TouchArea { }
             popup-input := FocusScope {
+              enabled: !root.update-restarting;
               init => { self.focus(); }
               private property <int> focus-revision: root.dialog-focus-revision;
               changed focus-revision => { self.focus(); }
               capture-key-pressed(event) => {
+                if root.update-restarting { return accept; }
                 if event.text == Key.Escape { root.close-dialog(); return accept; }
                 return reject;
               }
@@ -582,7 +593,7 @@ export component OrbitChat inherits Window {
                 HorizontalLayout {
                     height: 40px;
                     Label { text: root.dialog-title; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
-                    ActionButton { text: "X"; width: 36px; height: 36px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
+                    ActionButton { text: "X"; interactive: !root.update-restarting; width: 36px; height: 36px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
                 }
                 ScrollView {
                   horizontal-scrollbar-policy: always-off;
@@ -591,27 +602,34 @@ export component OrbitChat inherits Window {
                     if root.dialog-kind == "audio-devices": Label { text: "Local input level: " + round(root.input-level * 100) + "% · local test is audible and never published"; color: Theme.muted; wrap: word-wrap; }
                 Label { text: root.dialog-description; wrap: word-wrap; color: Theme.secondary; }
                 if root.dialog-kind == "about": VerticalLayout {
-                    spacing: 8px;
+                    spacing: 14px;
+                    Label { text: root.app-version == "" ? "Version unavailable" : "Version " + root.app-version; font-weight: 600; }
+                    Label { text: "Copyright © 2026 OrbitChat"; color: Theme.muted; font-size: 12px * Theme.scale; }
                     Label { text: root.update-status; wrap: word-wrap; color: Theme.secondary; }
+                    if root.update-progress-visible: UpdateProgress { progress: root.update-progress; indeterminate: root.update-progress-indeterminate; step: root.update-progress-text; }
                     HorizontalLayout {
-                        ActionButton { text: root.update-button; enabled: !root.update-busy; clicked => { root.update-action("primary"); } }
-                        if root.update-cancellable: ActionButton { text: "Cancel"; clicked => { root.update-action("cancel"); } }
+                        spacing: 10px;
+                        ActionButton { text: root.update-restart-ready ? "Restart now" : root.update-button; primary: true; enabled: !root.update-busy; clicked => { root.update-action("primary"); } }
+                        if root.update-restart-ready: ActionButton { text: "Later"; enabled: !root.update-busy; clicked => { root.update-action("later"); } }
+                        if root.update-cancellable && !root.update-restart-ready: ActionButton { text: "Cancel"; clicked => { root.update-action("cancel"); } }
+                        Rectangle { horizontal-stretch: 1; }
                     }
                     AboutSlint { height: 140px; }
                 }
                 if root.field-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.field-label; }
-                    LineEdit { text <=> root.field-value; enabled: !root.dialog-read-only; accessible-label: root.field-label; }
+                    LineEdit { text <=> root.field-value; enabled: !root.update-restarting && !root.dialog-read-only; accessible-label: root.field-label; }
                 }
                 if root.second-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.second-label; }
-                    LineEdit { text <=> root.second-value; enabled: !root.dialog-read-only; accessible-label: root.second-label; }
+                    LineEdit { text <=> root.second-value; enabled: !root.update-restarting && !root.dialog-read-only; accessible-label: root.second-label; }
                 }
                 if root.dialog-rows.length > 0: VerticalLayout {
                     for row in root.dialog-rows: InteractiveRow {
                         height: 64px;
+                        interactive: !root.update-restarting;
                         accessible-label: row.title;
                         clicked => { root.dialog-row(row.id); }
                         VerticalLayout { padding: 8px; Label { text: row.title; } Label { text: row.subtitle; color: Theme.secondary; } }
@@ -620,7 +638,7 @@ export component OrbitChat inherits Window {
                 Label { text: root.error; color: Theme.error; wrap: word-wrap; }
                 VerticalLayout {
                     spacing: 6px;
-                    for action in root.dialog-actions: ActionButton { text: action; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
+                    for action in root.dialog-actions: ActionButton { text: action; interactive: !root.update-restarting; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
                 }
                   }
                 }

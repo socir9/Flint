@@ -254,6 +254,13 @@ enum Intent<'a> {
     Update(&'a semver::Version),
     Rollback(&'a semver::Version),
 }
+/// Actual package bytes received against the signed package size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    pub received: u64,
+    pub total: u64,
+}
+pub type ProgressCallback<'a> = &'a (dyn Fn(Progress) + Send + Sync);
 impl Store {
     pub async fn download(
         &self,
@@ -263,12 +270,25 @@ impl Store {
         trust: &Trust,
         cancel: &CancellationToken,
     ) -> Result<Staged> {
+        self.download_with_progress(current, release, distribution, trust, cancel, &|_| {})
+            .await
+    }
+    pub async fn download_with_progress(
+        &self,
+        current: &semver::Version,
+        release: &VerifiedRelease,
+        distribution: Distribution,
+        trust: &Trust,
+        cancel: &CancellationToken,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Staged> {
         self.download_intent(
             Intent::Update(current),
             release,
             distribution,
             trust,
             cancel,
+            progress,
         )
         .await
     }
@@ -279,12 +299,24 @@ impl Store {
         trust: &Trust,
         cancel: &CancellationToken,
     ) -> Result<Staged> {
+        self.download_rollback_with_progress(installed, release, trust, cancel, &|_| {})
+            .await
+    }
+    pub async fn download_rollback_with_progress(
+        &self,
+        installed: &semver::Version,
+        release: &VerifiedRelease,
+        trust: &Trust,
+        cancel: &CancellationToken,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Staged> {
         self.download_intent(
             Intent::Rollback(installed),
             release,
             Distribution::LinuxPacman,
             trust,
             cancel,
+            progress,
         )
         .await
     }
@@ -295,6 +327,7 @@ impl Store {
         distribution: Distribution,
         trust: &Trust,
         cancel: &CancellationToken,
+        progress: ProgressCallback<'_>,
     ) -> Result<Staged> {
         // Reverify the envelope at the boundary; a stored release may have expired.
         let release = manifest::verify(release.envelope(), trust, chrono::Utc::now())?;
@@ -349,6 +382,10 @@ impl Store {
             ));
         }
         let mut received = 0;
+        progress(Progress {
+            received,
+            total: artifact.size,
+        });
         let mut stream = response.bytes_stream();
         loop {
             let chunk = tokio::select! {biased;_=cancel.cancelled()=>return Err(Error::new("cancelled","Update cancelled; partial package retained for recovery")),r=stream.next()=>r};
@@ -359,6 +396,10 @@ impl Store {
                 return Err(Error::new("size", "Update exceeds signed size"));
             }
             file.write_all(&chunk)?;
+            progress(Progress {
+                received,
+                total: artifact.size,
+            });
         }
         file.sync_all()?;
         check_hashes(&mut file, artifact)?;

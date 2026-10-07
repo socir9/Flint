@@ -43,6 +43,48 @@ pub fn apply(app: &OrbitChat, scene: &str) {
         "login-register" => {
             app.set_register_mode(true);
         }
+        "settings-about"
+        | "settings-update-downloading"
+        | "settings-update-preparing"
+        | "settings-update-ready" => {
+            app.set_settings_open(true);
+            app.set_settings_section("about".into());
+            app.set_dialog_title("".into());
+            app.set_app_version(env!("CARGO_PKG_VERSION").into());
+            app.set_update_progress_visible(scene != "settings-about");
+            app.set_update_progress_indeterminate(scene == "settings-update-preparing");
+            app.set_update_restart_ready(scene == "settings-update-ready");
+            app.set_update_cancellable(scene == "settings-update-downloading");
+            app.set_update_busy(matches!(
+                scene,
+                "settings-update-downloading" | "settings-update-preparing"
+            ));
+            let (status, button, progress, step) = match scene {
+                "settings-update-downloading" => (
+                    "Downloading the verified update package.",
+                    "Downloading…",
+                    0.42,
+                    "42 MiB of 100 MiB",
+                ),
+                "settings-update-preparing" => (
+                    "Preparing the update. You can keep using OrbitChat.",
+                    "Preparing…",
+                    0.0,
+                    "Verifying files and preparing the update…",
+                ),
+                "settings-update-ready" => (
+                    "Update prepared. Restart OrbitChat to finish installing.",
+                    "Restart now",
+                    1.0,
+                    "Ready to restart",
+                ),
+                _ => ("OrbitChat is up to date.", "Check for updates", 0.0, ""),
+            };
+            app.set_update_status(status.into());
+            app.set_update_button(button.into());
+            app.set_update_progress(progress);
+            app.set_update_progress_text(step.into());
+        }
         "settings-voice"
         | "settings-screen"
         | "settings-connection"

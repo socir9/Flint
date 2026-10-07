@@ -328,6 +328,22 @@ pub enum Phase {
     RollingBack,
     RolledBack,
 }
+/// Sanitized, informational evidence of a prior rolled-back update. The signed
+/// release identifies the attempted version; the local code/phase are diagnostic
+/// metadata and never authorize installation, recovery or execution.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FailureNotice {
+    pub version: semver::Version,
+    pub code: String,
+    pub phase: Phase,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FailureRecord {
+    schema: u32,
+    code: String,
+    phase: Phase,
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Journal {
@@ -520,6 +536,168 @@ fn exists(dir: &Dir, name: &str) -> Result<bool> {
 }
 
 impl PortableTransaction {
+    /// Read only bounded, no-follow metadata for this installation's most recent
+    /// rollback. Expired signed manifests remain valid historical evidence. No
+    /// package is opened or hashed, and no installation lock/file is created.
+    pub fn last_failure_for_install(
+        install: &Path,
+        trust: &Trust,
+        running: &semver::Version,
+    ) -> Result<Option<FailureNotice>> {
+        let parent_path = install
+            .parent()
+            .ok_or_else(|| Error::new("journal", "Missing installation parent"))?;
+        let name = install
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| Error::new("journal", "Missing installation name"))?;
+        if archive::safe_path(name)?.components().count() != 1
+            || name.starts_with(".orbitchat-update-")
+        {
+            return Err(Error::new("journal", "Invalid transaction target"));
+        }
+        let parent = fs::open_root(parent_path, false)?;
+        let mut latest: Option<(std::time::SystemTime, FailureNotice)> = None;
+        let mut scanned = 0;
+        for entry in parent.entries()? {
+            let Ok(entry) = entry else { continue };
+            let component = entry.file_name();
+            let Some(component) = component.to_str() else {
+                continue;
+            };
+            if component
+                .strip_prefix(".orbitchat-update-")
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .is_none()
+            {
+                continue;
+            }
+            scanned += 1;
+            if scanned > 256 {
+                return Err(Error::new(
+                    "journal",
+                    "Too many transaction directories; evidence retained",
+                ));
+            }
+            if fs::check_entry(&parent, component, true).is_err() {
+                continue;
+            }
+            let Ok(dir) = parent.open_dir_nofollow(component) else {
+                continue;
+            };
+            let Ok((modified, notice)) = Self::read_failure_notice(&dir, name, trust, running)
+            else {
+                continue;
+            };
+            if latest.as_ref().is_none_or(|(prior, _)| modified > *prior) {
+                latest = Some((modified, notice));
+            }
+        }
+        Ok(latest.map(|(_, notice)| notice))
+    }
+
+    fn read_failure_notice(
+        dir: &Dir,
+        install_name: &str,
+        trust: &Trust,
+        running: &semver::Version,
+    ) -> Result<(std::time::SystemTime, FailureNotice)> {
+        if fs::is_redirect(&dir.dir_metadata()?) {
+            return Err(Error::new(
+                "unsafe-path",
+                "Redirected transaction directory",
+            ));
+        }
+        let journal: Journal =
+            serde_json::from_slice(&fs::read_file(dir, "journal.json", 8 * 1024 * 1024)?)
+                .map_err(|_| Error::new("journal", "Invalid transaction journal"))?;
+        if journal.schema != 1
+            || journal.install_name != install_name
+            || journal.previous_version != *running
+            || journal.phase != Phase::RolledBack
+        {
+            return Err(Error::new(
+                "journal",
+                "Unrelated or nonterminal transaction",
+            ));
+        }
+        fs::check_entry(dir, "failure.json", false)?;
+        let file = dir.open_with("failure.json", fs::options().read(true))?;
+        let metadata = file.metadata()?;
+        if fs::is_redirect(&metadata) || !metadata.is_file() || metadata.len() > 4096 {
+            return Err(Error::new("journal", "Invalid failure record"));
+        }
+        let modified = metadata.modified()?.into_std();
+        let mut bytes = Vec::new();
+        file.take(4097).read_to_end(&mut bytes)?;
+        if bytes.len() > 4096 {
+            return Err(Error::new("journal", "Failure record exceeds its limit"));
+        }
+        let failure: FailureRecord = serde_json::from_slice(&bytes)
+            .map_err(|_| Error::new("journal", "Invalid failure record"))?;
+        // Accept known machine codes only, never arbitrary messages or paths.
+        if failure.schema != 1
+            || failure.code.len() > 64
+            || !matches!(
+                failure.code.as_str(),
+                "archive"
+                    | "authority"
+                    | "busy"
+                    | "context"
+                    | "distribution"
+                    | "expired"
+                    | "handoff"
+                    | "installation"
+                    | "invalid-schema"
+                    | "invalid-signature"
+                    | "io"
+                    | "journal"
+                    | "metadata"
+                    | "platform"
+                    | "process"
+                    | "rollback"
+                    | "startup"
+                    | "timeout"
+                    | "too-large"
+                    | "unavailable"
+                    | "unknown-key"
+                    | "unsafe-path"
+                    | "version"
+            )
+        {
+            return Err(Error::new("journal", "Unknown failure code or schema"));
+        }
+        let bytes = fs::read_file(dir, "manifest.json", manifest::MAX_MANIFEST as u64)?;
+        let envelope: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|_| Error::new("journal", "Invalid historical manifest"))?;
+        let published = envelope["payload"]["publishedAt"]
+            .as_str()
+            .ok_or_else(|| Error::new("journal", "Missing publication timestamp"))?
+            .parse()
+            .map_err(|_| Error::new("journal", "Invalid publication timestamp"))?;
+        let release = manifest::verify(&bytes, trust, published)?;
+        if !release
+            .payload()
+            .release_version
+            .cmp_precedence(running)
+            .is_gt()
+            || !release
+                .payload()
+                .artifacts
+                .contains_key(&Distribution::WindowsZip)
+        {
+            return Err(Error::new("journal", "Unrelated historical release"));
+        }
+        Ok((
+            modified,
+            FailureNotice {
+                version: release.payload().release_version.clone(),
+                code: failure.code,
+                phase: failure.phase,
+            },
+        ))
+    }
+
     pub fn interrupted_for_install(install: &Path, trust: &Trust) -> Result<Option<PathBuf>> {
         let parent_path = install
             .parent()
@@ -561,6 +739,18 @@ impl PortableTransaction {
             if journal.as_ref().is_none_or(|j| {
                 j.install_name != name || matches!(j.phase, Phase::Complete | Phase::RolledBack)
             }) {
+                continue;
+            }
+            // Preparing an update does not authorize a restart. Until an apply
+            // helper acknowledges the handoff, Later leaves this stage idle.
+            // Only a genuinely missing marker is idle; other inspection errors
+            // retain the existing recovery/validation path.
+            if journal.as_ref().is_some_and(|j| j.phase == Phase::Prepared)
+                && matches!(
+                    dir.symlink_metadata("helper-ready.json"),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                )
+            {
                 continue;
             }
             let path = parent_path.join(component);
@@ -1004,6 +1194,21 @@ impl PortableTransaction {
     }
     pub fn helper_ready(&self, pid: u32) -> Result<bool> {
         Self::helper_ready_in(&self.dir, pid)
+    }
+    /// The coordinator calls this only after its gated child has been stopped
+    /// and waited. Never clear another helper's receipt or mutate the journal.
+    pub fn clear_helper_ready(&self, pid: u32) -> Result<()> {
+        if self.journal.phase != Phase::Prepared {
+            return Err(Error::new(
+                "handoff",
+                "Cannot disarm an applied transaction",
+            ));
+        }
+        if self.helper_ready(pid)? {
+            self.dir.remove_file("helper-ready.json")?;
+            fs::sync_dir(&self.dir)?;
+        }
+        Ok(())
     }
     pub fn helper_ready_at(path: &Path, pid: u32) -> Result<bool> {
         Self::helper_ready_in(&fs::open_root(path, false)?, pid)

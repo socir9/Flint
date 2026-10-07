@@ -7,6 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "handoff.rs"]
+pub mod handoff;
+
 pub fn hidden(command: &mut Command) {
     #[cfg(windows)]
     {
@@ -803,6 +806,7 @@ pub fn start_and_confirm(
         "orbitchat-rust"
     }));
     command
+        .current_dir(path)
         .arg("--update-startup")
         .arg(path)
         .arg(nonce.to_string())

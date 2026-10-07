@@ -578,3 +578,24 @@ existing signing authority plus a static Linux verifier and an explicit, default
 dry-run activation script with CAS/signatures/hashes and preserved rollback.
 No production deployment is authorized. See
 [local evidence](../../client/docs/verification/media-controls-012.md).
+
+## 2026-10-07 — Update progress, explicit restart and Windows directory lock
+
+The user reported repeated 0.1.2 offers after restart. Read-only local diagnosis
+found the installed runtime still at 0.1.1 and two rolled-back transactions with
+failure at MovingOld. The old Inno shortcut's runtime working directory was
+inherited by the independent updater; earlier acceptance launched outside that
+directory. Version 0.1.3 selects safe helper/shortcut working directories and
+tests the installed-directory launch case.
+
+About reports the compiled running version and OrbitChat copyright. Download
+progress counts actual bytes; Install prepares a verified transaction while the
+application stays open. Restart now is a separate explicit commit after the last
+active-work guard. Cancel/EOF before commit stops only the gated owned worker;
+post-commit reply loss retains restart semantics. Deferred metadata is rechecked
+before handoff, and rollback remains visible without automatic retry loops.
+
+No backend contract changes. The user authorized integration merge and live
+0.1.3 client-feed publication after local Windows/Arch validation. Backend,
+database, Caddy and network configuration remain outside this update's scope.
+See [the updater evidence](../../client/docs/verification/updater-progress-restart.md).
