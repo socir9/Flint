@@ -181,20 +181,11 @@ impl Call {
                             if width > 3840 || height > 2160 {
                                 continue;
                             }
-                            let mut rgba = vec![0; width as usize * height as usize * 4];
-                            buffer.to_argb(
-                                VideoFormatType::RGBA,
-                                &mut rgba,
-                                width * 4,
-                                width as i32,
-                                height as i32,
-                            );
-                            callback(Frame {
-                                width,
-                                height,
-                                rgba,
-                                timestamp_us: frame.timestamp_us,
-                            });
+                            if let Some(decoded) =
+                                super::video::rgba(&buffer.to_i420(), frame.timestamp_us)
+                            {
+                                callback(decoded);
+                            }
                         }
                     });
                 }

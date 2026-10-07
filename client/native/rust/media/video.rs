@@ -1,4 +1,5 @@
 use super::{Frame, pipeline::Capture};
+use libwebrtc::video_frame::native::VideoFrameBufferExt;
 use libwebrtc::{
     desktop_capturer::{
         CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
@@ -15,6 +16,89 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+
+#[cfg(test)]
+#[path = "codec_tests.rs"]
+mod codec_tests;
+#[cfg(test)]
+#[path = "codec_session_tests.rs"]
+mod media_session_tests;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodecSupport {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub can_encode: bool,
+    pub can_decode: bool,
+}
+
+/// Advertised capabilities of the bundled WebRTC implementation. A codec can
+/// be receive-only; successful publication still depends on the SFU/peer and
+/// successful encoder initialization. This does not open capture devices.
+pub fn codec_support() -> Vec<CodecSupport> {
+    let factory = libwebrtc::peer_connection_factory::PeerConnectionFactory::default();
+    codec_support_from_capabilities(
+        &factory.get_rtp_sender_capabilities(libwebrtc::MediaType::Video),
+        &factory.get_rtp_receiver_capabilities(libwebrtc::MediaType::Video),
+    )
+}
+
+fn codec_support_from_capabilities(
+    sender: &libwebrtc::rtp_parameters::RtpCapabilities,
+    receiver: &libwebrtc::rtp_parameters::RtpCapabilities,
+) -> Vec<CodecSupport> {
+    [
+        ("vp8", "VP8"),
+        ("h264", "H.264"),
+        ("vp9", "VP9"),
+        ("av1", "AV1"),
+        ("h265", "H.265 / HEVC"),
+    ]
+    .into_iter()
+    .map(|(id, label)| {
+        let mime = format!("video/{id}");
+        CodecSupport {
+            id,
+            label,
+            can_encode: sender
+                .codecs
+                .iter()
+                .any(|codec| codec.mime_type.eq_ignore_ascii_case(&mime)),
+            can_decode: receiver
+                .codecs
+                .iter()
+                .any(|codec| codec.mime_type.eq_ignore_ascii_case(&mime)),
+        }
+    })
+    .collect()
+}
+
+fn selected_codec(id: &str) -> Result<livekit::options::VideoCodec, String> {
+    use livekit::options::VideoCodec;
+    match id {
+        "vp8" => Ok(VideoCodec::VP8),
+        "h264" => Ok(VideoCodec::H264),
+        "vp9" => Ok(VideoCodec::VP9),
+        "av1" => Ok(VideoCodec::AV1),
+        "h265" => Ok(VideoCodec::H265),
+        _ => Err("Unsupported video codec".into()),
+    }
+}
+
+fn screen_options(
+    quality: &str,
+    codec: &str,
+    bitrate_kbps: u32,
+) -> Result<(VideoProfile, TrackPublishOptions), String> {
+    let profile = VideoProfile::screen(quality)?.with_bitrate(bitrate_kbps)?;
+    let mut options = profile.publish(TrackSource::Screenshare, codec)?;
+    if bitrate_kbps != 0 {
+        // A manual cap applies to the whole video stream. SDK simulcast adds
+        // lower layers on top of the highest layer's max_bitrate.
+        options.simulcast = false;
+    }
+    Ok((profile, options))
+}
 
 pub struct Publisher {
     track: LocalVideoTrack,
@@ -78,6 +162,14 @@ impl VideoProfile {
             _ => Err("Unsupported screen quality".into()),
         }
     }
+    pub fn with_bitrate(mut self, bitrate_kbps: u32) -> Result<Self, String> {
+        match bitrate_kbps {
+            0 => {}
+            250..=50_000 => self.bitrate = u64::from(bitrate_kbps) * 1_000,
+            _ => return Err("Screen video bitrate must be Auto or 250–50000 kbps".into()),
+        }
+        Ok(self)
+    }
     fn fit(self, width: u32, height: u32) -> (u32, u32) {
         let scale = (self.width as f64 / width as f64)
             .min(self.height as f64 / height as f64)
@@ -88,19 +180,11 @@ impl VideoProfile {
         )
     }
     fn publish(self, source: TrackSource, codec: &str) -> Result<TrackPublishOptions, String> {
-        let video_codec = match codec {
-            "vp8" => livekit::options::VideoCodec::VP8,
-            "h264" => livekit::options::VideoCodec::H264,
-            "vp9" => livekit::options::VideoCodec::VP9,
-            _ => return Err("Unsupported video codec".into()),
-        };
-        let capabilities = libwebrtc::peer_connection_factory::PeerConnectionFactory::default()
-            .get_rtp_sender_capabilities(libwebrtc::MediaType::Video);
-        if !capabilities.codecs.iter().any(|supported| {
-            supported
-                .mime_type
-                .eq_ignore_ascii_case(&format!("video/{codec}"))
-        }) {
+        let video_codec = selected_codec(codec)?;
+        if !codec_support()
+            .iter()
+            .any(|supported| supported.id == codec && supported.can_encode)
+        {
             return Err(format!(
                 "The bundled WebRTC encoder does not support {codec}; choose another codec"
             ));
@@ -116,6 +200,28 @@ impl VideoProfile {
         })
     }
 }
+/// libyuv names describe register order. ABGR produces RGBA bytes for Slint.
+pub fn rgba(buffer: &I420Buffer, timestamp_us: i64) -> Option<Frame> {
+    let (width, height) = (buffer.width(), buffer.height());
+    if width == 0 || height == 0 || width > 3840 || height > 2160 {
+        return None;
+    }
+    let mut pixels = vec![0; width as usize * height as usize * 4];
+    buffer.to_argb(
+        VideoFormatType::ABGR,
+        &mut pixels,
+        width * 4,
+        width as i32,
+        height as i32,
+    );
+    Some(Frame {
+        width,
+        height,
+        rgba: pixels,
+        timestamp_us,
+    })
+}
+
 pub fn i420(frame: &Frame) -> Option<I420Buffer> {
     if !frame.validate() {
         return None;
@@ -233,8 +339,18 @@ impl Publisher {
         quality: &str,
         codec: &str,
     ) -> Result<Self, String> {
-        let profile = VideoProfile::screen(quality)?;
-        let options = profile.publish(TrackSource::Screenshare, codec)?;
+        Self::screen_with_bitrate_preferences(room, window, id, preview, quality, codec, 0).await
+    }
+    pub async fn screen_with_bitrate_preferences(
+        room: Arc<Room>,
+        window: bool,
+        id: Option<u64>,
+        preview: Arc<dyn Fn(Frame) + Send + Sync>,
+        quality: &str,
+        codec: &str,
+        bitrate_kbps: u32,
+    ) -> Result<Self, String> {
+        let (profile, options) = screen_options(quality, codec, bitrate_kbps)?;
         let source = NativeVideoSource::new(
             VideoResolution {
                 width: profile.width,

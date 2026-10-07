@@ -85,7 +85,7 @@ const passed = [...output.matchAll(/test result: ok\. (\d+) passed/gu)].reduce(
   (sum, match) => sum + Number(match[1]),
   0,
 );
-const result = exitCode || (passed === 2 ? 0 : 1);
+const result = exitCode || (passed === 3 ? 0 : 1);
 await writeFile(
   path.join(evidence, "process.json"),
   JSON.stringify(
@@ -100,11 +100,11 @@ await writeFile(
       passed_tests: passed,
       seconds: (Date.now() - started) / 1000,
       limits:
-        "Synthetic SFU/native PCM/camera lifecycle; no physical microphone/output/camera. Full backend authorization is verified separately.",
+        "Synthetic SFU/native PCM/camera lifecycle and actual selected-codec encoded/decoded frames; unavailable native codecs are recorded in codec-roundtrips.json. No physical microphone/output/camera. Full backend authorization is verified separately.",
     },
     null,
     2,
   ),
 );
-if (passed !== 2) console.error("Required owned native media cases did not both execute");
+if (passed !== 3) console.error("All three required owned native media cases must execute");
 process.exitCode = result;

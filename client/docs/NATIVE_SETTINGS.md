@@ -17,7 +17,8 @@ account-specific presentation. Settings and nested dialogs block push to talk.
 
 ## Voice and video
 
-- Input/output/camera dropdowns enumerate actual GStreamer devices. Selection is
+- Input/output/camera dropdowns enumerate actual GStreamer devices by endpoint
+  role. Speaker loopback/monitor sources are excluded from microphone choices. Selection is
   saved after successful device validation/switching. An unplugged or old saved
   SDK device is shown as unavailable; explicitly choose a current device or
   System default. Opening settings only enumerates, never starts capture.
@@ -25,7 +26,9 @@ account-specific presentation. Settings and nested dialogs block push to talk.
   Attachment playback retains its independent playback-volume slider.
 - Microphone check is explicit, local and unavailable during a call/join. Stop,
   navigation, page close, logout and application shutdown cancel it, including
-  startup that is still pending.
+  startup that is still pending. The monitor negotiates output format independently
+  from its input meter; quiet speech is displayed on a dBFS scale. Capture waits
+  until a pending device selection has been accepted and saved.
 - Camera quality selects actual 360p, 720p or 1080p capture at 30 fps. Changes
   apply the next time the camera is enabled.
 - Push to talk uses a physical key with optional Ctrl/Shift/Alt/Win modifiers.
@@ -38,8 +41,17 @@ outgoing scaling, frame pacing and encoder bitrate caps to the next share.
 The preferred display/window source changes the picker; it never bypasses
 per-share selection. Wayland retains the system consent portal.
 
-Opus quality offers 32/64/96 kbps. Preferred video codecs are VP8, H.264 and VP9;
-the runtime verifies available encoders and reports unsupported choices. These
+Screen video bandwidth can use Auto or a manual maximum of 250–50000 kbps. A
+manual limit sends one stream so additional simulcast layers cannot exceed the
+requested aggregate cap. Congestion can reduce actual bandwidth further.
+
+Opus quality offers 16/32/64/96/128/192 kbps for call microphone audio, including
+during screen sharing. It does not add desktop audio capture.
+Preferred video codecs are VP8, H.264, VP9, AV1 and H.265/HEVC;
+the UI reports native encoder availability and the runtime rejects unsupported
+choices. Preferences are retained if a codec is unavailable on another device;
+no silent codec substitution is promised. Actual encoder initialization and SFU
+compatibility are verified separately from capability advertisement. These
 publication options apply on the next publication. Incoming low/medium/high
 quality requests the corresponding available simulcast layer immediately.
 

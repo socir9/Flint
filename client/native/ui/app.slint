@@ -88,12 +88,17 @@ export component OrbitChat inherits Window {
     in-out property <float> output-volume: 1;
     in-out property <string> camera-quality: "720p";
     in-out property <string> screen-quality: "1080p";
+    in-out property <int> screen-video-bitrate: 0;
+    in property <[string]> video-codec-labels: ["VP8", "H.264", "VP9", "AV1", "H.265 / HEVC"];
+    in property <string> video-codec-status: "Encoder availability will be checked before publication.";
+    in property <bool> device-selection-pending: false;
     in-out property <string> screen-source-preference: "ask";
     in-out property <string> video-codec: "vp8";
     in-out property <int> audio-bitrate: 64;
     in-out property <string> receive-quality: "high";
     in property <string> call-quality: "Not in a call";
     in property <bool> mic-test-active: false;
+    in property <string> mic-level-text: "Starting microphone…";
     in property <[NavRow]> input-devices;
     in property <[NavRow]> output-devices;
     in property <[NavRow]> camera-devices;
@@ -537,6 +542,7 @@ export component OrbitChat inherits Window {
         input-index <=> root.input-device-index; output-index <=> root.output-device-index; camera-index <=> root.camera-device-index;
         input-volume: root.input-volume; output-volume: root.output-volume; input-level: root.input-level; mic-test-active: root.mic-test-active;
         ptt: root.ptt-enabled; ptt-key <=> root.ptt-key-name; ptt-control <=> root.ptt-control; ptt-shift <=> root.ptt-shift; ptt-alt <=> root.ptt-alt; ptt-meta <=> root.ptt-meta;
+        mic-level-text: root.mic-level-text; device-selection-pending: root.device-selection-pending; codec-labels: root.video-codec-labels; codec-status: root.video-codec-status; screen-video-bitrate: root.screen-video-bitrate;
         camera-quality: root.camera-quality; screen-quality: root.screen-quality; screen-source: root.screen-source-preference; codec: root.video-codec; audio-bitrate: root.audio-bitrate; receive-quality: root.receive-quality;
         call-quality: root.call-quality; connection: root.connection; call-status: root.call-status;
         notification-sound: root.notification-sound; desktop-notifications: root.desktop-notifications; dnd: root.do-not-disturb; close-to-tray: root.close-to-tray; clock-24h: root.clock-24h;

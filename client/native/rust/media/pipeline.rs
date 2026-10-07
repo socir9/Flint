@@ -567,7 +567,6 @@ impl MicTest {
             return Err("Invalid microphone test volume".into());
         }
         initialize()?;
-        let pipeline = gst::Pipeline::new();
         let source = if synthetic {
             element("audiotestsrc")?
         } else {
@@ -582,12 +581,24 @@ impl MicTest {
         } else {
             super::audio::device_element("output", output)?
         };
+        Self::start_pipeline(source, sink, input_volume, output_volume, cancel)
+    }
+    fn start_pipeline(
+        source: gst::Element,
+        sink: gst::Element,
+        input_volume: f32,
+        output_volume: f32,
+        cancel: Option<tokio_util::sync::CancellationToken>,
+    ) -> Result<Self, String> {
+        let pipeline = gst::Pipeline::new();
         let input_gain = element("volume")?;
         let output_gain = element("volume")?;
         input_gain.set_property("volume", f64::from(input_volume));
         output_gain.set_property("volume", f64::from(output_volume));
         let convert = element("audioconvert")?;
         let resample = element("audioresample")?;
+        let output_convert = element("audioconvert")?;
+        let output_resample = element("audioresample")?;
         let caps = element("capsfilter")?;
         let tee = element("tee")?;
         let output_queue = element("queue")?;
@@ -596,6 +607,7 @@ impl MicTest {
             "caps",
             gst::Caps::builder("audio/x-raw")
                 .field("format", "S16LE")
+                .field("layout", "interleaved")
                 .field("rate", 48000i32)
                 .field("channels", 1i32)
                 .build(),
@@ -635,6 +647,8 @@ impl MicTest {
                 &source,
                 &convert,
                 &resample,
+                &output_convert,
+                &output_resample,
                 &caps,
                 &input_gain,
                 &output_gain,
@@ -649,8 +663,16 @@ impl MicTest {
             .map_err(|_| "Could not link microphone input")?;
         tee.link(&output_queue)
             .map_err(|_| "Could not create local playback branch")?;
-        gst::Element::link_many([&output_queue, &output_gain, &sink])
-            .map_err(|_| "Local output is unavailable")?;
+        // The meter's mono S16LE/48 kHz contract must not constrain the selected
+        // render endpoint, which can require stereo float PCM or another rate.
+        gst::Element::link_many([
+            &output_queue,
+            &output_gain,
+            &output_convert,
+            &output_resample,
+            &sink,
+        ])
+        .map_err(|_| "Local output is unavailable")?;
         tee.link(&meter_queue)
             .map_err(|_| "Could not create level meter")?;
         meter_queue.link(&meter).map_err(|_| "Level meter failed")?;

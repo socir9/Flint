@@ -9,7 +9,7 @@ use std::{
 
 use crate::{OrbitChat, Theme};
 use orbitchat::preferences::{Preferences, ThemeChoice};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 #[derive(Default)]
 struct PendingSaves {
@@ -72,6 +72,12 @@ impl Drop for SettingsWriter {
     }
 }
 
+pub(crate) fn device_index(model: ModelRc<crate::NavRow>, id: &str) -> i32 {
+    (0..model.row_count())
+        .find(|i| model.row_data(*i).is_some_and(|row| row.id == id))
+        .map(|i| i as i32)
+        .unwrap_or(if id.is_empty() { 0 } else { -1 })
+}
 pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     let theme = app.global::<Theme>();
     theme.set_light(preferences.theme == ThemeChoice::Light);
@@ -85,10 +91,23 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     app.set_input_device(preferences.input_device.clone().unwrap_or_default().into());
     app.set_output_device(preferences.output_device.clone().unwrap_or_default().into());
     app.set_camera_device(preferences.camera_device.clone().unwrap_or_default().into());
+    app.set_input_device_index(device_index(
+        app.get_input_devices(),
+        app.get_input_device().as_str(),
+    ));
+    app.set_output_device_index(device_index(
+        app.get_output_devices(),
+        app.get_output_device().as_str(),
+    ));
+    app.set_camera_device_index(device_index(
+        app.get_camera_devices(),
+        app.get_camera_device().as_str(),
+    ));
     app.set_input_volume(preferences.input_volume);
     app.set_output_volume(preferences.output_volume);
     app.set_camera_quality(preferences.camera_quality.clone().into());
     app.set_screen_quality(preferences.screen_quality.clone().into());
+    app.set_screen_video_bitrate(preferences.screen_video_bitrate_kbps as i32);
     app.set_screen_source_preference(preferences.screen_source_preference.clone().into());
     app.set_video_codec(preferences.video_codec.clone().into());
     app.set_audio_bitrate(preferences.audio_bitrate as i32);
@@ -114,6 +133,7 @@ pub fn open(app: &OrbitChat, preferences: &Preferences) {
     app.set_settings_open(true);
     app.set_error("".into());
     app.invoke_ptt_reset();
+    app.invoke_media_action("refresh-codecs".into(), "".into(), "".into());
     app.set_dialog_actions(Default::default());
     app.set_dialog_rows(Default::default());
     if matches!(app.get_settings_section().as_str(), "voice" | "screen") {
@@ -252,6 +272,7 @@ pub fn bind_with_path(
         *selected.borrow_mut() = account_path;
         *current.borrow_mut() = id;
         if let Some(app) = weak.upgrade() {
+            app.set_device_selection_pending(false);
             apply(&app, &value);
         }
     });
@@ -348,6 +369,9 @@ pub fn bind_with_path(
             if section == "profile" {
                 app.invoke_action("profile".into());
             }
+            if section == "connection" || section == "screen" {
+                app.invoke_media_action("refresh-codecs".into(), "".into(), "".into());
+            }
             if section == "voice" || section == "screen" {
                 app.invoke_media_action("refresh-settings-devices".into(), "".into(), "".into());
             }
@@ -388,7 +412,7 @@ pub fn bind_with_path(
                 value.screen_source_preference = raw.to_string();
                 true
             }
-            "video-codec" if matches!(raw.as_str(), "vp8" | "h264" | "vp9") => {
+            "video-codec" if matches!(raw.as_str(), "vp8" | "h264" | "vp9" | "av1" | "h265") => {
                 value.video_codec = raw.to_string();
                 true
             }
@@ -396,10 +420,16 @@ pub fn bind_with_path(
                 value.receive_quality = raw.to_string();
                 true
             }
+            "screen-video-bitrate" => raw
+                .parse::<u32>()
+                .ok()
+                .filter(|v| *v == 0 || (250..=50_000).contains(v))
+                .map(|v| value.screen_video_bitrate_kbps = v)
+                .is_some(),
             "audio-bitrate" => raw
                 .parse::<u32>()
                 .ok()
-                .filter(|v| matches!(v, 32 | 64 | 96))
+                .filter(|v| matches!(v, 16 | 32 | 64 | 96 | 128 | 192))
                 .map(|v| value.audio_bitrate = v)
                 .is_some(),
             _ => false,

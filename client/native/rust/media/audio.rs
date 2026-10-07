@@ -37,7 +37,44 @@ fn class(kind: &str) -> Result<&'static str, String> {
         _ => Err("Invalid device kind".into()),
     }
 }
+fn device_metadata_matches(
+    kind: &str,
+    device_class: &str,
+    properties: Option<&gst::StructureRef>,
+) -> bool {
+    let Ok(required) = class(kind) else {
+        return false;
+    };
+    if !required
+        .split('/')
+        .all(|part| device_class.split('/').any(|value| value == part))
+    {
+        return false;
+    }
+    if kind != "input" {
+        return true;
+    }
+    // WASAPI publishes render-loopback endpoints as Audio/Source with the
+    // speakers' display name. PulseAudio publishes output monitors as sources
+    // too. Neither is a microphone; display-name heuristics cannot distinguish
+    // these from valid headset/virtual capture devices.
+    !properties.is_some_and(|properties| {
+        properties
+            .get::<bool>("wasapi2.device.loopback")
+            .unwrap_or(false)
+            || properties
+                .get::<bool>("wasapi.device.loopback")
+                .unwrap_or(false)
+            || properties
+                .get::<String>("device.class")
+                .is_ok_and(|value| value == "monitor")
+    })
+}
 fn device_id(device: &gst::Device, kind: &str) -> Option<String> {
+    let props = device.properties();
+    if !device_metadata_matches(kind, &device.device_class(), props.as_deref()) {
+        return None;
+    }
     // Ask the provider to construct its configured element without changing
     // state. This gives us the exact backend ID used for later capture/playout
     // (including PulseAudio names), never a WebRTC ADM ordinal.
@@ -48,6 +85,27 @@ fn device_id(device: &gst::Device, kind: &str) -> Option<String> {
         .map(|factory| factory.name().to_string())
         .unwrap_or_default();
     if let Some(element) = configured.as_ref() {
+        if kind == "input" {
+            // Also check the element produced by older/custom providers that
+            // do not expose loopback metadata on their GstDevice.
+            if element.find_property("loopback").is_some_and(|spec| {
+                spec.value_type() == bool::static_type()
+                    && element
+                        .property_value("loopback")
+                        .get::<bool>()
+                        .unwrap_or(false)
+            }) {
+                return None;
+            }
+            if factory == "pulsesrc"
+                && element
+                    .property_value("device")
+                    .get::<String>()
+                    .is_ok_and(|value| value.ends_with(".monitor"))
+            {
+                return None;
+            }
+        }
         for key in ["device-path", "device"] {
             if let Some(spec) = element.find_property(key)
                 && spec.value_type() == String::static_type()
@@ -58,7 +116,7 @@ fn device_id(device: &gst::Device, kind: &str) -> Option<String> {
             }
         }
     }
-    let props = device.properties()?;
+    let props = props?;
     for key in [
         "device.path",
         "device.id",
@@ -561,6 +619,76 @@ impl Drop for CallAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod endpoint {
+        use gstreamer::{self as gst, glib, subclass::prelude::*};
+
+        #[derive(Default)]
+        pub struct Endpoint;
+
+        #[gst::glib::object_subclass]
+        impl ObjectSubclass for Endpoint {
+            const NAME: &'static str = "OrbitChatSyntheticAudioEndpoint";
+            type Type = super::Endpoint;
+            type ParentType = gst::Device;
+        }
+        impl ObjectImpl for Endpoint {}
+        impl GstObjectImpl for Endpoint {}
+        impl DeviceImpl for Endpoint {
+            fn create_element(&self, _: Option<&str>) -> Result<gst::Element, gst::LoggableError> {
+                Ok(gst::ElementFactory::make("identity").build().unwrap())
+            }
+        }
+    }
+    gst::glib::wrapper! {
+        pub struct Endpoint(ObjectSubclass<endpoint::Endpoint>) @extends gst::Device, gst::Object;
+    }
+
+    fn endpoint(class: &str, properties: &gst::Structure) -> gst::Device {
+        gst::glib::Object::builder::<Endpoint>()
+            // A valid headset mic may include "Speakers" in its friendly name.
+            .property("display-name", "Speakers and microphone headset")
+            .property("device-class", class)
+            .property("caps", gst::Caps::new_any())
+            .property("properties", properties)
+            .build()
+            .upcast()
+    }
+
+    #[test]
+    fn microphone_choices_reject_render_loopbacks_by_provider_metadata() {
+        super::super::pipeline::initialize().unwrap();
+        let microphone = gst::Structure::builder("wasapi2-proplist")
+            .field("wasapi2.device.loopback", false)
+            .field("device.id", "capture-endpoint")
+            .build();
+        let speaker_loopback = gst::Structure::builder("wasapi2-proplist")
+            .field("wasapi2.device.loopback", true)
+            .field("device.id", "render-endpoint")
+            .build();
+        let pulse_monitor = gst::Structure::builder("pulse-proplist")
+            .field("device.class", "monitor")
+            .field("device.id", "pulse-monitor")
+            .build();
+        let capture = endpoint("Audio/Source", &microphone);
+        let loopback = endpoint("Audio/Source", &speaker_loopback);
+        let monitor = endpoint("Audio/Source", &pulse_monitor);
+        let render = endpoint("Audio/Sink", &microphone);
+        assert_eq!(
+            device_id(&capture, "input").as_deref(),
+            Some("gst:input:identity:device.id:capture-endpoint")
+        );
+        assert!(device_id(&loopback, "input").is_none());
+        assert!(device_id(&monitor, "input").is_none());
+        assert!(device_id(&render, "input").is_none());
+        assert!(device_id(&capture, "output").is_none());
+        assert!(device_id(&render, "output").is_some());
+        assert!(device_metadata_matches("output", "Audio/Sink", None));
+        assert!(device_metadata_matches("camera", "Video/Source", None));
+        assert!(!device_metadata_matches("input", "Video/Source", None));
+        // Class components are not required to have the provider's usual order.
+        assert!(device_metadata_matches("input", "Source/Audio", None));
+    }
+
     #[test]
     fn mismatched_and_legacy_device_ids_are_rejected_without_enumerating_hardware() {
         assert!(validate_device("input", "webrtc-adm-id").is_err());

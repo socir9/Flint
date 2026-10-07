@@ -12,8 +12,8 @@ const profile = process.env.ORBITCHAT_NATIVE_PROFILE ?? "release";
 if (!["release", "debug"].includes(profile))
   throw new Error("Native profile must be release or debug");
 const verification = process.env.ORBITCHAT_NATIVE_VERIFY ?? "all";
-if (!["all", "api", "ui", "benchmark"].includes(verification))
-  throw new Error("Native verification must be all, api, ui or benchmark");
+if (!["all", "api", "ui", "media", "benchmark"].includes(verification))
+  throw new Error("Native verification must be all, api, ui, media or benchmark");
 const evidence = path.join(native, "artifacts/windows-backend", randomBytes(5).toString("hex"));
 await mkdir(evidence, { recursive: true });
 const env = {
@@ -68,7 +68,7 @@ try {
     "orbitchat.exe",
   );
   const actions =
-    verification === "api"
+    verification === "media" ? [] : verification === "api"
       ? ["--verify-api"]
       : verification === "ui"
         ? ["--verify-live-ui"]
@@ -93,7 +93,7 @@ try {
     await run("python", args, { cwd: native });
   } else {
     for (const action of actions) await run(binary, [action, config], { cwd: native });
-    if (verification === "all")
+    if (verification === "all" || verification === "media")
       await run("node", ["scripts/verify-owned-media.mjs", "ws://127.0.0.1:17880"], {
         cwd: native,
       });
