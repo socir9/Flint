@@ -628,3 +628,5 @@ were changed. Current feature development remains isolated from integration and
 other owner worktrees. All final validation is local/headless; hosted CI is not
 used. Final results will be recorded in
 `client/docs/verification/native-client-014.md`.
+
+Final local candidate evidence: Windows/Arch matrices8/8 each, bothtwo-account integrations andactualPCM/video receiverassertions passed. Clean code commit `7b64cda2e14f18b2e1ea6381614682f51bcf1ad5` matches34tested source hashes. Signed release/installer/native crash reproduction/hardware andproduction acceptance remain unexecuted; no merge/publication was performed.

@@ -46,7 +46,14 @@
       "client/native/ui/widgets.slint": "04191a5f053e47517b52503328254536ad8c3c9ca6e7cd37341b6a9acbf99231",
       "client/native/update-helper/Cargo.toml": "b3a6038b19034de06a979d54e9e52e67fec8fd99ca94019bd5eacb5fe73257ef"
     },
-    "fingerprint_mismatches": []
+    "fingerprint_mismatches": [],
+    "clean_code_commit_reconciliation": {
+      "code_commit": "7b64cda2e14f18b2e1ea6381614682f51bcf1ad5",
+      "files": 34,
+      "matches_tested_candidate": true,
+      "method": "Git committed blob SHA256 compared with LF-normalized tested-source fingerprint",
+      "tests_reexecuted_after_commit": false
+    }
   },
   "summary": {
     "Windows_matrix": {

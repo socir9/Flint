@@ -1,8 +1,8 @@
 # Native client 0.1.4 — local evidence
 
-Draft review record, captured 2026-10-07T21:52:02.6349857Z. **Ready to merge: NO.** Local candidate checks have completed; clean-commit reconciliation, review and external acceptance remain. No release, installation or production operation is claimed.
+Draft review record, captured 2026-10-07T21:52:02.6349857Z. **Ready to merge: NO.** Local candidate checks have completed; review and external acceptance remain. No release, installation or production operation is claimed.
 
-The app and updater-helper source versions are 0.1.4. Base/HEAD is `8c3181bbd5965f74cc3938b8337d2939d931d717` on `feat/microphone-audio-settings`; the tested candidate contains uncommitted changes. The recorded [34-file LF-normalized fingerprint](native-client-014-results.json) matched all 34 current source files during documentary readback. A final committed SHA has not been tested or recorded. The coordinator will reconcile the commit with this fingerprint before any handoff.
+The app and updater-helper source versions are 0.1.4, based on `8c3181bbd5965f74cc3938b8337d2939d931d717`. Checks ran against the complete uncommitted candidate. Clean code commit `7b64cda2e14f18b2e1ea6381614682f51bcf1ad5` on `feat/microphone-audio-settings` was then reconciled with all 34 LF-normalized source hashes in the [result index](native-client-014-results.json); every committed blob matches the checked candidate. Tests were not reexecuted after commit. The following report-only commit changes documentation, not tested application sources.
 
 [The sanitized result index](native-client-014-results.json) derives completed outcomes from saved process `exit_code` values, rather than their prose PASS labels. It retains exact argv, durations, originating manifest/log references, source hashes and earlier failures. This is local process evidence summarized as self-reported Test Evidence; it is not hosted CI provenance. Raw logs and fixture owner/session files remain ignored and are not part of this report.
 
