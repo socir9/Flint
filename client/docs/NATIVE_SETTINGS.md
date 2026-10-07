@@ -99,11 +99,25 @@ from the first message in the group. Replies, deleted/system rows, author change
 and reverse timestamps start a new group. Message actions open a compact menu
 near their trigger; profile/friend editors retain the separate form dialog.
 
-Attachments expose explicit View/Play/Download actions. Audio/video Play opens
-one native player inside the message with pause, seek, volume, expand and close.
-Expanded previews can be closed with Escape. Image previews support wheel zoom,
+Audio/video attachments show a player card before activation. Video posters are
+decoded from actual protected file bytes with a silent fake audio sink; the
+account-scoped cache and decode/download bounds apply. Play starts one native
+player directly in that card, with pause, seek, volume and stop. It does not open
+a modal or another window. Failed poster loads do not start playback or retry
+on every redraw. Image previews support wheel zoom,
 drag pan, double-click and keyboard-accessible +/-/Fit buttons. Opening another
 scope/account closes the inline preview. Receiving a message does not start media.
+
+## One-action update flow (0.1.5)
+
+Check for updates remains check-only. Update and restart explicitly authorizes
+download, signature/hash verification, installation preparation and a controlled
+restart in one flow. It also works for already-downloaded/prepared packages.
+Background checks and downloads do not authorize installation/restart. Active
+calls, microphone tests, recordings, uploads, playback or unsent text/attachments
+block the action. New work, cancellation or failure revokes the pending intent;
+a new explicit click is needed after work ends. The helper still performs fresh
+metadata validation, the final UI readiness handshake and startup rollback.
 
 Native drag-and-drop uses the same scoped upload operation as the file picker.
 It accepts only the server's existing PNG/JPEG/GIF, PDF/text, Ogg/WAV/MP3, MP4/WebM

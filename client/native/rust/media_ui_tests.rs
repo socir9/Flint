@@ -20,6 +20,106 @@ use std::{
 };
 
 type UiEvent = Box<dyn FnOnce() + Send>;
+
+#[test]
+fn player_slider_preserves_clock_binding_after_real_gestures() {
+    const CHILD: &str = "ORBITCHAT_PLAYER_SLIDER_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "media_ui_tests::player_slider_preserves_clock_binding_after_real_gestures",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let (sender, receiver) = std::sync::mpsc::sync_channel::<UiEvent>(64);
+    slint::platform::set_platform(Box::new(TestPlatform {
+        window: window.clone(),
+        sender,
+    }))
+    .unwrap();
+    let probe = crate::MediaControlsProbe::new().unwrap();
+    let actions = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let captured = actions.clone();
+    probe.on_action(move |value| captured.borrow_mut().push(value.to_string()));
+    probe.show().unwrap();
+    window.set_size(slint::PhysicalSize::new(320, 160));
+    let render = || {
+        while let Ok(event) = receiver.try_recv() {
+            event();
+        }
+        slint::platform::update_timers_and_animations();
+        window.take_snapshot().unwrap();
+    };
+    render();
+    use slint::platform::{PointerEventButton, WindowEvent};
+    for y in [64., 96.] {
+        let position = slint::LogicalPosition::new(200., y);
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        render();
+    }
+    assert!(
+        actions
+            .borrow()
+            .iter()
+            .any(|value| value.starts_with("seek:")),
+        "Real seek slider did not receive the pointer gesture"
+    );
+    assert!(
+        actions
+            .borrow()
+            .iter()
+            .any(|value| value.starts_with("volume:")),
+        "Real volume slider did not receive the pointer gesture"
+    );
+    let count = actions.borrow().len();
+    probe.set_source_position(5000.);
+    probe.set_source_volume(0.4);
+    render();
+    assert_eq!(probe.get_observed_position(), 5000.);
+    assert_eq!(
+        probe.get_observed_seek(),
+        5000.,
+        "Playback clock stopped updating the slider after user seek"
+    );
+    assert!((probe.get_observed_volume() - 0.4).abs() < 0.001);
+    assert_eq!(
+        actions.borrow().len(),
+        count,
+        "Clock/model updates must not generate user seek/volume commands"
+    );
+    probe.set_active(false);
+    render();
+    assert_eq!(probe.get_observed_seek(), 0.);
+    probe.set_source_position(9000.);
+    probe.set_active(true);
+    render();
+    assert_eq!(
+        probe.get_observed_seek(),
+        9000.,
+        "Reused card retained the previous slider value"
+    );
+    probe.hide().unwrap();
+}
 fn capture_record_view(window: &MinimalSoftwareWindow, phase: &str) {
     let Some(output) = std::env::var_os("ORBITCHAT_UI_CAPTURE_DIRECTORY") else {
         return;
@@ -73,6 +173,9 @@ impl Platform for TestPlatform {
 struct Fixture {
     png: Arc<Vec<u8>>,
     audio: Arc<Vec<u8>>,
+    video: Arc<Vec<u8>>,
+    posters: Arc<AtomicUsize>,
+    deny_video: Arc<std::sync::atomic::AtomicBool>,
     slow: Arc<AtomicUsize>,
     fast: Arc<AtomicUsize>,
     retry: Arc<AtomicUsize>,
@@ -149,6 +252,12 @@ async fn content(
         state.fast.fetch_add(1, Ordering::SeqCst);
     } else if id.ends_with('4') {
         return (StatusCode::OK, state.audio.as_ref().clone());
+    } else if id.ends_with('6') {
+        state.posters.fetch_add(1, Ordering::SeqCst);
+        if state.deny_video.load(Ordering::SeqCst) {
+            return (StatusCode::FORBIDDEN, Vec::new());
+        }
+        return (StatusCode::OK, state.video.as_ref().clone());
     } else if id.ends_with('5') {
         if state.retry.fetch_add(1, Ordering::SeqCst) == 0 {
             return (StatusCode::SERVICE_UNAVAILABLE, Vec::new());
@@ -186,6 +295,13 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     let fixture = Fixture {
         png: Arc::new(png.into_inner()),
         audio: Arc::new(std::fs::read(record.path).unwrap()),
+        video: {
+            let path = directory.path().join("poster-synthetic.mp4");
+            orbitchat::media::pipeline::synthetic_h264_video(&path).unwrap();
+            Arc::new(std::fs::read(path).unwrap())
+        },
+        posters: Default::default(),
+        deny_video: Default::default(),
         slow: Default::default(),
         fast: Default::default(),
         retry: Default::default(),
@@ -364,11 +480,12 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     ) {
         failures.push("closing native playback did not clear its view state");
     }
-    // The same real protected download/player path now runs inside a message.
-    app.invoke_media_action(
-        "inline-attachment:audio/ogg".into(),
+    // Always-visible controls share the real attachment action, not a modal opener.
+    app.invoke_attachment_action(
         uuid::Uuid::from_u128(4).to_string().into(),
+        "audio/ogg".into(),
         "Synthetic inline voice".into(),
+        "play".into(),
     );
     assert!(
         pump(
@@ -391,6 +508,69 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         &|| !app.get_media_open() && app.get_media_attachment_id().is_empty(),
         Duration::from_secs(1)
     ));
+    let video_id = uuid::Uuid::from_u128(6).to_string();
+    app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
+        id: "private-video".into(),
+        attachments: ModelRc::new(VecModel::from(vec![crate::AttachmentRow {
+            id: video_id.clone().into(),
+            filename: "Protected video.mp4".into(),
+            kind: "video".into(),
+            content_type: "video/mp4".into(),
+            size: "Synthetic".into(),
+            ..Default::default()
+        }])),
+        ..Default::default()
+    }])));
+    app.invoke_media_action("cache-video".into(), video_id.clone().into(), "".into());
+    assert!(
+        pump(
+            &|| app
+                .get_messages()
+                .row_data(0)
+                .unwrap()
+                .attachments
+                .row_data(0)
+                .unwrap()
+                .poster
+                .size()
+                .width
+                > 0,
+            Duration::from_secs(6)
+        ),
+        "Native video poster did not reach the actual attachment card"
+    );
+    assert!(
+        !app.get_media_open(),
+        "Preview decoding must not open a player or play audio"
+    );
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), 1);
+    app.invoke_attachment_action(
+        video_id.clone().into(),
+        "video/mp4".into(),
+        "Protected video.mp4".into(),
+        "play".into(),
+    );
+    assert!(
+        pump(
+            &|| app.get_media_inline()
+                && app.get_media_attachment_id() == video_id
+                && app.get_media_image().size().width > 0,
+            Duration::from_secs(3)
+        ),
+        "Play in the card must produce actual video frames without a modal"
+    );
+    app.invoke_attachment_action(
+        video_id.into(),
+        "video/mp4".into(),
+        "Protected video.mp4".into(),
+        "pause".into(),
+    );
+    assert!(pump(
+        &|| app.get_media_state() == "paused",
+        Duration::from_secs(1)
+    ));
+    app.invoke_media_action("close-player".into(), "".into(), "".into());
+    assert!(pump(&|| !app.get_media_open(), Duration::from_secs(1)));
     let conversation = uuid::Uuid::from_u128(9).to_string();
     app.invoke_media_action(
         "record-voice".into(),
@@ -625,6 +805,68 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         "ready",
         "redraw lost thumbnail state"
     );
+    // A new account epoch must authorize a new poster fetch; rejected content
+    // cannot reuse pixels from the preceding account or retry on every redraw.
+    let before = fixture.posters.load(Ordering::SeqCst);
+    runtime.block_on(api.invalidate());
+    fixture.deny_video.store(true, Ordering::SeqCst);
+    let video_id = uuid::Uuid::from_u128(6).to_string();
+    app.set_messages(ModelRc::new(VecModel::from(vec![crate::MessageRow {
+        id: "new-account-video".into(),
+        attachments: ModelRc::new(VecModel::from(vec![crate::AttachmentRow {
+            id: video_id.clone().into(),
+            kind: "video".into(),
+            content_type: "video/mp4".into(),
+            ..Default::default()
+        }])),
+        ..Default::default()
+    }])));
+    app.invoke_media_action("cache-video".into(), video_id.clone().into(), "".into());
+    assert!(pump(
+        &|| app
+            .get_messages()
+            .row_data(0)
+            .unwrap()
+            .attachments
+            .row_data(0)
+            .unwrap()
+            .preview_state
+            == "error",
+        Duration::from_secs(2)
+    ));
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 1);
+    assert_eq!(
+        app.get_messages()
+            .row_data(0)
+            .unwrap()
+            .attachments
+            .row_data(0)
+            .unwrap()
+            .poster
+            .size()
+            .width,
+        0
+    );
+    app.invoke_media_action("cache-video".into(), video_id.clone().into(), "".into());
+    pump(&|| false, Duration::from_millis(120));
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 1);
+    fixture.deny_video.store(false, Ordering::SeqCst);
+    app.invoke_media_action("retry-video".into(), video_id.into(), "".into());
+    assert!(pump(
+        &|| app
+            .get_messages()
+            .row_data(0)
+            .unwrap()
+            .attachments
+            .row_data(0)
+            .unwrap()
+            .poster
+            .size()
+            .width
+            > 0,
+        Duration::from_secs(6)
+    ));
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 2);
     runtime.block_on(media.shutdown());
     server.abort();
     app.hide().unwrap();

@@ -303,7 +303,7 @@ export component SettingsPage inherits Rectangle {
                             FieldHeading { heading: root.app-version == "" ? "Version unavailable" : "Version " + root.app-version; description: "Native desktop app · Built with Rust and Slint. Slint: slint.dev"; }
                             Label { text: "Copyright © 2026 OrbitChat"; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
                             Divider {}
-                            FieldHeading { heading: "Application updates"; description: "Updates are checked and downloaded in the background. Choose Install to prepare an update, then restart when you're ready."; }
+                            FieldHeading { heading: "Application updates"; description: "Updates are checked and downloaded in the background. Choose Update and restart to download, verify, install and reopen OrbitChat in one step. Finish calls, recordings, uploads, previews and drafts first."; }
                             VerticalLayout {
                                 spacing: 14px;
                                 Label { text: root.update-status; wrap: word-wrap; }
@@ -311,7 +311,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             HorizontalLayout {
                                 spacing: 10px;
-                                ActionButton { text: root.update-restart-ready ? "Restart now" : root.update-button; primary: true; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("primary"); } }
+                                ActionButton { text: root.update-restart-ready ? "Update and restart" : root.update-button; primary: true; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("primary"); } }
                                 if root.update-restart-ready: ActionButton { text: "Later"; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("later"); } }
                                 if root.update-cancellable && !root.update-restart-ready: ActionButton { text: "Cancel"; interactive: root.interactive; clicked => { root.update-action("cancel"); } }
                                 Rectangle { horizontal-stretch: 1; }

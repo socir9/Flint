@@ -225,6 +225,7 @@ mod controller {
         cancel: CancellationToken,
         restart: Arc<std::sync::atomic::AtomicBool>,
         automatic_timers: Vec<slint::Timer>,
+        work_guard: slint::Timer,
     }
     impl Binding {
         pub fn restart_requested(&self) -> bool {
@@ -249,6 +250,7 @@ mod controller {
     impl Drop for Binding {
         fn drop(&mut self) {
             self.cancel.cancel();
+            self.work_guard.stop();
         }
     }
     struct NativeRunner {
@@ -526,12 +528,45 @@ mod controller {
         let generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let cancel = CancellationToken::new();
         let lifetime = cancel.clone();
+        // Only the primary action labelled "Update and restart" grants this
+        // intent. Background checks/downloads never acquire it; interruptions
+        // latch until a fresh explicit action, even if the work finishes early.
+        let restart_intent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let interrupted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let work_guard = slint::Timer::default();
+        let guard_intent = restart_intent.clone();
+        let guard_interrupted = interrupted.clone();
+        let guard_weak = app.as_weak();
+        work_guard.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
+            if let Some(app) = guard_weak.upgrade()
+                && guard_intent.load(std::sync::atomic::Ordering::SeqCst)
+                && !app.get_update_restarting()
+                && !ready_to_restart(&app)
+            {
+                guard_intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                guard_interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+                app.set_update_status("Update paused because new work started. The current verification will finish safely; choose Update and restart again after finishing your work.".into());
+            }
+        });
         let handle = runtime.handle().clone();
         let weak = app.as_weak();
         app.on_update_action(move |action| {
             let Some(app) = weak.upgrade() else { return };
+            if action == "work-started" {
+                if restart_intent.load(std::sync::atomic::Ordering::SeqCst)
+                    && !app.get_update_restarting()
+                {
+                    restart_intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                    interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+                    app.set_update_status("Update paused because new work started. The current verification will finish safely; choose Update and restart again after finishing your work.".into());
+                }
+                return;
+            }
             if action == "cancel" {
-                if app.get_update_cancellable() && let Some(active) = active.lock().unwrap().as_ref() { active.cancel(); }
+                if app.get_update_cancellable() && let Some(active) = active.lock().unwrap().as_ref() {
+                    restart_intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                    active.cancel();
+                }
                 return;
             }
             if action == "later" {
@@ -545,20 +580,22 @@ mod controller {
             if action == "back" { app.invoke_preference_command("About OrbitChat".into()); return; }
             let automatic = action == "automatic" || action == "automatic-download";
             let mut current = state.lock().unwrap();
+            if matches!(*current, State::Busy) { return; }
+            let continuing = action == "continue";
+            if continuing && !restart_intent.load(std::sync::atomic::Ordering::SeqCst) { return; }
+            let explicit_restart = action == "primary"
+                && matches!(*current, State::Available | State::Ready { .. } | State::RestartReady { .. });
+            if (explicit_restart || continuing) && !ready_to_restart(&app) {
+                restart_intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+                present(&app, "Finish the call, recording, microphone test, upload, media preview or draft before updating and restarting.", "Update and restart", false, false);
+                return;
+            }
             let request = match (&*current, action.as_str()) {
-                (State::Busy, _) => return,
-                (State::Ready { stage, rollback }, "primary") => {
-                    if !ready_to_restart(&app) {
-                        present(&app, "Finish the call, recording, upload or draft before installing.", "Install", false, false);
-                        return;
-                    }
+                (State::Ready { stage, rollback }, "primary" | "continue") => {
                     Request::Prepare { stage: *stage, rollback: *rollback }
                 }
-                (State::RestartReady { transaction }, "primary") => {
-                    if !ready_to_restart(&app) {
-                        present(&app, "Update prepared. Finish the call, recording, upload or draft before restarting.", "Restart now", false, false);
-                        return;
-                    }
+                (State::RestartReady { transaction }, "primary" | "continue") => {
                     Request::Restart { transaction: transaction.clone() }
                 }
                 (State::Available, "primary") => Request::Download,
@@ -567,6 +604,10 @@ mod controller {
                 (State::Available, "automatic-download") => Request::Download,
                 _ => return,
             };
+            if !continuing {
+                restart_intent.store(explicit_restart, std::sync::atomic::Ordering::SeqCst);
+                interrupted.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
             let preparing = matches!(request, Request::Prepare { .. });
             let restarting = matches!(request, Request::Restart { .. });
             let phase = match request {
@@ -577,7 +618,7 @@ mod controller {
             *current = State::Busy;
             drop(current);
             app.set_update_restart_ready(false);
-            present(&app, if preparing { "Installing the update into a separate staging directory. OrbitChat stays open." }
+            present(&app, if preparing { "Preparing the verified update. OrbitChat will restart automatically when it is safe." }
                 else if restarting { "Preparing a verified restart…" } else { "Checking and downloading the signed update…" },
                 "Please wait", true, !preparing && !restarting);
             ProgressEvent { phase: if phase == "downloading" { "checking" } else { phase }.into(), received: None, total: None, restart_decision: None }.show(&app);
@@ -587,13 +628,21 @@ mod controller {
             let progress_generation = generation.clone();
             let progress_token = token.clone();
             let progress_weak = app.as_weak();
+            let progress_intent = restart_intent.clone();
+            let progress_interrupted = interrupted.clone();
             let progress: ProgressSink = Arc::new(move |mut event| {
                 let generation = progress_generation.clone();
                 let token = progress_token.clone();
+                let intent = progress_intent.clone();
+                let interrupted = progress_interrupted.clone();
                 let _ = progress_weak.upgrade_in_event_loop(move |app| {
                     if !token.is_cancelled() && generation.load(std::sync::atomic::Ordering::SeqCst) == id && app.get_update_busy() {
                         if let Some(decision) = event.restart_decision.take() {
-                            let approved = ready_to_restart(&app);
+                            let approved = intent.load(std::sync::atomic::Ordering::SeqCst) && ready_to_restart(&app);
+                            if !approved {
+                                intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                                interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+                            }
                             // The last UI guard and input freeze occur in one
                             // event before the helper receives permission to apply.
                             app.set_update_restarting(approved);
@@ -606,31 +655,42 @@ mod controller {
             let future = runner.run_with_progress(request, token, progress);
             let weak = app.as_weak(); let state = state.clone(); let active = active.clone();
             let completion_lifetime = lifetime.clone();
+            let completion_generation = generation.clone();
+            let completion_intent = restart_intent.clone();
+            let completion_interrupted = interrupted.clone();
             handle.spawn(async move {
                 let result = future.await;
                 let _ = weak.upgrade_in_event_loop(move |app| {
-                    if completion_lifetime.is_cancelled() { return; }
+                    if completion_lifetime.is_cancelled() || completion_generation.load(std::sync::atomic::Ordering::SeqCst) != id { return; }
                     *active.lock().unwrap() = None;
                     let mut state = state.lock().unwrap();
                     app.set_update_progress_visible(false);
-                    app.set_update_restarting(false);
                     let mut restart = false;
                     let mut automatic_download = false;
+                    let mut continue_update = false;
+                    if completion_intent.load(std::sync::atomic::Ordering::SeqCst)
+                        && !app.get_update_restarting() && !ready_to_restart(&app)
+                    {
+                        completion_intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                        completion_interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    app.set_update_restarting(false);
                     match result {
                         Ok(reply) => match reply.status.as_str() {
                             "available" => {
                                 *state = State::Available;
-                                present(&app, &format!("OrbitChat {} is available. Running version: {}.", reply.version.unwrap_or_default(), env!("CARGO_PKG_VERSION")), "Download", false, false);
+                                present(&app, &format!("OrbitChat {} is available. Choose Update and restart to download, verify and install it in one step. Running version: {}.", reply.version.unwrap_or_default(), env!("CARGO_PKG_VERSION")), "Update and restart", false, false);
                                 automatic_download = automatic;
                             }
                             "downloaded" => {
                                 if let Some(stage) = reply.stage {
                                     if cfg!(target_os = "linux") && reply.rollback.is_none() {
                                         *state = State::Available;
-                                        present(&app, &format!("Package verified. Installation needs a signed rollback package. {}", reply.rollback_error.unwrap_or_default()), "Retry download", false, false);
+                                        present(&app, &format!("Package verified. Installation needs a signed rollback package. {}", reply.rollback_error.unwrap_or_default()), "Update and restart", false, false);
                                     } else {
                                         *state = State::Ready { stage, rollback: reply.rollback };
-                                        present(&app, &format!("OrbitChat {} downloaded and verified. Install to prepare it without closing the app.", reply.version.unwrap_or_default()), "Install", false, false);
+                                        present(&app, &format!("OrbitChat {} downloaded and verified. Choose Update and restart to install it and reopen OrbitChat.", reply.version.unwrap_or_default()), "Update and restart", false, false);
+                                        continue_update = completion_intent.load(std::sync::atomic::Ordering::SeqCst);
                                     }
                                 } else {
                                     *state = State::Idle;
@@ -645,7 +705,8 @@ mod controller {
                                     app.set_update_progress_indeterminate(false);
                                     app.set_update_progress(1.0);
                                     app.set_update_progress_text("Installation prepared and verified".into());
-                                    present(&app, "Update prepared. Restart when you are ready to switch to the new version.", "Restart now", false, false);
+                                    present(&app, "Update prepared and verified. Choose Update and restart to switch to the new version.", "Update and restart", false, false);
+                                    continue_update = completion_intent.load(std::sync::atomic::Ordering::SeqCst);
                                 } else {
                                     *state = State::Failed;
                                     present(&app, "Updater returned no valid prepared installation. OrbitChat remains open.", "Retry update", false, false);
@@ -676,8 +737,17 @@ mod controller {
                             present(&app, &error, if restarting { "Check again" } else { "Retry" }, false, false);
                         }
                     }
+                    if completion_interrupted.load(std::sync::atomic::Ordering::SeqCst)
+                        && matches!(*state, State::Ready { .. } | State::RestartReady { .. })
+                    {
+                        app.set_update_status("Update paused because new work started. Your work is unchanged. Finish it, then choose Update and restart again.".into());
+                    }
+                    if !continue_update {
+                        completion_intent.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
                     drop(state);
                     if automatic_download { app.invoke_update_action("automatic-download".into()); }
+                    if continue_update { app.invoke_update_action("continue".into()); }
                     if restart { app.invoke_update_exit(); }
                 });
             });
@@ -686,6 +756,7 @@ mod controller {
             cancel,
             restart: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             automatic_timers: Vec::new(),
+            work_guard,
         }
     }
     pub fn bind_native(
@@ -961,8 +1032,10 @@ mod controller {
             restart.store(true, std::sync::atomic::Ordering::SeqCst);
             let _ = slint::quit_event_loop();
         });
-        let pump = |condition: &dyn Fn() -> bool| -> Result<(), Box<dyn std::error::Error>> {
-            let deadline = std::time::Instant::now() + Duration::from_secs(150);
+        let pump = |condition: &dyn Fn() -> bool,
+                    timeout: Duration|
+         -> Result<(), Box<dyn std::error::Error>> {
+            let deadline = std::time::Instant::now() + timeout;
             loop {
                 while let Ok(event) = events.try_recv() {
                     event();
@@ -983,40 +1056,31 @@ mod controller {
         };
         if !recovered && env!("CARGO_PKG_VERSION") != config.target_version {
             app.invoke_preference_command("About OrbitChat".into());
-            for expected in ["Download", "Install", "Restart now"] {
-                app.invoke_update_action("primary".into());
-                pump(&|| !app.get_update_busy())?;
-                receipt(
-                    if expected == "Download" {
-                        "checked"
-                    } else if expected == "Install" {
-                        "downloaded"
-                    } else {
-                        "installation-prepared"
-                    },
-                    app.get_update_status().as_str(),
-                )?;
-                if app.get_update_button() != expected {
-                    if config.expect_failure {
-                        receipt("expected-failure", app.get_update_status().as_str())?;
-                        break;
-                    }
-                    return Err(format!("Actual helper failed: {}", app.get_update_status()).into());
-                }
-            }
-            if app.get_update_restart_ready() {
+            app.invoke_update_action("primary".into());
+            pump(&|| !app.get_update_busy(), Duration::from_secs(150))?;
+            receipt("checked", app.get_update_status().as_str())?;
+            if app.get_update_button() == "Update and restart" {
                 if binding.restart_requested() {
-                    return Err("Preparation restarted the app without confirmation".into());
+                    return Err("Check-only action restarted the app without confirmation".into());
                 }
                 receipt(
                     "confirmed",
-                    "actual Restart now callback after completed preparation",
+                    "one explicit Update and restart callback authorizes download, verification, preparation and controlled restart",
                 )?;
                 app.invoke_update_action("primary".into());
-                pump(&|| quit.load(std::sync::atomic::Ordering::SeqCst) || !app.get_update_busy())?;
-                if !quit.load(std::sync::atomic::Ordering::SeqCst) && !config.expect_failure {
+                // Keep the previous three 150-second operation budgets for
+                // the complete chain rather than adding more user callbacks.
+                pump(
+                    &|| quit.load(std::sync::atomic::Ordering::SeqCst) || !app.get_update_busy(),
+                    Duration::from_secs(3 * 150),
+                )?;
+            }
+            if !quit.load(std::sync::atomic::Ordering::SeqCst) {
+                if config.expect_failure {
+                    receipt("expected-failure", app.get_update_status().as_str())?;
+                } else {
                     return Err(format!(
-                        "Actual handoff did not request shutdown: {}",
+                        "Actual update chain did not request shutdown: {}",
                         app.get_update_status()
                     )
                     .into());
@@ -1026,7 +1090,10 @@ mod controller {
             // Keep the genuine process alive long enough for helper confirmation;
             // then exercise its normal presentation shutdown without host devices.
             let until = std::time::Instant::now() + Duration::from_secs(3);
-            pump(&|| std::time::Instant::now() >= until)?;
+            pump(
+                &|| std::time::Instant::now() >= until,
+                Duration::from_secs(150),
+            )?;
         }
         let requested = binding.restart_requested();
         drop(binding);
@@ -1289,7 +1356,7 @@ mod controller {
                 }),
             );
             automatic.enable_automatic(&app, Duration::from_millis(20), Duration::from_millis(100));
-            pump(&|| app.get_update_button() == "Install")?;
+            pump(&|| calls.load(Ordering::SeqCst) == 6 && !app.get_update_busy())?;
             assert_eq!(
                 calls.load(Ordering::SeqCst),
                 6,
@@ -1330,17 +1397,8 @@ mod controller {
             "background check reopened the dialog"
         );
         app.invoke_preference_command("About OrbitChat".into());
-        assert_eq!(app.get_update_button(), "Download");
+        assert_eq!(app.get_update_button(), "Update and restart");
         crate::headless::capture_window_views(&window, &output, "available")?;
-        app.invoke_update_action("primary".into());
-        pump(&|| app.get_update_progress() == 0.42)?;
-        assert!(app.get_update_progress_visible());
-        assert!(!app.get_update_progress_indeterminate());
-        crate::headless::capture_window_views(&window, &output, "downloading")?;
-        download_continue.notify_one();
-        pump(&|| !app.get_update_busy())?;
-        assert_eq!(app.get_update_button(), "Install");
-        crate::headless::capture_window_views(&window, &output, "ready")?;
         let assert_about = || {
             assert!(app.get_settings_open());
             assert_eq!(app.get_settings_section(), "about");
@@ -1351,7 +1409,7 @@ mod controller {
         app.invoke_update_action("primary".into());
         assert_about();
         assert_eq!(app.get_draft(), "Keep this draft");
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
         app.set_draft("".into());
         app.set_busy(true);
         app.invoke_update_action("primary".into());
@@ -1370,15 +1428,97 @@ mod controller {
             "Pending mic test must block updater restart"
         );
         app.set_mic_test_active(false);
+        app.set_uploading(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_uploading(false);
+        app.set_sharing_screen(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_sharing_screen(false);
+        app.set_media_open(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_media_open(false);
+        app.set_call_status("connected".into());
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_call_status("idle".into());
+        app.set_direct_call_active(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_direct_call_active(false);
+        app.set_has_attachments(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_has_attachments(false);
+        app.set_dialog_busy(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        app.set_dialog_busy(false);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "Work guards must reject explicit restart intent before downloading"
+        );
+        app.invoke_update_action("primary".into());
+        app.invoke_update_action("primary".into());
+        pump(&|| app.get_update_progress() == 0.42)?;
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "Repeated clicks must not duplicate the chain"
+        );
+        assert!(app.get_update_progress_visible());
+        assert!(!app.get_update_progress_indeterminate());
+        crate::headless::capture_window_views(&window, &output, "downloading")?;
+        // A synchronous work transition must revoke intent while Busy even
+        // when the activity finishes before polling or the next phase sees it.
+        assert!(ready_to_restart(&app));
+        app.invoke_update_action("work-started".into());
+        assert!(
+            ready_to_restart(&app),
+            "This regression must keep all current work flags idle"
+        );
+        assert!(app.get_update_status().contains("new work"));
+        download_continue.notify_one();
+        pump(&|| !app.get_update_busy())?;
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "Interrupted download must not prepare or retry automatically"
+        );
+        app.invoke_update_action("automatic".into());
+        app.invoke_update_action("automatic-download".into());
+        app.invoke_update_action("continue".into());
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "Background actions must not revive revoked restart intent"
+        );
+        assert_eq!(app.get_update_button(), "Update and restart");
+        assert!(app.get_update_status().contains("new work"));
+        assert_eq!(exits.get(), 0);
+        crate::headless::capture_window_views(&window, &output, "ready")?;
+        // A downloaded package accepts one fresh intent, which normally
+        // continues through preparation and restart without another click.
         app.invoke_update_action("primary".into());
         assert!(app.get_update_busy());
         assert!(app.get_update_progress_indeterminate());
         crate::headless::capture_window_views(&window, &output, "preparing")?;
+        app.set_mic_test_active(true);
         pump(&|| app.get_update_restart_ready())?;
         assert!(!app.get_update_busy());
         assert_eq!(app.get_update_progress(), 1.0);
         assert_eq!(app.get_app_version(), env!("CARGO_PKG_VERSION"));
         assert_eq!(exits.get(), 0);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "New work during preparation must not hand off"
+        );
+        assert!(app.get_update_status().contains("new work"));
+        app.set_mic_test_active(false);
         crate::headless::capture_window_views(&window, &output, "restart-ready")?;
         app.invoke_update_action("later".into());
         assert!(!app.get_settings_open());
@@ -1387,11 +1527,11 @@ mod controller {
         assert_about();
         assert!(app.get_update_restart_ready());
         assert_eq!(calls.load(Ordering::SeqCst), 3);
-        app.set_mic_test_active(true);
+        app.set_media_open(true);
         app.invoke_update_action("primary".into());
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         assert_eq!(exits.get(), 0);
-        app.set_mic_test_active(false);
+        app.set_media_open(false);
         app.invoke_update_action("primary".into());
         // Work that starts while the helper prepares its ACK revokes the
         // commit before the independent worker can mutate any installation.
@@ -1407,32 +1547,231 @@ mod controller {
         // is no retry against a poisoned staged helper.
         app.invoke_update_action("primary".into());
         pump(&|| !app.get_update_busy())?;
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            5,
+            "Check alone must not carry restart consent"
+        );
         download_continue.notify_one();
-        app.invoke_update_action("primary".into());
-        pump(&|| !app.get_update_busy())?;
-        app.invoke_update_action("primary".into());
-        pump(&|| app.get_update_restart_ready())?;
         restart_continue.notify_one();
         app.invoke_update_action("primary".into());
         pump(&|| exits.get() == 1)?;
-        assert_eq!(calls.load(Ordering::SeqCst), 8);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            8,
+            "One explicit update click must download, prepare and restart exactly once"
+        );
         drop(binding);
+        calls.store(0, Ordering::SeqCst);
         let binding = bind(
             &app,
             &runtime,
             Arc::new(Fixture {
                 requests: calls.clone(),
-                slow: true,
+                slow: false,
                 download_continue: download_continue.clone(),
                 restart_continue: restart_continue.clone(),
             }),
         );
         app.invoke_update_action("primary".into());
+        pump(&|| !app.get_update_busy())?;
+        app.invoke_update_action("primary".into());
+        pump(&|| app.get_update_progress() == 0.42)?;
         app.invoke_update_action("cancel".into());
         pump(&|| !app.get_update_busy())?;
         assert!(app.get_update_status().contains("cancelled"));
         assert_eq!(exits.get(), 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        // Cancelling explicit intent must not arm the next background retry.
+        app.invoke_update_action("automatic".into());
+        pump(&|| calls.load(Ordering::SeqCst) == 4)?;
+        download_continue.notify_one();
+        pump(&|| !app.get_update_busy())?;
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+        assert_eq!(exits.get(), 1);
+        assert_eq!(app.get_update_button(), "Update and restart");
+        assert!(!app.get_update_restart_ready());
         drop(binding);
+        // Failures in each chained phase, or unusable staging identifiers,
+        // must stop at that phase and retire consent without requesting exit.
+        struct FailureFixture {
+            fail: &'static str,
+            requests: Arc<Mutex<Vec<&'static str>>>,
+        }
+        impl Runner for FailureFixture {
+            fn run(&self, request: Request, _cancel: CancellationToken) -> Pending {
+                let phase = match request {
+                    Request::Check => "checking",
+                    Request::Download => "downloading",
+                    Request::Prepare { .. } => "preparing",
+                    Request::Restart { .. } => "restarting",
+                    #[cfg(windows)]
+                    Request::Recovery => "recovery",
+                };
+                self.requests.lock().unwrap().push(phase);
+                let fail = self.fail;
+                Box::pin(async move {
+                    if phase == fail {
+                        return Err(format!("Fixture {phase} failure; recovery preserved."));
+                    }
+                    let value = match phase {
+                        "checking" => serde_json::json!({"status":"available","version":"0.2.0"}),
+                        "downloading" if fail == "invalid-stage" => {
+                            serde_json::json!({"status":"downloaded"})
+                        }
+                        "downloading" => {
+                            serde_json::json!({"status":"downloaded","stage":Uuid::from_u128(1),"rollback":Uuid::from_u128(2),"version":"0.2.0"})
+                        }
+                        "preparing" if fail == "invalid-transaction" => {
+                            serde_json::json!({"status":"prepared","transaction":"relative-transaction"})
+                        }
+                        "preparing" => {
+                            serde_json::json!({"status":"prepared","transaction":std::env::temp_dir().join(".orbitchat-update-fixture")})
+                        }
+                        _ => panic!("Failed update chain advanced beyond its failure"),
+                    };
+                    Ok(serde_json::from_value(value).unwrap())
+                })
+            }
+        }
+        for fail in [
+            "downloading",
+            "preparing",
+            "restarting",
+            "invalid-stage",
+            "invalid-transaction",
+        ] {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let binding = bind(
+                &app,
+                &runtime,
+                Arc::new(FailureFixture {
+                    fail,
+                    requests: requests.clone(),
+                }),
+            );
+            app.invoke_update_action("primary".into());
+            pump(&|| !app.get_update_busy())?;
+            app.invoke_update_action("primary".into());
+            pump(&|| !app.get_update_busy())?;
+            let expected: &[&str] = match fail {
+                "downloading" | "invalid-stage" => &["checking", "downloading"],
+                "preparing" | "invalid-transaction" => &["checking", "downloading", "preparing"],
+                _ => &["checking", "downloading", "preparing", "restarting"],
+            };
+            assert_eq!(requests.lock().unwrap().as_slice(), expected);
+            assert_eq!(exits.get(), 1, "Failed chain must not request exit");
+            assert!(!app.get_update_restart_ready());
+            assert!(!app.get_update_restarting());
+            app.invoke_update_action("continue".into());
+            assert_eq!(
+                requests.lock().unwrap().as_slice(),
+                expected,
+                "Failed chain retained restart intent"
+            );
+            drop(binding);
+        }
+        // A retired binding may still return a queued progress/reply. Neither
+        // may replace the new binding's state or acquire restart consent.
+        struct RetiredFixture {
+            release: Arc<tokio::sync::Notify>,
+        }
+        impl Runner for RetiredFixture {
+            fn run(&self, request: Request, cancel: CancellationToken) -> Pending {
+                self.run_with_progress(request, cancel, Arc::new(|_| {}))
+            }
+            fn run_with_progress(
+                &self,
+                request: Request,
+                _cancel: CancellationToken,
+                progress: ProgressSink,
+            ) -> Pending {
+                assert!(matches!(request, Request::Check));
+                let release = self.release.clone();
+                Box::pin(async move {
+                    release.notified().await;
+                    progress(ProgressEvent {
+                        phase: "verifying".into(),
+                        received: None,
+                        total: None,
+                        restart_decision: None,
+                    });
+                    Ok(serde_json::from_value(serde_json::json!({"status":"up-to-date"})).unwrap())
+                })
+            }
+        }
+        let release = Arc::new(tokio::sync::Notify::new());
+        let retired = bind(
+            &app,
+            &runtime,
+            Arc::new(RetiredFixture {
+                release: release.clone(),
+            }),
+        );
+        app.invoke_update_action("primary".into());
+        drop(retired);
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let binding = bind(
+            &app,
+            &runtime,
+            Arc::new(FailureFixture {
+                fail: "downloading",
+                requests: requests.clone(),
+            }),
+        );
+        app.invoke_update_action("primary".into());
+        pump(&|| !app.get_update_busy())?;
+        let current_status = app.get_update_status();
+        release.notify_one();
+        let until = std::time::Instant::now() + Duration::from_millis(100);
+        pump(&|| std::time::Instant::now() >= until)?;
+        assert_eq!(
+            app.get_update_status(),
+            current_status,
+            "Retired reply replaced current state"
+        );
+        assert_eq!(app.get_update_button(), "Update and restart");
+        assert!(
+            !app.get_update_progress_visible(),
+            "Retired progress replaced current state"
+        );
+        assert_eq!(exits.get(), 1);
+        drop(binding);
+        for already_prepared in [false, true] {
+            calls.store(0, Ordering::SeqCst);
+            let binding = bind(
+                &app,
+                &runtime,
+                Arc::new(Fixture {
+                    requests: calls.clone(),
+                    slow: false,
+                    download_continue: download_continue.clone(),
+                    restart_continue: restart_continue.clone(),
+                }),
+            );
+            app.invoke_update_action("automatic".into());
+            pump(&|| calls.load(Ordering::SeqCst) == 2)?;
+            download_continue.notify_one();
+            pump(&|| !app.get_update_busy())?;
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+            if already_prepared {
+                app.invoke_update_action("primary".into());
+                app.set_uploading(true);
+                pump(&|| app.get_update_restart_ready())?;
+                assert_eq!(calls.load(Ordering::SeqCst), 3);
+                app.set_uploading(false);
+            }
+            let before = exits.get();
+            restart_continue.notify_one();
+            app.invoke_update_action("primary".into());
+            pump(&|| exits.get() == before + 1)?;
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                4,
+                "One explicit action must finish an already downloaded or prepared update without another download"
+            );
+            drop(binding);
+        }
         let exe = std::env::current_exe()?;
         let helper = exe.with_file_name(if cfg!(windows) {
             "orbitchat-update.exe"
@@ -1527,7 +1866,7 @@ mod controller {
         app.hide()?;
         drop(writer);
         println!(
-            "PASS: actual Slint updater byte progress/version/prepare/later/explicit restart/cancellation/work guards and independent disabled-feed helper; fixture handoff only; screenshots {}",
+            "PASS: actual Slint updater single-intent download/prepare/restart, background download-only, interruption/cancellation/failure/lifetime/work guards, byte progress/version/later and independent disabled-feed helper; fixture handoff only; screenshots {}",
             output.display()
         );
         Ok(())

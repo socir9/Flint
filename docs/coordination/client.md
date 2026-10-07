@@ -630,3 +630,20 @@ used. Final results will be recorded in
 `client/docs/verification/native-client-014.md`.
 
 Final local candidate evidence: Windows and Arch matrices passed 8/8 commands each. Both two-account integrations and actual PCM/video receiver assertions passed. Clean code commit `7b64cda2e14f18b2e1ea6381614682f51bcf1ad5` matches 34 tested source hashes. Signed release/installer/native crash reproduction/hardware andproduction acceptance remain unexecuted; no merge/publication was performed.
+
+## 2026-10-08 — 0.1.5 inline cards and explicit update chain
+
+User approved persistent audio/video controls, real video posters in the message
+and one explicit Update and restart action, then authorized integration merge and
+publication on the existing signed feed after final local validation.
+
+AttachmentRow now carries account-scoped poster pixels/state. Protected video
+bytes decode with fake audio output, bounded cache/download/decode time and epoch
+cancellation; thumbnails never start the active player. Play/pause/seek/volume
+remain within the card. The primary updater action explicitly chains download,
+verification, preparation and controlled restart. Background download has no
+restart intent; new work/cancel/failure clears consent and existing final helper
+ACK, signatures, fresh metadata and rollback remain required. No server contract.
+
+Tests are deferred until both parts and review are complete, per user instruction.
+Final results and release provenance will be recorded in the 0.1.5 evidence report.

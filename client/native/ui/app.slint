@@ -3,13 +3,34 @@ import { Theme, ActionButton, InteractiveRow, Label, Avatar } from "widgets.slin
 import { SettingsPage, UpdateProgress } from "settings.slint";
 import { ImagePreview } from "image-preview.slint";
 import { MediaPlayer } from "media-player.slint";
+
+// Offscreen regression harness for the actual reusable player and slider events.
+// Normal startup constructs OrbitChat only.
+export component MediaControlsProbe inherits Window {
+    width: 320px; height: 160px;
+    in-out property <float> source-position;
+    in-out property <float> source-volume: 1;
+    in-out property <bool> active: true;
+    out property <float> observed-position: player.position;
+    out property <float> observed-seek: player.seek-value;
+    out property <float> observed-volume: player.volume-value;
+    callback action(string);
+    player := MediaPlayer {
+        width: parent.width; height: parent.height; kind: "audio";
+        status: root.active ? "playing" : "idle";
+        duration: root.active ? 12000 : 0;
+        position: root.active ? root.source-position : 0;
+        volume: root.active ? root.source-volume : 1;
+        action(value) => { root.action(value); }
+    }
+}
 import { CallPanel, CallParticipantRow } from "call-panel.slint";
 export { CallParticipantRow }
 export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
 export struct EmojiChoice { glyph: string, label: string }
-export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string }
+export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, poster: image, preview-state: string }
 export struct MessageRow { grouped: bool, attachments: [AttachmentRow], id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
 
 export component OrbitTray inherits SystemTrayIcon {
@@ -256,6 +277,15 @@ export component OrbitChat inherits Window {
     changed ptt-enabled => { root.ptt-reset(); root.ptt-state-changed(); }
 
     callback media-action(string, string, string);
+    callback attachment-action(string, string, string, string);
+    attachment-action(id, mime, title, value) => {
+        if !root.background-interactive { return; }
+        if value == "play" && (!(root.media-open && root.media-inline && root.media-attachment-id == id) || root.media-state == "error") {
+            root.media-action("inline-attachment:" + mime,id,title);
+        } else if root.media-open && root.media-inline && root.media-attachment-id == id {
+            root.media-action(value,"","");
+        }
+    }
     callback send(string);
     callback draft-changed(string);
     callback message-action(string, string);
@@ -454,7 +484,7 @@ export component OrbitChat inherits Window {
                                         }
                                         for attachment in message.attachments: VerticalLayout {
                                             spacing: 6px;
-                                            Rectangle { height: 54px; border-radius: 8px; background: Theme.surface; border-color: Theme.border; border-width: 1px;
+                                            if attachment.kind != "audio" && attachment.kind != "video": Rectangle { height: 54px; border-radius: 8px; background: Theme.surface; border-color: Theme.border; border-width: 1px;
                                                 HorizontalLayout { padding: 9px; spacing: 10px;
                                                     VerticalLayout { spacing: 3px; horizontal-stretch: 1;
                                                         Label { text: attachment.filename; font-weight: 600; }
@@ -465,12 +495,20 @@ export component OrbitChat inherits Window {
                                                     }
                                                 }
                                             }
-                                            if root.media-open && root.media-inline && root.media-attachment-id == attachment.id: MediaPlayer {
-                                                height: attachment.kind == "audio" ? 132px : 350px;
-                                                picture: root.media-image; kind: root.media-kind; status: root.media-state; error: root.media-error;
-                                                position <=> root.media-position; duration: root.media-duration; volume <=> root.media-volume; inline: true;
+                                            if attachment.kind == "audio" || attachment.kind == "video": MediaPlayer {
+                                                private property <bool> active: root.media-open && root.media-inline && root.media-attachment-id == attachment.id;
+                                                height: attachment.kind == "audio" ? 156px : 340px;
+                                                preferred-width: 480px; max-width: 520px; min-width: 0px; horizontal-stretch: 0;
+                                                picture: self.active && root.media-image.width > 0 ? root.media-image : attachment.poster;
+                                                kind: attachment.kind; title: attachment.filename; subtitle: attachment.size;
+                                                status: self.active ? root.media-state : "idle";
+                                                preview-state: attachment.preview-state;
+                                                error: self.active ? root.media-error : "";
+                                                position: self.active ? root.media-position : 0;
+                                                duration: self.active ? root.media-duration : 0;
+                                                volume: self.active ? root.media-volume : 1; inline: true;
                                                 interactive: root.background-interactive;
-                                                action(value) => { root.media-action(value,"",""); }
+                                                action(value) => { root.attachment-action(attachment.id,attachment.content-type,attachment.filename,value); }
                                             }
                                         }
                                         if message.status != "": Label { text: message.status; color: Theme.muted; font-size: 11px; }
@@ -662,7 +700,7 @@ export component OrbitChat inherits Window {
                     if root.update-progress-visible: UpdateProgress { progress: root.update-progress; indeterminate: root.update-progress-indeterminate; step: root.update-progress-text; }
                     HorizontalLayout {
                         spacing: 10px;
-                        ActionButton { text: root.update-restart-ready ? "Restart now" : root.update-button; primary: true; enabled: !root.update-busy; clicked => { root.update-action("primary"); } }
+                        ActionButton { text: root.update-restart-ready ? "Update and restart" : root.update-button; primary: true; enabled: !root.update-busy; clicked => { root.update-action("primary"); } }
                         if root.update-restart-ready: ActionButton { text: "Later"; enabled: !root.update-busy; clicked => { root.update-action("later"); } }
                         if root.update-cancellable && !root.update-restart-ready: ActionButton { text: "Cancel"; clicked => { root.update-action("cancel"); } }
                         Rectangle { horizontal-stretch: 1; }

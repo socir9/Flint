@@ -243,6 +243,51 @@ impl Drop for Playback {
     }
 }
 
+/// Decode a bounded poster through native playback with an explicit fake audio
+/// sink. Preview loading never opens an output device or changes the active player.
+pub fn video_thumbnail(
+    path: &Path,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<Frame, String> {
+    if cancel.is_cancelled() {
+        return Err("Video preview cancelled".into());
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let player = Playback::open(
+        path,
+        true,
+        Arc::new(move |frame| {
+            let _ = sender.try_send(frame);
+        }),
+    )?;
+    player.play()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if cancel.is_cancelled() {
+            return Err("Video preview cancelled".into());
+        }
+        if let Some(error) = player.error() {
+            return Err(error);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("Video preview unavailable".into());
+        }
+        if let Ok(frame) = receiver.recv_timeout(Duration::from_millis(50)) {
+            let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
+                .ok_or("Invalid video preview")?;
+            let poster = image::DynamicImage::ImageRgba8(rgba)
+                .thumbnail(320, 180)
+                .into_rgba8();
+            return Ok(Frame {
+                width: poster.width(),
+                height: poster.height(),
+                rgba: poster.into_raw(),
+                timestamp_us: frame.timestamp_us,
+            });
+        }
+    }
+}
+
 pub struct Recording {
     pipeline: gst::Pipeline,
     path: PathBuf,

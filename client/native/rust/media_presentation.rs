@@ -376,6 +376,14 @@ impl MediaPresentation {
         app.on_media_action(move |action, id, kind| {
             let selecting_device = matches!(action.as_str(), "select-device" | "select-camera");
             if let Some(app) = weak_ui.upgrade() {
+                if !matches!(
+                    action.as_str(),
+                    "cache-image" | "retry-image" | "cache-video" | "retry-video" | "notify"
+                ) {
+                    // User intent is observed synchronously, even when a short
+                    // action finishes before the updater's work-state watcher.
+                    app.invoke_update_action("work-started".into());
+                }
                 if (selecting_device || action == "Start local microphone test")
                     && app.get_device_selection_pending()
                 {
@@ -428,10 +436,17 @@ impl MediaPresentation {
                 mic_intent.request(true, session_api.epoch());
                 return;
             }
-            if action == "cache-image" || action == "retry-image" {
+            if matches!(
+                action.as_str(),
+                "cache-image" | "retry-image" | "cache-video" | "retry-video"
+            ) {
                 if let Ok(id) = id.parse::<Uuid>() {
-                    let _ =
-                        image_sender.try_send((id, session_api.epoch(), action == "retry-image"));
+                    let _ = image_sender.try_send((
+                        id,
+                        session_api.epoch(),
+                        action.starts_with("retry-"),
+                        action.ends_with("video"),
+                    ));
                 }
                 return;
             }
@@ -1996,13 +2011,13 @@ fn decode_image(bytes: Vec<u8>, width: u32, height: u32) -> Result<Frame, String
 }
 
 async fn image_worker(
-    mut receiver: mpsc::Receiver<(Uuid, u64, bool)>,
+    mut receiver: mpsc::Receiver<(Uuid, u64, bool, bool)>,
     weak: slint::Weak<OrbitChat>,
     api: Arc<ApiClient>,
     stop: CancellationToken,
 ) {
     use slint::Model;
-    let mut cache = std::collections::HashMap::<Uuid, Arc<Frame>>::new();
+    let mut cache = std::collections::HashMap::<(Uuid, bool), Arc<Frame>>::new();
     let mut order = std::collections::VecDeque::new();
     let mut failed = std::collections::HashSet::new();
     let mut account = api.epoch();
@@ -2019,34 +2034,64 @@ async fn image_worker(
             _=account_cancel.cancelled()=>continue,
             value=receiver.recv()=>value
         };
-        let Some((id, epoch, retry)) = request else {
+        let Some((id, epoch, retry, video)) = request else {
             break;
         };
         if epoch != account || api.epoch() != epoch {
             continue;
         }
+        let cache_key = (id, video);
         if retry {
-            failed.remove(&id);
+            failed.remove(&cache_key);
         }
-        if !retry && (failed.contains(&id) || (failed.len() >= 128 && !cache.contains_key(&id))) {
+        if !retry
+            && (failed.contains(&cache_key)
+                || (failed.len() >= 128 && !cache.contains_key(&cache_key)))
+        {
             thumbnail_state(&weak, &api, id, epoch, "error");
             continue;
         }
-        let frame = if let Some(frame) = cache.get(&id) {
+        let frame = if let Some(frame) = cache.get(&cache_key) {
             frame.clone()
         } else {
             thumbnail_state(&weak, &api, id, epoch, "loading");
-            let result = tokio::select! {_=stop.cancelled()=>break,_=account_cancel.cancelled()=>continue,value=api.download(id,25*1024*1024)=>value};
+            let limit = if video {
+                100 * 1024 * 1024
+            } else {
+                25 * 1024 * 1024
+            };
+            let result = tokio::select! {_=stop.cancelled()=>break,_=account_cancel.cancelled()=>continue,value=api.download(id,limit)=>value};
             let frame = match result {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode_image(bytes, 256, 256))
-                    .await
-                    .ok()
-                    .and_then(Result::ok),
+                Ok(bytes) => {
+                    let cancel = account_cancel.child_token();
+                    let decoder_cancel = cancel.clone();
+                    let stopping = stop.clone();
+                    let operation = tokio::task::spawn_blocking(move || {
+                        if video {
+                            let file = tempfile::Builder::new()
+                                .suffix(".video")
+                                .tempfile()
+                                .map_err(|_| "Private preview staging failed".to_owned())?;
+                            std::fs::write(file.path(), bytes)
+                                .map_err(|_| "Private preview staging failed".to_owned())?;
+                            // The decoder always uses a fake audio sink. Its file and
+                            // pipeline are dropped on completion, failure or cancellation.
+                            orbitchat::media::pipeline::video_thumbnail(file.path(), &cancel)
+                        } else {
+                            decode_image(bytes, 256, 256)
+                        }
+                    });
+                    tokio::select! {
+                        _ = stopping.cancelled() => { decoder_cancel.cancel(); break; },
+                        _ = account_cancel.cancelled() => continue,
+                        decoded = operation => decoded.ok().and_then(Result::ok),
+                    }
+                }
                 Err(_) => None,
             };
             let Some(frame) = frame else {
                 if failed.len() < 128 {
-                    failed.insert(id);
+                    failed.insert(cache_key);
                 }
                 thumbnail_state(&weak, &api, id, epoch, "error");
                 continue;
@@ -2055,8 +2100,8 @@ async fn image_worker(
                 continue;
             }
             let frame = Arc::new(frame);
-            cache.insert(id, frame.clone());
-            order.push_back(id);
+            cache.insert(cache_key, frame.clone());
+            order.push_back(cache_key);
             while cache.len() > 32 {
                 if let Some(old) = order.pop_front() {
                     cache.remove(&old);
@@ -2078,12 +2123,13 @@ async fn image_worker(
             let image = slint::Image::from_rgba8(pixels);
             let avatar = orbitchat::avatar::as_image(frame.width, frame.height, &frame.rgba)
                 .unwrap_or_default();
-            if app.get_user_avatar_key() == key {
+            if !video && app.get_user_avatar_key() == key {
                 app.set_user_avatar(avatar.clone());
             }
             for model in [app.get_navigation(), app.get_friends(), app.get_members()] {
                 for index in 0..model.row_count() {
-                    if let Some(mut row) = model.row_data(index)
+                    if !video
+                        && let Some(mut row) = model.row_data(index)
                         && row.avatar_key == key
                     {
                         row.avatar = avatar.clone();
@@ -2095,7 +2141,7 @@ async fn image_worker(
             for index in 0..model.row_count() {
                 if let Some(mut row) = model.row_data(index) {
                     let mut changed = false;
-                    if row.avatar_key == key {
+                    if !video && row.avatar_key == key {
                         row.avatar = avatar.clone();
                         changed = true
                     }
@@ -2103,6 +2149,16 @@ async fn image_worker(
                         row.thumbnail = image.clone();
                         row.thumbnail_state = "ready".into();
                         changed = true
+                    }
+                    for attachment_index in 0..row.attachments.row_count() {
+                        if let Some(mut attachment) = row.attachments.row_data(attachment_index)
+                            && attachment.id == key
+                        {
+                            attachment.poster = image.clone();
+                            attachment.preview_state = "ready".into();
+                            row.attachments.set_row_data(attachment_index, attachment);
+                            changed = true;
+                        }
                     }
                     if changed {
                         model.set_row_data(index, row);
@@ -2129,11 +2185,24 @@ fn thumbnail_state(
         }
         let model = app.get_messages();
         for index in 0..model.row_count() {
-            if let Some(mut row) = model.row_data(index)
-                && row.thumbnail_key == key
-            {
-                row.thumbnail_state = state.into();
-                model.set_row_data(index, row);
+            if let Some(mut row) = model.row_data(index) {
+                let mut changed = false;
+                if row.thumbnail_key == key {
+                    row.thumbnail_state = state.into();
+                    changed = true;
+                }
+                for attachment_index in 0..row.attachments.row_count() {
+                    if let Some(mut attachment) = row.attachments.row_data(attachment_index)
+                        && attachment.id == key
+                    {
+                        attachment.preview_state = state.into();
+                        row.attachments.set_row_data(attachment_index, attachment);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    model.set_row_data(index, row);
+                }
             }
         }
     });

@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn video_poster_decodes_actual_h264_pixels_without_audio_and_rejects_bad_media() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("poster.mp4");
+    synthetic_h264_video(&path).unwrap();
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let frame = video_thumbnail(&path, &cancellation).unwrap();
+    assert!(frame.width > 0 && frame.width <= 320);
+    assert!(frame.height > 0 && frame.height <= 180);
+    assert_eq!(frame.rgba.len(), (frame.width * frame.height * 4) as usize);
+    let colors: std::collections::HashSet<_> = frame.rgba.as_chunks::<4>().0.iter().collect();
+    assert!(
+        colors.len() > 4,
+        "Poster must contain actual decoded video pixels"
+    );
+    cancellation.cancel();
+    assert!(video_thumbnail(&path, &cancellation).is_err());
+    let damaged = directory.path().join("damaged.mp4");
+    std::fs::write(&damaged, b"not a video").unwrap();
+    let started = std::time::Instant::now();
+    assert!(video_thumbnail(&damaged, &tokio_util::sync::CancellationToken::new()).is_err());
+    assert!(started.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
 fn playback_error_classification_never_echoes_private_decoder_text() {
     let private = "private-user-file.mp4 token=secret";
     for (code, expected) in [
