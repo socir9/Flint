@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod pipeline;
 pub mod rtc;
 pub mod screen_policy;

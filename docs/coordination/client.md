@@ -549,3 +549,16 @@ the managed installation. No backend contract, production server/feed, Caddy or
 database change is part of this task. See the
 [installation guide](../../client/docs/verification/windows-installation.md) and
 [independent review](../../client/docs/verification/windows-installer-review.md).
+
+## 2026-10-07 — Native settings and desktop layout
+
+The user requested full-page categorized settings and real media controls, plus
+removal of both locally installed Windows clients. Both registered uninstallers
+completed successfully; profiles and historical release files were retained.
+Settings now configure application-owned PCM input/output gain, actual device
+choices, camera/screen profiles, codecs, Opus bitrate and incoming video layers.
+Profile edits use existing API contracts; registration explains the existing
+12-character password requirement. No backend contract or production change.
+The user deferred code tests until the final phase; development used actual
+headless Slint renders. See [behavior](../../client/docs/NATIVE_SETTINGS.md) and
+[local evidence](../../client/docs/verification/native-settings-redesign.md).

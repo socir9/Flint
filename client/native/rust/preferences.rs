@@ -29,6 +29,14 @@ pub struct Preferences {
     pub input_device: Option<String>,
     pub output_device: Option<String>,
     pub camera_device: Option<String>,
+    pub input_volume: f32,
+    pub output_volume: f32,
+    pub camera_quality: String,
+    pub screen_quality: String,
+    pub screen_source_preference: String,
+    pub video_codec: String,
+    pub audio_bitrate: u32,
+    pub receive_quality: String,
     pub push_to_talk: bool,
     pub ptt_shortcut: crate::ptt::Shortcut,
     pub notification_rules: crate::notification_policy::Policy,
@@ -47,6 +55,14 @@ impl Default for Preferences {
             input_device: None,
             output_device: None,
             camera_device: None,
+            input_volume: 1.0,
+            output_volume: 1.0,
+            camera_quality: "720p".into(),
+            screen_quality: "1080p".into(),
+            screen_source_preference: "ask".into(),
+            video_codec: "vp8".into(),
+            audio_bitrate: 64,
+            receive_quality: "high".into(),
             push_to_talk: false,
             ptt_shortcut: Default::default(),
             notification_rules: Default::default(),
@@ -87,6 +103,24 @@ impl Preferences {
         Ok(())
     }
     fn validate(&self) -> io::Result<()> {
+        if ![self.input_volume, self.output_volume]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            || !matches!(self.camera_quality.as_str(), "360p" | "720p" | "1080p")
+            || !matches!(self.screen_quality.as_str(), "720p" | "1080p" | "1080p60")
+            || !matches!(
+                self.screen_source_preference.as_str(),
+                "ask" | "screen" | "window"
+            )
+            || !matches!(self.video_codec.as_str(), "vp8" | "h264" | "vp9")
+            || !matches!(self.audio_bitrate, 32 | 64 | 96)
+            || !matches!(self.receive_quality.as_str(), "low" | "medium" | "high")
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid media preferences",
+            ));
+        }
         if !self.notification_rules.valid() {
             return Err(io::Error::other("Invalid notification rule storage"));
         }
@@ -114,6 +148,55 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn media_preferences_round_trip_and_old_files_get_safe_defaults() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("prefs.json");
+        let preferences = Preferences {
+            input_volume: 0.25,
+            output_volume: 0.75,
+            camera_quality: "1080p".into(),
+            screen_quality: "1080p60".into(),
+            screen_source_preference: "window".into(),
+            video_codec: "vp9".into(),
+            audio_bitrate: 96,
+            receive_quality: "low".into(),
+            ..Default::default()
+        };
+        preferences.save(&path).unwrap();
+        assert_eq!(Preferences::load(&path).unwrap(), preferences);
+        std::fs::write(&path, r#"{"theme":"light","input_device":"legacy-adm-id"}"#).unwrap();
+        let migrated = Preferences::load(&path).unwrap();
+        assert_eq!(migrated.input_device.as_deref(), Some("legacy-adm-id"));
+        assert_eq!(
+            (
+                migrated.input_volume,
+                migrated.output_volume,
+                migrated.audio_bitrate
+            ),
+            (1.0, 1.0, 64)
+        );
+        assert_eq!(migrated.camera_quality, "720p");
+    }
+    #[test]
+    fn unsupported_media_settings_do_not_overwrite_preferences() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("prefs.json");
+        for value in [
+            r#"{"input_volume":-1}"#,
+            r#"{"output_volume":1.1}"#,
+            r#"{"camera_quality":"4k"}"#,
+            r#"{"screen_quality":"360p"}"#,
+            r#"{"screen_source_preference":"all"}"#,
+            r#"{"video_codec":"unknown"}"#,
+            r#"{"audio_bitrate":128}"#,
+            r#"{"receive_quality":"unknown"}"#,
+        ] {
+            std::fs::write(&path, value).unwrap();
+            assert!(Preferences::load(&path).is_err(), "{value}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), value);
+        }
+    }
 
     #[test]
     fn explicit_theme_clock_and_scale_survive_restart() {

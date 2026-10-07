@@ -49,6 +49,7 @@ pub fn bind(app: &OrbitChat) {
                 || context != (app.get_session_key(), app.get_scope_id())
                 || !app.get_dialog_title().is_empty()
                 || app.get_media_open()
+                || app.get_settings_open()
                 || app.get_emoji_open()
             {
                 return;

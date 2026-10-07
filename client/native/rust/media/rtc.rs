@@ -1,5 +1,6 @@
-use super::Frame;
+use super::{Frame, audio::CallAudio};
 use crate::network::{api::ApiClient, models::MediaToken};
+use crate::preferences::Preferences;
 use futures_util::StreamExt;
 use libwebrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
 use libwebrtc::{
@@ -12,14 +13,17 @@ use livekit::{
     track::{LocalAudioTrack, LocalTrack, RemoteTrack},
 };
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use tokio_util::sync::CancellationToken;
 
 pub struct Call {
     pub room: Arc<Room>,
     cancel: CancellationToken,
     receiver: Option<tokio::task::JoinHandle<()>>,
-    audio: Option<livekit::PlatformAudio>,
+    audio: Option<CallAudio>,
+    receive_quality: Arc<AtomicU8>,
+    quality: Arc<AtomicU8>,
+    audio_bitrate: u32,
     microphone: Option<LocalAudioTrack>,
     pub received_audio_samples: Arc<AtomicUsize>,
 }
@@ -37,6 +41,32 @@ impl Call {
         initially_muted: bool,
         frames: Arc<dyn Fn(Frame) + Send + Sync>,
     ) -> Result<Self, String> {
+        Self::join_with_preferences(
+            token,
+            physical_audio,
+            initially_muted,
+            frames,
+            &Preferences::default(),
+        )
+        .await
+    }
+    pub async fn join_with_preferences(
+        token: MediaToken,
+        physical_audio: bool,
+        initially_muted: bool,
+        frames: Arc<dyn Fn(Frame) + Send + Sync>,
+        preferences: &Preferences,
+    ) -> Result<Self, String> {
+        let audio = if physical_audio {
+            Some(CallAudio::new(preferences, false)?)
+        } else {
+            None
+        };
+        let output = audio.as_ref().map(|audio| audio.remote.clone());
+        let receive_quality = Arc::new(AtomicU8::new(receive_level(&preferences.receive_quality)?));
+        let receiver_quality = receive_quality.clone();
+        let quality = Arc::new(AtomicU8::new(0));
+        let connection_quality = quality.clone();
         let mut options = RoomOptions::default();
         options.join_retries = 0;
         options.connect_timeout = std::time::Duration::from_secs(15);
@@ -56,6 +86,22 @@ impl Call {
                 tokio::select! {_=receiver_cancel.cancelled()=>None,event=events.recv()=>event}
             {
                 while streams.try_join_next().is_some() {}
+                if let RoomEvent::ConnectionQualityChanged {
+                    quality,
+                    participant: livekit::participant::Participant::Local(_),
+                } = &event
+                {
+                    use livekit::participant::ConnectionQuality;
+                    connection_quality.store(
+                        match quality {
+                            ConnectionQuality::Excellent => 1,
+                            ConnectionQuality::Good => 2,
+                            ConnectionQuality::Poor => 3,
+                            ConnectionQuality::Lost => 4,
+                        },
+                        Ordering::Relaxed,
+                    );
+                }
                 if let RoomEvent::TrackUnsubscribed { publication, .. } = &event {
                     if let Some(token) = subscriptions.remove(publication.sid().as_str()) {
                         token.cancel();
@@ -75,6 +121,7 @@ impl Call {
                 };
                 if let RoomEvent::TrackSubscribed {
                     track: RemoteTrack::Audio(audio),
+                    publication,
                     ..
                 } = &event
                 {
@@ -90,21 +137,32 @@ impl Call {
                         .clone()
                         .unwrap_or_else(|| receiver_cancel.child_token());
                     let received = received.clone();
+                    let output = output.clone();
+                    let id = publication.sid().to_string();
                     streams.spawn(async move {
                         while let Some(frame) =
                             tokio::select! {_=stop.cancelled()=>None,frame=stream.next()=>frame}
                         {
+                            if let Some(output) = &output {
+                                output.push(&id, &frame.data);
+                            }
                             if frame.data.iter().any(|sample| sample.unsigned_abs() > 100) {
                                 received.fetch_add(frame.data.len(), Ordering::SeqCst);
                             }
+                        }
+                        if let Some(output) = &output {
+                            output.remove(id).await;
                         }
                     });
                 }
                 if let RoomEvent::TrackSubscribed {
                     track: RemoteTrack::Video(video),
+                    publication,
                     ..
                 } = event
                 {
+                    publication
+                        .set_video_quality(video_quality(receiver_quality.load(Ordering::Relaxed)));
                     let mut stream = NativeVideoStream::with_options(
                         video.rtc_track(),
                         NativeVideoStreamOptions {
@@ -150,7 +208,10 @@ impl Call {
             room,
             cancel,
             receiver: Some(receiver),
-            audio: None,
+            audio,
+            receive_quality,
+            quality,
+            audio_bitrate: preferences.audio_bitrate,
             microphone: None,
             received_audio_samples,
         };
@@ -168,8 +229,15 @@ impl Call {
             self.mute(muted)?;
             return Ok(());
         }
-        let audio = livekit::PlatformAudio::new().map_err(|_| "Audio devices are unavailable")?;
-        let track = LocalAudioTrack::create_audio_track("microphone", RtcAudioSource::Device);
+        // Calls created without physical audio never acquire a different,
+        // default device later. Rejoin with the user's explicit preferences.
+        let audio = self.audio.as_ref().ok_or(
+            "This call has no physical audio path; rejoin after selecting your audio devices",
+        )?;
+        let track = LocalAudioTrack::create_audio_track(
+            "microphone",
+            RtcAudioSource::Native(audio.source.clone()),
+        );
         if muted {
             track.mute();
         }
@@ -179,12 +247,15 @@ impl Call {
                 LocalTrack::Audio(track.clone()),
                 TrackPublishOptions {
                     source: livekit::track::TrackSource::Microphone,
+                    audio_encoding: Some(livekit::options::AudioEncoding {
+                        max_bitrate: u64::from(self.audio_bitrate) * 1000,
+                    }),
                     ..Default::default()
                 },
             )
             .await
             .map_err(|_| "Microphone publication was rejected")?;
-        if !muted && audio.start_recording().is_err() {
+        if audio.mute(muted).is_err() {
             let _ = self
                 .room
                 .local_participant()
@@ -192,7 +263,6 @@ impl Call {
                 .await;
             return Err("Microphone permission or device failed".into());
         }
-        self.audio = Some(audio);
         self.microphone = Some(track);
         Ok(())
     }
@@ -201,14 +271,12 @@ impl Call {
             if muted {
                 track.mute();
                 if let Some(audio) = &self.audio {
-                    audio
-                        .stop_recording()
-                        .map_err(|_| "Microphone stop failed")?;
+                    audio.mute(true).map_err(|_| "Microphone stop failed")?;
                 }
             } else {
                 if let Some(audio) = &self.audio {
                     audio
-                        .start_recording()
+                        .mute(false)
                         .map_err(|_| "Microphone permission or device is unavailable")?;
                 }
                 track.unmute();
@@ -220,28 +288,40 @@ impl Call {
         self.microphone.clone()
     }
     pub fn select_device(&self, kind: &str, id: &str) -> Result<(), String> {
-        let audio = self.audio.as_ref().ok_or("Audio devices are inactive")?;
-        match kind {
-            "input" => {
-                let device = audio
-                    .recording_devices()
-                    .find(|device| device.id.as_str() == id)
-                    .ok_or("Selected microphone is no longer available; choose another device")?;
-                audio
-                    .switch_recording_device(&device.id)
-                    .map_err(|_| "Microphone selection failed".into())
-            }
-            "output" => {
-                let device = audio
-                    .playout_devices()
-                    .find(|device| device.id.as_str() == id)
-                    .ok_or("Selected output is no longer available; choose another device")?;
-                audio
-                    .switch_playout_device(&device.id)
-                    .map_err(|_| "Output selection failed".into())
-            }
-            _ => Err("Invalid device type".into()),
+        if let Some(track) = &self.microphone {
+            track.mute();
         }
+        self.audio
+            .as_ref()
+            .ok_or("Audio devices are inactive")?
+            .select_device(kind, id)
+    }
+    pub fn apply_preferences(&self, preferences: &Preferences) -> Result<(), String> {
+        if let Some(audio) = &self.audio {
+            audio.volumes(preferences.input_volume, preferences.output_volume)?;
+        }
+        let level = receive_level(&preferences.receive_quality)?;
+        self.receive_quality.store(level, Ordering::Relaxed);
+        for participant in self.room.remote_participants().into_values() {
+            for publication in participant.track_publications().into_values() {
+                if publication.kind() == livekit::track::TrackKind::Video {
+                    publication.set_video_quality(video_quality(level));
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn connection_quality(&self) -> &'static str {
+        match self.quality.load(Ordering::Relaxed) {
+            1 => "Excellent",
+            2 => "Good",
+            3 => "Poor",
+            4 => "Lost",
+            _ => "Unknown",
+        }
+    }
+    pub fn error(&self) -> Option<String> {
+        self.audio.as_ref().and_then(CallAudio::error)
     }
     pub async fn close(mut self) -> Result<(), String> {
         if let Some(track) = &self.microphone {
@@ -249,8 +329,9 @@ impl Call {
         }
         self.cancel.cancel();
         if let Some(audio) = &self.audio {
-            let _ = audio.stop_recording();
+            let _ = audio.mute(true);
         }
+        self.audio.take();
         let result = self
             .room
             .close()
@@ -290,8 +371,24 @@ impl Drop for Call {
             }
         }
         if let Some(audio) = &self.audio {
-            let _ = audio.stop_recording();
+            let _ = audio.mute(true);
         }
+    }
+}
+
+fn receive_level(value: &str) -> Result<u8, String> {
+    match value {
+        "low" => Ok(0),
+        "medium" => Ok(1),
+        "high" => Ok(2),
+        _ => Err("Invalid receive quality".into()),
+    }
+}
+fn video_quality(value: u8) -> livekit::track::VideoQuality {
+    match value {
+        0 => livekit::track::VideoQuality::Low,
+        1 => livekit::track::VideoQuality::Medium,
+        _ => livekit::track::VideoQuality::High,
     }
 }
 

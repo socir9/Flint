@@ -79,6 +79,7 @@ fn apply_key(
         && !app.get_composer_editing()
         && app.get_dialog_title().is_empty()
         && !app.get_media_open()
+        && !app.get_settings_open()
         && !app.get_emoji_open();
     let handled = gate
         .borrow_mut()

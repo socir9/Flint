@@ -141,6 +141,7 @@ fn start_with_storage(
             && app.get_authenticated()
             && app.get_dialog_title().is_empty()
             && !app.get_media_open()
+            && !app.get_settings_open()
             && !app.get_emoji_open();
         visible.store(shown, std::sync::atomic::Ordering::SeqCst);
         if shown
@@ -154,6 +155,15 @@ fn start_with_storage(
     let weak = app.as_weak();
     app.on_authenticate(move |username, password, display, register| {
         if let Some(app) = weak.upgrade() {
+            if register
+                && let Err(error) = orbitchat::network::api::validate_registration_input(
+                    &username, &password, &display,
+                )
+            {
+                app.set_error(error.message.into());
+                app.set_busy(false);
+                return;
+            }
             app.set_busy(true);
             app.set_error("".into());
             app.set_login_password("".into());
@@ -221,13 +231,39 @@ fn start_with_storage(
     let sender = application.commands.clone();
     let weak = app.as_weak();
     app.on_action(move |value| {
-        if value == "settings" {
+        if matches!(
+            value.as_str(),
+            "settings" | "audio-devices" | "camera-devices"
+        ) {
             if let Some(app) = weak.upgrade() {
+                if value != "settings" {
+                    app.set_settings_section("voice".into());
+                }
                 app.invoke_preference_open();
             }
         } else {
+            if value == "profile"
+                && let Some(app) = weak.upgrade()
+            {
+                app.set_settings_open(true);
+                app.set_settings_section("profile".into());
+                app.invoke_ptt_reset();
+            }
             let _ = sender.try_send(Command::Action(value.to_string()));
         }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_settings_profile_action(move |action| {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_authenticated() || app.get_dialog_kind() != "profile" { return; }
+        if action == "Save profile" && (app.get_field_value().trim().is_empty() || app.get_field_value().chars().count()>64 || app.get_second_value().chars().count()>500) {
+            app.set_error("Use a display name of 1–64 characters and an about section of at most 500 characters.".into());
+            return;
+        }
+        let _ = sender.try_send(Command::DialogAction {
+            action:action.to_string(),field:app.get_field_value().to_string(),second:app.get_second_value().to_string(),
+        });
     });
     let sender = application.commands.clone();
     let weak = app.as_weak();
@@ -362,6 +398,11 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     }
     app.set_session_key(session.into());
     app.set_authenticated(state.user.is_some());
+    if state.user.is_none() && app.get_settings_section() == "profile" {
+        app.set_settings_open(false);
+        app.set_field_value("".into());
+        app.set_second_value("".into());
+    }
     app.set_busy(state.busy);
     app.set_error(state.error.clone().into());
     app.set_connection(state.connection.clone().into());
@@ -807,6 +848,13 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
     }
 }
 pub fn dialog(app: &OrbitChat, value: Dialog) {
+    // A delayed account response must not reopen a dismissed settings route or
+    // overwrite a different section's form after the user has navigated away.
+    if value.kind == "profile"
+        && (!app.get_settings_open() || app.get_settings_section() != "profile")
+    {
+        return;
+    }
     if value.preserve_fields
         && (app.get_dialog_title().is_empty() || app.get_dialog_kind() != value.kind)
     {

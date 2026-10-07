@@ -63,6 +63,115 @@ impl ApiError {
         Self::local("cancelled", "The operation was cancelled")
     }
 }
+
+pub fn validate_registration_input(
+    username: &str,
+    password: &str,
+    display_name: &str,
+) -> Result<(), ApiError> {
+    if !(3..=32).contains(&username.len())
+        || !username
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+    {
+        return Err(ApiError::local(
+            "validation_failed",
+            "Use 3–32 letters, numbers, underscores or dots for your username.",
+        ));
+    }
+    if display_name.trim().is_empty() || display_name.chars().count() > 64 {
+        return Err(ApiError::local(
+            "validation_failed",
+            "Enter a display name with 1–64 characters.",
+        ));
+    }
+    if password.chars().count() < 12 || password.len() > 1024 {
+        return Err(ApiError::local(
+            "weak_password",
+            "Use a password with at least 12 characters and at most 1024 UTF-8 bytes.",
+        ));
+    }
+    if password
+        .to_lowercase()
+        .contains(&username.to_ascii_lowercase())
+    {
+        return Err(ApiError::local(
+            "weak_password",
+            "Your password must not contain your username, even with different capitalization.",
+        ));
+    }
+    Ok(())
+}
+
+fn authentication_error(path: &str, code: &str, value: &Value) -> Option<&'static str> {
+    if !matches!(path, "auth/register" | "auth/login") {
+        return None;
+    }
+    match code {
+        "username_unavailable" => Some("This username is already taken. Choose another username."),
+        "invalid_credentials" => Some("The username or password is incorrect."),
+        "weak_password" => Some(
+            match value
+                .pointer("/error/details/reason")
+                .and_then(Value::as_str)
+            {
+                Some("password_contains_username") => {
+                    "Your password must not contain your username, even with different capitalization."
+                }
+                _ => "Use a password with at least 12 characters. Do not include your username.",
+            },
+        ),
+        "validation_failed" => {
+            let field = value
+                .pointer("/error/details")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first())
+                .and_then(|item| item.get("location"))
+                .and_then(Value::as_array)
+                .and_then(|location| location.last())
+                .and_then(Value::as_str);
+            Some(match field {
+                Some("password") => {
+                    "Use a password with at least 12 characters and at most 1024 UTF-8 bytes."
+                }
+                Some("username") => {
+                    "Use 3–32 letters, numbers, underscores or dots for your username."
+                }
+                Some("display_name") => "Enter a display name with 1–64 characters.",
+                _ => {
+                    "Check your account details. Passwords need at least 12 characters and must not contain your username."
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+
+    #[test]
+    fn registration_checks_the_actual_password_and_username_constraints() {
+        assert!(validate_registration_input("river", "a short one", "River").is_err());
+        assert!(validate_registration_input("river", "A RIVER flows at dusk", "River").is_err());
+        assert!(
+            validate_registration_input("two words", "calm bright constellation", "River").is_err()
+        );
+        assert!(validate_registration_input("river", "calm bright constellation", " ").is_err());
+        assert!(validate_registration_input("river", "calm bright constellation", "River").is_ok());
+    }
+
+    #[test]
+    fn actionable_auth_errors_never_display_server_echoed_input() {
+        let value = json!({"error":{"message":"untrusted secret echo","details":[{"location":["body","password"],"message":"secret echo","input":"sensitive input"}]}});
+        let message = authentication_error("auth/register", "validation_failed", &value).unwrap();
+        assert!(message.contains("12"));
+        assert!(!message.contains("echo") && !message.contains("sensitive"));
+        assert!(authentication_error("messages", "validation_failed", &value).is_none());
+        assert!(authentication_error("auth/register", "arbitrary_code", &value).is_none());
+    }
+}
 struct AuthState {
     token: Option<SecretString>,
     jar: Arc<Jar>,
@@ -243,6 +352,9 @@ impl ApiClient {
         password: &str,
         display_name: Option<&str>,
     ) -> Result<User, ApiError> {
+        if let Some(name) = display_name {
+            validate_registration_input(username, password, name)?;
+        }
         self.invalidate().await;
         let epoch = self.epoch();
         let mut body =
@@ -581,17 +693,23 @@ impl ApiClient {
                     .pointer("/error/details/retry_after_seconds")
                     .and_then(Value::as_u64)
                     .filter(|s| *s <= 21600),
-                message: match status {
-                    StatusCode::UNAUTHORIZED => "Session expired; sign in again",
-                    StatusCode::FORBIDDEN => "You do not have permission for this action",
-                    StatusCode::TOO_MANY_REQUESTS => "Please wait before trying again",
-                    StatusCode::CONFLICT => "This action conflicts with the current server state",
-                    _ => "The server rejected the request",
-                }
-                .to_owned()
-                    + " ("
-                    + path.split('?').next().unwrap_or("API")
-                    + ")",
+                message: authentication_error(path, code, &value)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        match status {
+                            StatusCode::UNAUTHORIZED => "Session expired; sign in again",
+                            StatusCode::FORBIDDEN => "You do not have permission for this action",
+                            StatusCode::TOO_MANY_REQUESTS => "Please wait before trying again",
+                            StatusCode::CONFLICT => {
+                                "This action conflicts with the current server state"
+                            }
+                            _ => "The server rejected the request",
+                        }
+                        .to_owned()
+                            + " ("
+                            + path.split('?').next().unwrap_or("API")
+                            + ")"
+                    }),
             });
         }
         Ok(bytes)

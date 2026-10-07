@@ -261,6 +261,7 @@ mod controller {
         !app.get_busy()
             && !app.get_dialog_busy()
             && !app.get_recording()
+            && !app.get_mic_test_active()
             && !app.get_uploading()
             && !app.get_sharing_screen()
             && !app.get_media_open()
@@ -842,26 +843,41 @@ mod controller {
         pump(&|| !app.get_update_busy())?;
         assert_eq!(app.get_update_button(), "Install…");
         crate::headless::capture_window_views(&window, &output, "ready")?;
+        let assert_about = || {
+            assert!(app.get_settings_open());
+            assert_eq!(app.get_settings_section(), "about");
+            assert_eq!(app.get_dialog_kind(), "settings");
+            assert!(app.get_dialog_title().is_empty());
+        };
         app.set_draft("Keep this draft".into());
         app.invoke_update_action("primary".into());
-        assert_eq!(app.get_dialog_kind(), "about");
+        assert_about();
         assert_eq!(app.get_draft(), "Keep this draft");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         app.set_draft("".into());
         app.set_busy(true);
         app.invoke_update_action("primary".into());
-        assert_eq!(app.get_dialog_kind(), "about");
+        assert_about();
         app.set_busy(false);
         app.set_recording(true);
         app.invoke_update_action("primary".into());
-        assert_eq!(app.get_dialog_kind(), "about");
+        assert_about();
         app.set_recording(false);
+        app.set_mic_test_active(true);
+        app.invoke_update_action("primary".into());
+        assert_about();
+        assert_eq!(
+            exits.get(),
+            0,
+            "Pending mic test must block updater restart"
+        );
+        app.set_mic_test_active(false);
         app.invoke_update_action("primary".into());
         assert_eq!(app.get_dialog_kind(), "update-confirm");
         assert_eq!(exits.get(), 0);
         crate::headless::capture_window_views(&window, &output, "confirm")?;
         app.invoke_dialog_action("Back".into());
-        assert_eq!(app.get_dialog_kind(), "about");
+        assert_about();
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         app.invoke_update_action("primary".into());
         app.invoke_dialog_action("Install and restart".into());

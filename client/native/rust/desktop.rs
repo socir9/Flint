@@ -32,7 +32,11 @@ pub fn bind(
         if let Some(app) = weak.upgrade() {
             if !app.get_close_to_tray() {
                 close();
-            } else if app.get_recording() || app.get_uploading() || app.get_sharing_screen() {
+            } else if app.get_recording()
+                || app.get_uploading()
+                || app.get_sharing_screen()
+                || app.get_mic_test_active()
+            {
                 app.set_error(
                     "Finish or cancel the capture or upload before hiding OrbitChat.".into(),
                 );

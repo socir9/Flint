@@ -1,6 +1,6 @@
 """Exercise the complete extracted Rust package with the SDK removed from PATH."""
 from pathlib import Path
-import importlib.util,json,os,shutil,subprocess,tempfile,zipfile,hashlib
+import importlib.util,json,os,shutil,subprocess,tempfile,zipfile,hashlib,sys
 root=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('pe_imports',root/'scripts/pe-imports.py');pe=importlib.util.module_from_spec(spec);spec.loader.exec_module(pe)
 archive_path=root/'artifacts/distribution/windows/OrbitChat-Rust-0.1.1-native-runtime-windows-x86_64.zip'
@@ -25,7 +25,12 @@ with zipfile.ZipFile(archive_path) as archive:
             if name.startswith(('GST_','SYSTEM_DEPS_','ORBITCHAT_','SLINT_')):environment.pop(name)
         environment.update(DISABLE_TELEMETRY='1',PATH=str(destination)+os.pathsep+str(Path(os.environ['SystemRoot'])/'System32'),GST_REGISTRY=str(run/'test-registry.bin'),GST_PLUGIN_SYSTEM_PATH_1_0=str(destination/'lib/gstreamer-1.0'))
         for action in ['--build-info','--verify-ui','--verify-ux','--verify-fonts','--verify-tray','--verify-notifications','--verify-updater','--verify-media']:
-            subprocess.run([str(destination/'orbitchat.exe'),action],cwd=run,env=environment,check=True)
+            # GUI-subsystem binaries need explicit pipes for diagnostics when
+            # the parent has no console. Keep actual nonzero exits authoritative.
+            result=subprocess.run([str(destination/'orbitchat.exe'),action],cwd=run,env=environment,capture_output=True,text=True,encoding="utf-8",errors="replace")
+            print(result.stdout,end='')
+            print(result.stderr,end='',file=sys.stderr)
+            result.check_returncode()
         marker=json.loads((destination/'native-install.json').read_text())
         assert marker['runtime']=='Rust' and marker['name']=='OrbitChat'
         assert {item['path'] for item in marker['files']} == {p.relative_to(destination).as_posix() for p in destination.rglob('*') if p.is_file() and p.name!='native-install.json'}

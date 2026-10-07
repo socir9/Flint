@@ -1,0 +1,258 @@
+import { ScrollView, LineEdit, TextEdit, ComboBox, CheckBox, Slider } from "std-widgets.slint";
+import { Theme, ActionButton, Label, Avatar } from "widgets.slint";
+
+component SectionHeading inherits VerticalLayout {
+    vertical-stretch: 0;
+    in property <string> heading;
+    in property <string> description;
+    spacing: 7px;
+    Label { text: root.heading; font-size: 25px * Theme.scale; font-weight: 700; height: 34px * Theme.scale; }
+    Label { text: root.description; color: Theme.muted; wrap: word-wrap; }
+}
+component FieldHeading inherits VerticalLayout {
+    vertical-stretch: 0;
+    in property <string> heading;
+    in property <string> description;
+    spacing: 5px;
+    Label { text: root.heading; font-weight: 600; height: 22px * Theme.scale; }
+    if root.description != "": Label { text: root.description; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
+}
+component Divider inherits Rectangle { height: 1px; background: Theme.border; }
+
+export component SettingsPage inherits Rectangle {
+    min-width: 0px; min-height: 0px;
+    preferred-width: 900px; preferred-height: 700px;
+    max-width: 100000px; max-height: 100000px;
+    horizontal-stretch: 1; vertical-stretch: 1;
+    in property <bool> opened;
+    in property <bool> authenticated;
+    in property <bool> busy;
+    in property <bool> interactive: true;
+    in property <string> section: "voice";
+    in property <string> username;
+    in property <image> avatar;
+    in property <string> initials;
+    in property <string> error;
+    in-out property <string> profile-name;
+    in-out property <string> profile-bio;
+    in property <[string]> input-names;
+    in property <[string]> output-names;
+    in property <[string]> camera-names;
+    in-out property <int> input-index;
+    in-out property <int> output-index;
+    in-out property <int> camera-index;
+    in property <float> input-volume: 1;
+    in property <float> output-volume: 1;
+    in property <float> input-level;
+    in property <bool> mic-test-active;
+    in property <bool> ptt;
+    in-out property <string> ptt-key;
+    in-out property <bool> ptt-control;
+    in-out property <bool> ptt-shift;
+    in-out property <bool> ptt-alt;
+    in-out property <bool> ptt-meta;
+    in property <string> camera-quality: "720p";
+    in property <string> screen-quality: "1080p";
+    in property <string> screen-source: "ask";
+    in property <string> codec: "vp8";
+    in property <int> audio-bitrate: 64;
+    in property <string> receive-quality: "high";
+    in property <string> call-quality: "Not in a call";
+    in property <string> connection;
+    in property <string> call-status;
+    in property <bool> notification-sound;
+    in property <bool> desktop-notifications;
+    in property <bool> dnd;
+    in property <bool> close-to-tray;
+    in property <bool> clock-24h;
+    in property <string> update-status;
+    in property <string> update-button;
+    in property <bool> update-busy;
+    callback navigate(string);
+    callback close();
+    callback preference(string);
+    callback value(string,string);
+    callback device(string,int);
+    callback media(string);
+    callback profile-action(string);
+    callback save-ptt();
+    callback update-action(string);
+    public function take-focus() { keys.focus(); }
+    background: Theme.canvas;
+    keys := FocusScope {
+        width: root.width; height: root.height;
+        enabled: root.opened;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.close(); return accept; }
+            return reject;
+        }
+    HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: root.width > 850px ? 236px : 190px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding-top: 30px; padding-left: 18px; padding-right: 18px; padding-bottom: 24px; spacing: 8px;
+                Label { text: "ORBITCHAT"; color: Theme.accent; font-weight: 700; font-size: 12px; height: 24px; }
+                Label { text: "Settings"; font-size: 23px; font-weight: 700; height: 44px; }
+                Label { text: "YOUR ACCOUNT"; color: Theme.muted; font-size: 10px; font-weight: 600; height: 26px; }
+                ActionButton { quiet: true; left-aligned: true; text: "My account"; selected: root.section == "profile"; enabled: root.authenticated; interactive: root.interactive; clicked => { root.navigate("profile"); } }
+                Rectangle { height: 14px; }
+                Label { text: "APP SETTINGS"; color: Theme.muted; font-size: 10px; font-weight: 600; height: 26px; }
+                ActionButton { quiet: true; left-aligned: true; text: "Voice & video"; selected: root.section == "voice"; interactive: root.interactive; clicked => { root.navigate("voice"); } }
+                ActionButton { quiet: true; left-aligned: true; text: "Screen sharing"; selected: root.section == "screen"; interactive: root.interactive; clicked => { root.navigate("screen"); } }
+                ActionButton { quiet: true; left-aligned: true; text: "Connection"; selected: root.section == "connection"; interactive: root.interactive; clicked => { root.navigate("connection"); } }
+                ActionButton { quiet: true; left-aligned: true; text: "Notifications"; selected: root.section == "notifications"; interactive: root.interactive; clicked => { root.navigate("notifications"); } }
+                ActionButton { quiet: true; left-aligned: true; text: "Appearance"; selected: root.section == "appearance"; interactive: root.interactive; clicked => { root.navigate("appearance"); } }
+                Divider {}
+                ActionButton { quiet: true; left-aligned: true; text: "About & updates"; selected: root.section == "about"; interactive: root.interactive; clicked => { root.navigate("about"); } }
+                Rectangle { vertical-stretch: 1; }
+                Label { text: "OrbitChat · Desktop"; color: Theme.muted; font-size: 11px; height: 20px; }
+                ActionButton { text: "← Back to chat"; interactive: root.interactive; clicked => { root.close(); } }
+            }
+        }
+        Rectangle {
+            width: min(940px, root.width - (root.width > 850px ? 236px : 190px));
+            VerticalLayout {
+                padding-top: 24px; padding-bottom: 24px; padding-left: root.width > 1050px ? 48px : 24px; padding-right: 24px; spacing: 12px;
+                HorizontalLayout {
+                    height: 32px;
+                    Label { text: root.section == "profile" ? "Choose Save profile to apply your changes" : "Preferences are saved automatically"; color: Theme.muted; font-size: 12px; horizontal-stretch: 1; }
+                    ActionButton { text: "×"; width: 32px; height: 32px; accessible-label: "Close settings"; clicked => { root.close(); } }
+                }
+                if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                ScrollView {
+                    horizontal-stretch: 1; vertical-stretch: 1;
+                    VerticalLayout {
+                        padding-right: 16px; spacing: 22px; alignment: start;
+                        if root.section == "profile": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 22px;
+                            SectionHeading { heading: "My account"; description: "Your identity, profile and sign-in sessions."; }
+                            HorizontalLayout {
+                                spacing: 14px; height: 64px;
+                                Avatar { picture: root.avatar; initials: root.initials; width: 56px; height: 56px; border-radius: 28px; }
+                                VerticalLayout { spacing: 4px; Label { text: root.username; font-size: 19px; font-weight: 600; } Label { text: "Signed in to OrbitChat"; color: Theme.muted; } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Divider {}
+                            FieldHeading { heading: "Display name"; description: "The name other people see in conversations."; }
+                            LineEdit { text <=> root.profile-name; enabled: root.interactive && !root.busy; accessible-label: "Display name"; }
+                            FieldHeading { heading: "About you"; description: "A little about yourself. Up to 500 characters."; }
+                            TextEdit { text <=> root.profile-bio; height: 112px; enabled: root.interactive && !root.busy; accessible-label: "About you"; }
+                            HorizontalLayout { spacing: 10px;
+                                ActionButton { text: "Save profile"; primary: true; enabled: !root.busy; interactive: root.interactive; clicked => { root.profile-action("Save profile"); } }
+                                ActionButton { text: "Change avatar"; enabled: !root.busy; interactive: root.interactive; clicked => { root.profile-action("Avatar"); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Divider {}
+                            FieldHeading { heading: "Sessions"; description: "Sign out on this device, or end every active session for your account."; }
+                            HorizontalLayout { spacing: 10px;
+                                ActionButton { text: "Sign out"; interactive: root.interactive; clicked => { root.profile-action("Sign out"); } }
+                                ActionButton { text: "Sign out all devices"; interactive: root.interactive; clicked => { root.profile-action("Sign out all sessions"); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        if root.section == "voice": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 18px;
+                            SectionHeading { heading: "Voice & video"; description: "Choose your devices and make your voice sound right."; }
+                            HorizontalLayout { spacing: 16px;
+                                VerticalLayout { spacing: 8px; FieldHeading { heading: "Input device"; } ComboBox { height: 36px; model: root.input-names; current-index <=> root.input-index; enabled: root.interactive && root.input-names.length > 0; selected => { root.device("input", self.current-index); } } }
+                                VerticalLayout { spacing: 8px; FieldHeading { heading: "Output device"; } ComboBox { height: 36px; model: root.output-names; current-index <=> root.output-index; enabled: root.interactive && root.output-names.length > 0; selected => { root.device("output", self.current-index); } } }
+                            }
+                            HorizontalLayout { spacing: 16px;
+                                VerticalLayout { spacing: 7px; FieldHeading { heading: "Input volume"; } HorizontalLayout { spacing: 8px; Slider { height: 32px; value: root.input-volume * 100; minimum: 0; maximum: 100; enabled: root.interactive; changed(value) => { root.value("input-volume", "" + value / 100); } } Label { text: round(root.input-volume * 100) + "%"; width: 44px; } } }
+                                VerticalLayout { spacing: 7px; FieldHeading { heading: "Output volume"; } HorizontalLayout { spacing: 8px; Slider { height: 32px; value: root.output-volume * 100; minimum: 0; maximum: 100; enabled: root.interactive; changed(value) => { root.value("output-volume", "" + value / 100); } } Label { text: round(root.output-volume * 100) + "%"; width: 44px; } } }
+                            }
+                            FieldHeading { heading: "Microphone check"; description: "Hear yourself locally before joining a call. Your test audio is never published."; }
+                            Rectangle { height: 8px; border-radius: 4px; background: Theme.control; Rectangle { width: parent.width * min(1, max(0, root.input-level)); height: parent.height; border-radius: 4px; background: Theme.accent; } }
+                            HorizontalLayout { spacing: 10px;
+                                ActionButton { text: root.mic-test-active ? "Stop microphone test" : "Test microphone"; enabled: root.mic-test-active || root.call-status == "idle"; interactive: root.interactive; clicked => { root.media(root.mic-test-active ? "Stop local microphone test" : "Start local microphone test"); } }
+                                ActionButton { text: "Refresh devices"; interactive: root.interactive; clicked => { root.media("refresh-settings-devices"); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Divider {}
+                            FieldHeading { heading: "Input mode"; description: "Push to talk transmits only while the shortcut is held and OrbitChat is focused."; }
+                            ComboBox { height: 36px; model: ["Open microphone", "Push to talk"]; current-index: root.ptt ? 1 : 0; enabled: root.interactive; selected => { if (self.current-index == 1) != root.ptt { root.preference("Toggle push to talk"); } } }
+                            if root.ptt: VerticalLayout { spacing: 10px;
+                                HorizontalLayout { spacing: 12px; LineEdit { text <=> root.ptt-key; placeholder-text: "space"; accessible-label: "Push-to-talk key"; enabled: root.interactive; } ActionButton { text: "Save shortcut"; interactive: root.interactive; clicked => { root.save-ptt(); } } }
+                                HorizontalLayout { spacing: 12px; CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Ctrl"; checked <=> root.ptt-control; } CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Shift"; checked <=> root.ptt-shift; } CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Alt"; checked <=> root.ptt-alt; } CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Win / Super"; checked <=> root.ptt-meta; } }
+                            }
+                            Divider {}
+                            FieldHeading { heading: "Camera"; description: "Selecting a camera does not turn it on. Enable video when you join a call."; }
+                            ComboBox { height: 36px; model: root.camera-names; current-index <=> root.camera-index; enabled: root.interactive && root.camera-names.length > 0; selected => { root.device("camera", self.current-index); } }
+                            FieldHeading { heading: "Camera quality"; description: "Applied the next time you enable your camera."; }
+                            ComboBox { height: 36px; model: ["360p · Low bandwidth", "720p · Balanced", "1080p · High detail"]; current-index: root.camera-quality == "360p" ? 0 : root.camera-quality == "1080p" ? 2 : 1; enabled: root.interactive; selected => { root.value("camera-quality", self.current-index == 0 ? "360p" : self.current-index == 2 ? "1080p" : "720p"); } }
+                        }
+                        if root.section == "screen": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 22px;
+                            SectionHeading { heading: "Screen sharing"; description: "Set the quality and what the share picker offers first."; }
+                            FieldHeading { heading: "Share quality"; description: "Higher detail and frame rates use more upload bandwidth. Applies to your next share."; }
+                            ComboBox { height: 36px; model: ["720p · 15 fps · Save bandwidth", "1080p · 30 fps · Balanced", "1080p · 60 fps · Smooth motion"]; current-index: root.screen-quality == "720p" ? 0 : root.screen-quality == "1080p60" ? 2 : 1; enabled: root.interactive; selected => { root.value("screen-quality", self.current-index == 0 ? "720p" : self.current-index == 2 ? "1080p60" : "1080p"); } }
+                            Divider {}
+                            FieldHeading { heading: "Preferred source"; description: "A source is still selected explicitly for each share. On Wayland, your system's consent picker controls the selection."; }
+                            ComboBox { height: 36px; model: ["Ask every time", "Display", "Application window"]; current-index: root.screen-source == "screen" ? 1 : root.screen-source == "window" ? 2 : 0; enabled: root.interactive; selected => { root.value("screen-source-preference", self.current-index == 1 ? "screen" : self.current-index == 2 ? "window" : "ask"); } }
+                            Divider {}
+                            FieldHeading { heading: "Sharing controls"; description: "Start sharing from a call. Nothing is captured when you open this page. You can stop sharing from the call bar at any time."; }
+                        }
+                        if root.section == "connection": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 22px;
+                            SectionHeading { heading: "Connection"; description: "Balance voice clarity, video quality and bandwidth."; }
+                            Rectangle { height: 92px; border-radius: 10px; background: Theme.surface;
+                                VerticalLayout { padding: 18px; spacing: 8px;
+                                    Label { text: "LIVE CONNECTION QUALITY"; color: Theme.muted; font-size: 10px; font-weight: 600; }
+                                    Label { text: root.call-quality; font-size: 19px; font-weight: 600; }
+                                    Label { text: root.call-status == "connected" ? "Measured during your current call" : "Join a call to see its connection quality"; color: Theme.muted; font-size: 12px; }
+                                }
+                            }
+                            FieldHeading { heading: "Voice quality"; description: "Opus audio bitrate. A higher rate uses more bandwidth. Applies on your next call."; }
+                            ComboBox { height: 36px; model: ["32 kbps · Data saver", "64 kbps · Balanced", "96 kbps · High quality"]; current-index: root.audio-bitrate == 32 ? 0 : root.audio-bitrate == 96 ? 2 : 1; enabled: root.interactive; selected => { root.value("audio-bitrate", self.current-index == 0 ? "32" : self.current-index == 2 ? "96" : "64"); } }
+                            FieldHeading { heading: "Preferred video codec"; description: "Used for your next camera or screen publication. Unsupported encoders are reported instead of silently applying a different setting."; }
+                            ComboBox { height: 36px; model: ["VP8 · Broad compatibility", "H.264", "VP9"]; current-index: root.codec == "h264" ? 1 : root.codec == "vp9" ? 2 : 0; enabled: root.interactive; selected => { root.value("video-codec", self.current-index == 1 ? "h264" : self.current-index == 2 ? "vp9" : "vp8"); } }
+                            FieldHeading { heading: "Incoming video quality"; description: "Choose the requested simulcast layer. Available layers depend on the sender."; }
+                            ComboBox { height: 36px; model: ["Low · Save bandwidth", "Medium · Balanced", "High · Best available"]; current-index: root.receive-quality == "low" ? 0 : root.receive-quality == "medium" ? 1 : 2; enabled: root.interactive; selected => { root.value("receive-quality", self.current-index == 0 ? "low" : self.current-index == 1 ? "medium" : "high"); } }
+                        }
+                        if root.section == "notifications": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 24px;
+                            SectionHeading { heading: "Notifications"; description: "Choose how OrbitChat gets your attention."; }
+                            CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Desktop notifications"; checked: root.desktop-notifications; enabled: root.interactive; toggled => { root.preference("Toggle desktop notifications"); } }
+                            Label { text: "Notifications follow your account, direct-message and server rules."; color: Theme.muted; wrap: word-wrap; }
+                            Divider {}
+                            CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Notification sounds"; checked: root.notification-sound; enabled: root.interactive; toggled => { root.preference("Toggle notification sound"); } }
+                            CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Do not disturb"; checked: root.dnd; enabled: root.interactive; toggled => { root.preference("Toggle do not disturb"); } }
+                            Label { text: "Do not disturb suppresses desktop alerts and sounds without marking messages as read."; color: Theme.muted; wrap: word-wrap; }
+                            ActionButton { text: "Manage conversation rules"; interactive: root.interactive; clicked => { root.preference("Notification rules"); } }
+                        }
+                        if root.section == "appearance": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 22px;
+                            SectionHeading { heading: "Appearance"; description: "Make your workspace comfortable to read."; }
+                            FieldHeading { heading: "Theme"; }
+                            HorizontalLayout { spacing: 12px;
+                                ActionButton { text: "Dark"; height: 56px; selected: !Theme.light && !Theme.navy; interactive: root.interactive; clicked => { root.preference("Dark"); } }
+                                ActionButton { text: "Light"; height: 56px; selected: Theme.light; interactive: root.interactive; clicked => { root.preference("Light"); } }
+                                ActionButton { text: "Midnight"; height: 56px; selected: Theme.navy; interactive: root.interactive; clicked => { root.preference("Navy"); } }
+                            }
+                            FieldHeading { heading: "Text size"; description: "Adjust interface and message text together."; }
+                            HorizontalLayout { spacing: 12px; Slider { height: 32px; value: Theme.scale * 100; minimum: 90; maximum: 135; enabled: root.interactive; changed(value) => { root.value("text-scale", "" + value / 100); } } Label { text: round(Theme.scale * 100) + "%"; width: 46px; } }
+                            Divider {}
+                            CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Use a 24-hour clock"; checked: root.clock-24h; enabled: root.interactive; toggled => { root.preference("Toggle 24-hour clock"); } }
+                            CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Keep OrbitChat in the tray when closing the window"; checked: root.close-to-tray; enabled: root.interactive; toggled => { root.preference("Toggle close to tray"); } }
+                        }
+                        if root.section == "about": VerticalLayout { alignment: start; vertical-stretch: 0;
+                            spacing: 22px;
+                            SectionHeading { heading: "About & updates"; description: "OrbitChat · Your space for conversation"; }
+                            FieldHeading { heading: "Native desktop app"; description: "Built with Rust and Slint. Copyright © 2026 Michał. Slint: slint.dev"; }
+                            Divider {}
+                            FieldHeading { heading: "Application updates"; description: "Updates are checked and verified in the background. You choose when to install and restart."; }
+                            Label { text: root.update-status; wrap: word-wrap; }
+                            ActionButton { text: root.update-button; primary: true; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("primary"); } }
+                        }
+                        Rectangle { height: 32px; }
+                    }
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    }
+}

@@ -53,6 +53,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    #[cfg(not(feature = "desktop"))]
+    if startup.is_some() || pipe_nonce.is_some() {
+        return Err("Updater startup requires a desktop build".into());
+    }
     let needs_fonts = args.first().is_none_or(|arg| {
         matches!(
             arg.as_str(),
