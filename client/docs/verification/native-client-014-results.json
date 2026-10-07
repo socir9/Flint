@@ -7,7 +7,7 @@
     "branch": "feat/microphone-audio-settings",
     "version": "0.1.4",
     "dirty_source": true,
-    "final_commit": null,
+    "final_commit": "7b64cda2e14f18b2e1ea6381614682f51bcf1ad5",
     "fingerprint_source": "client/native/artifacts/microphone-audio/tested-source-fingerprint.json",
     "fingerprint_note": "LF-normalized SHA256 file map recorded for the dirty tested candidate; documentary readback matched all 34 files. These are not CI manifests.",
     "sha256_lf_normalized": {
@@ -53,7 +53,8 @@
       "matches_tested_candidate": true,
       "method": "Git committed blob SHA256 compared with LF-normalized tested-source fingerprint",
       "tests_reexecuted_after_commit": false
-    }
+    },
+    "final_commit_note": "Clean code commit reconciled with checked candidate bytes; tests preceded commit and were not reexecuted."
   },
   "summary": {
     "Windows_matrix": {
