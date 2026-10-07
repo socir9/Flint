@@ -1369,6 +1369,13 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_preference_value("video-codec".into(), "av1".into());
     app.invoke_preference_value("screen-video-bitrate".into(), "8000".into());
     app.invoke_preference_value("audio-bitrate".into(), "192".into());
+    app.invoke_preference_value("noise-suppression".into(), "false".into());
+    assert!(!app.get_noise_suppression());
+    app.invoke_preference_value("noise-suppression".into(), "unsupported".into());
+    assert!(
+        !app.get_noise_suppression(),
+        "Invalid noise mode must preserve the last choice"
+    );
     app.invoke_preference_value("receive-quality".into(), "low".into());
     app.invoke_preference_value("screen-source-preference".into(), "window".into());
     app.invoke_preference_value("input-volume".into(), "NaN".into());
@@ -1384,6 +1391,7 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(restored.video_codec, "av1");
     assert_eq!(restored.screen_video_bitrate_kbps, 8000);
     assert_eq!(restored.audio_bitrate, 192);
+    assert!(!restored.noise_suppression);
     assert_eq!(restored.receive_quality, "low");
     assert_eq!(restored.screen_source_preference, "window");
     app.set_input_devices(ModelRc::new(VecModel::from(vec![
@@ -1479,8 +1487,9 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     assert!(app.global::<Theme>().get_navy());
     assert!(app.get_input_device().is_empty());
     drop(writer);
+    verify_chat_media_controls(&app, &window)?;
     println!(
-        "PASS: real Slint composer focus, first key, modal isolation, Escape, draft restoration, Enter send, busy guard, themes, preference writer shutdown/restart"
+        "PASS: real Slint composer focus, first key, modal isolation, Escape, draft restoration, Enter send, busy guard, themes, preference writer shutdown/restart, image zoom and guarded native file drop"
     );
     Ok(())
 }
@@ -1944,5 +1953,62 @@ pub fn verify_ptt() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "PASS: actual Slint focused PTT shortcut/typing/repeat/release, native blur adapter, modal/call-end/logout cleanup; no physical devices"
     );
+    Ok(())
+}
+
+fn verify_chat_media_controls(
+    app: &OrbitChat,
+    window: &Rc<MinimalSoftwareWindow>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use slint::platform::WindowEvent;
+    app.set_settings_open(false);
+    app.set_dialog_title("".into());
+    app.set_media_inline(false);
+    app.set_media_kind("image".into());
+    app.set_media_open(true);
+    let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(80, 40);
+    for (index, pixel) in pixels.make_mut_slice().iter_mut().enumerate() {
+        *pixel = if index % 80 < 40 {
+            slint::Rgba8Pixel::new(230, 40, 50, 255)
+        } else {
+            slint::Rgba8Pixel::new(40, 100, 230, 255)
+        };
+    }
+    app.set_media_image(slint::Image::from_rgba8(pixels));
+    app.set_image_zoom(1.0);
+    slint::platform::update_timers_and_animations();
+    let _ = window.take_snapshot()?;
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(640., 320.),
+        delta_x: 0.,
+        delta_y: 120.,
+    });
+    slint::platform::update_timers_and_animations();
+    let _ = window.take_snapshot()?;
+    assert!(
+        app.get_image_zoom() > 1.0 && app.get_image_zoom() <= 8.0,
+        "Real image scroll did not zoom the preview"
+    );
+    app.set_media_open(false);
+    app.set_media_inline(false);
+    #[cfg(feature = "desktop")]
+    {
+        use slint::winit_030::winit::event::WindowEvent as NativeEvent;
+        let dropped = Rc::new(std::cell::Cell::new(0));
+        let observed = dropped.clone();
+        app.on_dropped_file(move |_| observed.set(observed.get() + 1));
+        let event = NativeEvent::DroppedFile(std::path::PathBuf::from("synthetic-file.txt"));
+        app.set_authenticated(false);
+        crate::ptt_ui::window_event(app, &event);
+        assert_eq!(dropped.get(), 0);
+        app.set_authenticated(true);
+        app.set_scope_id(uuid::Uuid::from_u128(41).to_string().into());
+        crate::ptt_ui::window_event(app, &event);
+        assert_eq!(dropped.get(), 1);
+        app.set_dialog_title("Synthetic blocking dialog".into());
+        crate::ptt_ui::window_event(app, &event);
+        assert_eq!(dropped.get(), 1);
+        app.set_dialog_title("".into());
+    }
     Ok(())
 }

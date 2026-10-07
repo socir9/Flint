@@ -599,3 +599,34 @@ No backend contract changes. The user authorized integration merge and live
 0.1.3 client-feed publication after local Windows/Arch validation. Backend,
 database, Caddy and network configuration remain outside this update's scope.
 See [the updater evidence](../../client/docs/verification/updater-progress-restart.md).
+
+
+## 2026-10-07 — 0.1.4 microphone, conversation and runtime reliability
+
+User approved voice-page Opus quality and account-scoped Off/Standard native noise
+reduction, then approved in-chat calls/video, image zoom, compact message actions,
+five-minute author groups, composer/friend forms and scoped native file drops.
+The user explicitly deferred all tests until the entire expanded update is ready.
+Earlier preliminary audio checks/failures are retained, not final evidence.
+
+The PCM processor is shared by call capture and the local monitor, preserving
+10 ms sample framing, continuous capture timestamps, bounded tails and mute gates.
+Direct-call joins use client-internal `Update::MediaJoin {resource,call,epoch}`;
+`MediaJoinFailed {resource,call,epoch}` can clear only that exact attempt. Retried
+joins require explicit user intent. Protected-storage warnings are independent
+of operation errors; outgoing requests never offer recipient-only actions.
+
+Windows includes OpenH264/libav under the existing non-GPL reported-license gate;
+Arch adds gst-libav. Package acceptance now requires actual H.264 MP4 frames,
+not VP9 in a container with an MP4 suffix. The actual participant UI derives
+names/mute/speaking state from LiveKit. Local diagnostics are bounded and exclude
+payloads/secrets. Initial live connection failure and random Windows crash cause
+remain unconfirmed pending execution/operator evidence.
+
+No backend files, shared contracts, production server/feed or installed host app
+were changed. Current feature development remains isolated from integration and
+other owner worktrees. All final validation is local/headless; hosted CI is not
+used. Final results will be recorded in
+`client/docs/verification/native-client-014.md`.
+
+Final local candidate evidence: Windows and Arch matrices passed 8/8 commands each. Both two-account integrations and actual PCM/video receiver assertions passed. Clean code commit `7b64cda2e14f18b2e1ea6381614682f51bcf1ad5` matches 34 tested source hashes. Signed release/installer/native crash reproduction/hardware andproduction acceptance remain unexecuted; no merge/publication was performed.

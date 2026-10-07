@@ -1,5 +1,27 @@
 //! Controller regressions with offscreen Slint and owned synthetic sources only.
 use super::*;
+
+#[test]
+fn file_drop_extensions_match_server_policy_without_accepting_executables() {
+    for (filename, mime) in [
+        ("voice.opus", "audio/ogg"),
+        ("audio.wave", "audio/wav"),
+        ("image.jpe", "image/jpeg"),
+        ("movie.m4v", "video/mp4"),
+        ("notes.md", "text/plain"),
+        ("paper.pdf", "application/pdf"),
+    ] {
+        assert_eq!(
+            attachment_mime(std::path::Path::new(filename)).unwrap(),
+            mime
+        );
+    }
+    for filename in ["app.exe", "script.js", "archive.zip", "file.unknown"] {
+        assert!(attachment_mime(std::path::Path::new(filename)).is_err());
+    }
+    assert_eq!(webm_mime(b"bounded header A_OPUS"), "audio/webm");
+    assert_eq!(webm_mime(b"bounded header V_VP9 A_OPUS"), "video/webm");
+}
 use orbitchat::network::{endpoints::Endpoints, vault::MemoryVault};
 use slint::platform::{
     Platform, WindowAdapter,
@@ -76,6 +98,69 @@ fn api(url: &str, media: Option<&str>) -> Arc<ApiClient> {
         endpoints.media_origin = media.parse().unwrap();
     }
     Arc::new(ApiClient::new(endpoints, Arc::new(MemoryVault::default())).unwrap())
+}
+
+#[test]
+fn actual_preferences_callback_applies_noise_reduction_to_live_local_monitor() {
+    const NAME: &str = "media_presentation::media_session_tests::actual_preferences_callback_applies_noise_reduction_to_live_local_monitor";
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() != Ok(NAME) {
+        // Slint's event-loop proxy is process-wide, as in the other controller regressions.
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--nocapture"])
+            .env("ORBITCHAT_MEDIA_SESSION_CHILD", NAME);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        assert!(command.status().unwrap().success());
+        return;
+    }
+    let runtime = runtime();
+    let (app, receiver) = offscreen();
+    app.set_noise_suppression(false);
+    assert!(!preferences_from_ui(&app).noise_suppression);
+    let api = api("http://127.0.0.1:9/api/v1/", None);
+    let (commands, _) = mpsc::channel(4);
+    let bound = MediaPresentation::bind_synthetic(&app, api, commands, &runtime);
+    app.invoke_media_action("Start local microphone test".into(), "".into(), "".into());
+    assert!(
+        pump(
+            &receiver,
+            || app.get_mic_test_active() && app.get_input_level() > 0.56,
+            Duration::from_secs(4)
+        ),
+        "UI Off was lost before starting the actual microphone monitor"
+    );
+    let original_level = app.get_input_level();
+    app.set_noise_suppression(true);
+    app.invoke_media_action("apply-preferences".into(), "".into(), "".into());
+    assert!(
+        pump(
+            &receiver,
+            || app.get_mic_test_active() && app.get_input_level() < original_level - 0.07,
+            Duration::from_secs(4)
+        ),
+        "Actual preference watch did not apply Standard to the running monitor"
+    );
+    app.set_noise_suppression(false);
+    app.invoke_media_action("apply-preferences".into(), "".into(), "".into());
+    assert!(
+        pump(
+            &receiver,
+            || app.get_input_level() > original_level - 0.03,
+            Duration::from_secs(4)
+        ),
+        "Actual preference callback did not restore Off without restarting the test"
+    );
+    app.invoke_media_action("Stop local microphone test".into(), "".into(), "".into());
+    assert!(pump(
+        &receiver,
+        || !app.get_mic_test_active() && app.get_input_level() == 0.0,
+        Duration::from_secs(3)
+    ));
+    runtime.block_on(bound.shutdown());
 }
 fn native_track() -> livekit::track::LocalAudioTrack {
     use libwebrtc::{audio_source::native::NativeAudioSource, prelude::*};
@@ -301,6 +386,7 @@ fn pending_microphone_close_bypasses_full_queue_and_slider_changes_coalesce() {
                 String::new(),
                 String::new(),
                 api.epoch(),
+                None,
             ))
             .unwrap();
     }

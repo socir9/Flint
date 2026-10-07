@@ -29,6 +29,17 @@ account-specific presentation. Settings and nested dialogs block push to talk.
   startup that is still pending. The monitor negotiates output format independently
   from its input meter; quiet speech is displayed on a dBFS scale. Capture waits
   until a pending device selection has been accepted and saved.
+- Microphone noise reduction offers Off or Standard. Standard uses the native
+  WebRTC noise filter for both call PCM and the local microphone monitor; the
+  meter shows the same processed input heard in the monitor. It reduces steady
+  background noise and can soften music. Changes apply while the call/test is
+  running without opening a muted input. Off removes noise filtering; call echo
+  cancellation remains active. Old profiles retain their existing Standard call
+  setting, and the account/profile preference saves automatically.
+- Call audio bitrate (Opus) is available directly in Voice & video as well as
+  Screen sharing and Connection. The shared 16/32/64/96/128/192 kbps choice is
+  saved automatically and takes effect when next joining a call. The local
+  microphone check is PCM monitoring, not an encoded network quality preview.
 - Camera quality selects actual 360p, 720p or 1080p capture at 30 fps. Changes
   apply the next time the camera is enabled.
 - Push to talk uses a physical key with optional Ctrl/Shift/Alt/Win modifiers.
@@ -73,3 +84,39 @@ device interoperability, acoustic echo cancellation and a real Wayland portal
 require later human/device acceptance; synthetic execution cannot prove them.
 Both local Windows installations were removed with their registered uninstallers.
 This change does not automatically reinstall an app or publish a new live release.
+
+
+## Conversation and attachment controls (0.1.4)
+
+The conversation toolbar has compact Call/Search/Pins/Members actions. Voice calls
+use an in-chat panel with real participant/microphone/speaking state, camera or
+shared video, a local preview, device controls and Leave. Ringing is distinct
+from connection failure. Failed accepted direct calls support an explicit retry;
+an older call/account failure cannot reset a newer call attempt.
+
+Consecutive messages from one author share a header for at most five minutes
+from the first message in the group. Replies, deleted/system rows, author changes
+and reverse timestamps start a new group. Message actions open a compact menu
+near their trigger; profile/friend editors retain the separate form dialog.
+
+Attachments expose explicit View/Play/Download actions. Audio/video Play opens
+one native player inside the message with pause, seek, volume, expand and close.
+Expanded previews can be closed with Escape. Image previews support wheel zoom,
+drag pan, double-click and keyboard-accessible +/-/Fit buttons. Opening another
+scope/account closes the inline preview. Receiving a message does not start media.
+
+Native drag-and-drop uses the same scoped upload operation as the file picker.
+It accepts only the server's existing PNG/JPEG/GIF, PDF/text, Ogg/WAV/MP3, MP4/WebM
+formats and matching extensions. It cannot upload from sign-in/settings/dialogs
+or bypass private attachment access, MIME inspection or server permissions.
+
+A Linux keyring warning describes a session-only login; it is separate from
+operation errors and does not mean friends/uploads are broken. Persistent login
+still requires an available/unlocked system Secret Service keyring. No plaintext
+secret fallback was introduced.
+
+Profile-local `diagnostics/events.jsonl` records bounded, data-free technical
+categories and Rust panic source locations. It does not record credentials,
+message contents, attachment names, SDK error payloads, backtraces or memory dumps.
+Native access violations and the reported 0.1.3 Windows crash are not inferred to
+be fixed merely because diagnostics and source regressions exist.

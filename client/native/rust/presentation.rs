@@ -1,4 +1,4 @@
-use crate::{MessageRow, NavRow, OrbitChat};
+use crate::{AttachmentRow, MessageRow, NavRow, OrbitChat};
 use orbitchat::{
     application::{Application, Command, Dialog, Update, Workspace},
     network::{
@@ -100,6 +100,21 @@ fn start_with_storage(
                 Update::Media { action, id, kind } => {
                     app.invoke_media_action(action.into(), id.to_string().into(), kind.into())
                 }
+                Update::MediaJoin {
+                    resource,
+                    call,
+                    epoch,
+                } => {
+                    if epoch != api.epoch() || !app.get_authenticated() {
+                        return;
+                    }
+                    app.set_call_attempt_id(call.to_string().into());
+                    app.invoke_media_action(
+                        "join".into(),
+                        resource.to_string().into(),
+                        "direct_call".into(),
+                    );
+                }
                 Update::Download { .. } | Update::ProfileImage { .. } => {}
                 Update::Notification {
                     epoch,
@@ -140,7 +155,7 @@ fn start_with_storage(
         let shown = focused
             && app.get_authenticated()
             && app.get_dialog_title().is_empty()
-            && !app.get_media_open()
+            && !(app.get_media_open() && !app.get_media_inline())
             && !app.get_settings_open()
             && !app.get_emoji_open();
         visible.store(shown, std::sync::atomic::Ordering::SeqCst);
@@ -405,6 +420,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     }
     app.set_busy(state.busy);
     app.set_error(state.error.clone().into());
+    app.set_session_warning(state.session_warning.clone().into());
     app.set_connection(state.connection.clone().into());
     if let Some(user) = &state.user {
         app.set_username(user.display_name.clone().into());
@@ -569,9 +585,11 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .unwrap_or_default()
             .into(),
     );
+    let groups = message_groups(visible_messages);
     let messages = visible_messages
         .iter()
-        .map(|message| {
+        .enumerate()
+        .map(|(index, message)| {
             let user = message.author_id.and_then(|id| state.profiles.get(&id));
             let name = user.map(|u| u.display_name.as_str()).unwrap_or("OrbitChat");
             let reply = message
@@ -580,6 +598,29 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                 .and_then(|m| m.content.as_deref())
                 .unwrap_or_default();
             MessageRow {
+                grouped: groups[index],
+                attachments: ModelRc::new(VecModel::from(
+                    message
+                        .attachments
+                        .iter()
+                        .map(|attachment| AttachmentRow {
+                            id: attachment.upload_id.to_string().into(),
+                            filename: attachment.filename.clone().into(),
+                            content_type: attachment.content_type.clone().into(),
+                            kind: if attachment.content_type.starts_with("image/") {
+                                "image"
+                            } else if attachment.content_type.starts_with("video/") {
+                                "video"
+                            } else if attachment.content_type.starts_with("audio/") {
+                                "audio"
+                            } else {
+                                "file"
+                            }
+                            .into(),
+                            size: format_attachment_size(attachment.size).into(),
+                        })
+                        .collect::<Vec<_>>(),
+                )),
                 id: message.id.to_string().into(),
                 author: name.into(),
                 initials: initials(name).into(),
@@ -631,13 +672,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                 status: if message.is_pinned {
                     "Pinned".into()
                 } else {
-                    message
-                        .attachments
-                        .iter()
-                        .map(|a| format!("{} ({})", a.filename, a.content_type))
-                        .collect::<Vec<_>>()
-                        .join(" · ")
-                        .into()
+                    "".into()
                 },
                 own: message.author_id == state.user.as_ref().map(|u| u.id),
             }
@@ -674,6 +709,9 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     );
     if previous_scope != app.get_scope_id() && app.get_dialog_title().is_empty() {
         app.invoke_focus_composer();
+    }
+    if previous_scope != app.get_scope_id() && app.get_media_inline() {
+        app.invoke_media_action("close-player".into(), "".into(), "".into());
     }
     app.set_has_attachments(!state.uploads.is_empty());
     app.set_upload_summary(if state.uploads.is_empty() {
@@ -773,6 +811,43 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .iter()
             .any(|call| call.state == "accepted" || call.state == "ringing"),
     );
+    let active_call = state
+        .calls
+        .iter()
+        .find(|call| {
+            call.call_id.to_string() == app.get_call_attempt_id().as_str()
+                && matches!(call.state.as_str(), "ringing" | "accepted")
+        })
+        .or_else(|| {
+            state.calls.iter().find(|call| {
+                matches!(call.state.as_str(), "ringing" | "accepted")
+                    && state.scope == Some(Scope::Conversation(call.conversation_id))
+            })
+        })
+        .or_else(|| state.calls.iter().find(|call| call.state == "accepted"))
+        .or_else(|| state.calls.iter().find(|call| call.state == "ringing"));
+    app.set_direct_call_state(
+        active_call
+            .map(|call| call.state.as_str())
+            .unwrap_or_default()
+            .into(),
+    );
+    if app.get_call_status() == "idle"
+        && let Some(call) = active_call
+    {
+        let title = state
+            .conversations
+            .iter()
+            .find(|room| room.id == call.conversation_id)
+            .and_then(|room| {
+                room.participants
+                    .iter()
+                    .find(|person| Some(person.id) != state.user.as_ref().map(|u| u.id))
+            })
+            .map(|person| person.display_name.as_str())
+            .unwrap_or("Voice call");
+        app.set_call_title(title.into());
+    }
 }
 #[derive(Default)]
 struct UiImages {
@@ -930,4 +1005,90 @@ fn scoped_command(app: &OrbitChat, command: Command) -> Option<Command> {
         },
         command: Box::new(command),
     })
+}
+
+fn format_attachment_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn message_groups(messages: &[orbitchat::network::models::Message]) -> Vec<bool> {
+    let mut start = None;
+    messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| {
+            let grouped = index > 0
+                && message.author_id.is_some()
+                && messages[index - 1].author_id == message.author_id
+                && !messages[index - 1].is_deleted
+                && !message.is_deleted
+                && messages[index - 1].deleted_at.is_none()
+                && message.deleted_at.is_none()
+                && message.reply_to_id.is_none()
+                && start.is_some_and(|time: chrono::DateTime<chrono::Utc>| {
+                    let seconds = (message.created_at - time).num_seconds();
+                    (0..300).contains(&seconds)
+                        && time.date_naive() == message.created_at.date_naive()
+                });
+            if !grouped {
+                start = Some(message.created_at);
+            }
+            grouped
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod chat_layout_tests {
+    use super::*;
+    fn message(author: Option<uuid::Uuid>, seconds: i64) -> orbitchat::network::models::Message {
+        serde_json::from_value(serde_json::json!({"id":uuid::Uuid::new_v4(),"author_id":author,
+            "created_at":chrono::DateTime::from_timestamp(1_728_345_600 + seconds,0).unwrap(),"content":"Synthetic message"})).unwrap()
+    }
+    #[test]
+    fn five_minute_groups_restart_from_the_group_start_and_break_on_authors_and_system_rows() {
+        let a = uuid::Uuid::from_u128(1);
+        let b = uuid::Uuid::from_u128(2);
+        let rows = [
+            message(Some(a), 0),
+            message(Some(a), 299),
+            message(Some(a), 300),
+            message(Some(a), 301),
+            message(Some(b), 302),
+            message(Some(a), 303),
+            message(None, 304),
+            message(None, 305),
+        ];
+        assert_eq!(
+            message_groups(&rows),
+            vec![false, true, false, true, false, false, false, false]
+        );
+        let mut reply = message(Some(a), 1);
+        reply.reply_to_id = Some(rows[0].id);
+        assert_eq!(
+            message_groups(&[rows[0].clone(), reply]),
+            vec![false, false]
+        );
+    }
+    #[test]
+    fn deleted_and_reverse_timestamp_messages_never_extend_a_group() {
+        let a = uuid::Uuid::from_u128(1);
+        let mut deleted = message(Some(a), 2);
+        deleted.is_deleted = true;
+        assert_eq!(
+            message_groups(&[
+                message(Some(a), 1),
+                deleted,
+                message(Some(a), 3),
+                message(Some(a), 0)
+            ]),
+            vec![false, false, false, false]
+        );
+    }
 }

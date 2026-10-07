@@ -1,5 +1,6 @@
 pub mod application;
 pub mod avatar;
+pub mod diagnostics;
 pub mod drafts;
 #[cfg(feature = "media")]
 pub mod media;

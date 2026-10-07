@@ -1,10 +1,9 @@
 //! Application-owned PCM path. Never enables WebRTC's platform ADM: doing so
 //! would render remote audio twice and bypass the application's output gain.
+use super::processing::CaptureProcessor;
 use gstreamer::{self as gst, prelude::*};
 use gstreamer_app as app;
-use libwebrtc::{
-    audio_source::native::NativeAudioSource, native::apm::AudioProcessingModule, prelude::*,
-};
+use libwebrtc::{audio_source::native::NativeAudioSource, prelude::*};
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -407,6 +406,7 @@ pub struct CallAudio {
     generation: Arc<AtomicU64>,
     input_gain: Arc<AtomicU32>,
     output_gain: Arc<AtomicU32>,
+    noise_suppression: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
     stop: CancellationToken,
     worker: tokio::task::JoinHandle<()>,
@@ -435,6 +435,8 @@ impl CallAudio {
         )?));
         let input_gain = Arc::new(AtomicU32::new(preferences.input_volume.to_bits()));
         let output_gain = Arc::new(AtomicU32::new(preferences.output_volume.to_bits()));
+        let noise_suppression = Arc::new(AtomicBool::new(preferences.noise_suppression));
+        let noise_setting = noise_suppression.clone();
         let error = Arc::new(Mutex::new(None));
         let stop = CancellationToken::new();
         let (
@@ -457,18 +459,14 @@ impl CallAudio {
             error.clone(),
         );
         let worker = tokio::spawn(async move {
-            let mut apm = AudioProcessingModule::new(true, false, true, true);
-            // Nominal capture/render device buffers are 20/30 ms. The AEC has
-            // the real mixed reverse reference; acoustic delay remains a
-            // hardware acceptance measurement, not a fabricated RTT value.
-            let _ = apm.set_stream_delay_ms(50);
+            let mut processor = CaptureProcessor::new(noise_setting.load(Ordering::Relaxed), true);
             let mut tick = tokio::time::interval(std::time::Duration::from_millis(10));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut queues = HashMap::<String, VecDeque<i16>>::new();
             let mut pending = VecDeque::new();
             let mut pending_generation = 0;
             let result: Result<(), String> = async {
-                loop { tokio::select! {
+                loop { processor.configure(noise_setting.load(Ordering::Relaxed)); tokio::select! {
                     biased;
                     _ = stop_worker.cancelled() => break,
                     _ = tick.tick() => {
@@ -477,7 +475,7 @@ impl CallAudio {
                         // Reference is the mixed, clipped, volume-adjusted PCM
                         // actually submitted to the sole application output.
                         let mut reference = pcm;
-                        apm.process_reverse_stream(&mut reference, 48000, 1).map_err(|_| "Echo reference processing failed")?;
+                        processor.reverse(&mut reference)?;
                     },
                     Some(value) = remote_receiver.recv() => match value {
                         RemotePcm::Samples(id, data) => { if queues.contains_key(&id) || queues.len() < 16 { append_bounded(queues.entry(id).or_default(), &data); } },
@@ -489,7 +487,7 @@ impl CallAudio {
                         append_bounded(&mut pending, &data);
                         while pending.len() >= TICK {
                             let mut pcm = pending.drain(..TICK).collect::<Vec<_>>();
-                            apm.process_stream(&mut pcm, 48000, 1).map_err(|_| "Microphone processing failed")?;
+                            processor.process_frame(&mut pcm)?;
                             gain(&mut pcm, f32::from_bits(input_volume.load(Ordering::Relaxed)));
                             if gate.load(Ordering::SeqCst) || packet_generation != stamp.load(Ordering::SeqCst) { break; }
                             let frame = AudioFrame { data: pcm.into(), sample_rate: 48000, num_channels: 1, samples_per_channel: TICK as u32 };
@@ -516,6 +514,7 @@ impl CallAudio {
             generation,
             input_gain,
             output_gain,
+            noise_suppression,
             error,
             stop,
             worker,
@@ -555,6 +554,9 @@ impl CallAudio {
         self.input_gain.store(input.to_bits(), Ordering::Relaxed);
         self.output_gain.store(output.to_bits(), Ordering::Relaxed);
         Ok(())
+    }
+    pub fn noise_suppression(&self, enabled: bool) {
+        self.noise_suppression.store(enabled, Ordering::Relaxed);
     }
     pub fn select_device(&self, kind: &str, id: &str) -> Result<(), String> {
         validate_device(kind, id)?;
@@ -619,6 +621,21 @@ impl Drop for CallAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn changing_noise_reduction_never_opens_a_muted_microphone() {
+        let audio = CallAudio::new(&crate::preferences::Preferences::default(), true).unwrap();
+        for setting in [false, true, false] {
+            audio.noise_suppression(setting);
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            assert_eq!(audio.noise_suppression.load(Ordering::Relaxed), setting);
+            assert!(audio.muted.load(Ordering::SeqCst));
+            assert_eq!(
+                audio.input.lock().unwrap().0.current_state(),
+                gst::State::Null
+            );
+            assert!(audio.error().is_none());
+        }
+    }
     mod endpoint {
         use gstreamer::{self as gst, glib, subclass::prelude::*};
 

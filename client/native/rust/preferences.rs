@@ -38,6 +38,7 @@ pub struct Preferences {
     pub screen_source_preference: String,
     pub video_codec: String,
     pub audio_bitrate: u32,
+    pub noise_suppression: bool,
     pub receive_quality: String,
     pub push_to_talk: bool,
     pub ptt_shortcut: crate::ptt::Shortcut,
@@ -65,6 +66,7 @@ impl Default for Preferences {
             screen_source_preference: "ask".into(),
             video_codec: "vp8".into(),
             audio_bitrate: 64,
+            noise_suppression: true,
             receive_quality: "high".into(),
             push_to_talk: false,
             ptt_shortcut: Default::default(),
@@ -169,6 +171,7 @@ mod tests {
             video_codec: "av1".into(),
             screen_video_bitrate_kbps: 8000,
             audio_bitrate: 96,
+            noise_suppression: false,
             receive_quality: "low".into(),
             ..Default::default()
         };
@@ -186,6 +189,10 @@ mod tests {
             (1.0, 1.0, 64)
         );
         assert_eq!(migrated.camera_quality, "720p");
+        assert!(
+            migrated.noise_suppression,
+            "Old profiles retain the call's existing noise reduction"
+        );
     }
     #[test]
     fn unsupported_media_settings_do_not_overwrite_preferences() {
@@ -199,6 +206,7 @@ mod tests {
             r#"{"screen_source_preference":"all"}"#,
             r#"{"video_codec":"unknown"}"#,
             r#"{"audio_bitrate":511}"#,
+            r#"{"noise_suppression":"strong"}"#,
             r#"{"receive_quality":"unknown"}"#,
             r#"{"screen_video_bitrate_kbps":249}"#,
             r#"{"screen_video_bitrate_kbps":50001}"#,

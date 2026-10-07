@@ -147,6 +147,50 @@ fn authentication_error(path: &str, code: &str, value: &Value) -> Option<&'stati
     }
 }
 
+fn relationship_error(path: &str, code: &str, status: StatusCode) -> Option<&'static str> {
+    if path != "friends/requests" && !path.starts_with("friends/requests/") {
+        return None;
+    }
+    Some(match code {
+        "self_relationship" => "You cannot send a friend request to your own account.",
+        "already_friends" => "You are already friends. Open your friend list.",
+        "friend_request_pending" => {
+            "A friend request is already pending. Check incoming and outgoing requests."
+        }
+        "friend_request_not_pending" => {
+            "This request was already answered. Refresh the request list."
+        }
+        "friend_request_not_found" => {
+            "This request is no longer available. Refresh the request list."
+        }
+        "relationship_blocked" => "This friendship is unavailable. Check your blocked users.",
+        "user_not_found" => {
+            "This account is no longer available. Search again before sending a request."
+        }
+        _ => match status {
+            StatusCode::UNAUTHORIZED => {
+                "Your session expired. Sign in again before managing friend requests."
+            }
+            StatusCode::FORBIDDEN => {
+                "You do not have permission to respond to this friend request."
+            }
+            StatusCode::TOO_MANY_REQUESTS => "Please wait before sending another friend request.",
+            StatusCode::CONFLICT => {
+                "The request changed. Refresh incoming and outgoing requests before trying again."
+            }
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => {
+                "Check the selected account before sending the friend request."
+            }
+            status if status.is_server_error() => {
+                "Friend requests are temporarily unavailable. Try again shortly."
+            }
+            _ => {
+                "The friend request could not be completed. Refresh the request list and try again."
+            }
+        },
+    })
+}
+
 #[cfg(test)]
 mod registration_tests {
     use super::*;
@@ -160,6 +204,41 @@ mod registration_tests {
         );
         assert!(validate_registration_input("river", "calm bright constellation", " ").is_err());
         assert!(validate_registration_input("river", "calm bright constellation", "River").is_ok());
+    }
+
+    #[test]
+    fn friend_request_failures_use_contract_codes_without_echoed_server_data() {
+        for (code, expected) in [
+            ("friend_request_pending", "already pending"),
+            ("friend_request_not_pending", "already answered"),
+            ("friend_request_not_found", "no longer available"),
+            ("already_friends", "already friends"),
+            ("self_relationship", "your own account"),
+        ] {
+            let message =
+                relationship_error("friends/requests", code, StatusCode::CONFLICT).unwrap();
+            assert!(message.contains(expected), "Wrong fixed message for {code}");
+        }
+        assert!(
+            relationship_error(
+                "friends/requests/opaque/accept",
+                "friend_request_not_pending",
+                StatusCode::CONFLICT
+            )
+            .is_some()
+        );
+        assert!(
+            relationship_error("messages", "friend_request_pending", StatusCode::CONFLICT)
+                .is_none()
+        );
+        assert_eq!(
+            relationship_error(
+                "friends/requests",
+                "unrecognized",
+                StatusCode::SERVICE_UNAVAILABLE
+            ),
+            Some("Friend requests are temporarily unavailable. Try again shortly.")
+        );
     }
 
     #[test]
@@ -694,6 +773,7 @@ impl ApiClient {
                     .and_then(Value::as_u64)
                     .filter(|s| *s <= 21600),
                 message: authentication_error(path, code, &value)
+                    .or_else(|| relationship_error(path, code, status))
                     .map(str::to_owned)
                     .unwrap_or_else(|| {
                         match status {

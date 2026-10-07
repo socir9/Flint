@@ -35,6 +35,7 @@ pub struct Workspace {
     pub connection: String,
     pub busy: bool,
     pub error: String,
+    pub session_warning: String,
     pub draft: String,
     pub reply: Option<Uuid>,
     pub uploads: Vec<Uuid>,
@@ -72,6 +73,11 @@ pub enum Update {
         action: String,
         id: Uuid,
         kind: String,
+    },
+    MediaJoin {
+        resource: Uuid,
+        call: Uuid,
+        epoch: u64,
     },
     Download {
         bytes: Vec<u8>,
@@ -133,6 +139,11 @@ pub enum Command {
         epoch: u64,
     },
     SessionCleared(u64),
+    MediaJoinFailed {
+        resource: Uuid,
+        epoch: u64,
+        call: Uuid,
+    },
     RevealMessage {
         message: Uuid,
         epoch: u64,
@@ -186,6 +197,7 @@ struct Worker {
     pending: HashMap<Scope, (String, Uuid)>,
     dialog: Dialog,
     selected_message: Option<Uuid>,
+    selected_request: Option<(Uuid, bool)>,
     rtc_cancel: CancellationToken,
     ws_commands: Option<mpsc::Sender<Value>>,
     ws_task: Option<tokio::task::JoinHandle<()>>,
@@ -218,6 +230,7 @@ impl Worker {
             pending: HashMap::new(),
             dialog: Dialog::default(),
             selected_message: None,
+            selected_request: None,
             rtc_cancel: CancellationToken::new(),
             ws_commands: None,
             ws_task: None,
@@ -305,6 +318,7 @@ impl Worker {
             self.pending.clear();
             self.joined_call = None;
             self.call_intent = None;
+            self.selected_request = None;
             self.last_typing = None;
         }
     }
@@ -331,6 +345,22 @@ impl Worker {
         } else {
             command
         };
+        // Background reads, typing and replay must not dismiss a failed action.
+        // A completed explicit action clears its obsolete global error.
+        let clear_error_on_success = matches!(
+            &command,
+            Command::Login { .. }
+                | Command::SelectServer(_)
+                | Command::SelectScope(_)
+                | Command::Send(_)
+                | Command::Earlier
+                | Command::Refresh
+                | Command::Action(_)
+                | Command::MessageAction { .. }
+                | Command::DialogAction { .. }
+                | Command::DialogRow(_)
+                | Command::RevealMessage { .. }
+        );
         match command {
             Command::ReadVisible { scope, epoch } => {
                 if self.api.epoch() == epoch
@@ -366,6 +396,7 @@ impl Worker {
                 self.pending.clear();
                 self.joined_call = None;
                 self.call_intent = None;
+                self.selected_request = None;
                 (self.notify)(Update::CloseDialog);
                 result?
             }
@@ -380,8 +411,29 @@ impl Worker {
                 self.pending.clear();
                 self.joined_call = None;
                 self.call_intent = None;
+                self.selected_request = None;
                 self.last_typing = None;
                 (self.notify)(Update::CloseDialog);
+            }
+            Command::MediaJoinFailed {
+                resource,
+                epoch,
+                call,
+            } => {
+                if epoch == self.api.epoch()
+                    && epoch == self.state.epoch
+                    && self.joined_call == Some(call)
+                    && self
+                        .state
+                        .calls
+                        .iter()
+                        .any(|record| record.conversation_id == resource && record.call_id == call)
+                {
+                    // Keep the server's accepted call. Only explicit retry may
+                    // restore intent; replay cannot restart capture after failure.
+                    self.joined_call = None;
+                    self.call_intent = None;
+                }
             }
             Command::RevealMessage { message, epoch } => {
                 if self.state.user.is_some()
@@ -545,6 +597,9 @@ impl Worker {
                 }
             }
         }
+        if clear_error_on_success {
+            self.state.error.clear();
+        }
         Ok(())
     }
     async fn session(
@@ -567,6 +622,7 @@ impl Worker {
         self.send_cooldowns.clear();
         self.timeout_refresh = None;
         self.selected_message = None;
+        self.selected_request = None;
         self.dialog = Dialog::default();
         (self.notify)(Update::CloseDialog);
         self.state.profiles.insert(user.id, user);
@@ -575,7 +631,7 @@ impl Worker {
         self.replay_barrier = None;
         self.notified_messages.clear();
         self.notification_order.clear();
-        self.state.error = self
+        self.state.session_warning = self
             .api
             .persistence_error
             .lock()
@@ -989,10 +1045,10 @@ impl Worker {
                             && self.joined_call != Some(call.call_id)
                         {
                             self.joined_call = Some(call.call_id);
-                            (self.notify)(Update::Media {
-                                action: "join".into(),
-                                id: call.conversation_id,
-                                kind: "direct_call".into(),
+                            (self.notify)(Update::MediaJoin {
+                                resource: call.conversation_id,
+                                call: call.call_id,
+                                epoch: self.state.epoch,
                             });
                         } else if ["declined", "ended"].contains(&call.state.as_str())
                             && (self.joined_call == Some(call.call_id)
@@ -1016,6 +1072,11 @@ impl Worker {
                         self.error(error);
                     } else if let Err(error) = self.administration_refresh().await {
                         self.error(error);
+                    } else if self.dialog.kind == "requests"
+                        && event.kind.starts_with("friend.")
+                        && let Err(error) = self.action("requests").await
+                    {
+                        self.error(error);
                     }
                 }
             }
@@ -1033,6 +1094,7 @@ impl Worker {
             "friends" => self.bootstrap().await?,
             "requests" => {
                 let page: Page<Value> = self.api.get("friends/requests").await?;
+                self.selected_request = None;
                 self.dialog(Dialog {
                     title: "Friend requests".into(),
                     kind: "requests".into(),
@@ -1120,6 +1182,38 @@ impl Worker {
                     self.state.calls.push(call)
                 }
             }
+            "retry-direct-call" => {
+                let Some(Scope::Conversation(conversation)) = self.state.scope else {
+                    return Err(ApiError::local(
+                        "call_retry",
+                        "Select the conversation before retrying its call.",
+                    ));
+                };
+                if self.joined_call.is_some() {
+                    return Err(ApiError::local(
+                        "call_active",
+                        "Leave the current call attempt before retrying.",
+                    ));
+                }
+                let call = self
+                    .state
+                    .calls
+                    .iter()
+                    .find(|call| call.conversation_id == conversation && call.state == "accepted")
+                    .ok_or_else(|| {
+                        ApiError::local(
+                            "call_retry",
+                            "This call is no longer available. Start a new call.",
+                        )
+                    })?;
+                self.call_intent = Some(call.call_id);
+                self.joined_call = Some(call.call_id);
+                (self.notify)(Update::MediaJoin {
+                    resource: conversation,
+                    call: call.call_id,
+                    epoch: self.state.epoch,
+                });
+            }
             "accept-call" | "decline-call" => {
                 if let Some(call) = self
                     .state
@@ -1147,10 +1241,10 @@ impl Worker {
                     if action == "accept-call" {
                         self.call_intent = Some(call.call_id);
                         self.joined_call = Some(call.call_id);
-                        (self.notify)(Update::Media {
-                            action: "join".into(),
-                            id: call.conversation_id,
-                            kind: "direct_call".into(),
+                        (self.notify)(Update::MediaJoin {
+                            resource: call.conversation_id,
+                            call: call.call_id,
+                            epoch: self.state.epoch,
                         })
                     }
                 }
@@ -1596,14 +1690,7 @@ impl Worker {
             }
             ("person", "Add friend") => {
                 if let Some(id) = self.selected_message {
-                    let _: Value = self
-                        .api
-                        .mutate(
-                            reqwest::Method::POST,
-                            "friends/requests",
-                            Some(json!({"recipient_id":id})),
-                        )
-                        .await?;
+                    self.send_friend_request(id).await?;
                 }
             }
             ("person", "Block") => {
@@ -1666,7 +1753,13 @@ impl Worker {
             }
             ("request-command", "Accept" | "Decline") => {
                 if let Some(id) = self.selected_message {
-                    let _: Value = self
+                    if self.selected_request != Some((id, true)) {
+                        return Err(ApiError::local(
+                            "friend_request_direction",
+                            "Only incoming pending requests can be accepted or declined.",
+                        ));
+                    }
+                    let response: Result<Value, ApiError> = self
                         .api
                         .mutate(
                             reqwest::Method::POST,
@@ -1680,8 +1773,22 @@ impl Worker {
                             ),
                             None,
                         )
-                        .await?;
+                        .await;
+                    if let Err(error) = response {
+                        if matches!(
+                            error.code.as_str(),
+                            "friend_request_not_pending"
+                                | "friend_request_not_found"
+                                | "already_friends"
+                        ) {
+                            let _ = self.bootstrap().await;
+                            let _ = self.action("requests").await;
+                        }
+                        return Err(error);
+                    }
                     self.bootstrap().await?;
+                    self.action("requests").await?;
+                    return Ok(());
                 }
             }
             ("message", "Edit" | "React") => {
@@ -1918,22 +2025,42 @@ impl Worker {
                 return Ok(());
             }
             "user-search" => {
-                let _: Value = self
-                    .api
-                    .mutate(
-                        reqwest::Method::POST,
-                        "friends/requests",
-                        Some(json!({"recipient_id":id})),
-                    )
-                    .await?;
-                self.bootstrap().await?;
+                self.send_friend_request(id).await?;
             }
             "requests" => {
+                let request = self
+                    .dialog
+                    .rows
+                    .iter()
+                    .find(|row| {
+                        row.get("id")
+                            .and_then(Value::as_str)
+                            .and_then(|value| value.parse::<Uuid>().ok())
+                            == Some(id)
+                    })
+                    .ok_or_else(|| {
+                        ApiError::local(
+                            "friend_request_not_found",
+                            "This request is no longer available. Refresh the request list.",
+                        )
+                    })?;
+                let incoming = request["direction"] == "incoming" && request["state"] == "pending";
                 self.selected_message = Some(id);
+                self.selected_request = Some((id, incoming));
                 self.dialog(Dialog {
                     title: "Friend request".into(),
                     kind: "request-command".into(),
-                    actions: vec!["Accept".into(), "Decline".into()],
+                    description: if incoming {
+                        "Respond to this incoming request."
+                    } else {
+                        "Your outgoing request is pending. The recipient can accept or decline it."
+                    }
+                    .into(),
+                    actions: if incoming {
+                        vec!["Accept".into(), "Decline".into()]
+                    } else {
+                        Vec::new()
+                    },
                     ..Default::default()
                 });
                 return Ok(());
@@ -1943,6 +2070,28 @@ impl Worker {
         }
         (self.notify)(Update::CloseDialog);
         Ok(())
+    }
+
+    async fn send_friend_request(&mut self, recipient: Uuid) -> Result<(), ApiError> {
+        let result: Result<Value, ApiError> = self
+            .api
+            .mutate(
+                reqwest::Method::POST,
+                "friends/requests",
+                Some(json!({"recipient_id": recipient})),
+            )
+            .await;
+        if let Err(error) = result {
+            if matches!(
+                error.code.as_str(),
+                "friend_request_pending" | "already_friends"
+            ) {
+                let _ = self.bootstrap().await;
+                let _ = self.action("requests").await;
+            }
+            return Err(error);
+        }
+        self.bootstrap().await
     }
 
     async fn reveal_message(&mut self, id: Uuid) -> Result<(), ApiError> {
@@ -2220,6 +2369,198 @@ mod tests {
         );
     }
     #[tokio::test]
+    async fn successful_explicit_action_clears_old_error_but_keeps_session_warning() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        worker.state.error = "Previous request failed".into();
+        worker.state.session_warning = "Protected persistence is unavailable".into();
+        let (events, _) = mpsc::channel(4);
+        worker
+            .command(Command::Action("add-friend".into()), events.clone())
+            .await
+            .unwrap();
+        assert!(worker.state.error.is_empty());
+        assert_eq!(
+            worker.state.session_warning,
+            "Protected persistence is unavailable"
+        );
+        worker.state.error = "Keep this until a successful action".into();
+        assert!(
+            worker
+                .command(Command::Action("retry-direct-call".into()), events)
+                .await
+                .is_err()
+        );
+        assert_eq!(worker.state.error, "Keep this until a successful action");
+    }
+
+    #[tokio::test]
+    async fn failed_direct_join_is_epoch_resource_and_call_scoped_and_needs_explicit_retry() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let updates = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = updates.clone();
+        let mut worker = Worker::new(
+            api.clone(),
+            Arc::new(move |update| observed.lock().unwrap().push(update)),
+        );
+        let conversation = Uuid::new_v4();
+        let call = Uuid::new_v4();
+        worker.state.epoch = api.epoch();
+        worker.state.scope = Some(Scope::Conversation(conversation));
+        worker.state.calls.push(DirectCall {
+            conversation_id: conversation,
+            call_id: call,
+            caller_id: Uuid::new_v4(),
+            state: "accepted".into(),
+            expires_at: "2099-01-01T00:00:00Z".parse().unwrap(),
+        });
+        worker.joined_call = Some(call);
+        worker.call_intent = Some(call);
+        let (events, _) = mpsc::channel(4);
+        for (resource, epoch) in [
+            (conversation, api.epoch().wrapping_add(1)),
+            (Uuid::new_v4(), api.epoch()),
+        ] {
+            worker
+                .command(
+                    Command::MediaJoinFailed {
+                        resource,
+                        epoch,
+                        call,
+                    },
+                    events.clone(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(worker.joined_call, Some(call));
+        }
+        worker
+            .command(
+                Command::MediaJoinFailed {
+                    resource: conversation,
+                    epoch: api.epoch(),
+                    call,
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        assert!(worker.joined_call.is_none() && worker.call_intent.is_none());
+        assert_eq!(
+            worker.state.calls.len(),
+            1,
+            "Local failure changed the server call record"
+        );
+        let event = realtime::Event::Envelope(
+            api.epoch(),
+            realtime::Envelope {
+                version: 1,
+                event_id: Uuid::new_v4(),
+                kind: "call.state_changed".into(),
+                sequence: 1,
+                occurred_at: "2026-10-07T00:00:00Z".into(),
+                data: json!({"call":{"conversation_id":conversation,"call_id":call,"caller_id":Uuid::new_v4(),"state":"accepted","expires_at":"2099-01-01T00:00:00Z"}}),
+            },
+        );
+        worker.event(event).await;
+        assert!(
+            updates
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|u| !matches!(u, Update::MediaJoin { .. }))
+        );
+        worker
+            .command(Command::Action("retry-direct-call".into()), events.clone())
+            .await
+            .unwrap();
+        assert_eq!(worker.joined_call, Some(call));
+        assert_eq!(worker.call_intent, Some(call));
+        assert_eq!(updates.lock().unwrap().iter().filter(|u| matches!(u, Update::MediaJoin {resource,call:attempt,epoch} if *resource == conversation && *attempt == call && *epoch == api.epoch())).count(), 1);
+        // A late failure must not clear a replacement accepted call in the
+        // same conversation and epoch, even though the resource still matches.
+        let replacement = Uuid::new_v4();
+        worker.state.calls[0].call_id = replacement;
+        worker.joined_call = Some(replacement);
+        worker.call_intent = Some(replacement);
+        worker
+            .command(
+                Command::MediaJoinFailed {
+                    resource: conversation,
+                    epoch: api.epoch(),
+                    call,
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            worker.joined_call,
+            Some(replacement),
+            "Old call failure cleared a newer accepted call in the same conversation"
+        );
+        assert_eq!(worker.call_intent, Some(replacement));
+        assert_eq!(worker.state.calls[0].call_id, replacement);
+        worker
+            .command(
+                Command::MediaJoinFailed {
+                    resource: conversation,
+                    epoch: api.epoch(),
+                    call: replacement,
+                },
+                events,
+            )
+            .await
+            .unwrap();
+        assert!(worker.joined_call.is_none() && worker.call_intent.is_none());
+        assert_eq!(
+            worker.state.calls[0].call_id, replacement,
+            "Local failure changed the replacement server record"
+        );
+    }
+
+    #[tokio::test]
+    async fn outgoing_requests_cannot_offer_or_send_recipient_only_actions() {
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        let id = Uuid::new_v4();
+        worker.dialog = Dialog {
+            kind: "requests".into(),
+            rows: vec![json!({"id":id,"direction":"outgoing","state":"pending"})],
+            ..Default::default()
+        };
+        worker.dialog_row(id).await.unwrap();
+        assert!(worker.dialog.actions.is_empty());
+        let error = worker.dialog_action("Accept", "", "").await.unwrap_err();
+        assert_eq!(error.code, "friend_request_direction");
+        worker.dialog = Dialog {
+            kind: "requests".into(),
+            rows: vec![json!({"id":id,"direction":"incoming","state":"pending"})],
+            ..Default::default()
+        };
+        worker.dialog_row(id).await.unwrap();
+        assert_eq!(worker.dialog.actions, vec!["Accept", "Decline"]);
+    }
+
+    #[tokio::test]
     async fn replay_cannot_enable_media_without_user_intent_or_end_a_new_attempt() {
         let api = Arc::new(
             ApiClient::new(
@@ -2262,7 +2603,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|update| matches!(update,Update::Media{action,..}if action=="join"))
+                .filter(|update| matches!(update, Update::MediaJoin {resource,call:attempt,epoch} if *resource == conversation && *attempt == call && *epoch == api.epoch()))
                 .count(),
             1,
             "Explicit current attempt joins exactly once"

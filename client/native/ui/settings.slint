@@ -48,6 +48,7 @@ component AudioBitrateField inherits VerticalLayout {
 }
 
 export component SettingsPage inherits Rectangle {
+    in property <string> session-warning;
     min-width: 0px; min-height: 0px;
     preferred-width: 900px; preferred-height: 700px;
     max-width: 100000px; max-height: 100000px;
@@ -84,6 +85,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> screen-source: "ask";
     in property <string> codec: "vp8";
     in property <int> audio-bitrate: 64;
+    in property <bool> noise-suppression: true;
     in property <int> screen-video-bitrate: 0;
     in property <[string]> codec-labels;
     in property <string> codec-status;
@@ -169,6 +171,10 @@ export component SettingsPage inherits Rectangle {
                         if root.section == "profile": VerticalLayout { alignment: start; vertical-stretch: 0;
                             spacing: 22px;
                             SectionHeading { heading: "My account"; description: "Your identity, profile and sign-in sessions."; }
+                            if root.session-warning != "": VerticalLayout { spacing: 6px;
+                                Label { text: "Sign-in is saved for this session only"; color: Theme.warning; font-weight: 600; }
+                                Label { text: "Your system keyring is unavailable or locked. Enable and unlock a Secret Service keyring to stay signed in after closing OrbitChat. Your preferences still save normally."; color: Theme.muted; wrap: word-wrap; }
+                            }
                             HorizontalLayout {
                                 spacing: 14px; height: 64px;
                                 Avatar { picture: root.avatar; initials: root.initials; width: 56px; height: 56px; border-radius: 28px; }
@@ -213,6 +219,10 @@ export component SettingsPage inherits Rectangle {
                                 ActionButton { text: "Refresh devices"; interactive: root.interactive; clicked => { root.media("refresh-settings-devices"); } }
                                 Rectangle { horizontal-stretch: 1; }
                             }
+                            Divider {}
+                            FieldHeading { heading: "Microphone noise reduction"; description: "Reduce steady background hiss and fan noise. Standard may soften music; choose Off for an unfiltered local monitor. Applies to your call and microphone check immediately."; }
+                            ComboBox { height: 36px; model: ["Off", "Standard"]; current-index: root.noise-suppression ? 1 : 0; enabled: root.interactive; selected => { root.value("noise-suppression", self.current-index == 1 ? "true" : "false"); } }
+                            AudioBitrateField { bitrate: root.audio-bitrate; interactive: root.interactive; changed(value) => { root.value("audio-bitrate", value); } }
                             Divider {}
                             FieldHeading { heading: "Input mode"; description: "Push to talk transmits only while the shortcut is held and OrbitChat is focused."; }
                             ComboBox { height: 36px; model: ["Open microphone", "Push to talk"]; current-index: root.ptt ? 1 : 0; enabled: root.interactive; selected => { if (self.current-index == 1) != root.ptt { root.preference("Toggle push to talk"); } } }
