@@ -53,12 +53,48 @@ def sha(path):
     return h.hexdigest()
 
 
-def preparation_versions(current_version, current_only):
+def preparation_versions(current_version, current_only, synthetic_pair=False):
+    if synthetic_pair and current_only:
+        raise RuntimeError('--synthetic-pair cannot package only the current version')
     if current_only:
         return [current_version]
-    if current_version != '0.1.0':
+    if current_version != '0.1.0' and not synthetic_pair:
         raise RuntimeError('Current source requires --prepare-current-only or a qualified historical/current prebuilt pair')
     return ['0.1.0', '0.1.1']
+
+
+def validate_synthetic_pair(args):
+    if args.synthetic_pair and any(getattr(args, name, None) for name in (
+            'private_policy', 'prepare_current_only', 'prebuilt_series', 'installed_setup',
+            'companion_series', 'published_series', 'private_key_stdin',
+            'installer_feed_isolation', 'wrong_cert_thumbprint')):
+        raise RuntimeError('--synthetic-pair is fixture-only; private, current-only, prebuilt and installed acceptance are separate')
+
+
+def rewrite_pair_versions(native, version, current_version, synthetic_pair=False):
+    """Rewrite only isolated fixture source, with exact app/helper/lock guards."""
+    expected = current_version if synthetic_pair else '0.1.0'
+    edits = {}
+    for file in [native / 'Cargo.toml', native / 'update-helper/Cargo.toml']:
+        original = file.read_text()
+        package = re.search(r'(?ms)^\[package\]\n(?P<body>.*?)(?=^\[|\Z)', original)
+        if package is None:
+            raise RuntimeError('Isolated source is missing its package section')
+        body, count = re.subn(r'(?m)^version = "' + re.escape(expected) + r'"$',
+                             lambda _: f'version = "{version}"', package['body'])
+        if count != 1:
+            raise RuntimeError('Isolated N/N+1 source version differs from the expected base')
+        edits[file] = original[:package.start('body')] + body + original[package.end('body'):]
+    lock = native / 'Cargo.lock'
+    text = lock.read_text()
+    for name in ['orbitchat', 'orbitchat-update']:
+        text, count = re.subn(r'(?m)^name = "' + name + r'"\nversion = "' + re.escape(expected) + r'"$',
+                             lambda _, name=name: f'name = "{name}"\nversion = "{version}"', text)
+        if count != 1:
+            raise RuntimeError('Isolated source lock does not match its real package version')
+    edits[lock] = text
+    for file, text in edits.items():
+        file.write_text(text, encoding='utf-8')
 
 
 def inspect_windows_package(package, public_trust):
@@ -535,7 +571,12 @@ def arch_cases(args, private, report, env, cert, packages, envelope, run, manife
         command = ['setpriv', '--reuid', str(user.pw_uid), '--regid', str(user.pw_gid), '--init-groups', '--', '/usr/bin/orbitchat-rust', '--fixture-update', str(config)]
         with (evidence / 'owner.log').open('w') as output:
             owner = subprocess.Popen(command, cwd=root, env=runtime_env, stdout=output, stderr=subprocess.STDOUT)
-            owner_code = owner.wait(timeout=180)
+            # Four UI operations each have a 150-second fixture pump budget:
+            # check, download, prepare and controlled restart. Debug package
+            # hashing is CPU-bound; the outer watchdog must not kill a healthy
+            # owner before those bounded operations finish. Production updater
+            # limits and every signature/hash check remain unchanged.
+            owner_code = owner.wait(timeout=4 * 150 + 30)
         transactions = list(set(transaction_root.glob('*/journal.json'))-old_transactions)
         checked=owned_evidence/'0.1.0-checked.json'
         if not checked.is_file():raise RuntimeError('Actual user app did not initialize its normal profile/check lifecycle')
@@ -623,6 +664,7 @@ def main():
     parser.add_argument('--private-policy',type=Path,help='Reviewed public private-self-signed trust; no fixture key')
     parser.add_argument('--prepare-only',action='store_true',help='Build/package versions with no metadata key in memory')
     parser.add_argument('--prepare-current-only',action='store_true',help='With --prepare-only, package the unchanged current version; no Windows signer or synthesized N/N+1')
+    parser.add_argument('--synthetic-pair',action='store_true',help='Fixture-only protocol regression: build isolated 0.1.0/0.1.1 from current source; never qualifies historical/public binaries')
     parser.add_argument('--installer-feed-isolation',action='store_true',help='Owned private HTTPS loopback443 with the reviewed Ghostdrive hostname; no server/host DNS changes')
     parser.add_argument('--installed-setup',type=Path,help='Signed Setup N used to bootstrap each Windows acceptance root instead of ZIP extraction')
     parser.add_argument('--prebuilt-series',help='Prior genuine prepare-only report under artifacts')
@@ -630,6 +672,7 @@ def main():
     parser.add_argument('--private-key-stdin',action='store_true',help='Private metadata key over anonymous stdin only, after prebuilt package preparation')
     parser.add_argument('--published-series',help='Host-published canonical metadata/objects; required by private Arch acceptance')
     args = parser.parse_args()
+    validate_synthetic_pair(args)
     private_mode=args.private_policy is not None
     if args.prepare_current_only and not args.prepare_only:raise RuntimeError('--prepare-current-only requires --prepare-only')
     if args.prepare_only and args.prebuilt_series:raise RuntimeError('Prepare and prebuilt acceptance are separate')
@@ -663,7 +706,10 @@ def main():
     if args.require_clean_source and source_status:
         raise RuntimeError('Final actual updater acceptance requires a clean committed source tree')
     manifest = {'source': 'local-process', 'source_head':source_head,'source_state':'dirty' if source_status else 'clean', 'platform': args.platform, 'fixture_trust': not private_mode, 'private_self_signed':private_mode,
-                'production_signature': False, 'profile': args.profile, 'checks': [], 'cases': []}
+                'production_signature': False, 'profile': args.profile, 'synthetic_pair': args.synthetic_pair, 'checks': [], 'cases': []}
+    if args.synthetic_pair:
+        manifest['qualification']='synthetic-protocol-regression'
+        manifest['historical_public_binaries_qualified']=False
     manifest['source_provenance']='host-git-wrapper' if args.platform=='arch' else 'native-git'
     manifest_path = report / 'manifest.json'
 
@@ -737,27 +783,19 @@ def main():
             (baseline/'contracts').mkdir()
             shutil.copy2(REPOSITORY/'contracts/permissions.json',baseline/'contracts/permissions.json')
             manifest['frozen_source_inventory']={p.relative_to(baseline).as_posix():sha(p) for p in sorted(baseline.rglob('*')) if p.is_file()}
-            save()
             current_version=re.search(r'(?m)^version = "([^"]+)"$',(baseline_native/'Cargo.toml').read_text()).group(1)
-            for version in preparation_versions(current_version,args.prepare_current_only):
+            manifest['source_version']=current_version
+            save()
+            for version in preparation_versions(current_version,args.prepare_current_only,args.synthetic_pair):
                 snapshot = private / ('source-' + version)
                 native = snapshot / 'client/native'
                 shutil.copytree(baseline_native,native)
                 shutil.copy2(baseline / 'LICENSE', snapshot / 'LICENSE')
                 (snapshot / 'contracts').mkdir()
                 shutil.copy2(baseline / 'contracts/permissions.json', snapshot / 'contracts/permissions.json')
-                for file in ([] if args.prepare_current_only else [native / 'Cargo.toml', native / 'update-helper/Cargo.toml']):
-                    text, count = re.subn(r'(?m)^version = "0\.1\.0"$', f'version = "{version}"', file.read_text(), count=1)
-                    if count != 1:
-                        raise RuntimeError('Isolated N/N+1 source version differs from the expected base')
-                    file.write_text(text, encoding='utf-8')
                 lock = native / 'Cargo.lock'
-                text = lock.read_text()
-                for name in ([] if args.prepare_current_only else ['orbitchat', 'orbitchat-update']):
-                    text, count = re.subn(r'name = "' + name + r'"\nversion = "0\.1\.0"', f'name = "{name}"\nversion = "{version}"', text, count=1)
-                    if count != 1:
-                        raise RuntimeError('Isolated source lock does not match its real package version')
-                if not args.prepare_current_only:lock.write_text(text, encoding='utf-8')
+                if not args.prepare_current_only:
+                    rewrite_pair_versions(native,version,current_version,args.synthetic_pair)
                 command = ['cargo', 'build', '--workspace', '--locked'] + (['--release'] if args.profile == 'release' else [])
                 if sys.platform == 'win32':
                     command = ['pwsh', '-NoProfile', '-Command', "& ./scripts/native-cargo.ps1 -CargoArguments @('build','--workspace','--locked'" + (",'--release'" if args.profile == 'release' else '') + ')']
@@ -794,7 +832,7 @@ def main():
             manifest['prepared_only']=True
             if args.prepare_current_only and args.platform=='windows':manifest['unsigned_only']=True
             save();server.shutdown();server.server_close()
-            print('PASS: genuine private release packages prepared without metadata credentials',flush=True)
+            print('PASS: synthetic fixture pair prepared; historical/public binary qualification NOT RUN' if args.synthetic_pair else 'PASS: genuine private release packages prepared without metadata credentials',flush=True)
             return 0
         if private_mode:
             if args.private_key_stdin:keys['private']=sys.stdin.buffer.read(4097).decode().strip()
@@ -976,10 +1014,10 @@ def main():
                     raise ctypes.WinError(ctypes.get_last_error())
             raw_log=case_root/'owner-raw.log'
             with raw_log.open('w') as output:
-                owner = subprocess.Popen([str(install / 'orbitchat.exe'), '--fixture-update', str(config)], cwd=case_root,
+                owner = subprocess.Popen([str(install / 'orbitchat.exe'), '--fixture-update', str(config)], cwd=install,
                                          env=runtime_env, stdout=output, stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
                 try:
-                    owner_code = owner.wait(timeout=240)
+                    owner_code = owner.wait(timeout=4 * 150 + 30)
                 except subprocess.TimeoutExpired:
                     stop_owned_fixture_children(install,evidence)
                     owner.kill();owner_code=owner.wait(timeout=10)
@@ -1074,7 +1112,7 @@ def main():
             save()
         server.shutdown()
         server.server_close()
-    print('PASS: actual native private Authenticode/Ed25519 update cases' if private_mode else 'PASS: actual native fixture update cases, production signing NOT RUN', flush=True)
+    print('PASS: synthetic current-source updater protocol regression; historical/public binary qualification NOT RUN' if args.synthetic_pair else 'PASS: actual native private Authenticode/Ed25519 update cases' if private_mode else 'PASS: actual native fixture update cases, production signing NOT RUN', flush=True)
     return 0
 
 

@@ -14,11 +14,15 @@ parser.add_argument('--require-clean-source',action='store_true')
 parser.add_argument('--cases', default='valid,tampered-artifact,bad-hash,bad-signature,feed-down,incomplete-stage,helper-failure,restart-failure,locked-files,interruption')
 parser.add_argument('--private-policy',type=Path)
 parser.add_argument('--prepare-only',action='store_true')
+parser.add_argument('--synthetic-pair',action='store_true',help='Fixture-only current-source N/N+1 protocol regression')
 parser.add_argument('--installer-feed-isolation',action='store_true',help='Ghostdrive companion package preparation only; no production requests')
 parser.add_argument('--prebuilt-series')
 parser.add_argument('--companion-series')
 parser.add_argument('--published-series')
 args = parser.parse_args()
+if args.synthetic_pair and any((args.private_policy,args.prebuilt_series,args.companion_series,
+                               args.published_series,args.installer_feed_isolation)):
+    raise RuntimeError('--synthetic-pair is fixture-only; private and prebuilt acceptance are separate')
 if args.private_policy:
     policy=args.private_policy.resolve()
     if not policy.is_relative_to(root):raise RuntimeError('Guest receives public policy only from the owned source mount')
@@ -47,6 +51,7 @@ command = ['docker', 'run', '--name', container_name, '--init',
 if args.require_clean_source:command.append('--require-clean-source')
 if args.private_policy:command+=['--private-policy','/workspace/'+policy.relative_to(root).as_posix()]
 if args.prepare_only:command.append('--prepare-only')
+if args.synthetic_pair:command.append('--synthetic-pair')
 if args.installer_feed_isolation:
     if not args.prepare_only:raise RuntimeError('Arch Ghostdrive isolation only prepares companion packages')
     command.append('--installer-feed-isolation')

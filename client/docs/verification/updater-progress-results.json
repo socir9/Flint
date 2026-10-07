@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python scripts/verify.py --output artifacts/updater-progress/windows-final.json",
+      "environment": "Local Windows MSVC/GStreamer; native-cargo.ps1; headless only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/windows-final.json",
+      "reason": "All 30 child commands exited0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "bash scripts/verify-arch.sh",
+      "environment": "Owned orbitchat-slint-arch Docker guest; named local Cargo caches",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/arch-final.log",
+      "reason": "All 24 quality commands plus actual pacman install/start/recovery/uninstall and offscreen llvmpipe passed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python artifacts/updater-progress/run-final-focused.py",
+      "environment": "Local Windows; frozen current source inventory",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/focused-windows.json",
+      "reason": "Final current-source clippy/test/build, actual Slint progress/restart/modal guards and all10 synthetic updater cases passed."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python artifacts/updater-progress/run-final-focused.py",
+      "environment": "Owned Arch guest; frozen current source inventory",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/focused-arch.json",
+      "reason": "First7 commands passed. Synthetic valid case hit obsolete180s outer owner watchdog during measured CPU-bound debug verification, before operation budget elapsed. Watchdog corrected to4*150+30; real archived-byte replay pending."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Archived signed synthetic-pair replay with corrected owner watchdog",
+      "environment": "Owned network-none Arch guests, loopback HTTPS only",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/arch-live-debug",
+      "reason": "In progress; no release/merge claim until terminal evidence."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python scripts/test_windows_update_workdir.py",
+      "environment": "Owned temporary directories and hidden Python subprocesses",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/windows-final.log",
+      "reason": "2/2: inherited runtime cwd prevents rename; sibling cwd permits it."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "python scripts/verify.py --output artifacts/updater-progress/windows-matrix.json",
+      "environment": "Initial fresh task worktree",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/windows-matrix.log",
+      "reason": "Missing local js-yaml tool dependency; npm ci resolved it; final matrix passed."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "bash scripts/verify-arch.sh (initial run)",
+      "environment": "Owned orbitchat-updater-progress-013 guest",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "client/native/artifacts/updater-progress/arch-matrix.log",
+      "reason": "Stopped own superseded release build after review fixes; exit143. Final matrix passed."
+    }
+  ],
+  "limitations": [
+    "HOSTED_CI: NOT USED FOR VALIDATION.",
+    "Synthetic0.1.0/0.1.1 pairs exercise current0.1.3 source; they do not qualify historical/public binaries.",
+    "Signed0.1.3 packages and live publication pending completion of local acceptance.",
+    "Real user installation/profiles untouched; installed binary remains0.1.1.",
+    "Physical devices, desktop polkit UI and hardware GPU acceptance NOT RUN."
+  ]
+}

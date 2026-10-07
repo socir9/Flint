@@ -331,6 +331,9 @@ impl Transaction {
     pub fn previous_version(&self) -> semver::Version {
         self.journal.previous.clone()
     }
+    pub fn state(&self) -> Phase {
+        self.journal.phase
+    }
     pub fn acknowledge_helper(&self, pid: u32) -> Result<()> {
         fs::atomic_write(
             &self.dir,
@@ -352,6 +355,21 @@ impl Transaction {
                 Ok(value["schema"] == 1 && value["pid"] == pid)
             }
         }
+    }
+    /// Remove only the receipt belonging to a confirmed stopped gated helper.
+    /// The transaction's exclusive lock is held; packages/journal stay intact.
+    pub fn clear_helper_ready(&self, pid: u32) -> Result<()> {
+        if self.journal.phase != Phase::Prepared {
+            return Err(Error::new(
+                "handoff",
+                "Cannot disarm an applied transaction",
+            ));
+        }
+        if Self::helper_ready_at(&self.path, pid)? {
+            self.dir.remove_file("helper-ready.json")?;
+            fs::sync_dir(&self.dir)?;
+        }
+        Ok(())
     }
     fn save(&self) -> Result<()> {
         fs::atomic_write(
@@ -399,15 +417,30 @@ impl Transaction {
             _lock: lock,
         })
     }
-    pub fn apply(&mut self, trust: &Trust, manager: &mut dyn Manager) -> Result<Phase> {
+    /// Revalidate a deferred preparation before the UI authorizes exit. Apply
+    /// repeats this check so freshness is never inferred from a prior preflight.
+    pub fn validate_prepared(&self, trust: &Trust, manager: &mut dyn Manager) -> Result<()> {
         if self.journal.phase != Phase::Prepared || manager.installed()? != self.journal.previous {
             return Err(Error::new(
                 "journal",
                 "Installation changed; recover or prepare a fresh transaction",
             ));
         }
-        verify_stored(&self.dir, "next", trust, true)?;
-        verify_stored(&self.dir, "previous", trust, true)?;
+        let next = verify_stored(&self.dir, "next", trust, true)?;
+        let previous = verify_stored(&self.dir, "previous", trust, true)?;
+        if next.payload().release_version != self.journal.next
+            || previous.payload().release_version != self.journal.previous
+            || manifest::availability(&self.journal.previous, &next) != Availability::Available
+        {
+            return Err(Error::new(
+                "handoff",
+                "Prepared package versions are no longer eligible",
+            ));
+        }
+        Ok(())
+    }
+    pub fn apply(&mut self, trust: &Trust, manager: &mut dyn Manager) -> Result<Phase> {
+        self.validate_prepared(trust, manager)?;
         self.phase(Phase::Installing)?;
         if manager
             .install(&self.path.join("next.pkg.tar.zst"))

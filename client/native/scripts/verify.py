@@ -55,6 +55,7 @@ if sys.platform == "win32":
         str(binary.with_name("orbitchat-update.exe")),
     ])
     commands.insert(10, ["python", "scripts/test_live_update_inputs.py"])
+    commands.insert(10, ["python", "scripts/test_windows_update_workdir.py"])
     commands.insert(10, ["python", "scripts/test_windows_signing.py"])
     commands.insert(11, ["python", "scripts/test_private_release_key.py"])
     commands.insert(12, ["python", "scripts/test_private_release_source.py"])

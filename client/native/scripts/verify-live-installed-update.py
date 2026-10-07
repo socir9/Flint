@@ -268,7 +268,7 @@ def main():
         config=root/'fixture.json';config.write_text(json.dumps(live_configuration(root,evidence)),encoding='utf-8')
         owner_log=root/'owner-raw.log'
         with owner_log.open('w',encoding='utf-8') as log:
-            owner=subprocess.Popen([str(install/'orbitchat.exe'),'--fixture-update',str(config)],cwd=root,env=environment,
+            owner=subprocess.Popen([str(install/'orbitchat.exe'),'--fixture-update',str(config)],cwd=install,env=environment,
                                    stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
             record['owner_pid']=owner.pid;save()
             try:

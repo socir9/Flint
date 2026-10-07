@@ -229,6 +229,35 @@ async fn actual_pacman_install_start_rollback_interruption_and_uninstall() {
         Transaction::open(&transaction_path, &trust).is_err(),
         "Root transaction lock must be exclusive"
     );
+    transaction.validate_prepared(&trust, &mut manager).unwrap();
+    // A user can defer a prepared update past either signed expiry. Preflight
+    // must reject it while the owner is alive and before pacman changes anything.
+    for stem in ["next", "previous"] {
+        let manifest_path = transaction_path.join(format!("{stem}.json"));
+        let original = std::fs::read(&manifest_path).unwrap();
+        let mut envelope: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let now = chrono::Utc::now();
+        envelope["payload"]["publishedAt"] = json!((now - chrono::Duration::days(2)).to_rfc3339());
+        envelope["payload"]["expiresAt"] = json!((now - chrono::Duration::days(1)).to_rfc3339());
+        std::fs::write(&manifest_path, common::sign(envelope["payload"].take())).unwrap();
+        assert_eq!(
+            transaction
+                .validate_prepared(&trust, &mut manager)
+                .unwrap_err()
+                .code,
+            "expired"
+        );
+        assert_eq!(transaction.state(), Phase::Prepared);
+        assert_eq!(manager.installed().unwrap(), old);
+        std::fs::write(&manifest_path, original).unwrap();
+    }
+    transaction.acknowledge_helper(42).unwrap();
+    transaction.clear_helper_ready(43).unwrap();
+    assert!(Transaction::helper_ready_at(&transaction_path, 42).unwrap());
+    transaction.clear_helper_ready(42).unwrap();
+    assert!(!Transaction::helper_ready_at(&transaction_path, 42).unwrap());
+    assert_eq!(transaction.state(), Phase::Prepared);
+    transaction.validate_prepared(&trust, &mut manager).unwrap();
     assert_eq!(
         transaction.apply(&trust, &mut manager).unwrap(),
         Phase::Complete

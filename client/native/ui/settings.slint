@@ -1,4 +1,4 @@
-import { ScrollView, LineEdit, TextEdit, ComboBox, CheckBox, Slider, SpinBox } from "std-widgets.slint";
+import { ScrollView, LineEdit, TextEdit, ComboBox, CheckBox, Slider, SpinBox, ProgressIndicator } from "std-widgets.slint";
 import { Theme, ActionButton, Label, Avatar } from "widgets.slint";
 
 component SectionHeading inherits VerticalLayout {
@@ -18,6 +18,25 @@ component FieldHeading inherits VerticalLayout {
     if root.description != "": Label { text: root.description; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
 }
 component Divider inherits Rectangle { height: 1px; background: Theme.border; }
+
+export component UpdateProgress inherits VerticalLayout {
+    in property <float> progress;
+    in property <bool> indeterminate;
+    in property <string> step;
+    vertical-stretch: 0;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 12px;
+        Label { text: root.step; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; horizontal-stretch: 1; }
+        if !root.indeterminate: Label { text: round(min(1, max(0, root.progress)) * 100) + "%"; color: Theme.secondary; font-size: 12px * Theme.scale; horizontal-alignment: right; }
+    }
+    ProgressIndicator {
+        height: 6px;
+        progress: min(1, max(0, root.progress));
+        indeterminate: root.indeterminate;
+        accessible-label: root.step;
+    }
+}
 
 component AudioBitrateField inherits VerticalLayout {
     in property <int> bitrate: 64;
@@ -79,9 +98,16 @@ export component SettingsPage inherits Rectangle {
     in property <bool> dnd;
     in property <bool> close-to-tray;
     in property <bool> clock-24h;
+    in property <string> app-version;
     in property <string> update-status;
     in property <string> update-button;
     in property <bool> update-busy;
+    in property <bool> update-cancellable;
+    in property <float> update-progress;
+    in property <bool> update-progress-visible;
+    in property <bool> update-progress-indeterminate;
+    in property <string> update-progress-text;
+    in property <bool> update-restart-ready;
     callback navigate(string);
     callback close();
     callback preference(string);
@@ -132,7 +158,7 @@ export component SettingsPage inherits Rectangle {
                 padding-top: 24px; padding-bottom: 24px; padding-left: root.width > 1050px ? 48px : 24px; padding-right: 24px; spacing: 12px;
                 HorizontalLayout {
                     height: 32px;
-                    Label { text: root.section == "profile" ? "Choose Save profile to apply your changes" : "Preferences are saved automatically"; color: Theme.muted; font-size: 12px; horizontal-stretch: 1; }
+                    Label { text: root.section == "profile" ? "Choose Save profile to apply your changes" : root.section == "about" ? "Application information and updates" : "Preferences are saved automatically"; color: Theme.muted; font-size: 12px; horizontal-stretch: 1; }
                     ActionButton { text: "×"; width: 32px; height: 32px; accessible-label: "Close settings"; clicked => { root.close(); } }
                 }
                 if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
@@ -264,11 +290,22 @@ export component SettingsPage inherits Rectangle {
                         if root.section == "about": VerticalLayout { alignment: start; vertical-stretch: 0;
                             spacing: 22px;
                             SectionHeading { heading: "About & updates"; description: "OrbitChat · Your space for conversation"; }
-                            FieldHeading { heading: "Native desktop app"; description: "Built with Rust and Slint. Copyright © 2026 Michał. Slint: slint.dev"; }
+                            FieldHeading { heading: root.app-version == "" ? "Version unavailable" : "Version " + root.app-version; description: "Native desktop app · Built with Rust and Slint. Slint: slint.dev"; }
+                            Label { text: "Copyright © 2026 OrbitChat"; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
                             Divider {}
-                            FieldHeading { heading: "Application updates"; description: "Updates are checked and verified in the background. You choose when to install and restart."; }
-                            Label { text: root.update-status; wrap: word-wrap; }
-                            ActionButton { text: root.update-button; primary: true; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("primary"); } }
+                            FieldHeading { heading: "Application updates"; description: "Updates are checked and downloaded in the background. Choose Install to prepare an update, then restart when you're ready."; }
+                            VerticalLayout {
+                                spacing: 14px;
+                                Label { text: root.update-status; wrap: word-wrap; }
+                                if root.update-progress-visible: UpdateProgress { progress: root.update-progress; indeterminate: root.update-progress-indeterminate; step: root.update-progress-text; }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                ActionButton { text: root.update-restart-ready ? "Restart now" : root.update-button; primary: true; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("primary"); } }
+                                if root.update-restart-ready: ActionButton { text: "Later"; enabled: !root.update-busy; interactive: root.interactive; clicked => { root.update-action("later"); } }
+                                if root.update-cancellable && !root.update-restart-ready: ActionButton { text: "Cancel"; interactive: root.interactive; clicked => { root.update-action("cancel"); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
                         }
                         Rectangle { height: 32px; }
                     }
