@@ -2,7 +2,7 @@
 import hashlib,importlib.util,json,os,re,shutil,subprocess,tarfile,urllib.request
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('pe_imports',Path(__file__).with_name('pe-imports.py'));pe=importlib.util.module_from_spec(spec);spec.loader.exec_module(pe)
-PLUGINS=['coreelements','playback','typefindfunctions','app','autodetect','audioconvert','audioresample','audiotestsrc','videoconvertscale','videorate','videotestsrc','volume','opus','opusparse','ogg','vorbis','flac','wavparse','mpg123','audioparsers','isomp4','matroska','vpx','wasapi2','mediafoundation','level','videoparsersbad']
+PLUGINS=['coreelements','playback','typefindfunctions','app','autodetect','audioconvert','audioresample','audiotestsrc','videoconvertscale','videorate','videotestsrc','volume','opus','opusparse','ogg','vorbis','flac','wavparse','mpg123','audioparsers','isomp4','matroska','vpx','wasapi2','mediafoundation','level','videoparsersbad','openh264','libav']
 def bundle(stage,sdk,redist):
     candidates={path.name.lower():path for directory in [sdk/'bin',redist] for path in directory.glob('*.dll')}
     pending=list(stage.glob('*.exe'));licenses=[];destination=stage/'lib/gstreamer-1.0';destination.mkdir(parents=True)
@@ -26,12 +26,12 @@ def bundle(stage,sdk,redist):
                 pending.append(target)
             elif name.startswith(('api-ms-','ext-ms-')) or (Path(os.environ['SystemRoot'])/'System32'/name).exists():pass
             else:raise RuntimeError(f'Missing portable runtime dependency: {name}')
-    (stage/'media-inventory.json').write_text(json.dumps({'gstreamer':'1.28.7','plugins':licenses,'dlls':sorted(bundled,key=lambda item:item['dll']),'codec_scope':'Opus/Ogg, WAV, MP3, FLAC, Vorbis, WebM/VP8; Windows Media Foundation codecs depend on OS support. No hardware encoder is claimed.'},indent=2),encoding='utf-8')
+    (stage/'media-inventory.json').write_text(json.dumps({'gstreamer':'1.28.7','plugins':licenses,'dlls':sorted(bundled,key=lambda item:item['dll']),'codec_scope':'Opus/Ogg, WAV, MP3, FLAC, Vorbis, WebM/VP8/VP9, MP4/H.264 and libav software decoders. Windows Media Foundation encoders depend on OS support. No hardware encoder is claimed.'},indent=2),encoding='utf-8')
     # The metadata-only inspection registry contains staging paths and is not distributed.
     registry=stage/'inspection-registry.bin'
     if registry.exists():registry.unlink()
     notices=stage/'licenses/native-media';notices.mkdir(parents=True)
-    for module in ['gstreamer','gst-plugins-base','gst-plugins-good','gst-plugins-bad']:
+    for module in ['gstreamer','gst-plugins-base','gst-plugins-good','gst-plugins-bad','gst-libav']:
         url=f'https://gstreamer.freedesktop.org/src/{module}/{module}-1.28.7.tar.xz'
         archive=sdk.parent/f'{module}-1.28.7.tar.xz'
         if not archive.exists():urllib.request.urlretrieve(url,archive)

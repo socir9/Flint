@@ -364,6 +364,33 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     ) {
         failures.push("closing native playback did not clear its view state");
     }
+    // The same real protected download/player path now runs inside a message.
+    app.invoke_media_action(
+        "inline-attachment:audio/ogg".into(),
+        uuid::Uuid::from_u128(4).to_string().into(),
+        "Synthetic inline voice".into(),
+    );
+    assert!(
+        pump(
+            &|| app.get_media_inline() && app.get_media_state() == "playing",
+            Duration::from_secs(3)
+        ),
+        "Explicit inline Play did not start actual native playback"
+    );
+    assert_eq!(
+        app.get_media_attachment_id(),
+        uuid::Uuid::from_u128(4).to_string()
+    );
+    app.invoke_media_action("expand-player".into(), "".into(), "".into());
+    assert!(pump(
+        &|| !app.get_media_inline() && app.get_media_open(),
+        Duration::from_secs(1)
+    ));
+    app.invoke_media_action("close-player".into(), "".into(), "".into());
+    assert!(pump(
+        &|| !app.get_media_open() && app.get_media_attachment_id().is_empty(),
+        Duration::from_secs(1)
+    ));
     let conversation = uuid::Uuid::from_u128(9).to_string();
     app.invoke_media_action(
         "record-voice".into(),

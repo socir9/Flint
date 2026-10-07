@@ -31,6 +31,14 @@ mod ux_scenes;
 slint::include_modules!();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let result = run();
+    if result.is_err() {
+        orbitchat::diagnostics::record("application_error", &[]);
+    }
+    result
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let startup = if args.first().map(String::as_str) == Some("--update-startup") {
         if args.len() < 3 {
@@ -224,6 +232,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let profile_directory = orbitchat::profile::current()?;
         let profile = orbitchat::profile::ProfileLock::acquire(&profile_directory)?;
+        if orbitchat::diagnostics::initialize(&profile_directory).is_ok() {
+            orbitchat::diagnostics::install_panic_hook();
+            orbitchat::diagnostics::record("application_start", &[]);
+        }
         #[cfg(windows)]
         if startup.is_none() && pipe_nonce.is_none() {
             let exe = std::env::current_exe()?;
@@ -298,7 +310,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             });
         }
-        slint::run_event_loop()?;
+        let loop_result = slint::run_event_loop();
+        orbitchat::diagnostics::record(
+            "event_loop_return",
+            &[(
+                "failed",
+                orbitchat::diagnostics::Value::Bool(loop_result.is_err()),
+            )],
+        );
+        loop_result?;
         let restart = updater.restart_requested();
         drop(updater);
         drop(tray);

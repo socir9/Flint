@@ -1,5 +1,5 @@
 //! Synthetic data for actual Slint screenshot acceptance, never normal startup.
-use crate::{MessageRow, NavRow, OrbitChat};
+use crate::{AttachmentRow, CallParticipantRow, MessageRow, NavRow, OrbitChat};
 use slint::{ModelRc, SharedString, VecModel};
 
 fn picture(width: u32, height: u32) -> slint::Image {
@@ -26,6 +26,104 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 }
 
 pub fn apply(app: &OrbitChat, scene: &str) {
+    if matches!(
+        scene,
+        "call-panel" | "call-failed" | "chat-attachments" | "chat-grouped" | "image-zoom"
+    ) {
+        app.set_dialog_title("".into());
+        app.set_settings_open(false);
+        app.set_authenticated(true);
+        if scene.starts_with("call-") {
+            app.set_direct_call_active(true);
+            app.set_call_title("Synthetic conversation".into());
+            app.set_call_status(
+                if scene == "call-failed" {
+                    "idle"
+                } else {
+                    "connected"
+                }
+                .into(),
+            );
+            app.set_call_quality("Good".into());
+            app.set_call_error(
+                if scene == "call-failed" {
+                    "Call signaling failed. Check your connection and retry the call."
+                } else {
+                    ""
+                }
+                .into(),
+            );
+            app.set_call_participants(ModelRc::new(VecModel::from(vec![
+                CallParticipantRow {
+                    name: "Alex Morgan".into(),
+                    initials: "AM".into(),
+                    local: true,
+                    muted: false,
+                    speaking: true,
+                    ..Default::default()
+                },
+                CallParticipantRow {
+                    name: "Jamie Rivera".into(),
+                    initials: "JR".into(),
+                    local: false,
+                    muted: true,
+                    speaking: false,
+                    ..Default::default()
+                },
+            ])));
+        } else if scene == "image-zoom" {
+            app.set_media_open(true);
+            app.set_media_inline(false);
+            app.set_media_kind("image".into());
+            app.set_media_status("Synthetic image · scroll to zoom".into());
+            app.set_media_image(picture(320, 180));
+        } else {
+            let attachment = AttachmentRow {
+                id: "synthetic-video".into(),
+                filename: "Sample video.mp4".into(),
+                content_type: "video/mp4".into(),
+                kind: "video".into(),
+                size: "2.4 MB".into(),
+            };
+            app.set_messages(ModelRc::new(VecModel::from(vec![
+                MessageRow {
+                    id: "synthetic-first".into(),
+                    author: "Alex Morgan".into(),
+                    initials: "AM".into(),
+                    time: "12:30".into(),
+                    content: "Messages from the same author stay together.".into(),
+                    ..Default::default()
+                },
+                MessageRow {
+                    id: "synthetic-second".into(),
+                    author: "Alex Morgan".into(),
+                    grouped: true,
+                    content: "A follow-up without another profile header.".into(),
+                    ..Default::default()
+                },
+                MessageRow {
+                    id: "synthetic-third".into(),
+                    author: "Alex Morgan".into(),
+                    grouped: true,
+                    content: "Video stays in this conversation.".into(),
+                    attachments: ModelRc::new(VecModel::from(vec![attachment])),
+                    ..Default::default()
+                },
+            ])));
+            if scene == "chat-attachments" {
+                app.set_media_open(true);
+                app.set_media_inline(true);
+                app.set_media_kind("video".into());
+                app.set_media_attachment_id("synthetic-video".into());
+                app.set_media_state("paused".into());
+                app.set_media_image(picture(320, 180));
+                app.set_media_duration(30000.);
+                app.set_media_position(7000.);
+            }
+        }
+        return;
+    }
+
     match scene {
         "home-empty" => {
             app.set_scope_id("".into());

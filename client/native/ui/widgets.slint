@@ -63,6 +63,7 @@ export component ActionButton inherits Rectangle {
         font-size: root.font-size;
         x: root.left-aligned ? 12px : 0px;
         width: parent.width - (root.left-aligned ? 24px : 0px);
+        height: parent.height;
         horizontal-alignment: root.left-aligned ? left : center;
         vertical-alignment: center;
         overflow: elide;

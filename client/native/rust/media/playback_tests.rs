@@ -1,6 +1,90 @@
 use super::*;
 
 #[test]
+fn playback_error_classification_never_echoes_private_decoder_text() {
+    let private = "private-user-file.mp4 token=secret";
+    for (code, expected) in [
+        (gst::StreamError::CodecNotFound, "decoder"),
+        (gst::StreamError::Decode, "decoded"),
+    ] {
+        let error = gst::glib::Error::new(code, private);
+        let message = playback_error(&error);
+        assert!(message.contains(expected));
+        assert!(!message.contains(private));
+        assert!(!message.contains("secret"));
+    }
+}
+
+#[test]
+fn microphone_monitor_noise_setting_changes_actual_meter_and_rendered_pcm() {
+    initialize().unwrap();
+    let source = element("audiotestsrc").unwrap();
+    source.set_property("is-live", true);
+    source.set_property("volume", 0.25f64);
+    source.set_property_from_str("wave", "white-noise");
+    source.set_property("samplesperbuffer", 733i32);
+    let output = app::AppSink::builder()
+        .max_buffers(2)
+        .drop(true)
+        .sync(false)
+        .build();
+    let (sender, received) = std::sync::mpsc::sync_channel(2);
+    output.set_callbacks(
+        app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                let data = sample.buffer().unwrap().map_readable().unwrap();
+                let samples: Vec<_> = data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|bytes| f64::from(i16::from_le_bytes(*bytes)) / 32768.0)
+                    .collect();
+                let rms = (samples.iter().map(|v| v * v).sum::<f64>()
+                    / samples.len().max(1) as f64)
+                    .sqrt();
+                let _ = sender.try_send(rms);
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    let monitor = MicTest::start_pipeline(source, output.upcast(), 1.0, 1.0, None, false).unwrap();
+    let original = received.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(
+        original > 0.1,
+        "Synthetic noise did not reach actual monitor output"
+    );
+    monitor.noise_suppression(true);
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        assert!(monitor.error().is_none());
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Noise setting did not attenuate real monitor PCM"
+        );
+        let output = received.recv_timeout(Duration::from_millis(500)).unwrap();
+        if output < original * 0.5 && monitor.level() < original as f32 * 0.5 {
+            break;
+        }
+    }
+    monitor.noise_suppression(false);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Off did not restore unfiltered monitor PCM"
+        );
+        let output = received.recv_timeout(Duration::from_millis(500)).unwrap();
+        if output > original * 0.75 {
+            break;
+        }
+    }
+    let pipeline = monitor.pipeline.clone();
+    drop(monitor);
+    assert_eq!(pipeline.current_state(), gst::State::Null);
+}
+
+#[test]
 fn microphone_monitor_negotiates_output_format_and_meters_before_output_gain() {
     initialize().unwrap();
     let source = element("audiotestsrc").unwrap();
@@ -37,7 +121,7 @@ fn microphone_monitor_negotiates_output_format_and_meters_before_output_gain() {
             })
             .build(),
     );
-    let monitor = MicTest::start_pipeline(source, output.upcast(), 0.5, 0.0, None).unwrap();
+    let monitor = MicTest::start_pipeline(source, output.upcast(), 0.5, 0.0, None, false).unwrap();
     let (caps, samples) = received.recv_timeout(Duration::from_secs(3)).unwrap();
     let format = caps.structure(0).unwrap();
     assert_eq!(format.get::<String>("format").unwrap(), "F32LE");
@@ -269,4 +353,45 @@ fn notification_produces_finite_nonzero_pcm_without_physical_output() {
         (0.04..0.07).contains(&rms),
         "notification PCM must contain a real bounded tone: {rms}"
     );
+}
+
+#[test]
+fn h264_mp4_decodes_actual_frames_with_owned_software_output() {
+    initialize().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("h264.mp4");
+    let encoder = gst::parse::launch("videotestsrc num-buffers=20 ! video/x-raw,width=160,height=120,framerate=20/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc ! h264parse ! mp4mux ! filesink name=output")
+        .unwrap().downcast::<gst::Pipeline>().unwrap();
+    encoder
+        .by_name("output")
+        .unwrap()
+        .set_property("location", file.to_str().unwrap());
+    encoder.set_state(gst::State::Playing).unwrap();
+    let end = encoder
+        .bus()
+        .unwrap()
+        .timed_pop_filtered(
+            gst::ClockTime::from_seconds(15),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        )
+        .unwrap();
+    encoder.set_state(gst::State::Null).unwrap();
+    assert!(
+        matches!(end.view(), gst::MessageView::Eos(_)),
+        "H.264 fixture encode failed"
+    );
+    let (sender, received) = std::sync::mpsc::sync_channel(2);
+    let player = Playback::open(
+        &file,
+        true,
+        Arc::new(move |frame| {
+            let _ = sender.try_send(frame);
+        }),
+    )
+    .unwrap();
+    player.play().unwrap();
+    let frame = received.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!((frame.width, frame.height), (160, 120));
+    assert!(frame.validate());
+    assert!(player.error().is_none());
 }

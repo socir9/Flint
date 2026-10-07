@@ -188,8 +188,54 @@ impl Playback {
         self.pipeline
             .bus()?
             .pop_filtered(&[gst::MessageType::Error])
-            .map(|_| "Unsupported codec or damaged media file".into())
+            .map(|message| match message.view() {
+                gst::MessageView::Error(error) => playback_error(&error.error()),
+                _ => "Media playback failed".into(),
+            })
     }
+}
+
+fn playback_error(error: &gst::glib::Error) -> String {
+    let (category, message) = if error.matches(gst::CoreError::MissingPlugin)
+        || error.matches(gst::StreamError::CodecNotFound)
+    {
+        (
+            "missing_decoder",
+            "A decoder for this video or audio is missing. Install the current OrbitChat package; on Arch ensure gst-libav is installed.",
+        )
+    } else if error.matches(gst::StreamError::Decode)
+        || error.matches(gst::StreamError::Demux)
+        || error.matches(gst::StreamError::Format)
+        || error.matches(gst::StreamError::TypeNotFound)
+    {
+        (
+            "decode_failure",
+            "The media stream could not be decoded. The file may be incomplete, damaged or use an unsupported format.",
+        )
+    } else if error.matches(gst::ResourceError::NotFound)
+        || error.matches(gst::ResourceError::Read)
+        || error.matches(gst::ResourceError::OpenRead)
+    {
+        (
+            "read_failure",
+            "The staged media file cannot be read. Close the preview and open the attachment again.",
+        )
+    } else if error.matches(gst::ResourceError::Settings) {
+        (
+            "device_failure",
+            "The playback device could not accept this stream. Check your output device and permissions.",
+        )
+    } else {
+        (
+            "playback_failure",
+            "Media playback failed. Check the selected output device or try opening the attachment again.",
+        )
+    };
+    crate::diagnostics::record(
+        "media_playback_error",
+        &[("category", crate::diagnostics::Value::Code(category))],
+    );
+    message.into()
 }
 impl Drop for Playback {
     fn drop(&mut self) {
@@ -419,8 +465,11 @@ pub fn verify_synthetic() -> Result<(), String> {
     let video_path = directory.path().join("synthetic.webm");
     synthetic_video(&video_path)?;
     verify_video_playback(&video_path)?;
+    let h264_path = directory.path().join("synthetic-h264.mp4");
+    synthetic_h264_video(&h264_path)?;
+    verify_video_playback(&h264_path)?;
     println!(
-        "PASS: finalized native Ogg/Opus bytes/hash, real duration/seek/volume/pause, synthetic RGBA video and cleanup"
+        "PASS: finalized native Ogg/Opus bytes/hash, real duration/seek/volume/pause, synthetic VP8/H.264 RGBA video and cleanup"
     );
     Ok(())
 }
@@ -429,6 +478,14 @@ pub fn synthetic_video(path: &Path) -> Result<(), String> {
     synthetic_video_dimensions(path, 320, 180)
 }
 fn synthetic_video_dimensions(path: &Path, width: u32, height: u32) -> Result<(), String> {
+    synthetic_video_codec(path, width, height, false)
+}
+
+pub fn synthetic_h264_video(path: &Path) -> Result<(), String> {
+    synthetic_video_codec(path, 320, 180, true)
+}
+
+fn synthetic_video_codec(path: &Path, width: u32, height: u32, h264: bool) -> Result<(), String> {
     if !(16..=1920).contains(&width)
         || !(16..=1920).contains(&height)
         || !width.is_multiple_of(2)
@@ -437,7 +494,11 @@ fn synthetic_video_dimensions(path: &Path, width: u32, height: u32) -> Result<()
         return Err("Synthetic video dimensions must be bounded even values".into());
     }
     initialize()?;
-    let format = if path.extension().and_then(|value| value.to_str()) == Some("mp4") {
+    let format = if h264 {
+        format!(
+            "videotestsrc num-buffers=45 ! video/x-raw,width={width},height={height},framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc ! h264parse ! mp4mux ! filesink name=output"
+        )
+    } else if path.extension().and_then(|value| value.to_str()) == Some("mp4") {
         format!(
             "videotestsrc num-buffers=45 ! video/x-raw,width={width},height={height},framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! vp9enc deadline=1 ! vp9parse ! mp4mux ! filesink name=output"
         )
@@ -514,6 +575,7 @@ pub struct MicTest {
     cancel: Option<tokio_util::sync::CancellationToken>,
     stop_task: Option<tokio::task::JoinHandle<()>>,
     transition: Arc<std::sync::Mutex<()>>,
+    noise_suppression: Arc<std::sync::atomic::AtomicBool>,
 }
 impl MicTest {
     pub fn start(
@@ -530,7 +592,15 @@ impl MicTest {
         input_volume: f32,
         output_volume: f32,
     ) -> Result<Self, String> {
-        Self::start_inner(synthetic, input, output, input_volume, output_volume, None)
+        Self::start_inner(
+            synthetic,
+            input,
+            output,
+            input_volume,
+            output_volume,
+            None,
+            false,
+        )
     }
     pub fn start_cancellable(
         synthetic: bool,
@@ -547,6 +617,26 @@ impl MicTest {
             input_volume,
             output_volume,
             Some(cancel),
+            false,
+        )
+    }
+    pub fn start_cancellable_with_noise(
+        synthetic: bool,
+        input: Option<&str>,
+        output: Option<&str>,
+        input_volume: f32,
+        output_volume: f32,
+        cancel: tokio_util::sync::CancellationToken,
+        noise_suppression: bool,
+    ) -> Result<Self, String> {
+        Self::start_inner(
+            synthetic,
+            input,
+            output,
+            input_volume,
+            output_volume,
+            Some(cancel),
+            noise_suppression,
         )
     }
     fn start_inner(
@@ -556,6 +646,7 @@ impl MicTest {
         input_volume: f32,
         output_volume: f32,
         cancel: Option<tokio_util::sync::CancellationToken>,
+        noise_suppression: bool,
     ) -> Result<Self, String> {
         if cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled()) {
             return Err("Microphone test cancelled".into());
@@ -581,7 +672,14 @@ impl MicTest {
         } else {
             super::audio::device_element("output", output)?
         };
-        Self::start_pipeline(source, sink, input_volume, output_volume, cancel)
+        Self::start_pipeline(
+            source,
+            sink,
+            input_volume,
+            output_volume,
+            cancel,
+            noise_suppression,
+        )
     }
     fn start_pipeline(
         source: gst::Element,
@@ -589,6 +687,7 @@ impl MicTest {
         input_volume: f32,
         output_volume: f32,
         cancel: Option<tokio_util::sync::CancellationToken>,
+        noise_suppression: bool,
     ) -> Result<Self, String> {
         let pipeline = gst::Pipeline::new();
         let input_gain = element("volume")?;
@@ -603,13 +702,84 @@ impl MicTest {
         let tee = element("tee")?;
         let output_queue = element("queue")?;
         let meter_queue = element("queue")?;
-        caps.set_property(
-            "caps",
-            gst::Caps::builder("audio/x-raw")
-                .field("format", "S16LE")
-                .field("layout", "interleaved")
-                .field("rate", 48000i32)
-                .field("channels", 1i32)
+        let pcm_caps = gst::Caps::builder("audio/x-raw")
+            .field("format", "S16LE")
+            .field("layout", "interleaved")
+            .field("rate", 48000i32)
+            .field("channels", 1i32)
+            .build();
+        caps.set_property("caps", &pcm_caps);
+        let processed_source = app::AppSrc::builder()
+            .caps(&pcm_caps)
+            .is_live(true)
+            .format(gst::Format::Time)
+            .do_timestamp(false)
+            .max_bytes(480 * 2 * 10)
+            .block(false)
+            .build();
+        processed_source.set_leaky_type(app::AppLeakyType::Downstream);
+        let capture = app::AppSink::builder()
+            .max_buffers(2)
+            .drop(true)
+            .sync(false)
+            .build();
+        // The capture callback feeds the second live source. Waiting for this
+        // sink's preroll would otherwise leave both output branches waiting for
+        // PCM that cannot be produced until capture has reached Playing.
+        capture.set_property("async", false);
+        let noise_suppression = Arc::new(std::sync::atomic::AtomicBool::new(noise_suppression));
+        let setting = noise_suppression.clone();
+        let processed = processed_source.clone();
+        let processor = std::sync::Mutex::new(super::processing::MonitorProcessor::new(
+            setting.load(std::sync::atomic::Ordering::Relaxed),
+        ));
+        capture.set_callbacks(
+            app::AppSinkCallbacks::builder()
+                .new_sample(move |sink| {
+                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                    let raw = sample.buffer().ok_or(gst::FlowError::Error)?;
+                    let capture_pts = raw
+                        .pts()
+                        .or_else(|| processed.current_running_time())
+                        .unwrap_or(gst::ClockTime::ZERO)
+                        .nseconds();
+                    let discontinuity = raw.flags().contains(gst::BufferFlags::DISCONT);
+                    let buffer = raw.map_readable().map_err(|_| gst::FlowError::Error)?;
+                    if buffer.len() > 96_000 || buffer.len() % 2 != 0 {
+                        return Err(gst::FlowError::Error);
+                    }
+                    let samples: Vec<_> = buffer
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|bytes| i16::from_le_bytes(*bytes))
+                        .collect();
+                    let mut processor = processor.lock().map_err(|_| gst::FlowError::Error)?;
+                    if let Some(packet) = processor
+                        .process(
+                            &samples,
+                            capture_pts,
+                            discontinuity,
+                            setting.load(std::sync::atomic::Ordering::Relaxed),
+                        )
+                        .map_err(|_| gst::FlowError::Error)?
+                    {
+                        let bytes: Vec<_> = packet
+                            .pcm
+                            .iter()
+                            .flat_map(|sample| sample.to_le_bytes())
+                            .collect();
+                        let mut output = gst::Buffer::from_mut_slice(bytes);
+                        let writable = output.get_mut().ok_or(gst::FlowError::Error)?;
+                        writable.set_pts(gst::ClockTime::from_nseconds(packet.pts_ns));
+                        writable.set_duration(gst::ClockTime::from_nseconds(packet.duration_ns));
+                        if packet.discontinuity {
+                            writable.set_flags(gst::BufferFlags::DISCONT);
+                        }
+                        processed.push_buffer(output)?;
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
                 .build(),
         );
         let level = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -657,10 +827,16 @@ impl MicTest {
                 &meter_queue,
                 &sink,
                 meter.upcast_ref(),
+                capture.upcast_ref(),
+                processed_source.upcast_ref(),
             ])
             .map_err(|_| "Could not build local microphone test")?;
-        gst::Element::link_many([&source, &convert, &resample, &caps, &input_gain, &tee])
+        gst::Element::link_many([&source, &convert, &resample, &caps, capture.upcast_ref()])
             .map_err(|_| "Could not link microphone input")?;
+        // Both meter and local playback hear the same processed, input-gain PCM.
+        // Output format negotiation remains independent of the mono DSP contract.
+        gst::Element::link_many([processed_source.upcast_ref(), &input_gain, &tee])
+            .map_err(|_| "Could not link microphone processing")?;
         tee.link(&output_queue)
             .map_err(|_| "Could not create local playback branch")?;
         // The meter's mono S16LE/48 kHz contract must not constrain the selected
@@ -705,6 +881,7 @@ impl MicTest {
             cancel,
             stop_task,
             transition,
+            noise_suppression,
         };
         {
             let _guard = monitor
@@ -734,6 +911,10 @@ impl MicTest {
             }
         }
         Ok(monitor)
+    }
+    pub fn noise_suppression(&self, enabled: bool) {
+        self.noise_suppression
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
     pub fn volumes(&self, input: f32, output: f32) {
         self.input_gain

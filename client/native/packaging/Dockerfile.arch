@@ -3,7 +3,7 @@ ENV DISABLE_TELEMETRY=1 CARGO_TERM_COLOR=never
 RUN pacman -Syu --noconfirm --needed base-devel rust pkgconf python nodejs libxkbcommon fontconfig \
     wayland libx11 libxcursor libxi libxrandr libxkbcommon-x11 vulkan-icd-loader \
     vulkan-swrast mesa ttf-dejavu noto-fonts-emoji ca-certificates dbus glib2 clang \
-    libjpeg-turbo gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad xorg-server-xvfb xorg-xauth \
+    libjpeg-turbo gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav xorg-server-xvfb xorg-xauth \
     && pacman -Scc --noconfirm
 WORKDIR /source
 RUN pacman -S --noconfirm --needed npm && pacman -Scc --noconfirm

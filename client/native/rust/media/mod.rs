@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod pipeline;
+mod processing;
 pub mod rtc;
 pub mod screen_policy;
 pub mod video;

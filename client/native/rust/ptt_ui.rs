@@ -78,7 +78,7 @@ fn apply_key(
         && app.get_call_status() == "connected"
         && !app.get_composer_editing()
         && app.get_dialog_title().is_empty()
-        && !app.get_media_open()
+        && !(app.get_media_open() && !app.get_media_inline())
         && !app.get_settings_open()
         && !app.get_emoji_open();
     let handled = gate
@@ -203,6 +203,32 @@ pub fn bind(app: &OrbitChat) {
     });
 }
 pub(crate) fn window_event(app: &OrbitChat, event: &winit::event::WindowEvent) {
+    match event {
+        winit::event::WindowEvent::HoveredFile(_) => {
+            app.set_drop_hover(
+                app.get_authenticated()
+                    && !app.get_scope_id().is_empty()
+                    && app.get_dialog_title().is_empty()
+                    && !app.get_settings_open(),
+            );
+        }
+        winit::event::WindowEvent::HoveredFileCancelled => app.set_drop_hover(false),
+        winit::event::WindowEvent::DroppedFile(path) => {
+            app.set_drop_hover(false);
+            if app.get_authenticated()
+                && !app.get_scope_id().is_empty()
+                && app.get_dialog_title().is_empty()
+                && !app.get_settings_open()
+            {
+                if let Some(value) = path.to_str() {
+                    app.invoke_dropped_file(value.into());
+                } else {
+                    app.set_error("This file path cannot be read by the client.".into());
+                }
+            }
+        }
+        _ => {}
+    }
     if let winit::event::WindowEvent::Focused(focused) = event {
         app.set_ptt_window_focused(*focused);
         app.invoke_view_state_changed();

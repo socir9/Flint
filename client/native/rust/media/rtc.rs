@@ -1,4 +1,5 @@
 use super::{Frame, audio::CallAudio};
+use crate::diagnostics::{self, Value as DiagnosticValue};
 use crate::network::{api::ApiClient, models::MediaToken};
 use crate::preferences::Preferences;
 use futures_util::StreamExt;
@@ -10,11 +11,95 @@ use libwebrtc::{
 use livekit::{
     Room, RoomEvent, RoomOptions,
     options::TrackPublishOptions,
-    track::{LocalAudioTrack, LocalTrack, RemoteTrack},
+    track::{LocalAudioTrack, LocalTrack, RemoteTrack, TrackKind, TrackSource},
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use tokio_util::sync::CancellationToken;
+
+pub struct ParticipantStatus {
+    pub identity: String,
+    pub name: String,
+    pub microphone_enabled: bool,
+    pub speaking: bool,
+    pub local: bool,
+}
+
+fn sdk_error_category(error: &livekit::RoomError) -> &'static str {
+    use livekit::{RoomError, rtc_engine::EngineError};
+    match error {
+        RoomError::Engine(EngineError::Signal(_)) => "signaling",
+        RoomError::Engine(EngineError::Connection(_)) => "connection",
+        RoomError::Engine(EngineError::Rtc(_)) | RoomError::Rtc(_) => "rtc",
+        RoomError::Engine(EngineError::Internal(_)) | RoomError::Internal(_) => "internal",
+        RoomError::Request { .. } => "request_rejected",
+        RoomError::TrackAlreadyPublished => "already_published",
+        RoomError::AlreadyClosed => "closed",
+    }
+}
+
+fn sdk_failure(error: &livekit::RoomError, phase: &'static str) -> String {
+    let category = sdk_error_category(error);
+    diagnostics::record(
+        "call_sdk_failure",
+        &[
+            ("phase", DiagnosticValue::Code(phase)),
+            ("category", DiagnosticValue::Code(category)),
+        ],
+    );
+    // SDK details can contain URLs, tokens and server text. Retain only the
+    // structural category, never format the original error for UI or logs.
+    match category {
+        "signaling" => "Call signaling failed. Check your connection and retry the call.",
+        "connection" => "Call media transport could not connect. Check your connection and retry.",
+        "rtc" => "The native call engine failed. Leave the call and retry.",
+        "request_rejected" if phase == "microphone_publish" => {
+            "The call server rejected microphone publication. Leave the call and try again."
+        }
+        "request_rejected" => {
+            "The call server rejected the request. Retry the call or sign in again."
+        }
+        "already_published" => {
+            "A microphone track is already published. Leave the call before retrying."
+        }
+        "closed" => "The call closed before this action completed. Retry the call.",
+        _ => "The call engine reported an internal failure. Leave the call and retry.",
+    }
+    .into()
+}
+
+fn participant_name(name: &str, local: bool) -> String {
+    let name: String = name
+        .trim()
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(128)
+        .collect();
+    if name.is_empty() {
+        if local { "You" } else { "Participant" }.into()
+    } else {
+        name
+    }
+}
+
+fn participant_status(participant: livekit::participant::Participant) -> ParticipantStatus {
+    let local = matches!(&participant, livekit::participant::Participant::Local(_));
+    let microphone_enabled = participant
+        .track_publications()
+        .into_values()
+        .any(|publication| {
+            publication.kind() == TrackKind::Audio
+                && publication.source() == TrackSource::Microphone
+                && !publication.is_muted()
+        });
+    ParticipantStatus {
+        identity: participant.identity().to_string(),
+        name: participant_name(&participant.name(), local),
+        microphone_enabled,
+        speaking: participant.is_speaking(),
+        local,
+    }
+}
 
 pub struct Call {
     pub room: Arc<Room>,
@@ -73,7 +158,7 @@ impl Call {
         let (room, mut events) =
             Room::connect(&token.server_url, &token.participant_token, options)
                 .await
-                .map_err(|_| "Could not connect to the authorized call")?;
+                .map_err(|error| sdk_failure(&error, "connect"))?;
         let room = Arc::new(room);
         let cancel = CancellationToken::new();
         let receiver_cancel = cancel.clone();
@@ -245,7 +330,7 @@ impl Call {
                 },
             )
             .await
-            .map_err(|_| "Microphone publication was rejected")?;
+            .map_err(|error| sdk_failure(&error, "microphone_publish"))?;
         if audio.mute(muted).is_err() {
             let _ = self
                 .room
@@ -278,6 +363,21 @@ impl Call {
     pub fn microphone_track(&self) -> Option<LocalAudioTrack> {
         self.microphone.clone()
     }
+    pub fn participants(&self) -> Vec<ParticipantStatus> {
+        use livekit::participant::Participant;
+        let mut participants = vec![participant_status(Participant::Local(
+            self.room.local_participant(),
+        ))];
+        participants.extend(
+            self.room
+                .remote_participants()
+                .into_values()
+                .take(31)
+                .map(|participant| participant_status(Participant::Remote(participant))),
+        );
+        participants[1..].sort_by(|a, b| a.identity.cmp(&b.identity));
+        participants
+    }
     pub fn select_device(&self, kind: &str, id: &str) -> Result<(), String> {
         if let Some(track) = &self.microphone {
             track.mute();
@@ -290,6 +390,7 @@ impl Call {
     pub fn apply_preferences(&self, preferences: &Preferences) -> Result<(), String> {
         if let Some(audio) = &self.audio {
             audio.volumes(preferences.input_volume, preferences.output_volume)?;
+            audio.noise_suppression(preferences.noise_suppression);
         }
         let level = receive_level(&preferences.receive_quality)?;
         self.receive_quality.store(level, Ordering::Relaxed);
@@ -388,6 +489,46 @@ mod media_session_tests {
     use super::*;
     use libwebrtc::audio_source::native::NativeAudioSource;
 
+    #[test]
+    fn sdk_failures_keep_structural_categories_without_echoing_details() {
+        use livekit::{RoomError, rtc_engine::EngineError};
+        let errors = [
+            (
+                RoomError::Internal("untrusted text token=secret".into()),
+                "internal",
+            ),
+            (
+                RoomError::Engine(EngineError::Connection(
+                    "wss://host/?access_token=secret".into(),
+                )),
+                "connection",
+            ),
+            (RoomError::AlreadyClosed, "closed"),
+            (RoomError::TrackAlreadyPublished, "already_published"),
+        ];
+        for (error, category) in errors {
+            assert_eq!(sdk_error_category(&error), category);
+            let message = sdk_failure(&error, "connect");
+            assert!(
+                !message.contains("secret")
+                    && !message.contains("host")
+                    && !message.contains("untrusted")
+            );
+            assert!(message.len() < 200);
+        }
+    }
+
+    #[test]
+    fn missing_participant_names_are_truthful_and_bounded() {
+        assert_eq!(participant_name(" \n", true), "You");
+        assert_eq!(participant_name(" \n", false), "Participant");
+        assert_eq!(participant_name("  Łucja\nŻak  ", false), "ŁucjaŻak");
+        assert_eq!(
+            participant_name(&"界".repeat(200), false).chars().count(),
+            128
+        );
+    }
+
     fn owned_token(name: &str) -> MediaToken {
         let server =
             std::env::var("ORBITCHAT_MEDIA_TEST_SERVER").expect("owned LiveKit server required");
@@ -453,12 +594,28 @@ mod media_session_tests {
             .unwrap();
         call.microphone = Some(track.clone());
         pcm(&source, 100).await;
+        let local = call.participants();
+        assert!(
+            local
+                .iter()
+                .any(|participant| participant.local && participant.microphone_enabled)
+        );
+        let remote = receiver.participants();
+        assert!(remote.len() <= 32);
+        assert!(remote.iter().any(|participant| !participant.local
+            && participant.identity == call.room.local_participant().identity().to_string()
+            && participant.microphone_enabled));
         assert!(
             receiver.received_audio_samples.load(Ordering::SeqCst) > 0,
             "real receiver heard no synthetic PCM"
         );
         call.mute(true).unwrap();
         assert!(track.is_muted());
+        assert!(
+            call.participants()
+                .iter()
+                .any(|participant| participant.local && !participant.microphone_enabled)
+        );
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         let baseline = receiver.received_audio_samples.load(Ordering::SeqCst);
         for kind in ["input", "output"] {

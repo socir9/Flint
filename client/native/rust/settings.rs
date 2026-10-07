@@ -111,6 +111,7 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     app.set_screen_source_preference(preferences.screen_source_preference.clone().into());
     app.set_video_codec(preferences.video_codec.clone().into());
     app.set_audio_bitrate(preferences.audio_bitrate as i32);
+    app.set_noise_suppression(preferences.noise_suppression);
     app.set_receive_quality(preferences.receive_quality.clone().into());
     app.set_ptt_enabled(preferences.push_to_talk);
     app.set_ptt_key_name(preferences.ptt_shortcut.key.clone().into());
@@ -431,6 +432,11 @@ pub fn bind_with_path(
                 .ok()
                 .filter(|v| matches!(v, 16 | 32 | 64 | 96 | 128 | 192))
                 .map(|v| value.audio_bitrate = v)
+                .is_some(),
+            "noise-suppression" => raw
+                .parse::<bool>()
+                .ok()
+                .map(|enabled| value.noise_suppression = enabled)
                 .is_some(),
             _ => false,
         };

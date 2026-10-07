@@ -12,7 +12,7 @@ use orbitchat::{
         models::Scope,
     },
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -27,7 +27,7 @@ mod media_session_tests;
 
 #[derive(Debug)]
 enum MediaCommand {
-    Action(String, String, String, u64),
+    Action(String, String, String, u64, Option<Uuid>),
     Shutdown,
 }
 #[derive(Clone)]
@@ -107,6 +107,7 @@ struct Session {
     synthetic_output: bool,
     account_epoch: u64,
     call: Option<Call>,
+    join_attempt: Option<Uuid>,
     joining: Arc<AtomicBool>,
     camera: Option<Publisher>,
     screen: Option<Publisher>,
@@ -194,6 +195,7 @@ fn preferences_from_ui(app: &OrbitChat) -> orbitchat::preferences::Preferences {
         screen_source_preference: app.get_screen_source_preference().to_string(),
         video_codec: app.get_video_codec().to_string(),
         audio_bitrate: app.get_audio_bitrate() as u32,
+        noise_suppression: app.get_noise_suppression(),
         receive_quality: app.get_receive_quality().to_string(),
         ..Default::default()
     }
@@ -353,6 +355,24 @@ impl MediaPresentation {
         let weak_ui = app.as_weak();
         let joining = Arc::new(AtomicBool::new(false));
         let join_intent = joining.clone();
+        let drop_weak = app.as_weak();
+        app.on_dropped_file(move |path| {
+            let Some(app) = drop_weak.upgrade() else {
+                return;
+            };
+            if app.get_authenticated() && !app.get_scope_id().is_empty() {
+                let kind = if app.get_server_id().is_empty() {
+                    "conversation"
+                } else {
+                    "channel"
+                };
+                app.invoke_media_action(
+                    "drop-attachment".into(),
+                    path,
+                    format!("{kind}:{}", app.get_scope_id()).into(),
+                );
+            }
+        });
         app.on_media_action(move |action, id, kind| {
             let selecting_device = matches!(action.as_str(), "select-device" | "select-camera");
             if let Some(app) = weak_ui.upgrade() {
@@ -451,6 +471,16 @@ impl MediaPresentation {
                 }
             }
             if action == "join" {
+                if let Some(app) = weak_ui.upgrade() {
+                    app.set_call_title(if app.get_scope_id() == id {
+                        app.get_conversation_title()
+                    } else {
+                        "Voice call".into()
+                    });
+                    app.set_call_participants(Default::default());
+                    app.set_call_status("connecting".into());
+                    app.set_call_error("".into());
+                }
                 join_intent.store(true, Ordering::SeqCst);
             }
             let sent = tx.try_send(MediaCommand::Action(
@@ -458,10 +488,53 @@ impl MediaPresentation {
                 id.to_string(),
                 kind.to_string(),
                 session_api.epoch(),
+                if action == "join" && kind == "direct_call" {
+                    weak_ui
+                        .upgrade()
+                        .and_then(|app| app.get_call_attempt_id().parse().ok())
+                } else {
+                    None
+                },
             ));
             if sent.is_err() {
                 if action == "join" {
                     join_intent.store(false, Ordering::SeqCst);
+                    let attempt = weak_ui
+                        .upgrade()
+                        .and_then(|app| app.get_call_attempt_id().parse::<Uuid>().ok());
+                    if kind == "direct_call"
+                        && let (Ok(resource), Some(call)) = (id.parse::<Uuid>(), attempt)
+                    {
+                        let commands = commands_copy.clone();
+                        let current = session_api.clone();
+                        let epoch = current.epoch();
+                        let weak = weak_ui.clone();
+                        if let Some(app) = weak_ui.upgrade() {
+                            app.set_call_status("recovering".into());
+                        }
+                        handle.spawn(async move {
+                            let _ = commands
+                                .send(Command::MediaJoinFailed {
+                                    resource,
+                                    epoch,
+                                    call,
+                                })
+                                .await;
+                            let _ = weak.upgrade_in_event_loop(move |app| {
+                                if current.epoch() == epoch
+                                    && app.get_call_attempt_id().as_str() == call.to_string()
+                                {
+                                    app.set_call_status("idle".into());
+                                    app.set_call_error(
+                                        "The media command queue is busy. Try connecting again."
+                                            .into(),
+                                    );
+                                }
+                            });
+                        });
+                    } else if let Some(app) = weak_ui.upgrade() {
+                        app.set_call_status("idle".into());
+                    }
                 }
                 if let Some(app) = weak_ui.upgrade() {
                     if selecting_device {
@@ -571,7 +644,11 @@ fn frames(
                         app.set_call_video_image(slint::Image::from_rgba8(pixels));
                         app.set_call_video_visible(true);
                     }
-                    FrameTarget::Player => app.set_media_image(slint::Image::from_rgba8(pixels)),
+                    FrameTarget::Player => {
+                        if app.get_media_open() {
+                            app.set_media_image(slint::Image::from_rgba8(pixels));
+                        }
+                    }
                 }
             }
         });
@@ -719,6 +796,8 @@ async fn run(
                 }
                 app.invoke_ptt_reset();
                 app.set_call_status("idle".into());
+                app.set_call_error("".into());
+                app.set_call_participants(Default::default());
                 app.set_call_quality("Not in a call".into());
                 app.set_mic_test_active(false);
                 app.set_call_video_visible(false);
@@ -760,7 +839,7 @@ async fn run(
                 if let Some(update)=update && update.epoch==api.epoch(){
                     state.preferences=update.value;
                     let result=state.call.as_ref().map(|call|call.apply_preferences(&state.preferences)).unwrap_or(Ok(()));
-                    if let Some(test)=&state.mic_test{test.volumes(state.preferences.input_volume,state.preferences.output_volume);}
+                    if let Some(test)=&state.mic_test{test.volumes(state.preferences.input_volume,state.preferences.output_volume);test.noise_suppression(state.preferences.noise_suppression);}
                     if let Err(error)=result{let _=weak.upgrade_in_event_loop(move|app|app.set_error(error.into()));}
                 }
                 continue;
@@ -776,18 +855,29 @@ async fn run(
                     let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=request.epoch||control.as_ref().is_some_and(|control|control.generation.load(Ordering::SeqCst)!=request.generation){return;}app.set_mic_test_active(false);app.set_input_level(0.);});
                     continue;
                 }
-                Some(MediaCommand::Action("Start local microphone test".into(),request.generation.to_string(),String::new(),request.epoch))
+                Some(MediaCommand::Action("Start local microphone test".into(),request.generation.to_string(),String::new(),request.epoch,None))
             },
             _=account_cancel.cancelled()=>{
                 leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
-                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
+                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_call_participants(Default::default());app.set_call_error("".into());app.set_call_attempt_id("".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
             },
             _=tick.tick(),if state.call.is_some()||state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
                 if let Some(call)=&state.call {
-                    let quality=call.connection_quality();let error=call.error();
+                    let quality=call.connection_quality();let error=call.error();let participants=call.participants();
                     if error.is_some(){state.muted=true;let _=call.mute(true);}
                     let current=api.clone();let epoch=api.epoch();let generation=state.call_generation.clone();let stamp=generation.load(Ordering::SeqCst);
-                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_call_quality(quality.into());if let Some(error)=error{app.set_microphone_on(false);app.set_error(error.into());}});
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_call_quality(quality.into());
+                        let people=participants.into_iter().map(|person| {
+                            let avatar=if person.local {app.get_user_avatar()} else {
+                                [app.get_navigation(),app.get_members(),app.get_friends()].into_iter()
+                                    .flat_map(|rows| rows.iter().collect::<Vec<_>>()).find(|row| row.id.as_str()==person.identity)
+                                    .map(|row| row.avatar).unwrap_or_default()
+                            };
+                            let name=if person.local {app.get_username().to_string()} else {person.name};
+                            crate::CallParticipantRow {id:person.identity.into(),initials:orbitchat::network::models::initials(&name).into(),name:name.into(),avatar,muted:!person.microphone_enabled,speaking:person.speaking,local:person.local}
+                        }).collect::<Vec<_>>();
+                        app.set_call_participants(slint::ModelRc::new(slint::VecModel::from(people)));
+                        if let Some(error)=error{app.set_microphone_on(false);app.set_call_error(error.clone().into());app.set_error(error.into());}});
                 }
                 if let Some(error)=state.mic_test.as_ref().and_then(MicTest::error){state.mic_test.take();let current=api.clone();let epoch=api.epoch();let control=state.mic_control.clone();let generation=state.mic_generation;let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||control.as_ref().is_some_and(|control|control.generation.load(Ordering::SeqCst)!=generation){return;}app.set_mic_test_active(false);app.set_input_level(0.);app.set_error(error.into());});}
                 let camera_error=state.camera.as_ref().and_then(Publisher::error);let screen_error=state.screen.as_ref().and_then(Publisher::error);
@@ -806,7 +896,7 @@ async fn run(
             },
             value=receiver.recv()=>value
         };
-        let Some(MediaCommand::Action(action, id, kind, epoch)) = command else {
+        let Some(MediaCommand::Action(action, id, kind, epoch, attempt)) = command else {
             break;
         };
         if api.epoch() != epoch && !action.starts_with("logout") {
@@ -814,6 +904,9 @@ async fn run(
                 state.joining.store(false, Ordering::SeqCst);
             }
             continue;
+        }
+        if action == "join" {
+            state.join_attempt = attempt;
         }
         let cancel = CancellationToken::new();
         if let Ok(mut current) = active.lock() {
@@ -931,6 +1024,9 @@ async fn run(
 
 fn clear_player_view(app: &OrbitChat) {
     app.set_media_open(false);
+    app.set_media_inline(false);
+    app.set_media_attachment_id("".into());
+    app.set_image_zoom(1.0);
     app.set_media_image(Default::default());
     app.set_media_position(0.);
     app.set_media_duration(0.);
@@ -939,7 +1035,9 @@ fn clear_player_view(app: &OrbitChat) {
 }
 
 fn preview_kind(action: &str) -> Option<&'static str> {
-    let mime = action.strip_prefix("attachment:")?;
+    let mime = action
+        .strip_prefix("attachment:")
+        .or_else(|| action.strip_prefix("inline-attachment:"))?;
     if mime.starts_with("image/") {
         Some("image")
     } else if mime.starts_with("audio/") {
@@ -1107,6 +1205,9 @@ async fn media_action(
                     | "pause"
                     | "refresh-codecs"
                     | "apply-preferences"
+                    | "drop-attachment"
+                    | "expand-player"
+                    | "collapse-player"
                     | "close-devices"
                     | "Start local microphone test"
                     | "Stop local microphone test"
@@ -1124,6 +1225,7 @@ async fn media_action(
                     state.preferences.input_volume,
                     state.preferences.output_volume,
                 );
+                test.noise_suppression(state.preferences.noise_suppression);
             }
         }
         "refresh-codecs" => {
@@ -1175,16 +1277,18 @@ async fn media_action(
             let output = state.preferences.output_device.clone();
             let input_volume = state.preferences.input_volume;
             let output_volume = state.preferences.output_volume;
+            let noise_suppression = state.preferences.noise_suppression;
             let startup_cancel = request.cancel.clone();
             let synthetic = state.synthetic_output;
             let startup = tokio::task::spawn_blocking(move || {
-                MicTest::start_cancellable(
+                MicTest::start_cancellable_with_noise(
                     synthetic,
                     input.as_deref(),
                     output.as_deref(),
                     input_volume,
                     output_volume,
                     startup_cancel,
+                    noise_suppression,
                 )
             });
             let result = tokio::select! {
@@ -1320,7 +1424,10 @@ async fn media_action(
                 return Ok(());
             }
             state.joining.store(true, Ordering::SeqCst);
-            let _ = weak.upgrade_in_event_loop(|app| app.set_call_status("connecting".into()));
+            let _ = weak.upgrade_in_event_loop(|app| {
+                app.set_call_error("".into());
+                app.set_call_status("connecting".into());
+            });
             let result = join(
                 state,
                 api,
@@ -1332,7 +1439,30 @@ async fn media_action(
             .await;
             state.joining.store(false, Ordering::SeqCst);
             if let Err(error) = result {
-                let _ = weak.upgrade_in_event_loop(|app| {
+                if kind == "direct_call"
+                    && let Some(call) = state.join_attempt
+                {
+                    // Queue recovery before enabling the explicit retry UI.
+                    let _ = commands
+                        .send(Command::MediaJoinFailed {
+                            resource: id,
+                            epoch,
+                            call,
+                        })
+                        .await;
+                }
+                let message = error.clone();
+                let current = api.clone();
+                let attempt = state.join_attempt;
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    if current.epoch() != epoch
+                        || attempt.is_some_and(|call| {
+                            app.get_call_attempt_id().as_str() != call.to_string()
+                        })
+                    {
+                        return;
+                    }
+                    app.set_call_error(message.into());
                     app.set_call_status("idle".into());
                     app.set_call_quality("Not in a call".into());
                     app.set_mic_test_active(false);
@@ -1340,7 +1470,15 @@ async fn media_action(
                 });
                 return Err(error);
             }
-            let _ = weak.upgrade_in_event_loop(|app| {
+            let current = api.clone();
+            let attempt = state.join_attempt;
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch
+                    || attempt
+                        .is_some_and(|call| app.get_call_attempt_id().as_str() != call.to_string())
+                {
+                    return;
+                }
                 app.set_call_status("connected".into());
                 app.set_media_status("Live call".into());
             });
@@ -1348,6 +1486,7 @@ async fn media_action(
         "leave-call" | "logout" | "logout-all" => {
             state.joining.store(false, Ordering::SeqCst);
             leave(state).await;
+            state.join_attempt = None;
             if action.starts_with("logout") {
                 state.player_generation.fetch_add(1, Ordering::SeqCst);
                 state.player.take();
@@ -1575,35 +1714,39 @@ async fn media_action(
             });
         }
         "Retry upload" => upload(state, weak, api, commands, cancel).await?,
-        "attach" | "avatar-upload" => {
-            let Some(file) = rfd::AsyncFileDialog::new().pick_file().await else {
-                return Ok(());
+        "attach" | "avatar-upload" | "drop-attachment" => {
+            let (path, target) = if action == "drop-attachment" {
+                let (scope_kind, resource) = kind.split_once(':').ok_or("Invalid drop target")?;
+                (
+                    std::path::PathBuf::from(id),
+                    Some(scope(resource, scope_kind)?),
+                )
+            } else {
+                let Some(file) = rfd::AsyncFileDialog::new().pick_file().await else {
+                    return Ok(());
+                };
+                (
+                    file.path().to_path_buf(),
+                    if action == "avatar-upload" {
+                        None
+                    } else {
+                        Some(scope(id, kind)?)
+                    },
+                )
             };
-            let mime = match file
-                .path()
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or_default()
-                .to_ascii_lowercase()
-                .as_str()
+            if !tokio::fs::metadata(&path)
+                .await
+                .map_err(|_| "Selected file cannot be read")?
+                .is_file()
             {
-                "png" => "image/png",
-                "jpg" | "jpeg" => "image/jpeg",
-                "gif" => "image/gif",
-                "pdf" => "application/pdf",
-                "txt" | "log" | "md" => "text/plain",
-                "ogg" => "audio/ogg",
-                "wav" => "audio/wav",
-                "mp3" => "audio/mpeg",
-                "webm" => "video/webm",
-                "mp4" => "video/mp4",
-                _ => return Err("Unsupported file type".into()),
-            };
+                return Err("Drop a regular file rather than a directory".into());
+            }
+            let mime = selected_attachment_mime(&path).await?;
             if action == "avatar-upload" && !["image/png", "image/jpeg"].contains(&mime) {
                 return Err("Choose a PNG or JPEG avatar".into());
             }
             state.retry = Some(SelectedUpload {
-                path: file.path().to_path_buf(),
+                path,
                 mime: mime.into(),
                 purpose: if action == "avatar-upload" {
                     "avatar"
@@ -1611,15 +1754,17 @@ async fn media_action(
                     "attachment"
                 }
                 .into(),
-                scope: if action == "avatar-upload" {
-                    None
-                } else {
-                    Some(scope(id, kind)?)
-                },
+                scope: target,
                 epoch,
                 attempt: Default::default(),
             });
             upload(state, weak, api, commands, cancel).await?;
+        }
+        "expand-player" => {
+            let _ = weak.upgrade_in_event_loop(|app| app.set_media_inline(false));
+        }
+        "collapse-player" => {
+            let _ = weak.upgrade_in_event_loop(|app| app.set_media_inline(true));
         }
         "close-player" => {
             state.player_generation.fetch_add(1, Ordering::SeqCst);
@@ -1702,7 +1847,9 @@ async fn media_action(
                 app.set_dialog_title("".into());
             });
         }
-        value if value.starts_with("attachment:") => {
+        value if value.starts_with("attachment:") || value.starts_with("inline-attachment:") => {
+            let inline = value.starts_with("inline-attachment:");
+            let mime = value.split_once(':').ok_or("Invalid attachment type")?.1;
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player.take();
             state.file.take();
@@ -1722,6 +1869,9 @@ async fn media_action(
                     app.set_media_duration(0.);
                     app.set_media_error("".into());
                     app.set_media_kind(media_kind.into());
+                    app.set_media_inline(inline);
+                    app.set_media_attachment_id(upload.to_string().into());
+                    app.set_image_zoom(1.0);
                     app.set_media_status(title.into());
                     app.set_media_state("loading".into());
                     app.set_dialog_title("".into());
@@ -1732,9 +1882,9 @@ async fn media_action(
                 .download(upload, 100 * 1024 * 1024)
                 .await
                 .map_err(|error| error.message)?;
-            if !value[11..].starts_with("image/")
-                && !value[11..].starts_with("audio/")
-                && !value[11..].starts_with("video/")
+            if !mime.starts_with("image/")
+                && !mime.starts_with("audio/")
+                && !mime.starts_with("video/")
             {
                 if let Some(file) = rfd::AsyncFileDialog::new()
                     .set_file_name(kind)
@@ -1754,13 +1904,13 @@ async fn media_action(
                 state.player_generation.clone(),
                 FrameTarget::Player,
             );
-            if value[11..].starts_with("image/") {
+            if mime.starts_with("image/") {
                 let image = tokio::task::spawn_blocking(move || decode_image(bytes, 1920, 1080))
                     .await
                     .map_err(|_| "Image decoding failed")??;
                 callback(image);
             } else {
-                let suffix = if value[11..].starts_with("audio/") {
+                let suffix = if mime.starts_with("audio/") {
                     ".ogg"
                 } else {
                     ".video"
@@ -1780,7 +1930,10 @@ async fn media_action(
                     .unwrap()
                     .volume(state.playback_volume.unwrap_or(1.));
                 state.file = Some(file);
-                // Opening an attachment is a preview. Playback starts only on Play.
+                // Inline Play is explicit user intent; modal previews stay paused.
+                if inline {
+                    state.player.as_ref().unwrap().play()?;
+                }
             }
             let title = kind.to_owned();
             let current = api.clone();
@@ -1984,4 +2137,44 @@ fn thumbnail_state(
             }
         }
     });
+}
+
+fn attachment_mime(path: &std::path::Path) -> Result<&'static str, String> {
+    match path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+        "png" => Ok("image/png"), "jpg" | "jpeg" | "jpe" => Ok("image/jpeg"),
+        "gif" => Ok("image/gif"), "pdf" => Ok("application/pdf"),
+        "txt" | "log" | "md" => Ok("text/plain"), "ogg" | "opus" => Ok("audio/ogg"),
+        "wav" | "wave" => Ok("audio/wav"), "mp3" => Ok("audio/mpeg"),
+        "webm" => Ok("video/webm"), "mp4" | "m4v" => Ok("video/mp4"),
+        _ => Err("This file type is not accepted by the server. Use PNG/JPEG/GIF, PDF/text, Ogg/WAV/MP3, MP4 or WebM.".into()),
+    }
+}
+
+fn webm_mime(header: &[u8]) -> &'static str {
+    // An advisory declaration only: server MIME/track inspection is still
+    // mandatory. Opus-only WebM needs the server's audio/webm declaration.
+    if header.windows(6).any(|chunk| chunk == b"A_OPUS")
+        && !header.windows(2).any(|chunk| chunk == b"V_")
+    {
+        "audio/webm"
+    } else {
+        "video/webm"
+    }
+}
+
+async fn selected_attachment_mime(path: &std::path::Path) -> Result<&'static str, String> {
+    let mime = attachment_mime(path)?;
+    if mime != "video/webm" {
+        return Ok(mime);
+    }
+    use tokio::io::AsyncReadExt;
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| "Selected file cannot be read")?;
+    let mut header = Vec::new();
+    file.take(65_536)
+        .read_to_end(&mut header)
+        .await
+        .map_err(|_| "File header cannot be read")?;
+    Ok(webm_mime(&header))
 }
