@@ -12,12 +12,12 @@ use orbitchat::{
         models::Scope,
     },
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -25,22 +25,89 @@ use uuid::Uuid;
 #[path = "media_session_tests.rs"]
 mod media_session_tests;
 
+#[derive(Debug)]
 enum MediaCommand {
     Action(String, String, String, u64),
-    Preferences(orbitchat::preferences::Preferences, u64),
     Shutdown,
+}
+#[derive(Clone)]
+struct PreferenceUpdate {
+    value: orbitchat::preferences::Preferences,
+    epoch: u64,
+}
+#[derive(Clone)]
+struct MicTestRequest {
+    generation: u64,
+    epoch: u64,
+    start: bool,
+    cancel: CancellationToken,
+}
+#[derive(Clone)]
+struct MicTestControl {
+    sender: watch::Sender<MicTestRequest>,
+    generation: Arc<AtomicU64>,
+}
+impl MicTestControl {
+    fn new(epoch: u64) -> (Self, watch::Receiver<MicTestRequest>) {
+        let (sender, receiver) = watch::channel(MicTestRequest {
+            generation: 0,
+            epoch,
+            start: false,
+            cancel: CancellationToken::new(),
+        });
+        (
+            Self {
+                sender,
+                generation: Arc::new(AtomicU64::new(0)),
+            },
+            receiver,
+        )
+    }
+    fn request(&self, start: bool, epoch: u64) {
+        self.sender.send_if_modified(|previous| {
+            if !start && !previous.start && previous.epoch == epoch {
+                previous.cancel.cancel();
+                return false;
+            }
+            previous.cancel.cancel();
+            let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+            *previous = MicTestRequest {
+                generation,
+                epoch,
+                start,
+                cancel: CancellationToken::new(),
+            };
+            if !start {
+                previous.cancel.cancel();
+            }
+            true
+        });
+    }
+    fn current(&self) -> MicTestRequest {
+        self.sender.borrow().clone()
+    }
+}
+async fn watch_changed<T>(
+    receiver: &mut Option<watch::Receiver<T>>,
+) -> Result<(), watch::error::RecvError> {
+    match receiver {
+        Some(receiver) => receiver.changed().await,
+        None => std::future::pending().await,
+    }
 }
 pub struct MediaPresentation {
     sender: mpsc::Sender<MediaCommand>,
     task: tokio::task::JoinHandle<()>,
     stop: CancellationToken,
     images: tokio::task::JoinHandle<()>,
+    mic_control: MicTestControl,
 }
 #[derive(Default)]
 struct Session {
     synthetic_output: bool,
     account_epoch: u64,
     call: Option<Call>,
+    joining: Arc<AtomicBool>,
     camera: Option<Publisher>,
     screen: Option<Publisher>,
     player: Option<Playback>,
@@ -56,6 +123,10 @@ struct Session {
     resource: Option<(Uuid, String)>,
     sources: Vec<String>,
     preferences: orbitchat::preferences::Preferences,
+    preference_updates: Option<watch::Receiver<PreferenceUpdate>>,
+    mic_updates: Option<watch::Receiver<MicTestRequest>>,
+    mic_control: Option<MicTestControl>,
+    mic_generation: u64,
     call_generation: Arc<AtomicU64>,
     camera_generation: Arc<AtomicU64>,
     screen_generation: Arc<AtomicU64>,
@@ -97,6 +168,125 @@ struct SelectedUpload {
     epoch: u64,
     attempt: Arc<tokio::sync::Mutex<UploadAttempt>>,
 }
+fn preferences_from_ui(app: &OrbitChat) -> orbitchat::preferences::Preferences {
+    orbitchat::preferences::Preferences {
+        input_device: (!app.get_input_device().is_empty())
+            .then(|| app.get_input_device().to_string()),
+        output_device: (!app.get_output_device().is_empty())
+            .then(|| app.get_output_device().to_string()),
+        camera_device: (!app.get_camera_device().is_empty())
+            .then(|| app.get_camera_device().to_string()),
+        input_volume: app.get_input_volume(),
+        output_volume: app.get_output_volume(),
+        camera_quality: app.get_camera_quality().to_string(),
+        screen_quality: app.get_screen_quality().to_string(),
+        screen_source_preference: app.get_screen_source_preference().to_string(),
+        video_codec: app.get_video_codec().to_string(),
+        audio_bitrate: app.get_audio_bitrate() as u32,
+        receive_quality: app.get_receive_quality().to_string(),
+        ..Default::default()
+    }
+}
+fn selected_device_index(model: slint::ModelRc<crate::NavRow>, id: &str) -> i32 {
+    (0..model.row_count())
+        .find(|index| model.row_data(*index).is_some_and(|row| row.id == id))
+        .unwrap_or(0) as i32
+}
+async fn refresh_settings_devices(
+    state: &Session,
+    weak: &slint::Weak<OrbitChat>,
+    api: &Arc<ApiClient>,
+) -> Result<(), String> {
+    let (inputs, outputs, cameras) = tokio::task::spawn_blocking(|| {
+        use orbitchat::media::audio::list_devices;
+        (
+            list_devices("input"),
+            list_devices("output"),
+            list_devices("camera"),
+        )
+    })
+    .await
+    .map_err(|_| "Device enumeration failed")?;
+    let failures = [
+        ("microphone", &inputs),
+        ("output", &outputs),
+        ("camera", &cameras),
+    ]
+    .into_iter()
+    .filter_map(|(kind, result)| result.is_err().then_some(kind))
+    .collect::<Vec<_>>();
+    let error = (!failures.is_empty()).then(|| {
+        format!(
+            "Could not list {} devices. System default remains available; refresh to retry.",
+            failures.join(", ")
+        )
+    });
+    let (inputs, outputs, cameras) = (
+        inputs.unwrap_or_default(),
+        outputs.unwrap_or_default(),
+        cameras.unwrap_or_default(),
+    );
+    let preferences = state.preferences.clone();
+    let current = api.clone();
+    let epoch = api.epoch();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if current.epoch() != epoch {
+            return;
+        }
+        let model = |mut choices: Vec<orbitchat::media::audio::DeviceChoice>,
+                     selected: Option<&str>| {
+            choices.insert(
+                0,
+                orbitchat::media::audio::DeviceChoice {
+                    id: String::new(),
+                    name: "System default".into(),
+                },
+            );
+            if let Some(selected) = selected.filter(|id| !id.is_empty())
+                && !choices.iter().any(|choice| choice.id == selected)
+            {
+                choices.push(orbitchat::media::audio::DeviceChoice {
+                    id: selected.into(),
+                    name: "Unavailable saved device — choose another".into(),
+                });
+            }
+            let index = choices
+                .iter()
+                .position(|choice| choice.id == selected.unwrap_or(""))
+                .unwrap_or(0) as i32;
+            let names = choices
+                .iter()
+                .map(|choice| slint::SharedString::from(choice.name.as_str()))
+                .collect::<Vec<_>>();
+            let rows = choices
+                .into_iter()
+                .map(|choice| crate::NavRow {
+                    id: choice.id.into(),
+                    title: choice.name.into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            (
+                slint::ModelRc::new(slint::VecModel::from(rows)),
+                slint::ModelRc::new(slint::VecModel::from(names)),
+                index,
+            )
+        };
+        let (rows, names, index) = model(inputs, preferences.input_device.as_deref());
+        app.set_input_devices(rows);
+        app.set_input_device_names(names);
+        app.set_input_device_index(index);
+        let (rows, names, index) = model(outputs, preferences.output_device.as_deref());
+        app.set_output_devices(rows);
+        app.set_output_device_names(names);
+        app.set_output_device_index(index);
+        let (rows, names, index) = model(cameras, preferences.camera_device.as_deref());
+        app.set_camera_devices(rows);
+        app.set_camera_device_names(names);
+        app.set_camera_device_index(index);
+    });
+    error.map_or(Ok(()), Err)
+}
 impl MediaPresentation {
     pub fn bind(
         app: &OrbitChat,
@@ -125,6 +315,12 @@ impl MediaPresentation {
         let (sender, receiver) = mpsc::channel(32);
         let (image_sender, image_receiver) = mpsc::channel(32);
         let tx = sender.clone();
+        let (preference_sender, preference_updates) = watch::channel(PreferenceUpdate {
+            value: preferences_from_ui(app),
+            epoch: api.epoch(),
+        });
+        let (mic_control, mic_updates) = MicTestControl::new(api.epoch());
+        let mic_intent = mic_control.clone();
         let (transmit, transmit_rx) = tokio::sync::watch::channel((app.get_ptt_enabled(), false));
         let transmit_track = Arc::new(Mutex::new(None::<livekit::track::LocalAudioTrack>));
         let immediate = transmit_track.clone();
@@ -150,7 +346,47 @@ impl MediaPresentation {
         let handle = runtime.handle().clone();
         let commands_copy = commands.clone();
         let weak_ui = app.as_weak();
+        let joining = Arc::new(AtomicBool::new(false));
+        let join_intent = joining.clone();
         app.on_media_action(move |action, id, kind| {
+            if let Some(app) = weak_ui.upgrade() {
+                preference_sender.send_replace(PreferenceUpdate {
+                    value: preferences_from_ui(&app),
+                    epoch: session_api.epoch(),
+                });
+            }
+            if action == "apply-preferences" {
+                return;
+            }
+            if matches!(
+                action.as_str(),
+                "Stop local microphone test" | "close-devices"
+            ) {
+                mic_intent.request(false, session_api.epoch());
+                return;
+            }
+            if matches!(
+                action.as_str(),
+                "join" | "logout" | "logout-all" | "select-device"
+            ) {
+                mic_intent.request(false, session_api.epoch());
+            }
+            if action == "Start local microphone test" {
+                let Some(app) = weak_ui.upgrade() else { return };
+                if join_intent.load(Ordering::SeqCst)
+                    || app.get_call_status() != "idle"
+                    || app.get_direct_call_active()
+                {
+                    app.set_error(
+                        "Leave or cancel the call before starting the local microphone test".into(),
+                    );
+                    return;
+                }
+                app.set_mic_test_active(true); // Includes pending device setup.
+                app.set_input_level(0.);
+                mic_intent.request(true, session_api.epoch());
+                return;
+            }
             if action == "cache-image" || action == "retry-image" {
                 if let Ok(id) = id.parse::<Uuid>() {
                     let _ =
@@ -192,24 +428,23 @@ impl MediaPresentation {
                     app.set_media_open(false);
                 }
             }
-            if let Some(app) = weak_ui.upgrade() {
-                let preferences = orbitchat::preferences::Preferences {
-                    input_device: (!app.get_input_device().is_empty())
-                        .then(|| app.get_input_device().to_string()),
-                    output_device: (!app.get_output_device().is_empty())
-                        .then(|| app.get_output_device().to_string()),
-                    camera_device: (!app.get_camera_device().is_empty())
-                        .then(|| app.get_camera_device().to_string()),
-                    ..Default::default()
-                };
-                let _ = tx.try_send(MediaCommand::Preferences(preferences, session_api.epoch()));
+            if action == "join" {
+                join_intent.store(true, Ordering::SeqCst);
             }
-            let _ = tx.try_send(MediaCommand::Action(
+            let sent = tx.try_send(MediaCommand::Action(
                 action.to_string(),
                 id.to_string(),
                 kind.to_string(),
                 session_api.epoch(),
             ));
+            if sent.is_err() {
+                if action == "join" {
+                    join_intent.store(false, Ordering::SeqCst);
+                }
+                if let Some(app) = weak_ui.upgrade() {
+                    app.set_error("Media command queue is busy. Try again.".into());
+                }
+            }
         });
         let weak = app.as_weak();
         let images = runtime.spawn(image_worker(
@@ -218,15 +453,7 @@ impl MediaPresentation {
             api.clone(),
             stop.clone(),
         ));
-        let preferences = orbitchat::preferences::Preferences {
-            input_device: (!app.get_input_device().is_empty())
-                .then(|| app.get_input_device().to_string()),
-            output_device: (!app.get_output_device().is_empty())
-                .then(|| app.get_output_device().to_string()),
-            camera_device: (!app.get_camera_device().is_empty())
-                .then(|| app.get_camera_device().to_string()),
-            ..Default::default()
-        };
+        let preferences = preferences_from_ui(app);
         let account_epoch = api.epoch();
         let ptt_enabled = app.get_ptt_enabled();
         let transmit_state = Some(transmit_rx.clone());
@@ -239,10 +466,14 @@ impl MediaPresentation {
             stop.clone(),
             Session {
                 preferences,
+                preference_updates: Some(preference_updates),
+                mic_updates: Some(mic_updates),
+                mic_control: Some(mic_control.clone()),
                 transmit_track,
                 transmit_state,
                 ptt_enabled,
                 account_epoch,
+                joining,
                 synthetic_output,
                 ..Default::default()
             },
@@ -252,9 +483,12 @@ impl MediaPresentation {
             task,
             stop,
             images,
+            mic_control,
         }
     }
     pub async fn shutdown(self) {
+        self.mic_control
+            .request(false, self.mic_control.current().epoch);
         self.stop.cancel();
         let _ = self.sender.send(MediaCommand::Shutdown).await;
         let _ = self.task.await;
@@ -319,6 +553,10 @@ fn frames(
     })
 }
 async fn leave(state: &mut Session) {
+    if let Some(control) = &state.mic_control {
+        control.request(false, state.account_epoch);
+    }
+    state.mic_test.take();
     state.ptt_held = false;
     if let Ok(mut track) = state.transmit_track.lock()
         && let Some(track) = track.take()
@@ -348,6 +586,15 @@ async fn join(
     weak: slint::Weak<OrbitChat>,
     sources: Vec<String>,
 ) -> Result<(), String> {
+    state.mic_test.take();
+    let current = api.clone();
+    let joining_epoch = api.epoch();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if current.epoch() == joining_epoch {
+            app.set_mic_test_active(false);
+            app.set_input_level(0.);
+        }
+    });
     let muted = state
         .resource
         .as_ref()
@@ -371,11 +618,12 @@ async fn join(
         state.call_generation.clone(),
         FrameTarget::Remote,
     );
-    let call = Call::join_with_mute(
+    let call = Call::join_with_preferences(
         token,
         !state.synthetic_output,
         state.muted || state.ptt_enabled,
         callback,
+        &state.preferences,
     )
     .await?;
     if api.epoch() != epoch {
@@ -386,21 +634,6 @@ async fn join(
         *track = call.microphone_track();
     }
     state.call = Some(call);
-    for (kind, device) in [
-        ("input", state.preferences.input_device.as_deref()),
-        ("output", state.preferences.output_device.as_deref()),
-    ] {
-        if let Some(device) = device
-            && let Some(call) = &state.call
-            && call.select_device(kind, device).is_err()
-        {
-            let _ = weak.upgrade_in_event_loop(|app| {
-                app.set_error(
-                    "A saved audio device is unavailable; the system default is active.".into(),
-                )
-            });
-        }
-    }
     state.resource = Some((id, kind.into()));
     state.sources = sources;
     let transmitting = !state.muted && !state.ptt_enabled;
@@ -411,6 +644,9 @@ async fn join(
         if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
             return;
         }
+        app.set_call_quality("Unknown".into());
+        app.set_mic_test_active(false);
+        app.set_input_level(0.0);
         app.set_microphone_on(transmitting);
         app.invoke_ptt_reset();
         app.set_camera_on(false);
@@ -438,6 +674,7 @@ async fn run(
     loop {
         if state.account_epoch != api.epoch() {
             state.account_epoch = api.epoch();
+            state.joining.store(false, Ordering::SeqCst);
             leave(&mut state).await;
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player.take();
@@ -457,6 +694,8 @@ async fn run(
                 }
                 app.invoke_ptt_reset();
                 app.set_call_status("idle".into());
+                app.set_call_quality("Not in a call".into());
+                app.set_mic_test_active(false);
                 app.set_call_video_visible(false);
                 app.set_call_video_image(Default::default());
                 app.set_media_open(false);
@@ -490,15 +729,46 @@ async fn run(
                 }
                 continue;
             },
+            changed=watch_changed(&mut state.preference_updates)=>{
+                if changed.is_err(){state.preference_updates=None;continue;}
+                let update=state.preference_updates.as_mut().map(|receiver|receiver.borrow_and_update().clone());
+                if let Some(update)=update && update.epoch==api.epoch(){
+                    state.preferences=update.value;
+                    let result=state.call.as_ref().map(|call|call.apply_preferences(&state.preferences)).unwrap_or(Ok(()));
+                    if let Some(test)=&state.mic_test{test.volumes(state.preferences.input_volume,state.preferences.output_volume);}
+                    if let Err(error)=result{let _=weak.upgrade_in_event_loop(move|app|app.set_error(error.into()));}
+                }
+                continue;
+            },
+            changed=watch_changed(&mut state.mic_updates)=>{
+                if changed.is_err(){state.mic_updates=None;continue;}
+                let request=state.mic_updates.as_mut().map(|receiver|receiver.borrow_and_update().clone());
+                let Some(request)=request else {continue};
+                if request.epoch!=api.epoch(){continue;}
+                if !request.start {
+                    state.mic_test.take();
+                    let current=api.clone();let control=state.mic_control.clone();
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=request.epoch||control.as_ref().is_some_and(|control|control.generation.load(Ordering::SeqCst)!=request.generation){return;}app.set_mic_test_active(false);app.set_input_level(0.);});
+                    continue;
+                }
+                Some(MediaCommand::Action("Start local microphone test".into(),request.generation.to_string(),String::new(),request.epoch))
+            },
             _=account_cancel.cancelled()=>{
                 leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
-                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_call_status("idle".into());app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
+                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_call_status("idle".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
             },
-            _=tick.tick(),if state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
+            _=tick.tick(),if state.call.is_some()||state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
+                if let Some(call)=&state.call {
+                    let quality=call.connection_quality();let error=call.error();
+                    if error.is_some(){state.muted=true;let _=call.mute(true);}
+                    let current=api.clone();let epoch=api.epoch();let generation=state.call_generation.clone();let stamp=generation.load(Ordering::SeqCst);
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_call_quality(quality.into());if let Some(error)=error{app.set_microphone_on(false);app.set_error(error.into());}});
+                }
+                if let Some(error)=state.mic_test.as_ref().and_then(MicTest::error){state.mic_test.take();let current=api.clone();let epoch=api.epoch();let control=state.mic_control.clone();let generation=state.mic_generation;let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||control.as_ref().is_some_and(|control|control.generation.load(Ordering::SeqCst)!=generation){return;}app.set_mic_test_active(false);app.set_input_level(0.);app.set_error(error.into());});}
                 let camera_error=state.camera.as_ref().and_then(Publisher::error);let screen_error=state.screen.as_ref().and_then(Publisher::error);
                 if let Some(error)=camera_error&&let Some(camera)=state.camera.take(){state.camera_generation.fetch_add(1,Ordering::SeqCst);camera.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_camera_on(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
                 if let Some(error)=screen_error&&let Some(screen)=state.screen.take(){state.screen_generation.fetch_add(1,Ordering::SeqCst);screen.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_sharing_screen(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
-                if let Some(test)=&state.mic_test{let level=test.level();let _=weak.upgrade_in_event_loop(move|app|app.set_input_level(level));}
+                if let Some(test)=&state.mic_test{let level=test.level();let current=api.clone();let epoch=api.epoch();let control=state.mic_control.clone();let generation=state.mic_generation;let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()==epoch&&control.as_ref().is_none_or(|control|control.generation.load(Ordering::SeqCst)==generation){app.set_input_level(level);}});}
                 if let Some(player)=&state.player{
                     let position=player.position() as f32;let duration=player.duration() as f32;
                     if let Some(error)=player.error(){state.player_error=Some(error);}
@@ -511,16 +781,13 @@ async fn run(
             },
             value=receiver.recv()=>value
         };
-        if let Some(MediaCommand::Preferences(preferences, epoch)) = &command {
-            if api.epoch() == *epoch {
-                state.preferences = preferences.clone();
-            }
-            continue;
-        }
         let Some(MediaCommand::Action(action, id, kind, epoch)) = command else {
             break;
         };
         if api.epoch() != epoch && !action.starts_with("logout") {
+            if action == "join" {
+                state.joining.store(false, Ordering::SeqCst);
+            }
             continue;
         }
         let cancel = CancellationToken::new();
@@ -534,6 +801,18 @@ async fn run(
             _=cancel.cancelled()=>Err("Transfer cancelled; retry is available".into()),
             value=media_action(&mut state,&weak,&api,&commands,(&action,&id,&kind,epoch),cancel.clone())=>value
         };
+        if action == "join" {
+            state.joining.store(false, Ordering::SeqCst);
+        }
+        if action == "Start local microphone test"
+            && result.is_err()
+            && let Some(control) = &state.mic_control
+        {
+            let pending = control.current();
+            if id.parse::<u64>().ok() == Some(pending.generation) {
+                pending.cancel.cancel();
+            }
+        }
         if api.epoch() != epoch && !action.starts_with("logout") {
             leave(&mut state).await;
             state.player.take();
@@ -552,10 +831,45 @@ async fn run(
                 continue;
             }
             let retry = state.retry.is_some();
+            let selection_failed = matches!(action.as_str(), "select-camera" | "select-device");
+            let mic_start_failed = action == "Start local microphone test";
+            let mic_control = state.mic_control.clone();
+            let mic_generation = id.parse::<u64>().ok();
             let current = api.clone();
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if current.epoch() != epoch || (preview && cancel.is_cancelled()) {
                     return;
+                }
+                if mic_start_failed {
+                    if mic_control.as_ref().is_some_and(|control| {
+                        Some(control.generation.load(Ordering::SeqCst)) != mic_generation
+                    }) {
+                        return;
+                    }
+                    app.set_mic_test_active(false);
+                    app.set_input_level(0.);
+                }
+                if selection_failed {
+                    // The ComboBox has its own temporary highlighted item.
+                    // Reassert the last accepted choice after a failed switch.
+                    let input = selected_device_index(
+                        app.get_input_devices(),
+                        app.get_input_device().as_str(),
+                    );
+                    let output = selected_device_index(
+                        app.get_output_devices(),
+                        app.get_output_device().as_str(),
+                    );
+                    let camera = selected_device_index(
+                        app.get_camera_devices(),
+                        app.get_camera_device().as_str(),
+                    );
+                    app.set_input_device_index(-1);
+                    app.set_input_device_index(input);
+                    app.set_output_device_index(-1);
+                    app.set_output_device_index(output);
+                    app.set_camera_device_index(-1);
+                    app.set_camera_device_index(camera);
                 }
                 if preview {
                     app.set_media_error(error.into());
@@ -612,7 +926,14 @@ fn preview_kind(action: &str) -> Option<&'static str> {
 }
 
 fn show(weak: &slint::Weak<OrbitChat>, value: Dialog) {
-    let _ = weak.upgrade_in_event_loop(move |app| crate::presentation::dialog(&app, value));
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if app.get_settings_open()
+            && matches!(value.kind.as_str(), "audio-devices" | "camera-devices")
+        {
+            return;
+        }
+        crate::presentation::dialog(&app, value);
+    });
 }
 fn scope(id: &str, kind: &str) -> Result<Scope, String> {
     let id = id
@@ -758,55 +1079,125 @@ async fn media_action(
                     | "close-player"
                     | "play"
                     | "pause"
+                    | "apply-preferences"
+                    | "close-devices"
+                    | "Start local microphone test"
+                    | "Stop local microphone test"
             ))
     {
         return Err("Physical device actions are disabled in synthetic verification".into());
     }
     match action {
+        "apply-preferences" => {
+            if let Some(call) = &state.call {
+                call.apply_preferences(&state.preferences)?;
+            }
+            if let Some(test) = &state.mic_test {
+                test.volumes(
+                    state.preferences.input_volume,
+                    state.preferences.output_volume,
+                );
+            }
+        }
+        "refresh-settings-devices" => {
+            refresh_settings_devices(state, weak, api).await?;
+        }
         "notify" => {
             tokio::task::spawn_blocking(orbitchat::media::pipeline::notification)
                 .await
                 .map_err(|_| "Notification task failed")??;
         }
         "Start local microphone test" => {
+            let request = state
+                .mic_control
+                .as_ref()
+                .map(MicTestControl::current)
+                .unwrap_or_else(|| MicTestRequest {
+                    generation: 0,
+                    epoch,
+                    start: true,
+                    cancel: CancellationToken::new(),
+                });
+            if !request.start
+                || request.cancel.is_cancelled()
+                || (!id.is_empty() && id.parse::<u64>().ok() != Some(request.generation))
+            {
+                return Ok(());
+            }
+            if state.call.is_some() || state.joining.load(Ordering::SeqCst) {
+                return Err(
+                    "Leave or cancel the call before starting the local microphone test".into(),
+                );
+            }
+            state.mic_test.take();
+            state.mic_generation = request.generation;
             let input = state.preferences.input_device.clone();
             let output = state.preferences.output_device.clone();
-            state.mic_test = Some(
-                tokio::task::spawn_blocking(move || {
-                    MicTest::start(false, input.as_deref(), output.as_deref())
-                })
-                .await
-                .map_err(|_| "Local microphone test failed")??,
-            );
+            let input_volume = state.preferences.input_volume;
+            let output_volume = state.preferences.output_volume;
+            let startup_cancel = request.cancel.clone();
+            let synthetic = state.synthetic_output;
+            let startup = tokio::task::spawn_blocking(move || {
+                MicTest::start_cancellable(
+                    synthetic,
+                    input.as_deref(),
+                    output.as_deref(),
+                    input_volume,
+                    output_volume,
+                    startup_cancel,
+                )
+            });
+            let result = tokio::select! {
+                biased;
+                _ = request.cancel.cancelled() => return Ok(()),
+                result = startup => result.map_err(|_| "Local microphone test failed")?,
+            };
+            if request.cancel.is_cancelled() {
+                return Ok(());
+            }
+            let monitor = result?;
+            if state.joining.load(Ordering::SeqCst) {
+                request.cancel.cancel();
+                return Err("Call setup cancelled the local microphone test".into());
+            }
+            state.mic_test = Some(monitor);
+            let current = api.clone();
+            let control = state.mic_control.clone();
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() == epoch
+                    && !request.cancel.is_cancelled()
+                    && control.as_ref().is_none_or(|control| {
+                        control.generation.load(Ordering::SeqCst) == request.generation
+                    })
+                {
+                    app.set_mic_test_active(true);
+                }
+            });
         }
         "Stop local microphone test" | "close-devices" => {
+            if let Some(control) = &state.mic_control {
+                control.request(false, epoch);
+            }
             state.mic_test.take();
-            let _ = weak.upgrade_in_event_loop(|app| app.set_input_level(0.));
+            let _ = weak.upgrade_in_event_loop(|app| {
+                app.set_input_level(0.);
+                app.set_mic_test_active(false);
+            });
         }
         "camera-devices" => {
+            refresh_settings_devices(state, weak, api).await?;
             let rows = tokio::task::spawn_blocking(|| {
-                use gstreamer::prelude::*;
-                orbitchat::media::pipeline::initialize()?;
-                let monitor = gstreamer::DeviceMonitor::new();
-                monitor.add_filter(Some("Video/Source"), None);
-                monitor.start().map_err(|_| "Camera enumeration failed")?;
-                let rows = monitor
-                    .devices()
-                    .into_iter()
-                    .filter_map(|device| {
-                        let properties = device.properties()?;
-                        let path = properties.get::<String>("device.path").ok()?;
-                        Some(
-                            serde_json::json!({"id":path,"name":device.display_name().to_string()}),
-                        )
-                    })
-                    .collect();
-                monitor.stop();
+                let mut rows = vec![serde_json::json!({"id":"","name":"System default"})];
+                rows.extend(
+                    orbitchat::media::audio::list_devices("camera")?
+                        .into_iter()
+                        .map(|device| serde_json::json!({"id":device.id,"name":device.name})),
+                );
                 Ok::<_, String>(rows)
             })
             .await
             .map_err(|_| "Camera enumeration failed")??;
-            show(weak,Dialog{title:"Cameras".into(),kind:"camera-devices".into(),description:"Selecting a camera saves the device. Start the camera from the call controls.".into(),rows,..Default::default()});
+            show(weak, Dialog { title:"Cameras".into(),kind:"camera-devices".into(),description:"Selecting a camera saves the device. Start the camera from the call controls.".into(),rows,..Default::default() });
         }
         "select-camera" => {
             let active = state.camera.is_some();
@@ -828,6 +1219,9 @@ async fn media_action(
             if let Some(camera) = state.camera.take() {
                 camera.close().await;
             }
+            if !state.synthetic_output {
+                orbitchat::media::audio::validate_device("camera", id)?;
+            }
             if active {
                 let callback = frames(
                     weak.clone(),
@@ -837,16 +1231,18 @@ async fn media_action(
                     FrameTarget::Local,
                 );
                 state.camera = Some(
-                    Publisher::camera(
+                    Publisher::camera_with_preferences(
                         state.call.as_ref().ok_or("Call unavailable")?.room.clone(),
                         state.synthetic_output,
-                        Some(id),
+                        (!id.is_empty()).then_some(id),
                         callback,
+                        &state.preferences.camera_quality,
+                        &state.preferences.video_codec,
                     )
                     .await?,
                 );
             }
-            state.preferences.camera_device = Some(id.into());
+            state.preferences.camera_device = (!id.is_empty()).then(|| id.into());
             let id = id.to_owned();
             let current = api.clone();
             let generation = state.camera_generation.clone();
@@ -856,7 +1252,8 @@ async fn media_action(
                 if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
                     return;
                 }
-                app.invoke_preference_device("camera".into(), id.into());
+                app.invoke_preference_device("camera".into(), id.clone().into());
+                app.set_camera_device_index(selected_device_index(app.get_camera_devices(), &id));
                 app.set_camera_on(active);
                 app.set_local_video_visible(active);
                 app.set_dialog_title("".into());
@@ -871,8 +1268,9 @@ async fn media_action(
             {
                 return Ok(());
             }
+            state.joining.store(true, Ordering::SeqCst);
             let _ = weak.upgrade_in_event_loop(|app| app.set_call_status("connecting".into()));
-            if let Err(error) = join(
+            let result = join(
                 state,
                 api,
                 id,
@@ -880,9 +1278,15 @@ async fn media_action(
                 weak.clone(),
                 vec!["microphone".into()],
             )
-            .await
-            {
-                let _ = weak.upgrade_in_event_loop(|app| app.set_call_status("idle".into()));
+            .await;
+            state.joining.store(false, Ordering::SeqCst);
+            if let Err(error) = result {
+                let _ = weak.upgrade_in_event_loop(|app| {
+                    app.set_call_status("idle".into());
+                    app.set_call_quality("Not in a call".into());
+                    app.set_mic_test_active(false);
+                    app.set_input_level(0.);
+                });
                 return Err(error);
             }
             let _ = weak.upgrade_in_event_loop(|app| {
@@ -891,6 +1295,7 @@ async fn media_action(
             });
         }
         "leave-call" | "logout" | "logout-all" => {
+            state.joining.store(false, Ordering::SeqCst);
             leave(state).await;
             if action.starts_with("logout") {
                 state.player_generation.fetch_add(1, Ordering::SeqCst);
@@ -903,6 +1308,8 @@ async fn media_action(
             }
             let _ = weak.upgrade_in_event_loop(|app| {
                 app.set_call_status("idle".into());
+                app.set_call_quality("Not in a call".into());
+                app.set_mic_test_active(false);
                 app.set_call_video_visible(false);
                 app.set_call_video_image(Default::default());
                 app.set_microphone_on(false);
@@ -937,11 +1344,13 @@ async fn media_action(
                     FrameTarget::Local,
                 );
                 state.camera = Some(
-                    Publisher::camera(
+                    Publisher::camera_with_preferences(
                         state.call.as_ref().ok_or("Call unavailable")?.room.clone(),
                         state.synthetic_output,
                         state.preferences.camera_device.as_deref(),
                         callback,
+                        &state.preferences.camera_quality,
+                        &state.preferences.video_codec,
                     )
                     .await?,
                 );
@@ -977,9 +1386,11 @@ async fn media_action(
             let portal = orbitchat::media::screen_policy::current(false)
                 == orbitchat::media::screen_policy::Route::Portal;
             if action == "screen-share" && !portal {
-                let sources=tokio::task::spawn_blocking(||{
+                let preferred = state.preferences.screen_source_preference.clone();
+                let sources=tokio::task::spawn_blocking(move||{
                     let mut sources=Publisher::screen_sources(false)?.into_iter().map(|(id,title)|serde_json::json!({"id":format!("screen:{id}"),"name":format!("Screen: {title}")})).collect::<Vec<_>>();
                     sources.extend(Publisher::screen_sources(true)?.into_iter().map(|(id,title)|serde_json::json!({"id":format!("window:{id}"),"name":format!("Window: {title}")})));
+                    sources.retain(|source| preferred=="ask" || source["id"].as_str().is_some_and(|id|id.starts_with(&format!("{preferred}:"))));
                     Ok::<_,String>(sources)
                 }).await.map_err(|_|"Source picker failed")??;
                 show(weak,Dialog{title:"Choose a screen or window".into(),kind:"screen-picker".into(),description:"Sharing starts after choosing a source. On Wayland the system portal asks for consent.".into(),rows:sources,..Default::default()});
@@ -1004,11 +1415,13 @@ async fn media_action(
                 FrameTarget::Local,
             );
             state.screen = Some(
-                Publisher::screen(
+                Publisher::screen_with_preferences(
                     state.call.as_ref().ok_or("Call unavailable")?.room.clone(),
                     window,
                     selected,
                     callback,
+                    &state.preferences.screen_quality,
+                    &state.preferences.video_codec,
                 )
                 .await?,
             );
@@ -1174,16 +1587,27 @@ async fn media_action(
             }
         }
         "audio-devices" => {
+            refresh_settings_devices(state, weak, api).await?;
             let rows=tokio::task::spawn_blocking(||{
-                let audio=livekit::PlatformAudio::new().map_err(|_|"Audio device enumeration failed")?;
-                let mut rows=audio.recording_devices().map(|device|serde_json::json!({"id":format!("input:{}",device.id.as_str()),"name":format!("Input: {}",device.name)})).collect::<Vec<_>>();
-                rows.extend(audio.playout_devices().map(|device|serde_json::json!({"id":format!("output:{}",device.id.as_str()),"name":format!("Output: {}",device.name)})));
+                let mut rows=Vec::new();
+                for kind in ["input", "output"] {
+                    rows.push(serde_json::json!({"id":format!("{kind}:"),"name":format!("{kind}: System default")}));
+                    rows.extend(orbitchat::media::audio::list_devices(kind)?.into_iter().map(|device|serde_json::json!({"id":format!("{kind}:{}",device.id),"name":format!("{kind}: {}",device.name)})));
+                }
                 Ok::<_,String>(rows)
             }).await.map_err(|_|"Device enumeration failed")??;
             show(weak,Dialog{title:"Audio devices".into(),kind:"audio-devices".into(),description:"Selecting a device applies it to the call and saves the choice. Refresh the list after connecting a device.".into(),actions:vec!["Refresh devices".into(),"Start local microphone test".into(),"Stop local microphone test".into()],rows,..Default::default()});
         }
         "select-device" => {
             let (kind, device) = id.split_once(':').ok_or("Invalid device choice")?;
+            if !state.synthetic_output {
+                orbitchat::media::audio::validate_device(kind, device)?;
+            }
+            state.mic_test.take();
+            let _ = weak.upgrade_in_event_loop(|app| {
+                app.set_mic_test_active(false);
+                app.set_input_level(0.);
+            });
             if let Some(call) = &state.call {
                 let selection = call.select_device(kind, device);
                 // Reassert even after a failed switch. Only an accepted switch
@@ -1193,8 +1617,12 @@ async fn media_action(
                 gate?;
             }
             match kind {
-                "input" => state.preferences.input_device = Some(device.into()),
-                "output" => state.preferences.output_device = Some(device.into()),
+                "input" => {
+                    state.preferences.input_device = (!device.is_empty()).then(|| device.into())
+                }
+                "output" => {
+                    state.preferences.output_device = (!device.is_empty()).then(|| device.into())
+                }
                 _ => return Err("Invalid audio device".into()),
             }
             let kind = kind.to_owned();
@@ -1204,7 +1632,19 @@ async fn media_action(
                 if current.epoch() != epoch {
                     return;
                 }
-                app.invoke_preference_device(kind.into(), device.into());
+                app.invoke_preference_device(kind.clone().into(), device.clone().into());
+                if kind == "input" {
+                    app.set_input_device_index(selected_device_index(
+                        app.get_input_devices(),
+                        &device,
+                    ));
+                }
+                if kind == "output" {
+                    app.set_output_device_index(selected_device_index(
+                        app.get_output_devices(),
+                        &device,
+                    ));
+                }
                 app.set_dialog_title("".into());
             });
         }

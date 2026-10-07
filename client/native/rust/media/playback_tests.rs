@@ -1,5 +1,75 @@
 use super::*;
 
+#[tokio::test]
+async fn cancelled_queued_microphone_start_never_opens_a_pipeline() {
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let token = cancel.clone();
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, delayed) = std::sync::mpsc::channel();
+    let startup = tokio::task::spawn_blocking(move || {
+        let _ = entered.send(());
+        delayed.recv().unwrap();
+        MicTest::start_cancellable(true, None, None, 1.0, 1.0, token)
+    });
+    ready.await.unwrap();
+    cancel.cancel();
+    release.send(()).unwrap();
+    let result = startup.await.unwrap();
+    assert!(matches!(result, Err(error) if error == "Microphone test cancelled"));
+}
+
+#[tokio::test]
+async fn microphone_cancellation_stops_pipeline_without_waiting_for_its_owner() {
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let token = cancel.clone();
+    let monitor = tokio::task::spawn_blocking(move || {
+        MicTest::start_cancellable(true, None, None, 1.0, 1.0, token)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    let pipeline = monitor.pipeline.clone();
+    cancel.cancel();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while pipeline.current_state() != gst::State::Null || monitor.level() != 0.0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // The monitor's owner has deliberately neither polled nor dropped it.
+    assert_eq!(monitor.level(), 0.0);
+    drop(monitor);
+}
+
+#[test]
+fn local_microphone_monitor_applies_saved_zero_gain_before_starting() {
+    let monitor = MicTest::start_with_volumes(true, None, None, 0.0, 0.0).unwrap();
+    assert_eq!(monitor.input_gain.property::<f64>("volume"), 0.0);
+    assert_eq!(monitor.output_gain.property::<f64>("volume"), 0.0);
+    let (sender, receiver) = std::sync::mpsc::sync_channel(2);
+    let pad = monitor.output_gain.static_pad("src").unwrap();
+    let probe = pad
+        .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            if let Some(gst::PadProbeData::Buffer(buffer)) = &info.data
+                && let Ok(data) = buffer.map_readable()
+            {
+                let _ = sender.try_send(data.as_slice().iter().all(|byte| *byte == 0));
+            }
+            gst::PadProbeReturn::Ok
+        })
+        .unwrap();
+    assert!(
+        receiver.recv_timeout(Duration::from_secs(2)).unwrap(),
+        "local test rendered nonzero PCM with saved zero gain"
+    );
+    assert_eq!(monitor.level(), 0.0);
+    pad.remove_probe(probe);
+    let pipeline = monitor.pipeline.clone();
+    drop(monitor);
+    assert_eq!(pipeline.current_state(), gst::State::Null);
+}
+
 #[test]
 fn portrait_and_square_video_decode_with_their_actual_dimensions() {
     let directory = tempfile::tempdir().unwrap();

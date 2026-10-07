@@ -623,6 +623,40 @@ fn verify_live_admin(
         app.invoke_action("profile".into());
         live_pump!(pump, || app.get_dialog_kind() == "profile"
             && !app.get_dialog_title().is_empty())?;
+        assert!(app.get_settings_open());
+        app.invoke_settings_close();
+        crate::presentation::dialog(
+            app,
+            orbitchat::application::Dialog {
+                kind: "profile".into(),
+                title: "Delayed profile".into(),
+                ..Default::default()
+            },
+        );
+        assert!(
+            app.get_dialog_title().is_empty(),
+            "Late profile reopened closed settings"
+        );
+        app.invoke_preference_open();
+        live_pump!(pump, || app.get_settings_open()
+            && app.get_dialog_kind() == "profile")?;
+        app.invoke_settings_navigate("voice".into());
+        crate::presentation::dialog(
+            app,
+            orbitchat::application::Dialog {
+                kind: "profile".into(),
+                title: "Delayed profile".into(),
+                ..Default::default()
+            },
+        );
+        assert!(app.get_dialog_title().is_empty());
+        assert!(
+            !presentation
+                .application
+                .view_visible
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "Settings must not acknowledge hidden chat messages"
+        );
         let me: orbitchat::network::models::User = presentation
             .runtime
             .block_on(presentation.application.api.get("users/me"))?;
@@ -677,6 +711,17 @@ fn verify_live_admin(
             "hidden refresh erased unread"
         );
         app.invoke_close_dialog();
+        assert!(
+            app.get_settings_open(),
+            "Closing the secondary dialog must preserve the settings page"
+        );
+        assert!(
+            !presentation
+                .application
+                .view_visible
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
+        app.invoke_settings_close();
         live_pump!(pump, || {
             app.get_navigation()
                 .iter()
@@ -1270,7 +1315,14 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
         "first character must reach the actual composer"
     );
     app.invoke_action("settings".into());
-    assert!(!app.get_dialog_title().is_empty());
+    assert!(
+        app.get_settings_open(),
+        "Preferences must open the full settings page"
+    );
+    assert!(
+        app.get_dialog_title().is_empty(),
+        "Preferences must not open the old action modal"
+    );
     key("k".into());
     assert_eq!(
         app.get_draft().as_str(),
@@ -1287,8 +1339,8 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_dialog_action("Toggle 24-hour clock".into());
     key(Key::Escape.into());
     assert!(
-        app.get_dialog_title().is_empty(),
-        "Escape closes the actual modal"
+        !app.get_settings_open() && app.get_dialog_title().is_empty(),
+        "Escape closes the actual settings page"
     );
     key("q".into());
     assert_eq!(
@@ -1309,6 +1361,30 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     let restored = Preferences::load(&path)?;
     assert_eq!(restored.theme, ThemeChoice::Dark);
     assert!(!restored.clock_24h);
+    let writer = crate::settings::bind_with_path(&app, path.clone())?;
+    app.invoke_preference_value("input-volume".into(), "0.35".into());
+    app.invoke_preference_value("output-volume".into(), "0.6".into());
+    app.invoke_preference_value("camera-quality".into(), "1080p".into());
+    app.invoke_preference_value("screen-quality".into(), "720p".into());
+    app.invoke_preference_value("video-codec".into(), "vp9".into());
+    app.invoke_preference_value("audio-bitrate".into(), "96".into());
+    app.invoke_preference_value("receive-quality".into(), "low".into());
+    app.invoke_preference_value("screen-source-preference".into(), "window".into());
+    app.invoke_preference_value("input-volume".into(), "NaN".into());
+    assert!(
+        (app.get_input_volume() - 0.35).abs() < 0.001,
+        "Invalid gain must preserve the last valid value"
+    );
+    drop(writer);
+    let restored = Preferences::load(&path)?;
+    assert!((restored.output_volume - 0.6).abs() < 0.001);
+    assert_eq!(restored.camera_quality, "1080p");
+    assert_eq!(restored.screen_quality, "720p");
+    assert_eq!(restored.video_codec, "vp9");
+    assert_eq!(restored.audio_bitrate, 96);
+    assert_eq!(restored.receive_quality, "low");
+    assert_eq!(restored.screen_source_preference, "window");
+    app.set_error("".into());
     // Actual settings callbacks snapshot the immutable account destination.
     let a = uuid::Uuid::new_v4().to_string();
     let b = uuid::Uuid::new_v4().to_string();
@@ -1398,8 +1474,8 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
         failures.push("modal Tab traversal leaked typing into the background composer");
     }
     key(Key::Escape.into());
-    if !app.get_dialog_title().is_empty() {
-        failures.push("Escape must close the modal after repeated Tab traversal");
+    if app.get_settings_open() || !app.get_dialog_title().is_empty() {
+        failures.push("Escape must close settings after repeated Tab traversal");
     }
     app.invoke_close_dialog();
     app.set_draft("saved draft".into());
@@ -1707,7 +1783,11 @@ pub fn verify_ptt() -> Result<(), Box<dyn std::error::Error>> {
         &slint::winit_030::winit::event::WindowEvent::Focused(true),
     );
     app.set_call_status("connected".into());
-    app.set_ptt_enabled(true);
+    app.invoke_preference_quiet_command("Toggle push to talk".into());
+    assert!(
+        app.get_ptt_enabled(),
+        "PTT fixture must use the persisted preference"
+    );
     app.set_draft("".into());
     app.invoke_focus_composer();
     let key = |text: SharedString, pressed: bool| {
@@ -1760,6 +1840,14 @@ pub fn verify_ptt() -> Result<(), Box<dyn std::error::Error>> {
     key("v".into(), true);
     assert!(!app.get_ptt_held());
     app.invoke_close_dialog();
+    assert!(
+        !app.get_settings_open(),
+        "PTT resumes only after settings closes"
+    );
+    assert!(
+        app.get_ptt_enabled(),
+        "Settings close must preserve saved PTT mode"
+    );
     app.set_composer_editing(false);
     // Exercise the same physical-code adapter used by native Winit, including
     // modified digits whose logical text is '$' on common layouts.

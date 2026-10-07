@@ -1,24 +1,71 @@
-use std::{cell::RefCell, rc::Rc, sync::mpsc, thread};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::{Arc, Condvar, Mutex},
+    thread,
+};
 
 use crate::{OrbitChat, Theme};
 use orbitchat::preferences::{Preferences, ThemeChoice};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-enum WriteCommand {
-    Save(Box<Preferences>, std::path::PathBuf),
-    Stop,
+#[derive(Default)]
+struct PendingSaves {
+    values: BTreeMap<PathBuf, Preferences>,
+    closed: bool,
 }
-
-pub struct SettingsWriter(
-    Option<mpsc::SyncSender<WriteCommand>>,
-    Option<thread::JoinHandle<()>>,
-);
-
+#[derive(Clone, Default)]
+struct SaveQueue(Arc<(Mutex<PendingSaves>, Condvar)>);
+impl SaveQueue {
+    fn save(&self, value: Preferences, destination: PathBuf) -> Result<(), &'static str> {
+        let (pending, ready) = self.0.as_ref();
+        let mut pending = pending
+            .lock()
+            .map_err(|_| "Preference writer unavailable")?;
+        if pending.closed {
+            return Err("Preference writer is closed");
+        }
+        // Replace only this captured account destination. The worker never
+        // holds this lock during filesystem I/O, so UI callbacks do not wait
+        // for disk writes or a bounded command queue to drain.
+        pending.values.insert(destination, value);
+        ready.notify_one();
+        Ok(())
+    }
+    fn next(&self) -> Option<(PathBuf, Preferences)> {
+        let (pending, ready) = self.0.as_ref();
+        let mut pending = pending.lock().unwrap_or_else(|poison| poison.into_inner());
+        loop {
+            if let Some(value) = pending.values.pop_first() {
+                return Some(value);
+            }
+            if pending.closed {
+                return None;
+            }
+            pending = ready
+                .wait(pending)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
+    }
+    fn close(&self) {
+        let (pending, ready) = self.0.as_ref();
+        pending
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .closed = true;
+        ready.notify_all();
+    }
+}
+pub struct SettingsWriter(Option<SaveQueue>, Option<thread::JoinHandle<()>>);
 impl Drop for SettingsWriter {
     fn drop(&mut self) {
         if let Some(sender) = self.0.take() {
-            let _ = sender.send(WriteCommand::Stop);
+            sender.close();
         }
+        // Runtime ownership ends after the Slint event loop exits. Preserve
+        // this final durability barrier without blocking interactive edits.
         if let Some(worker) = self.1.take() {
             let _ = worker.join();
         }
@@ -38,6 +85,14 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     app.set_input_device(preferences.input_device.clone().unwrap_or_default().into());
     app.set_output_device(preferences.output_device.clone().unwrap_or_default().into());
     app.set_camera_device(preferences.camera_device.clone().unwrap_or_default().into());
+    app.set_input_volume(preferences.input_volume);
+    app.set_output_volume(preferences.output_volume);
+    app.set_camera_quality(preferences.camera_quality.clone().into());
+    app.set_screen_quality(preferences.screen_quality.clone().into());
+    app.set_screen_source_preference(preferences.screen_source_preference.clone().into());
+    app.set_video_codec(preferences.video_codec.clone().into());
+    app.set_audio_bitrate(preferences.audio_bitrate as i32);
+    app.set_receive_quality(preferences.receive_quality.clone().into());
     app.set_ptt_enabled(preferences.push_to_talk);
     app.set_ptt_key_name(preferences.ptt_shortcut.key.clone().into());
     app.set_ptt_control(preferences.ptt_shortcut.control);
@@ -52,55 +107,31 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
 }
 
 pub fn open(app: &OrbitChat, preferences: &Preferences) {
+    let _ = preferences;
     app.set_dialog_read_only(false);
     app.set_dialog_kind("settings".into());
-    app.set_dialog_title("Appearance and preferences".into());
-    app.set_dialog_description(
-        format!(
-            "Theme: {:?} · Clock: {} · Text: {:.0}%\nSound: {} · Do not disturb: {} · Close to tray: {}\nDesktop notifications: {}",
-            preferences.theme,
-            if preferences.clock_24h {
-                "24-hour"
-            } else {
-                "12-hour"
-            },
-            preferences.text_scale * 100.,
-            if preferences.notification_sound { "on" } else { "off" },
-            if preferences.do_not_disturb { "on" } else { "off" },
-            if preferences.close_to_tray { "on" } else { "off" },
-            if preferences.desktop_notifications { "on" } else { "off" },
-        )
-        .into(),
-    );
+    app.set_dialog_title("".into());
+    app.set_settings_open(true);
+    app.set_error("".into());
+    app.invoke_ptt_reset();
+    app.set_dialog_actions(Default::default());
     app.set_dialog_rows(Default::default());
-    app.set_field_label("".into());
-    app.set_second_label("".into());
-    app.set_dialog_actions(ModelRc::new(VecModel::from(
-        [
-            "Dark",
-            "Light",
-            "Navy",
-            "Toggle 24-hour clock",
-            "Larger text",
-            "Smaller text",
-            "Toggle notification sound",
-            "Toggle do not disturb",
-            "Toggle close to tray",
-            "Toggle desktop notifications",
-            "Notification rules",
-            "Toggle push to talk",
-            "Push-to-talk shortcut",
-            "About OrbitChat",
-        ]
-        .map(SharedString::from)
-        .to_vec(),
-    )));
+    if matches!(app.get_settings_section().as_str(), "voice" | "screen") {
+        app.invoke_media_action("refresh-settings-devices".into(), "".into(), "".into());
+    }
+    if app.get_settings_section() == "profile" {
+        if app.get_authenticated() {
+            app.invoke_action("profile".into());
+        } else {
+            app.set_settings_section("appearance".into());
+        }
+    }
 }
 
 fn change_preference(
     app: &OrbitChat,
     preferences: &Rc<RefCell<Preferences>>,
-    sender: &mpsc::SyncSender<WriteCommand>,
+    sender: &SaveQueue,
     action: &str,
     show: bool,
     destination: &Rc<RefCell<std::path::PathBuf>>,
@@ -110,13 +141,10 @@ fn change_preference(
         apply(app, &value);
         notification_rule(app, &value);
         if sender
-            .try_send(WriteCommand::Save(
-                Box::new(value.clone()),
-                destination.borrow().clone(),
-            ))
+            .save(value.clone(), destination.borrow().clone())
             .is_err()
         {
-            app.set_error("Preference save queue is busy. Try again.".into());
+            app.set_error("Preferences could not be queued for saving. Try again.".into());
         }
         return;
     }
@@ -161,17 +189,14 @@ fn change_preference(
         _ => return,
     }
     apply(app, &value);
-    if show || (app.get_dialog_kind() == "settings" && !app.get_dialog_title().is_empty()) {
+    if show && !app.get_settings_open() {
         open(app, &value);
     }
     if sender
-        .try_send(WriteCommand::Save(
-            Box::new(value.clone()),
-            destination.borrow().clone(),
-        ))
+        .save(value.clone(), destination.borrow().clone())
         .is_err()
     {
-        app.set_error("Preference save queue is busy. Try again.".into());
+        app.set_error("Preferences could not be queued for saving. Try again.".into());
     }
 }
 
@@ -230,13 +255,11 @@ pub fn bind_with_path(
             apply(&app, &value);
         }
     });
-    let (sender, receiver) = mpsc::sync_channel::<WriteCommand>(16);
+    let sender = SaveQueue::default();
+    let receiver = sender.clone();
     let weak = app.as_weak();
     let worker = thread::spawn(move || {
-        for command in receiver {
-            let WriteCommand::Save(value, path) = command else {
-                break;
-            };
+        while let Some((path, value)) = receiver.next() {
             if value.save(&path).is_err() {
                 let _ = weak.upgrade_in_event_loop(|app| {
                     app.set_error(
@@ -266,6 +289,12 @@ pub fn bind_with_path(
     let weak = app.as_weak();
     app.on_close_dialog(move || {
         if let Some(app) = weak.upgrade() {
+            if app.get_settings_open()
+                && (app.get_dialog_title().is_empty() || app.get_dialog_kind() == "profile")
+            {
+                app.invoke_settings_close();
+                return;
+            }
             if app.get_dialog_kind() == "audio-devices" {
                 app.invoke_media_action("close-devices".into(), "".into(), "".into());
             }
@@ -277,6 +306,115 @@ pub fn bind_with_path(
             }
             app.set_dialog_title("".into());
             app.invoke_focus_composer();
+        }
+    });
+    let weak = app.as_weak();
+    let close_state = preferences.clone();
+    app.on_settings_close(move || {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_media_action("close-devices".into(), "".into(), "".into());
+            app.invoke_ptt_reset();
+            app.set_settings_open(false);
+            app.set_dialog_title("".into());
+            app.set_dialog_kind("".into());
+            apply(&app, &close_state.borrow());
+            app.invoke_focus_composer();
+        }
+    });
+    let weak = app.as_weak();
+    app.on_settings_navigate(move |section| {
+        if let Some(app) = weak.upgrade() {
+            if !matches!(
+                section.as_str(),
+                "profile"
+                    | "voice"
+                    | "screen"
+                    | "connection"
+                    | "notifications"
+                    | "appearance"
+                    | "about"
+            ) {
+                return;
+            }
+            if section == "profile" && !app.get_authenticated() {
+                return;
+            }
+            app.invoke_media_action("close-devices".into(), "".into(), "".into());
+            app.invoke_ptt_reset();
+            app.set_settings_section(section.clone());
+            app.set_dialog_title("".into());
+            app.set_dialog_kind("settings".into());
+            app.set_error("".into());
+            if section == "profile" {
+                app.invoke_action("profile".into());
+            }
+            if section == "voice" || section == "screen" {
+                app.invoke_media_action("refresh-settings-devices".into(), "".into(), "".into());
+            }
+        }
+    });
+    let weak = app.as_weak();
+    let state = preferences.clone();
+    let channel = sender.clone();
+    let selected = destination.clone();
+    app.on_preference_value(move |key, raw| {
+        let Some(app) = weak.upgrade() else { return };
+        let mut value = state.borrow_mut();
+        let number = raw.parse::<f32>().ok().filter(|v| v.is_finite());
+        let valid = match key.as_str() {
+            "input-volume" | "output-volume" => number
+                .filter(|v| (0.0..=1.0).contains(v))
+                .map(|v| {
+                    if key == "input-volume" {
+                        value.input_volume = v
+                    } else {
+                        value.output_volume = v
+                    }
+                })
+                .is_some(),
+            "text-scale" => number
+                .filter(|v| (0.9..=1.35).contains(v))
+                .map(|v| value.text_scale = v)
+                .is_some(),
+            "camera-quality" if matches!(raw.as_str(), "360p" | "720p" | "1080p") => {
+                value.camera_quality = raw.to_string();
+                true
+            }
+            "screen-quality" if matches!(raw.as_str(), "720p" | "1080p" | "1080p60") => {
+                value.screen_quality = raw.to_string();
+                true
+            }
+            "screen-source-preference" if matches!(raw.as_str(), "ask" | "screen" | "window") => {
+                value.screen_source_preference = raw.to_string();
+                true
+            }
+            "video-codec" if matches!(raw.as_str(), "vp8" | "h264" | "vp9") => {
+                value.video_codec = raw.to_string();
+                true
+            }
+            "receive-quality" if matches!(raw.as_str(), "low" | "medium" | "high") => {
+                value.receive_quality = raw.to_string();
+                true
+            }
+            "audio-bitrate" => raw
+                .parse::<u32>()
+                .ok()
+                .filter(|v| matches!(v, 32 | 64 | 96))
+                .map(|v| value.audio_bitrate = v)
+                .is_some(),
+            _ => false,
+        };
+        if !valid {
+            app.set_error("That setting value is not supported.".into());
+            return;
+        }
+        apply(&app, &value);
+        app.invoke_media_action("apply-preferences".into(), "".into(), "".into());
+        if channel
+            .save(value.clone(), selected.borrow().clone())
+            .is_err()
+        {
+            app.set_error("Preferences could not be queued for saving. Try again.".into());
         }
     });
     let weak = app.as_weak();
@@ -300,10 +438,10 @@ pub fn bind_with_path(
             app.set_dialog_actions(ModelRc::new(VecModel::from(vec!["Save PTT shortcut".into()])));return;
         }
         if action == "About OrbitChat" {
-            app.set_dialog_kind("about".into());
-            app.set_dialog_title("About OrbitChat".into());
-            app.set_dialog_description(format!("OrbitChat {}\nNative desktop client built with Rust and Slint 1.18.1.\n\nGPU rendering: FemtoVG / WGPU (Direct3D, Vulkan). Software rendering is an explicit alternative.\n\nCopyright © 2026 Michał. All rights reserved.\nSlint attribution: https://slint.dev", env!("CARGO_PKG_VERSION")).into());
-            app.set_dialog_actions(Default::default());
+            app.set_settings_section("about".into());
+            app.set_settings_open(true);
+            app.set_dialog_title("".into());
+            app.set_dialog_kind("settings".into());
             return;
         }
         change_preference(&app,&state,&channel,&action,true,&selected);
@@ -315,6 +453,28 @@ pub fn bind_with_path(
     app.on_preference_quiet_command(move |action| {
         if let Some(app) = weak.upgrade() {
             change_preference(&app, &state, &channel, &action, false, &selected);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_settings_save_ptt(move || {
+        if let Some(app) = weak.upgrade() {
+            let mods = [
+                ("ctrl", app.get_ptt_control()),
+                ("shift", app.get_ptt_shift()),
+                ("alt", app.get_ptt_alt()),
+                ("meta", app.get_ptt_meta()),
+            ]
+            .into_iter()
+            .filter_map(|(name, enabled)| enabled.then_some(name))
+            .collect::<Vec<_>>()
+            .join("+");
+            app.set_field_value(app.get_ptt_key_name());
+            app.set_second_value(if mods.is_empty() {
+                "none".into()
+            } else {
+                mods.into()
+            });
+            app.invoke_preference_command("Save PTT shortcut".into());
         }
     });
     let state = preferences;
@@ -332,10 +492,13 @@ pub fn bind_with_path(
         if let Some(app) = weak.upgrade() {
             apply(&app, &value);
         }
-        let _ = channel.try_send(WriteCommand::Save(
-            Box::new(value.clone()),
-            destination.borrow().clone(),
-        ));
+        if channel
+            .save(value.clone(), destination.borrow().clone())
+            .is_err()
+            && let Some(app) = weak.upgrade()
+        {
+            app.set_error("Selected device could not be queued for saving. Try again.".into());
+        }
     });
     let weak = app.as_weak();
     app.on_dialog_action(move |action| {
@@ -540,4 +703,76 @@ fn notification_change(app: &OrbitChat, prefs: &mut Preferences, action: &str) -
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::*;
+
+    #[test]
+    fn slider_pressure_coalesces_per_account_and_drop_flushes_final_device_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let alice = directory.path().join("preferences-alice.json");
+        let bob = directory.path().join("preferences-bob.json");
+        let queue = SaveQueue::default();
+        queue.save(Preferences::default(), alice.clone()).unwrap();
+        let worker_queue = queue.clone();
+        let (started, busy) = std::sync::mpsc::channel();
+        let (release, stalled) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            // Hold an older snapshot in flight while the UI changes sliders
+            // and switches accounts. No filesystem lock is held by SaveQueue.
+            let (path, value) = worker_queue.next().unwrap();
+            started.send(()).unwrap();
+            stalled.recv().unwrap();
+            value.save(&path).unwrap();
+            while let Some((path, value)) = worker_queue.next() {
+                value.save(&path).unwrap();
+            }
+        });
+        busy.recv().unwrap();
+        for index in 0..1000 {
+            queue
+                .save(
+                    Preferences {
+                        input_volume: index as f32 / 1000.,
+                        input_device: Some(format!("alice-{index}")),
+                        ..Default::default()
+                    },
+                    alice.clone(),
+                )
+                .unwrap();
+            queue
+                .save(
+                    Preferences {
+                        output_volume: 0.4,
+                        output_device: Some(format!("bob-{index}")),
+                        theme: ThemeChoice::Navy,
+                        ..Default::default()
+                    },
+                    bob.clone(),
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            queue.0.0.lock().unwrap().values.len(),
+            2,
+            "queue must retain one latest snapshot for each captured destination"
+        );
+        let writer = SettingsWriter(Some(queue.clone()), Some(worker));
+        release.send(()).unwrap();
+        drop(writer);
+        let alice_value = Preferences::load(&alice).unwrap();
+        let bob_value = Preferences::load(&bob).unwrap();
+        assert_eq!(alice_value.input_device.as_deref(), Some("alice-999"));
+        assert!((alice_value.input_volume - 0.999).abs() < 0.0001);
+        assert!(alice_value.output_device.is_none());
+        assert_eq!(bob_value.output_device.as_deref(), Some("bob-999"));
+        assert_eq!(bob_value.theme, ThemeChoice::Navy);
+        assert!(bob_value.input_device.is_none());
+        assert!(
+            queue.save(Preferences::default(), alice).is_err(),
+            "a closed writer must report rejection"
+        );
+    }
 }

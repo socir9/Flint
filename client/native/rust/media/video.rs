@@ -24,43 +24,119 @@ pub struct Publisher {
     thread: Option<std::thread::JoinHandle<()>>,
     error: Arc<std::sync::Mutex<Option<String>>>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoProfile {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate: u64,
+}
+impl VideoProfile {
+    pub fn camera(value: &str) -> Result<Self, String> {
+        match value {
+            "360p" => Ok(Self {
+                width: 640,
+                height: 360,
+                fps: 30,
+                bitrate: 600_000,
+            }),
+            "720p" => Ok(Self {
+                width: 1280,
+                height: 720,
+                fps: 30,
+                bitrate: 1_700_000,
+            }),
+            "1080p" => Ok(Self {
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                bitrate: 3_000_000,
+            }),
+            _ => Err("Unsupported camera quality".into()),
+        }
+    }
+    pub fn screen(value: &str) -> Result<Self, String> {
+        match value {
+            "720p" => Ok(Self {
+                width: 1280,
+                height: 720,
+                fps: 15,
+                bitrate: 1_500_000,
+            }),
+            "1080p" => Ok(Self {
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                bitrate: 3_000_000,
+            }),
+            "1080p60" => Ok(Self {
+                width: 1920,
+                height: 1080,
+                fps: 60,
+                bitrate: 6_000_000,
+            }),
+            _ => Err("Unsupported screen quality".into()),
+        }
+    }
+    fn fit(self, width: u32, height: u32) -> (u32, u32) {
+        let scale = (self.width as f64 / width as f64)
+            .min(self.height as f64 / height as f64)
+            .min(1.0);
+        (
+            ((width as f64 * scale) as u32 / 2 * 2).max(2),
+            ((height as f64 * scale) as u32 / 2 * 2).max(2),
+        )
+    }
+    fn publish(self, source: TrackSource, codec: &str) -> Result<TrackPublishOptions, String> {
+        let video_codec = match codec {
+            "vp8" => livekit::options::VideoCodec::VP8,
+            "h264" => livekit::options::VideoCodec::H264,
+            "vp9" => livekit::options::VideoCodec::VP9,
+            _ => return Err("Unsupported video codec".into()),
+        };
+        let capabilities = libwebrtc::peer_connection_factory::PeerConnectionFactory::default()
+            .get_rtp_sender_capabilities(libwebrtc::MediaType::Video);
+        if !capabilities.codecs.iter().any(|supported| {
+            supported
+                .mime_type
+                .eq_ignore_ascii_case(&format!("video/{codec}"))
+        }) {
+            return Err(format!(
+                "The bundled WebRTC encoder does not support {codec}; choose another codec"
+            ));
+        }
+        Ok(TrackPublishOptions {
+            source,
+            video_codec,
+            video_encoding: Some(livekit::options::VideoEncoding {
+                max_bitrate: self.bitrate,
+                max_framerate: self.fps as f64,
+            }),
+            ..Default::default()
+        })
+    }
+}
 pub fn i420(frame: &Frame) -> Option<I420Buffer> {
-    if !frame.validate() || !frame.width.is_multiple_of(2) || !frame.height.is_multiple_of(2) {
+    if !frame.validate() {
         return None;
     }
     let mut buffer = I420Buffer::new(frame.width, frame.height);
     let (ys, us, vs) = buffer.strides();
     let (y, u, v) = buffer.data_mut();
-    for row in 0..frame.height as usize {
-        for column in 0..frame.width as usize {
-            let index = (row * frame.width as usize + column) * 4;
-            let r = frame.rgba[index] as i32;
-            let g = frame.rgba[index + 1] as i32;
-            let b = frame.rgba[index + 2] as i32;
-            y[row * ys as usize + column] =
-                (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16).clamp(0, 255) as u8;
-        }
-    }
-    for row in (0..frame.height as usize).step_by(2) {
-        for column in (0..frame.width as usize).step_by(2) {
-            let (mut r, mut g, mut b) = (0, 0, 0);
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let index = ((row + dy) * frame.width as usize + column + dx) * 4;
-                    r += frame.rgba[index] as i32;
-                    g += frame.rgba[index + 1] as i32;
-                    b += frame.rgba[index + 2] as i32;
-                }
-            }
-            r /= 4;
-            g /= 4;
-            b /= 4;
-            u[(row / 2) * us as usize + column / 2] =
-                (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-            v[(row / 2) * vs as usize + column / 2] =
-                (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-        }
-    }
+    // libyuv's ABGR describes register order; in memory it consumes RGBA.
+    // The bundled SIMD converter also handles odd-sized application windows.
+    libwebrtc::native::yuv_helper::abgr_to_i420(
+        &frame.rgba,
+        frame.width * 4,
+        y,
+        ys,
+        u,
+        us,
+        v,
+        vs,
+        frame.width as i32,
+        frame.height as i32,
+    );
     Some(buffer)
 }
 impl Publisher {
@@ -70,28 +146,35 @@ impl Publisher {
         device: Option<&str>,
         preview: Arc<dyn Fn(Frame) + Send + Sync>,
     ) -> Result<Self, String> {
+        Self::camera_with_preferences(room, synthetic, device, preview, "720p", "vp8").await
+    }
+    pub async fn camera_with_preferences(
+        room: Arc<Room>,
+        synthetic: bool,
+        device: Option<&str>,
+        preview: Arc<dyn Fn(Frame) + Send + Sync>,
+        quality: &str,
+        codec: &str,
+    ) -> Result<Self, String> {
+        let profile = VideoProfile::camera(quality)?;
+        let options = profile.publish(TrackSource::Camera, codec)?;
         let source = NativeVideoSource::new(
             VideoResolution {
-                width: 640,
-                height: 360,
+                width: profile.width,
+                height: profile.height,
             },
             false,
         );
         let track =
             LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(source.clone()));
         room.local_participant()
-            .publish_track(
-                LocalTrack::Video(track.clone()),
-                TrackPublishOptions {
-                    source: TrackSource::Camera,
-                    ..Default::default()
-                },
-            )
+            .publish_track(LocalTrack::Video(track.clone()), options)
             .await
-            .map_err(|_| "Camera publication was rejected")?;
-        let capture = Capture::camera(
+            .map_err(|_| "Camera publication or selected codec was rejected")?;
+        let capture = Capture::camera_with_profile(
             synthetic,
             device,
+            profile,
             Arc::new(move |frame| {
                 if let Some(buffer) = i420(&frame) {
                     source.capture_frame(&VideoFrame {
@@ -140,25 +223,31 @@ impl Publisher {
         id: Option<u64>,
         preview: Arc<dyn Fn(Frame) + Send + Sync>,
     ) -> Result<Self, String> {
+        Self::screen_with_preferences(room, window, id, preview, "1080p", "vp8").await
+    }
+    pub async fn screen_with_preferences(
+        room: Arc<Room>,
+        window: bool,
+        id: Option<u64>,
+        preview: Arc<dyn Fn(Frame) + Send + Sync>,
+        quality: &str,
+        codec: &str,
+    ) -> Result<Self, String> {
+        let profile = VideoProfile::screen(quality)?;
+        let options = profile.publish(TrackSource::Screenshare, codec)?;
         let source = NativeVideoSource::new(
             VideoResolution {
-                width: 1920,
-                height: 1080,
+                width: profile.width,
+                height: profile.height,
             },
             true,
         );
         let track =
             LocalVideoTrack::create_video_track("screen", RtcVideoSource::Native(source.clone()));
         room.local_participant()
-            .publish_track(
-                LocalTrack::Video(track.clone()),
-                TrackPublishOptions {
-                    source: TrackSource::Screenshare,
-                    ..Default::default()
-                },
-            )
+            .publish_track(LocalTrack::Video(track.clone()), options)
             .await
-            .map_err(|_| "Screen publication was rejected")?;
+            .map_err(|_| "Screen publication or selected codec was rejected")?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let error = Arc::new(std::sync::Mutex::new(None));
@@ -224,7 +313,13 @@ impl Publisher {
                         rgba,
                         timestamp_us: chrono::Utc::now().timestamp_micros(),
                     };
-                    if let Some(buffer) = i420(&frame) {
+                    if let Some(mut buffer) = i420(&frame) {
+                        let (width, height) = profile.fit(frame.width, frame.height);
+                        let buffer = if (width, height) != (frame.width, frame.height) {
+                            buffer.scale(width as i32, height as i32)
+                        } else {
+                            buffer
+                        };
                         source.capture_frame(&VideoFrame {
                             rotation: VideoRotation::VideoRotation0,
                             timestamp_us: frame.timestamp_us,
@@ -235,9 +330,11 @@ impl Publisher {
                     }
                 }
             });
+            let frame_period = std::time::Duration::from_micros(1_000_000 / u64::from(profile.fps));
             while !thread_stop.load(Ordering::SeqCst) {
+                let started = std::time::Instant::now();
                 capture.capture_frame();
-                std::thread::sleep(std::time::Duration::from_millis(33));
+                std::thread::sleep(frame_period.saturating_sub(started.elapsed()));
             }
         });
         Ok(Self {
@@ -277,6 +374,51 @@ impl Drop for Publisher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rgba_conversion_keeps_red_and_handles_odd_window_dimensions() {
+        let frame = Frame {
+            width: 3,
+            height: 3,
+            rgba: [255, 0, 0, 255].repeat(9),
+            timestamp_us: 0,
+        };
+        let buffer = i420(&frame).unwrap();
+        let (y, u, v) = buffer.data();
+        assert!(y.iter().all(|value| (80..=83).contains(value)));
+        assert!(u.iter().all(|value| (89..=92).contains(value)));
+        assert!(v.iter().all(|value| (238..=241).contains(value)));
+    }
+    #[test]
+    fn screen_profile_scales_even_dimensions_preserving_aspect_and_sets_60fps_budget() {
+        let profile = VideoProfile::screen("1080p60").unwrap();
+        assert_eq!(profile.fit(3840, 2160), (1920, 1080));
+        assert_eq!(profile.fit(1600, 1200), (1440, 1080));
+        assert_eq!(profile.fit(801, 601), (800, 600));
+        assert_eq!((profile.fps, profile.bitrate), (60, 6_000_000));
+        assert!(VideoProfile::camera("1080p60").is_err());
+        assert!(VideoProfile::screen("4k").is_err());
+    }
+    #[test]
+    fn synthetic_camera_captures_selected_resolution_without_devices() {
+        let profile = VideoProfile::camera("720p").unwrap();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(2);
+        let capture = Capture::camera_with_profile(
+            true,
+            None,
+            profile,
+            Arc::new(move |frame| {
+                let _ = sender.try_send((frame.width, frame.height));
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            receiver
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap(),
+            (1280, 720)
+        );
+        drop(capture);
+    }
     #[test]
     fn black_frame_has_valid_limited_range_yuv() {
         let frame = Frame {

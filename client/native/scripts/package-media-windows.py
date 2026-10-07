@@ -2,7 +2,7 @@
 import hashlib,importlib.util,json,os,re,shutil,subprocess,tarfile,urllib.request
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('pe_imports',Path(__file__).with_name('pe-imports.py'));pe=importlib.util.module_from_spec(spec);spec.loader.exec_module(pe)
-PLUGINS=['coreelements','playback','typefindfunctions','app','autodetect','audioconvert','audioresample','audiotestsrc','videoconvertscale','videotestsrc','volume','opus','opusparse','ogg','vorbis','flac','wavparse','mpg123','audioparsers','isomp4','matroska','vpx','wasapi2','mediafoundation','level','videoparsersbad']
+PLUGINS=['coreelements','playback','typefindfunctions','app','autodetect','audioconvert','audioresample','audiotestsrc','videoconvertscale','videorate','videotestsrc','volume','opus','opusparse','ogg','vorbis','flac','wavparse','mpg123','audioparsers','isomp4','matroska','vpx','wasapi2','mediafoundation','level','videoparsersbad']
 def bundle(stage,sdk,redist):
     candidates={path.name.lower():path for directory in [sdk/'bin',redist] for path in directory.glob('*.dll')}
     pending=list(stage.glob('*.exe'));licenses=[];destination=stage/'lib/gstreamer-1.0';destination.mkdir(parents=True)

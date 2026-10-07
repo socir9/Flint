@@ -5,14 +5,14 @@ export global Theme {
     in-out property <bool> light: false;
     in-out property <bool> navy: false;
     in-out property <float> scale: 1;
-    out property <color> canvas: light ? #f4f4f5 : navy ? #0b1020 : #161618;
-    out property <color> rail: light ? #ffffff : navy ? #0e1424 : #1b1b1d;
-    out property <color> sidebar: light ? #ededee : navy ? #131b2e : #202022;
-    out property <color> surface: light ? #ffffff : navy ? #182238 : #29292b;
-    out property <color> control: light ? #eeeeef : navy ? #202d44 : #303032;
-    out property <color> hover: light ? #dddddf : navy ? #26344f : #363638;
+    out property <color> canvas: light ? #f7f7f8 : navy ? #0b1020 : #29292c;
+    out property <color> rail: light ? #e5e5e8 : navy ? #0e1424 : #19191c;
+    out property <color> sidebar: light ? #ededf0 : navy ? #131b2e : #222225;
+    out property <color> surface: light ? #ffffff : navy ? #182238 : #303033;
+    out property <color> control: light ? #e6e6e9 : navy ? #202d44 : #38383b;
+    out property <color> hover: light ? #dcdce0 : navy ? #26344f : #424245;
     out property <color> pressed: light ? #cccccf : navy ? #30415e : #414143;
-    out property <color> border: light ? #c7c7cb : navy ? #2b3852 : #49494b;
+    out property <color> border: light ? #d5d5d9 : navy ? #2b3852 : #3c3c40;
     out property <color> text: light ? #18181b : #f6f6f7;
     out property <color> secondary: light ? #414145 : #d1d1d3;
     out property <color> muted: light ? #55555a : #b3b3b7;
@@ -32,12 +32,18 @@ export component ActionButton inherits Rectangle {
     in property <bool> selected: false;
     in property <bool> enabled: true;
     in property <bool> interactive: true;
+    in property <bool> quiet: false;
+    in property <bool> left-aligned: false;
     in property <length> font-size: 14px * Theme.scale;
     callback clicked();
     min-width: 36px;
     min-height: 36px;
-    border-radius: 10px;
-    background: !enabled ? Theme.surface : touch.pressed ? Theme.pressed : primary ? Theme.accent : selected || touch.has-hover ? Theme.hover : Theme.control;
+    preferred-width: max(36px, caption.preferred-width + 24px);
+    preferred-height: 36px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: !enabled ? (quiet ? transparent : Theme.surface) : touch.pressed ? Theme.pressed : primary ? Theme.accent : selected || touch.has-hover ? Theme.hover : quiet ? transparent : Theme.control;
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled && interactive;
@@ -51,11 +57,13 @@ export component ActionButton inherits Rectangle {
     }
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.focus;
-    Text {
+    caption := Text {
         text: root.text;
         color: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
         font-size: root.font-size;
-        horizontal-alignment: center;
+        x: root.left-aligned ? 12px : 0px;
+        width: parent.width - (root.left-aligned ? 24px : 0px);
+        horizontal-alignment: root.left-aligned ? left : center;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -90,6 +98,7 @@ export component Label inherits Text {
     font-size: 14px * Theme.scale;
     vertical-alignment: center;
     overflow: elide;
+    vertical-stretch: 0;
 }
 
 export component Avatar inherits Rectangle {

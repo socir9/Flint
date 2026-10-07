@@ -212,19 +212,15 @@ impl Recording {
     pub fn start(path: PathBuf, synthetic: bool, device: Option<&str>) -> Result<Self, String> {
         initialize()?;
         let pipeline = gst::Pipeline::new();
-        let source = element(if synthetic {
-            "audiotestsrc"
-        } else if cfg!(windows) {
-            "wasapi2src"
+        let source = if synthetic {
+            element("audiotestsrc")?
         } else {
-            "pulsesrc"
-        })?;
+            super::audio::device_element("input", device)?
+        };
         if synthetic {
             source.set_property("num-buffers", 50i32);
             source.set_property("freq", 440.0f64);
             source.set_property("volume", 0.2f64);
-        } else if let Some(device) = device {
-            source.set_property("device", device);
         }
         let convert = element("audioconvert")?;
         let resample = element("audioresample")?;
@@ -312,37 +308,41 @@ impl Capture {
         device: Option<&str>,
         callback: Arc<dyn Fn(Frame) + Send + Sync>,
     ) -> Result<Self, String> {
+        Self::camera_with_profile(
+            synthetic,
+            device,
+            super::video::VideoProfile::camera("360p")?,
+            callback,
+        )
+    }
+    pub fn camera_with_profile(
+        synthetic: bool,
+        device: Option<&str>,
+        profile: super::video::VideoProfile,
+        callback: Arc<dyn Fn(Frame) + Send + Sync>,
+    ) -> Result<Self, String> {
         initialize()?;
         let pipeline = gst::Pipeline::new();
-        let source = element(if synthetic {
-            "videotestsrc"
-        } else if cfg!(windows) {
-            "mfvideosrc"
+        let source = if synthetic {
+            element("videotestsrc")?
         } else {
-            "v4l2src"
-        })?;
+            super::audio::device_element("camera", device)?
+        };
         if synthetic {
             source.set_property("is-live", true);
-        } else if let Some(device) = device {
-            source.set_property(
-                if cfg!(windows) {
-                    "device-path"
-                } else {
-                    "device"
-                },
-                device,
-            );
         }
         let convert = element("videoconvert")?;
         let scale = element("videoscale")?;
+        let rate = element("videorate")?;
+        rate.set_property("drop-only", true);
         let filter = element("capsfilter")?;
         filter.set_property(
             "caps",
             gst::Caps::builder("video/x-raw")
                 .field("format", "RGBA")
-                .field("width", 640i32)
-                .field("height", 360i32)
-                .field("framerate", gst::Fraction::new(30, 1))
+                .field("width", profile.width as i32)
+                .field("height", profile.height as i32)
+                .field("framerate", gst::Fraction::new(profile.fps as i32, 1))
                 .build(),
         );
         let sink = video_sink(callback)?;
@@ -350,6 +350,7 @@ impl Capture {
             &source,
             &convert,
             &scale,
+            &rate,
             &filter,
             sink.upcast_ref::<gst::Element>(),
         ];
@@ -357,9 +358,10 @@ impl Capture {
             .add_many(elements)
             .map_err(|_| "Could not create camera capture")?;
         gst::Element::link_many(elements).map_err(|_| "Could not link camera capture")?;
-        pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|_| "Camera capture failed")?;
+        if pipeline.set_state(gst::State::Playing).is_err() {
+            let _ = pipeline.set_state(gst::State::Null);
+            return Err("Camera capture failed".into());
+        }
         Ok(Self { pipeline })
     }
 }
@@ -506,7 +508,12 @@ pub fn verify_video_playback(path: &Path) -> Result<(), String> {
 /// User-triggered local monitor. The synthetic verification uses fakesink and no OS devices.
 pub struct MicTest {
     pipeline: gst::Pipeline,
+    input_gain: gst::Element,
+    output_gain: gst::Element,
     level: Arc<std::sync::atomic::AtomicU32>,
+    cancel: Option<tokio_util::sync::CancellationToken>,
+    stop_task: Option<tokio::task::JoinHandle<()>>,
+    transition: Arc<std::sync::Mutex<()>>,
 }
 impl MicTest {
     pub fn start(
@@ -514,31 +521,71 @@ impl MicTest {
         input: Option<&str>,
         output: Option<&str>,
     ) -> Result<Self, String> {
+        Self::start_with_volumes(synthetic, input, output, 1.0, 1.0)
+    }
+    pub fn start_with_volumes(
+        synthetic: bool,
+        input: Option<&str>,
+        output: Option<&str>,
+        input_volume: f32,
+        output_volume: f32,
+    ) -> Result<Self, String> {
+        Self::start_inner(synthetic, input, output, input_volume, output_volume, None)
+    }
+    pub fn start_cancellable(
+        synthetic: bool,
+        input: Option<&str>,
+        output: Option<&str>,
+        input_volume: f32,
+        output_volume: f32,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Self, String> {
+        Self::start_inner(
+            synthetic,
+            input,
+            output,
+            input_volume,
+            output_volume,
+            Some(cancel),
+        )
+    }
+    fn start_inner(
+        synthetic: bool,
+        input: Option<&str>,
+        output: Option<&str>,
+        input_volume: f32,
+        output_volume: f32,
+        cancel: Option<tokio_util::sync::CancellationToken>,
+    ) -> Result<Self, String> {
+        if cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled()) {
+            return Err("Microphone test cancelled".into());
+        }
+        if ![input_volume, output_volume]
+            .iter()
+            .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+        {
+            return Err("Invalid microphone test volume".into());
+        }
         initialize()?;
         let pipeline = gst::Pipeline::new();
-        let source = element(if synthetic {
-            "audiotestsrc"
-        } else if cfg!(windows) {
-            "wasapi2src"
+        let source = if synthetic {
+            element("audiotestsrc")?
         } else {
-            "pulsesrc"
-        })?;
+            super::audio::device_element("input", input)?
+        };
         if synthetic {
             source.set_property("is-live", true);
             source.set_property("volume", 0.1f64);
-        } else if let Some(input) = input {
-            source.set_property("device", input);
         }
-        let sink = element(if synthetic {
-            "fakesink"
-        } else if cfg!(windows) {
-            "wasapi2sink"
+        let sink = if synthetic {
+            element("fakesink")?
         } else {
-            "pulsesink"
-        })?;
-        if !synthetic && let Some(output) = output {
-            sink.set_property("device", output);
-        }
+            super::audio::device_element("output", output)?
+        };
+        let input_gain = element("volume")?;
+        let output_gain = element("volume")?;
+        input_gain.set_property("volume", f64::from(input_volume));
+        output_gain.set_property("volume", f64::from(output_volume));
         let convert = element("audioconvert")?;
         let resample = element("audioresample")?;
         let caps = element("capsfilter")?;
@@ -589,6 +636,8 @@ impl MicTest {
                 &convert,
                 &resample,
                 &caps,
+                &input_gain,
+                &output_gain,
                 &tee,
                 &output_queue,
                 &meter_queue,
@@ -596,20 +645,85 @@ impl MicTest {
                 meter.upcast_ref(),
             ])
             .map_err(|_| "Could not build local microphone test")?;
-        gst::Element::link_many([&source, &convert, &resample, &caps, &tee])
+        gst::Element::link_many([&source, &convert, &resample, &caps, &input_gain, &tee])
             .map_err(|_| "Could not link microphone input")?;
         tee.link(&output_queue)
             .map_err(|_| "Could not create local playback branch")?;
-        output_queue
-            .link(&sink)
+        gst::Element::link_many([&output_queue, &output_gain, &sink])
             .map_err(|_| "Local output is unavailable")?;
         tee.link(&meter_queue)
             .map_err(|_| "Could not create level meter")?;
         meter_queue.link(&meter).map_err(|_| "Level meter failed")?;
-        pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|_| "Microphone permission or local output failed")?;
-        Ok(Self { pipeline, level })
+        let transition = Arc::new(std::sync::Mutex::new(()));
+        let stop_task = if let Some(cancel) = cancel.clone() {
+            let runtime = tokio::runtime::Handle::try_current()
+                .map_err(|_| "Microphone cancellation runtime unavailable")?;
+            let output = pipeline.clone();
+            let gate = transition.clone();
+            let meter = level.clone();
+            Some(runtime.spawn(async move {
+                cancel.cancelled().await;
+                // This task is independent of the media command processor.
+                // Device enumeration or a full action queue cannot delay stop.
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _guard = gate.lock().unwrap_or_else(|poison| poison.into_inner());
+                    let _ = output.set_state(gst::State::Null);
+                    meter.store(0, std::sync::atomic::Ordering::Relaxed);
+                })
+                .await;
+            }))
+        } else {
+            None
+        };
+        let monitor = Self {
+            pipeline,
+            level,
+            input_gain,
+            output_gain,
+            cancel,
+            stop_task,
+            transition,
+        };
+        {
+            let _guard = monitor
+                .transition
+                .lock()
+                .map_err(|_| "Microphone startup unavailable")?;
+            // Enumeration can be slow. A close request received during setup
+            // must be observed before opening the capture/playback pipeline.
+            if monitor
+                .cancel
+                .as_ref()
+                .is_some_and(|cancel| cancel.is_cancelled())
+            {
+                return Err("Microphone test cancelled".into());
+            }
+            monitor
+                .pipeline
+                .set_state(gst::State::Playing)
+                .map_err(|_| "Microphone permission or local output failed")?;
+            if monitor
+                .cancel
+                .as_ref()
+                .is_some_and(|cancel| cancel.is_cancelled())
+            {
+                let _ = monitor.pipeline.set_state(gst::State::Null);
+                return Err("Microphone test cancelled".into());
+            }
+        }
+        Ok(monitor)
+    }
+    pub fn volumes(&self, input: f32, output: f32) {
+        self.input_gain
+            .set_property("volume", f64::from(input.clamp(0.0, 1.0)));
+        self.output_gain
+            .set_property("volume", f64::from(output.clamp(0.0, 1.0)));
+    }
+    pub fn error(&self) -> Option<String> {
+        self.pipeline
+            .bus()?
+            .pop_filtered(&[gst::MessageType::Error])
+            .map(|_| "Microphone test device or permission failed".into())
     }
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(std::sync::atomic::Ordering::Relaxed))
@@ -617,7 +731,17 @@ impl MicTest {
 }
 impl Drop for MicTest {
     fn drop(&mut self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
+        let _guard = self
+            .transition
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let _ = self.pipeline.set_state(gst::State::Null);
+        if let Some(task) = self.stop_task.take() {
+            task.abort();
+        }
     }
 }
 

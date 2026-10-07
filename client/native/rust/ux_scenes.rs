@@ -27,6 +27,53 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 
 pub fn apply(app: &OrbitChat, scene: &str) {
     match scene {
+        "home-empty" => {
+            app.set_scope_id("".into());
+            app.set_server_id("".into());
+            app.set_messages(Default::default());
+            app.set_friends(Default::default());
+            app.set_navigation(Default::default());
+            app.set_servers(Default::default());
+            app.set_members_open(false);
+            app.set_home_title("Friends".into());
+            app.set_conversation_title("Friends".into());
+            app.set_username("Alex Morgan".into());
+            app.set_user_initials("AM".into());
+        }
+        "login-register" => {
+            app.set_register_mode(true);
+        }
+        "settings-voice"
+        | "settings-screen"
+        | "settings-connection"
+        | "settings-appearance"
+        | "settings-profile"
+        | "settings-notifications" => {
+            app.set_settings_open(true);
+            app.set_settings_section(scene.trim_start_matches("settings-").into());
+            app.set_dialog_title("".into());
+            app.set_username("Alex Morgan".into());
+            app.set_user_initials("AM".into());
+            app.set_input_device_names(ModelRc::new(VecModel::from(vec![
+                "System default".into(),
+                "Studio microphone · USB".into(),
+            ])));
+            app.set_output_device_names(ModelRc::new(VecModel::from(vec![
+                "System default".into(),
+                "Headphones · USB".into(),
+            ])));
+            app.set_camera_device_names(ModelRc::new(VecModel::from(vec![
+                "System default".into(),
+                "HD webcam".into(),
+            ])));
+            app.set_input_device_index(1);
+            app.set_output_device_index(1);
+            app.set_camera_device_index(1);
+            app.set_input_volume(0.8);
+            app.set_output_volume(0.65);
+            app.set_field_value("Alex Morgan".into());
+            app.set_second_value("Building things and sharing ideas.".into());
+        }
         "notifications" => {
             app.invoke_preference_open();
             app.invoke_preference_command("Notification rules".into());
@@ -89,6 +136,10 @@ pub fn apply(app: &OrbitChat, scene: &str) {
             app.set_user_avatar(avatar_picture(32, 128));
         }
         "profile" | "pins" => {
+            if scene == "profile" {
+                app.set_settings_open(true);
+                app.set_settings_section("profile".into());
+            }
             app.set_dialog_kind(scene.into());
             app.set_dialog_title(if scene == "profile" {
                 "Profile — A deliberately long synthetic display name with Unicode Żółw".into()

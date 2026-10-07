@@ -129,6 +129,8 @@ fn account_cancellation_closes_native_gate_and_clears_old_preview_visibility() {
     app.set_camera_on(true);
     app.set_local_video_visible(true);
     app.set_input_level(0.5);
+    app.set_mic_test_active(true);
+    app.set_call_quality("Excellent".into());
     app.set_media_open(true);
     let (commands, _commands_rx) = mpsc::channel(4);
     let (_actions, actions_rx) = mpsc::channel(4);
@@ -165,6 +167,205 @@ fn account_cancellation_closes_native_gate_and_clears_old_preview_visibility() {
         0.,
         "old microphone meter survived cancellation"
     );
+    assert!(
+        !app.get_mic_test_active(),
+        "cancelled account retained its microphone test state"
+    );
+    assert_eq!(app.get_call_quality(), "Not in a call");
+}
+
+#[test]
+fn closing_settings_stops_local_test_and_settings_devices_keep_the_page_open() {
+    const NAME: &str = "media_presentation::media_session_tests::closing_settings_stops_local_test_and_settings_devices_keep_the_page_open";
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() != Ok(NAME) {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--nocapture"])
+            .env("ORBITCHAT_MEDIA_SESSION_CHILD", NAME);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        assert!(command.status().unwrap().success());
+        return;
+    }
+    let runtime = runtime();
+    let (app, events) = offscreen();
+    let api = api("http://127.0.0.1:1/api/v1/", None);
+    app.set_settings_open(true);
+    app.set_input_volume(0.3);
+    app.set_output_volume(0.7);
+    app.set_camera_quality("1080p".into());
+    app.set_screen_quality("1080p60".into());
+    app.set_video_codec("vp9".into());
+    app.set_audio_bitrate(96);
+    app.set_receive_quality("low".into());
+    let saved = preferences_from_ui(&app);
+    assert_eq!(
+        (saved.input_volume, saved.output_volume, saved.audio_bitrate),
+        (0.3, 0.7, 96)
+    );
+    assert_eq!(
+        (
+            saved.camera_quality.as_str(),
+            saved.screen_quality.as_str(),
+            saved.video_codec.as_str(),
+            saved.receive_quality.as_str()
+        ),
+        ("1080p", "1080p60", "vp9", "low")
+    );
+    show(
+        &app.as_weak(),
+        Dialog {
+            title: "Audio devices".into(),
+            kind: "audio-devices".into(),
+            ..Default::default()
+        },
+    );
+    pump(&events, || false, Duration::from_millis(20));
+    assert!(app.get_dialog_title().is_empty());
+    assert!(app.get_settings_open());
+    let mut state = Session {
+        synthetic_output: true,
+        mic_test: Some(MicTest::start(true, None, None).unwrap()),
+        ..Default::default()
+    };
+    app.set_mic_test_active(true);
+    app.set_input_level(0.6);
+    let (commands, _receiver) = mpsc::channel(4);
+    runtime
+        .block_on(media_action(
+            &mut state,
+            &app.as_weak(),
+            &api,
+            &commands,
+            ("close-devices", "", "", api.epoch()),
+            CancellationToken::new(),
+        ))
+        .unwrap();
+    assert!(state.mic_test.is_none());
+    assert!(pump(
+        &events,
+        || !app.get_mic_test_active() && app.get_input_level() == 0.,
+        Duration::from_secs(1)
+    ));
+    // The actual media callback must reject programmatic test requests too;
+    // disabling the settings button alone is not the capture boundary.
+    let media = MediaPresentation::bind_synthetic(&app, api, commands, &runtime);
+    for (status, direct) in [("connecting", false), ("connected", false), ("idle", true)] {
+        app.set_call_status(status.into());
+        app.set_direct_call_active(direct);
+        app.set_error("".into());
+        app.invoke_media_action("Start local microphone test".into(), "".into(), "".into());
+        assert!(
+            app.get_error().contains("Leave or cancel the call"),
+            "local test was accepted while status={status}, direct={direct}"
+        );
+        assert!(!app.get_mic_test_active());
+    }
+    runtime.block_on(media.shutdown());
+}
+
+#[test]
+fn pending_microphone_close_bypasses_full_queue_and_slider_changes_coalesce() {
+    const NAME: &str = "media_presentation::media_session_tests::pending_microphone_close_bypasses_full_queue_and_slider_changes_coalesce";
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() != Ok(NAME) {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--nocapture"])
+            .env("ORBITCHAT_MEDIA_SESSION_CHILD", NAME);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        assert!(command.status().unwrap().success());
+        return;
+    }
+    // No actor task runs until block_on, giving deterministic queue pressure
+    // and a startup that is pending when Settings closes.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (app, events) = offscreen();
+    let api = api("http://127.0.0.1:1/api/v1/", None);
+    let (commands, _receiver) = mpsc::channel(4);
+    let media = MediaPresentation::bind_synthetic(&app, api.clone(), commands, &runtime);
+    for _ in 0..32 {
+        media
+            .sender
+            .try_send(MediaCommand::Action(
+                "pause".into(),
+                String::new(),
+                String::new(),
+                api.epoch(),
+            ))
+            .unwrap();
+    }
+    assert_eq!(media.sender.capacity(), 0);
+    for index in 0..1000 {
+        app.set_input_volume((index % 100) as f32 / 100.);
+        app.invoke_media_action("apply-preferences".into(), "".into(), "".into());
+    }
+    assert_eq!(
+        media.sender.capacity(),
+        0,
+        "slider callbacks used the action queue"
+    );
+    app.invoke_media_action("Start local microphone test".into(), "".into(), "".into());
+    assert!(
+        app.get_mic_test_active(),
+        "pending setup did not hold the desktop capture guard"
+    );
+    let pending = media.mic_control.current();
+    assert!(pending.start);
+    app.invoke_media_action("close-devices".into(), "".into(), "".into());
+    assert!(
+        pending.cancel.is_cancelled(),
+        "close depended on the full action queue"
+    );
+    assert!(!media.mic_control.current().start);
+    runtime.block_on(async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+    assert!(pump(
+        &events,
+        || !app.get_mic_test_active(),
+        Duration::from_secs(1)
+    ));
+    assert_eq!(app.get_input_level(), 0.);
+    app.set_input_volume(1.0);
+    app.invoke_media_action("Start local microphone test".into(), "".into(), "".into());
+    runtime.block_on(async {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+    });
+    assert!(
+        pump(
+            &events,
+            || app.get_input_level() > 0.01,
+            Duration::from_secs(1)
+        ),
+        "synthetic monitor never became active"
+    );
+    for index in 0..1000 {
+        app.set_input_volume(if index == 999 { 0.0 } else { 0.5 });
+        app.invoke_media_action("apply-preferences".into(), "".into(), "".into());
+    }
+    runtime.block_on(async {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+    });
+    assert!(
+        pump(
+            &events,
+            || app.get_input_level() == 0.,
+            Duration::from_secs(1)
+        ),
+        "last slider value did not reach the running PCM monitor"
+    );
+    app.invoke_media_action("close-devices".into(), "".into(), "".into());
+    runtime.block_on(media.shutdown());
 }
 
 #[test]
@@ -330,7 +531,9 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
         Some("previous-output")
     );
     state.synthetic_output = true;
-    // The old camera is real GStreamer videotestsrc, published to the real SFU.
+    // Keep the predecessor explicitly at 360p, then replace it through the
+    // controller with the selected 720p profile. Both are actual videotestsrc
+    // frames published to the owned SFU, not inherited helper defaults.
     let callback = frames(
         app.as_weak(),
         api.clone(),
@@ -340,21 +543,26 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
     );
     state.camera = Some(
         runtime
-            .block_on(Publisher::camera(
+            .block_on(Publisher::camera_with_preferences(
                 state.call.as_ref().unwrap().room.clone(),
                 true,
                 None,
                 callback.clone(),
+                "360p",
+                "vp8",
             ))
             .unwrap(),
     );
     assert!(
         pump(
             &receiver,
-            || app.get_local_video_image().size().width > 0,
+            || {
+                let size = app.get_local_video_image().size();
+                (size.width, size.height) == (640, 360)
+            },
             Duration::from_secs(3)
         ),
-        "synthetic publisher produced no actual preview"
+        "synthetic predecessor did not produce the selected 640x360 preview"
     );
     app.set_camera_on(true);
     app.set_local_video_visible(true);
@@ -368,6 +576,7 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
         .track_publications();
     assert_eq!(publications.len(), 1);
     let previous_sid = publications.keys().next().unwrap().clone();
+    state.preferences.camera_quality = "720p".into();
     runtime
         .block_on(media_action(
             &mut state,
@@ -378,13 +587,19 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
             CancellationToken::new(),
         ))
         .unwrap();
-    assert!(pump(
-        &receiver,
-        || app.get_camera_on()
-            && app.get_local_video_visible()
-            && app.get_local_video_image().size().width == 640,
-        Duration::from_secs(3)
-    ));
+    assert!(
+        pump(
+            &receiver,
+            || {
+                let size = app.get_local_video_image().size();
+                app.get_camera_on()
+                    && app.get_local_video_visible()
+                    && (size.width, size.height) == (1280, 720)
+            },
+            Duration::from_secs(3)
+        ),
+        "replacement did not apply the selected 1280x720 camera profile"
+    );
     let publications = state
         .call
         .as_ref()
@@ -466,7 +681,7 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
     );
     state.camera = Some(
         runtime
-            .block_on(Publisher::camera(
+            .block_on(Publisher::camera_with_preferences(
                 room.clone(),
                 true,
                 None,
@@ -474,6 +689,8 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
                     received.fetch_add(1, Ordering::SeqCst);
                     local(frame);
                 }),
+                &state.preferences.camera_quality,
+                &state.preferences.video_codec,
             ))
             .unwrap(),
     );
@@ -508,7 +725,10 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
     state.transmit_track = Arc::new(Mutex::new(Some(old_track.clone())));
     assert!(pump(
         &receiver,
-        || camera_frames.load(Ordering::SeqCst) > 1,
+        || {
+            let size = app.get_local_video_image().size();
+            camera_frames.load(Ordering::SeqCst) > 1 && (size.width, size.height) == (1280, 720)
+        },
         Duration::from_secs(3)
     ));
     app.set_camera_on(true);
