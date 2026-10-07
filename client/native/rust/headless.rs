@@ -1366,8 +1366,9 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_preference_value("output-volume".into(), "0.6".into());
     app.invoke_preference_value("camera-quality".into(), "1080p".into());
     app.invoke_preference_value("screen-quality".into(), "720p".into());
-    app.invoke_preference_value("video-codec".into(), "vp9".into());
-    app.invoke_preference_value("audio-bitrate".into(), "96".into());
+    app.invoke_preference_value("video-codec".into(), "av1".into());
+    app.invoke_preference_value("screen-video-bitrate".into(), "8000".into());
+    app.invoke_preference_value("audio-bitrate".into(), "192".into());
     app.invoke_preference_value("receive-quality".into(), "low".into());
     app.invoke_preference_value("screen-source-preference".into(), "window".into());
     app.invoke_preference_value("input-volume".into(), "NaN".into());
@@ -1380,10 +1381,47 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
     assert!((restored.output_volume - 0.6).abs() < 0.001);
     assert_eq!(restored.camera_quality, "1080p");
     assert_eq!(restored.screen_quality, "720p");
-    assert_eq!(restored.video_codec, "vp9");
-    assert_eq!(restored.audio_bitrate, 96);
+    assert_eq!(restored.video_codec, "av1");
+    assert_eq!(restored.screen_video_bitrate_kbps, 8000);
+    assert_eq!(restored.audio_bitrate, 192);
     assert_eq!(restored.receive_quality, "low");
     assert_eq!(restored.screen_source_preference, "window");
+    app.set_input_devices(ModelRc::new(VecModel::from(vec![
+        NavRow::default(),
+        NavRow {
+            id: "saved-input".into(),
+            title: "Saved microphone".into(),
+            ..Default::default()
+        },
+    ])));
+    app.set_output_devices(ModelRc::new(VecModel::from(vec![
+        NavRow::default(),
+        NavRow {
+            id: "saved-output".into(),
+            title: "Saved speakers".into(),
+            ..Default::default()
+        },
+    ])));
+    let writer = crate::settings::bind_with_path(&app, path.clone())?;
+    app.invoke_preference_device("input".into(), "saved-input".into());
+    app.invoke_preference_device("output".into(), "saved-output".into());
+    drop(writer);
+    app.set_input_device_index(0);
+    app.set_output_device_index(0);
+    let writer = crate::settings::bind_with_path(&app, path.clone())?;
+    assert_eq!(app.get_input_device(), "saved-input");
+    assert_eq!(app.get_output_device(), "saved-output");
+    assert_eq!(
+        app.get_input_device_index(),
+        1,
+        "Persisted input selection must survive restart"
+    );
+    assert_eq!(
+        app.get_output_device_index(),
+        1,
+        "Persisted output selection must survive restart"
+    );
+    drop(writer);
     app.set_error("".into());
     // Actual settings callbacks snapshot the immutable account destination.
     let a = uuid::Uuid::new_v4().to_string();
@@ -1423,9 +1461,10 @@ pub fn verify() -> Result<(), Box<dyn std::error::Error>> {
         "Account rule must restore"
     );
     app.invoke_preference_account("".into());
-    assert!(
-        app.get_input_device().is_empty(),
-        "Logout restores the signed-out profile"
+    assert_eq!(
+        app.get_input_device(),
+        "saved-input",
+        "Logout restores the signed-out profile's saved device"
     );
     drop(writer);
     let writer = crate::settings::bind_with_path(&app, path.clone())?;

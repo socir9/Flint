@@ -562,3 +562,19 @@ Profile edits use existing API contracts; registration explains the existing
 The user deferred code tests until the final phase; development used actual
 headless Slint renders. See [behavior](../../client/docs/NATIVE_SETTINGS.md) and
 [local evidence](../../client/docs/verification/native-settings-redesign.md).
+
+
+## 2026-10-07 — Media device repair and 0.1.2 handoff
+
+Mic choices exclude render loopback/monitor endpoints using provider metadata.
+Local monitor output negotiates independently from its PCM meter; pending device
+selection cannot race mic start, and accepted selections remain durable across
+preview invalidation/restart. Native AV1 roundtrips pass alongside VP8/H264/VP9;
+H265 is labelled unavailable where absent. Screen sharing adds manual video max
+bitrate and actual call Opus bitrate choices. No backend contract changes.
+
+The client/helper version is 0.1.2 for updater monotonicity. Operator handoff uses
+existing signing authority plus a static Linux verifier and an explicit, default
+dry-run activation script with CAS/signatures/hashes and preserved rollback.
+No production deployment is authorized. See
+[local evidence](../../client/docs/verification/media-controls-012.md).

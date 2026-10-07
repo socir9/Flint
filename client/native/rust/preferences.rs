@@ -33,6 +33,8 @@ pub struct Preferences {
     pub output_volume: f32,
     pub camera_quality: String,
     pub screen_quality: String,
+    /// Zero retains the resolution/fps profile budget; otherwise kbps.
+    pub screen_video_bitrate_kbps: u32,
     pub screen_source_preference: String,
     pub video_codec: String,
     pub audio_bitrate: u32,
@@ -59,6 +61,7 @@ impl Default for Preferences {
             output_volume: 1.0,
             camera_quality: "720p".into(),
             screen_quality: "1080p".into(),
+            screen_video_bitrate_kbps: 0,
             screen_source_preference: "ask".into(),
             video_codec: "vp8".into(),
             audio_bitrate: 64,
@@ -112,8 +115,13 @@ impl Preferences {
                 self.screen_source_preference.as_str(),
                 "ask" | "screen" | "window"
             )
-            || !matches!(self.video_codec.as_str(), "vp8" | "h264" | "vp9")
-            || !matches!(self.audio_bitrate, 32 | 64 | 96)
+            || !matches!(
+                self.video_codec.as_str(),
+                "vp8" | "h264" | "vp9" | "av1" | "h265"
+            )
+            || (self.screen_video_bitrate_kbps != 0
+                && !(250..=50_000).contains(&self.screen_video_bitrate_kbps))
+            || !matches!(self.audio_bitrate, 16 | 32 | 64 | 96 | 128 | 192)
             || !matches!(self.receive_quality.as_str(), "low" | "medium" | "high")
         {
             return Err(io::Error::new(
@@ -158,7 +166,8 @@ mod tests {
             camera_quality: "1080p".into(),
             screen_quality: "1080p60".into(),
             screen_source_preference: "window".into(),
-            video_codec: "vp9".into(),
+            video_codec: "av1".into(),
+            screen_video_bitrate_kbps: 8000,
             audio_bitrate: 96,
             receive_quality: "low".into(),
             ..Default::default()
@@ -189,8 +198,10 @@ mod tests {
             r#"{"screen_quality":"360p"}"#,
             r#"{"screen_source_preference":"all"}"#,
             r#"{"video_codec":"unknown"}"#,
-            r#"{"audio_bitrate":128}"#,
+            r#"{"audio_bitrate":511}"#,
             r#"{"receive_quality":"unknown"}"#,
+            r#"{"screen_video_bitrate_kbps":249}"#,
+            r#"{"screen_video_bitrate_kbps":50001}"#,
         ] {
             std::fs::write(&path, value).unwrap();
             assert!(Preferences::load(&path).is_err(), "{value}");

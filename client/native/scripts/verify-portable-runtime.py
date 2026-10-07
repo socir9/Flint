@@ -1,9 +1,13 @@
 """Exercise the complete extracted Rust package with the SDK removed from PATH."""
 from pathlib import Path
-import importlib.util,json,os,shutil,subprocess,tempfile,zipfile,hashlib,sys
+import importlib.util,json,os,shutil,subprocess,tempfile,zipfile,hashlib,sys,re
 root=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('pe_imports',root/'scripts/pe-imports.py');pe=importlib.util.module_from_spec(spec);spec.loader.exec_module(pe)
-archive_path=root/'artifacts/distribution/windows/OrbitChat-Rust-0.1.1-native-runtime-windows-x86_64.zip'
+distribution=root/'artifacts/distribution/windows'
+checksum,name=(distribution/'SHA256SUMS.txt').read_text().strip().split(maxsplit=1)
+assert re.fullmatch(r'[a-f0-9]{64}',checksum) and re.fullmatch(r'OrbitChat-Rust-[0-9A-Za-z.+-]+-native-runtime-windows-x86_64\.zip',name),'Invalid package producer receipt'
+archive_path=distribution/name
+assert hashlib.sha256(archive_path.read_bytes()).hexdigest()==checksum,'Current producer bytes differ'
 with zipfile.ZipFile(archive_path) as archive:
     assert archive.testzip() is None,'Corrupt package'
     names=set(archive.namelist());assert {'orbitchat.exe','orbitchat-update.exe','native-install.json','licenses/inventory.json','media-inventory.json','licenses/libwebrtc-native/LICENSE.md'}<=names

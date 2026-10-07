@@ -1,0 +1,1223 @@
+{
+  "scope": "Local process evidence before commit; base SHA in earlier manifests is not claimed to be final committed SHA. Windows development runtime and Arch private runtime share final source; no hosted CI authority.",
+  "base": "716e2024004fb3eaf8180952309fc94e525ede2c",
+  "windows_quality": {
+    "source": "local-process",
+    "platform": "win32",
+    "checks": [
+      {
+        "command": [
+          "cargo",
+          "fmt",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "exit_code": 0,
+        "seconds": 0.995
+      },
+      {
+        "command": [
+          "cargo",
+          "check",
+          "--workspace",
+          "--locked"
+        ],
+        "exit_code": 0,
+        "seconds": 2.476
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--workspace",
+          "--locked"
+        ],
+        "exit_code": 0,
+        "seconds": 43.284
+      },
+      {
+        "command": [
+          "cargo",
+          "clippy",
+          "--workspace",
+          "--all-targets",
+          "--all-features",
+          "--locked",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exit_code": 0,
+        "seconds": 13.309
+      },
+      {
+        "command": [
+          "node",
+          "--test",
+          "tests/theme-contract.test.mjs",
+          "tests/workflow-contract.test.mjs",
+          "scripts/windows-signing-contract.test.mjs",
+          "../scripts/windows-services.test.mjs",
+          "../../.github/scripts/test-evidence.test.mjs",
+          "../../.github/scripts/verify-machine-evidence.test.mjs"
+        ],
+        "exit_code": 0,
+        "seconds": 15.202
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_fixture_networks.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.141
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_runtime_package.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.143
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_package_version.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.281
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_windows_version_resource.py"
+        ],
+        "exit_code": 0,
+        "seconds": 2.574
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_dependency_audit.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.152
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_windows_signing.py"
+        ],
+        "exit_code": 0,
+        "seconds": 2.798
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_private_release_key.py"
+        ],
+        "exit_code": 0,
+        "seconds": 3.611
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_private_release_source.py"
+        ],
+        "exit_code": 0,
+        "seconds": 2.064
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_live_update_inputs.py"
+        ],
+        "exit_code": 0,
+        "seconds": 1.208
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_private_updater_guard.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.221
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_signed_repack.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.215
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_actual_update_rejection.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.195
+      },
+      {
+        "command": [
+          "python",
+          "../scripts/sanitize-artifacts.test.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.166
+      },
+      {
+        "command": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--release",
+          "--locked"
+        ],
+        "exit_code": 0,
+        "seconds": 244.172
+      },
+      {
+        "command": [
+          "python",
+          "scripts/verify-windows-subsystem.py",
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat-update.exe"
+        ],
+        "exit_code": 0,
+        "seconds": 0.151
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-ui"
+        ],
+        "exit_code": 0,
+        "seconds": 0.996
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-ux"
+        ],
+        "exit_code": 0,
+        "seconds": 0.435
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-ptt"
+        ],
+        "exit_code": 0,
+        "seconds": 0.182
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-fonts"
+        ],
+        "exit_code": 0,
+        "seconds": 0.151
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-tray"
+        ],
+        "exit_code": 0,
+        "seconds": 0.169
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-notifications"
+        ],
+        "exit_code": 0,
+        "seconds": 0.227
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-updater"
+        ],
+        "exit_code": 0,
+        "seconds": 1.21
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--build-info"
+        ],
+        "exit_code": 0,
+        "seconds": 0.116
+      },
+      {
+        "command": [
+          "I:\\orbi chat\\.worktrees\\slint-rust-client\\client\\native\\target\\release\\orbitchat.exe",
+          "--verify-media"
+        ],
+        "exit_code": 0,
+        "seconds": 1.912
+      }
+    ]
+  },
+  "linux_quality": {
+    "source": "local-process",
+    "platform": "linux",
+    "checks": [
+      {
+        "command": [
+          "cargo",
+          "fmt",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "exit_code": 0,
+        "seconds": 3.087
+      },
+      {
+        "command": [
+          "cargo",
+          "check",
+          "--workspace",
+          "--locked"
+        ],
+        "exit_code": 0,
+        "seconds": 54.277
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--workspace",
+          "--locked"
+        ],
+        "exit_code": 0,
+        "seconds": 70.817
+      },
+      {
+        "command": [
+          "cargo",
+          "clippy",
+          "--workspace",
+          "--all-targets",
+          "--all-features",
+          "--locked",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exit_code": 0,
+        "seconds": 33.667
+      },
+      {
+        "command": [
+          "node",
+          "--test",
+          "tests/theme-contract.test.mjs",
+          "tests/workflow-contract.test.mjs",
+          "scripts/windows-signing-contract.test.mjs",
+          "../scripts/windows-services.test.mjs",
+          "../../.github/scripts/test-evidence.test.mjs",
+          "../../.github/scripts/verify-machine-evidence.test.mjs"
+        ],
+        "exit_code": 0,
+        "seconds": 1.778
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_fixture_networks.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.686
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_runtime_package.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.37
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_package_version.py"
+        ],
+        "exit_code": 0,
+        "seconds": 1.14
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_windows_version_resource.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.665
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_dependency_audit.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.217
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_private_updater_guard.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.407
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_signed_repack.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.278
+      },
+      {
+        "command": [
+          "python",
+          "scripts/test_actual_update_rejection.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.304
+      },
+      {
+        "command": [
+          "python",
+          "../scripts/sanitize-artifacts.test.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.302
+      },
+      {
+        "command": [
+          "cargo",
+          "build",
+          "--workspace",
+          "--release",
+          "--locked"
+        ],
+        "exit_code": 0,
+        "seconds": 356.361
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-ui"
+        ],
+        "exit_code": 0,
+        "seconds": 0.309
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-ux"
+        ],
+        "exit_code": 0,
+        "seconds": 0.417
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-ptt"
+        ],
+        "exit_code": 0,
+        "seconds": 0.084
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-fonts"
+        ],
+        "exit_code": 0,
+        "seconds": 0.071
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-tray"
+        ],
+        "exit_code": 0,
+        "seconds": 0.063
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-notifications"
+        ],
+        "exit_code": 0,
+        "seconds": 0.173
+      },
+      {
+        "command": [
+          "/usr/sbin/python",
+          "scripts/verify-private-updater-guard.py",
+          "/build/release/orbitchat",
+          "--public-trust",
+          "/workspace/client/native/artifacts/media-controls/public-trust.json"
+        ],
+        "exit_code": 0,
+        "seconds": 0.978
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--build-info"
+        ],
+        "exit_code": 0,
+        "seconds": 0.012
+      },
+      {
+        "command": [
+          "/build/release/orbitchat",
+          "--verify-media"
+        ],
+        "exit_code": 0,
+        "seconds": 0.785
+      }
+    ]
+  },
+  "arch_processes": {
+    "arch-installed-fonts.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"/usr/bin/orbitchat-rust\",\"--verify-fonts\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:29.533Z",
+      "finished": "2026-10-07T15:17:29.661Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-gpu-software.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"/usr/bin/orbitchat-rust\",\"--gpu-probe\",\"artifacts/arch-wgpu-software.png\",\"cpu\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:35.758Z",
+      "finished": "2026-10-07T15:17:37.212Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-media.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"/usr/bin/orbitchat-rust\",\"--verify-media\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:34.951Z",
+      "finished": "2026-10-07T15:17:35.700Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-notification-controls.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"/usr/bin/orbitchat-rust\",\"--verify-notifications\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:34.553Z",
+      "finished": "2026-10-07T15:17:34.639Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-notification-system.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"env\",\"ORBITCHAT_ISOLATED_DESKTOP=1\",\"dbus-run-session\",\"--\",\"/usr/bin/orbitchat-rust\",\"--verify-notifications-system\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:34.688Z",
+      "finished": "2026-10-07T15:17:34.900Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-tray-controls.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"/usr/bin/orbitchat-rust\",\"--verify-tray\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:30.946Z",
+      "finished": "2026-10-07T15:17:31.176Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-tray-system.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"env\",\"ORBITCHAT_ISOLATED_DESKTOP=1\",\"WINIT_UNIX_BACKEND=x11\",\"dbus-run-session\",\"--\",\"xvfb-run\",\"-a\",\"/usr/bin/orbitchat-rust\",\"--verify-tray-system\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:31.275Z",
+      "finished": "2026-10-07T15:17:34.502Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-ui.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"/usr/bin/orbitchat-rust\",\"--verify-ui\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:29.274Z",
+      "finished": "2026-10-07T15:17:29.419Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-installed-updater.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"python\",\"scripts/verify-private-updater-guard.py\",\"/usr/bin/orbitchat-rust\",\"--public-trust\",\"/workspace/client/native/artifacts/media-controls/public-trust.json\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:17:29.753Z",
+      "finished": "2026-10-07T15:17:30.867Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-package.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"python\",\"scripts/package.py\",\"arch\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:16:46.180Z",
+      "finished": "2026-10-07T15:17:18.382Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-updater-transaction.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"env\",\"-u\",\"ORBITCHAT_UPDATE_TRUST_FILE\",\"ORBITCHAT_ISOLATED_UPDATER=1\",\"cargo\",\"test\",\"-p\",\"orbitchat-update\",\"--test\",\"arch-native\",\"--locked\",\"--\",\"--ignored\",\"--nocapture\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:15:30.655Z",
+      "finished": "2026-10-07T15:16:46.121Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    },
+    "arch-verify.json": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x64",
+      "command": "[\"python\",\"scripts/verify.py\",\"--output\",\"artifacts/arch-verification.json\",\"--private-runtime\",\"--public-trust\",\"/workspace/client/native/artifacts/media-controls/public-trust.json\"]",
+      "result": "PASS",
+      "exitCode": 0,
+      "started": "2026-10-07T15:06:42.291Z",
+      "finished": "2026-10-07T15:15:30.354Z",
+      "commit": null,
+      "sourceCommit": "716e2024004fb3eaf8180952309fc94e525ede2c",
+      "repository": null,
+      "workflow": null,
+      "job": null,
+      "suite": null,
+      "run": null,
+      "attempt": null,
+      "ci": null,
+      "artifact": null,
+      "artifacts": []
+    }
+  },
+  "portable_windows": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "win32",
+    "architecture": "x64",
+    "command": "[\"python\",\"scripts/verify-windows-package.py\"]",
+    "result": "PASS",
+    "exitCode": 0,
+    "started": "2026-10-07T15:24:49.302Z",
+    "finished": "2026-10-07T15:24:57.494Z",
+    "commit": null,
+    "sourceCommit": null,
+    "repository": null,
+    "workflow": null,
+    "job": null,
+    "suite": null,
+    "run": null,
+    "attempt": null,
+    "ci": null,
+    "artifact": null,
+    "artifacts": []
+  },
+  "owned_media": {
+    "Windows": {
+      "process": {
+        "source": "local-process",
+        "head": "716e2024004fb3eaf8180952309fc94e525ede2c",
+        "platform": "win32",
+        "owner": "windows-backend/71eb01f4d5",
+        "command": [
+          "cargo",
+          "test",
+          "--workspace",
+          "--all-features",
+          "--locked",
+          "media_session_tests::owned_livekit",
+          "--",
+          "--ignored",
+          "--nocapture",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "process_exit_code": 0,
+        "passed_tests": 3,
+        "seconds": 17.417,
+        "limits": "Synthetic SFU/native PCM/camera lifecycle and actual selected-codec encoded/decoded frames; unavailable native codecs are recorded in codec-roundtrips.json. No physical microphone/output/camera. Full backend authorization is verified separately."
+      },
+      "codecs": [
+        {
+          "codec": "vp8",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            28,
+            203
+          ],
+          "decoded_frames": 4,
+          "encoded_frames": 14,
+          "negotiated_mime": "video/VP8",
+          "result": "PASS",
+          "sent_bytes": 1996,
+          "simulcast": false
+        },
+        {
+          "codec": "h264",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            28,
+            203
+          ],
+          "decoded_frames": 4,
+          "encoded_frames": 7,
+          "negotiated_mime": "video/H264",
+          "result": "PASS",
+          "sent_bytes": 723,
+          "simulcast": false
+        },
+        {
+          "codec": "vp9",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            29,
+            201
+          ],
+          "decoded_frames": 3,
+          "encoded_frames": 4,
+          "negotiated_mime": "video/VP9",
+          "result": "PASS",
+          "sent_bytes": 382,
+          "simulcast": false
+        },
+        {
+          "codec": "av1",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            28,
+            203
+          ],
+          "decoded_frames": 4,
+          "encoded_frames": 14,
+          "negotiated_mime": "video/AV1",
+          "result": "PASS",
+          "sent_bytes": 756,
+          "simulcast": false
+        },
+        {
+          "can_decode": false,
+          "can_encode": false,
+          "codec": "h265",
+          "reason": "Bundled WebRTC does not advertise both encoder and decoder",
+          "result": "NOT RUN"
+        }
+      ]
+    },
+    "Linux": {
+      "process": {
+        "source": "local-process",
+        "head": "716e2024004fb3eaf8180952309fc94e525ede2c",
+        "platform": "linux",
+        "owner": "orbitchat-rust-e51f2921ca",
+        "command": [
+          "cargo",
+          "test",
+          "--workspace",
+          "--all-features",
+          "--locked",
+          "media_session_tests::owned_livekit",
+          "--",
+          "--ignored",
+          "--nocapture",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "process_exit_code": 0,
+        "passed_tests": 3,
+        "seconds": 100.422,
+        "limits": "Synthetic SFU/native PCM/camera lifecycle and actual selected-codec encoded/decoded frames; unavailable native codecs are recorded in codec-roundtrips.json. No physical microphone/output/camera. Full backend authorization is verified separately."
+      },
+      "codecs": [
+        {
+          "codec": "vp8",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            28,
+            203
+          ],
+          "decoded_frames": 3,
+          "encoded_frames": 5,
+          "negotiated_mime": "video/VP8",
+          "result": "PASS",
+          "sent_bytes": 459,
+          "simulcast": false
+        },
+        {
+          "codec": "h264",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            28,
+            203
+          ],
+          "decoded_frames": 3,
+          "encoded_frames": 4,
+          "negotiated_mime": "video/H264",
+          "result": "PASS",
+          "sent_bytes": 700,
+          "simulcast": false
+        },
+        {
+          "codec": "vp9",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            29,
+            196
+          ],
+          "decoded_frames": 5,
+          "encoded_frames": 8,
+          "negotiated_mime": "video/VP9",
+          "result": "PASS",
+          "sent_bytes": 506,
+          "simulcast": false
+        },
+        {
+          "codec": "av1",
+          "configured_max_bitrate": 1234000,
+          "decoded_brightness_range": [
+            28,
+            203
+          ],
+          "decoded_frames": 3,
+          "encoded_frames": 4,
+          "negotiated_mime": "video/AV1",
+          "result": "PASS",
+          "sent_bytes": 331,
+          "simulcast": false
+        },
+        {
+          "can_decode": false,
+          "can_encode": false,
+          "codec": "h265",
+          "reason": "Bundled WebRTC does not advertise both encoder and decoder",
+          "result": "NOT RUN"
+        }
+      ]
+    }
+  },
+  "verifier": {
+    "binary": {
+      "sha256": "7f95fde443303ea5e38a82e1668f70ea187f8dbb68cfc5082a81790ea2539d95",
+      "name": "orbitchat-release",
+      "bytes": 2785776
+    },
+    "build_process_exit_code": 0,
+    "cargo_build_target": "x86_64-unknown-linux-musl",
+    "limits": [
+      "Windows execution not applicable to Linux ELF",
+      "Actual server host not used",
+      "No signing, private-key acquisition, SSH, deployment or shared native target mutation"
+    ],
+    "source_head_at_build": "716e2024004fb3eaf8180952309fc94e525ede2c",
+    "scratch_tampered_manifest_exit_code": 1,
+    "rustflags": "-C target-feature=+crt-static",
+    "official_base": "docker.io/library/rust:1.98-alpine@sha256:6d9066cf04ed2cc9d1a406016f4c9b2574bafda23f9e88bcad8e5d24fa6aec8e",
+    "compiler": "rustc 1.98.1",
+    "source": "local-process",
+    "source_context": "Owned media-controls-fix worktree; reviewed-parent task in progress; exact authority source hashes preserved before/after, not a clean merged release claim",
+    "platform": "Linux x86_64 musl",
+    "genuine_activation_e2e_exit_code": 0,
+    "scratch_signed_manifest_exit_code": 0,
+    "initial_failure": {
+      "process_exit_code": 101,
+      "artifact": "build-attempt-1.log",
+      "reason": "Global static flags reached host proc-macro; explicit Cargo build target separates host and target compilation"
+    },
+    "cargo_command": "cargo build -p orbitchat-release --release --locked",
+    "source_inputs_unchanged": true,
+    "builder_image_id": "sha256:d6a76bb006ebffc2866c709de61477274a86dd38865452113849cd20c42b4a99",
+    "scratch_tamper_expected_error": "invalid-signature",
+    "static_elf": {
+      "program_interpreter": false,
+      "file": "/out/orbitchat-release: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, BuildID[sha1]=5710c3f0a306774b96deccdd21309307a22d4799, not stripped",
+      "shared_libraries": false
+    }
+  },
+  "activation_review": {
+    "red_regressions": {
+      "tool_transcript": "6cb5bb",
+      "status": "Expected failure before fix",
+      "cases": "verifier path replacement, root foreign UID verifier/config, candidate expiry during copy"
+    },
+    "unit_tests": 36,
+    "genuine_e2e_process_exit_code": 0,
+    "script_sha256": "e168c47c1e286ef8347767921a1fc00a389b1ba0e589806d72cc34790ee7f944",
+    "changes": [
+      "Pinned verifier FD with pass_fds",
+      "Trusted root/effective UID and ancestor modes",
+      "Post-staging and post-pointer-fsync genuine freshness verification"
+    ],
+    "limits": [
+      "Linux-only activation; Windows execution not applicable",
+      "No actual server, SSH, signing or private keys"
+    ],
+    "unit_process_exit_code": 0
+  },
+  "activation_e2e": {
+    "source": "local-process",
+    "signed_baseline": "0.1.0",
+    "signed_candidate": "0.1.1",
+    "baseline_manifest_sha256": "9ee73d5c5067675f357f516287090793f9e676716987086e5276ad32ba1b8ea8",
+    "candidate_manifest_sha256": "b381b5646c20febcfb1cd5cf76ade473e0b3f5f06874e428595116ab163b00f6",
+    "expired_retained_manifest_sha256": "313cbd0ab83766b08e4cac5231c1d14382372da4e7ae758a6dec08dafb7eb844",
+    "retained_renewal_verified": true,
+    "verifier_sha256": "7f95fde443303ea5e38a82e1668f70ea187f8dbb68cfc5082a81790ea2539d95",
+    "activation_script_sha256": "e168c47c1e286ef8347767921a1fc00a389b1ba0e589806d72cc34790ee7f944",
+    "checks": [
+      {
+        "name": "activation-e2e-publication-time-negative",
+        "command": [
+          "/usr/sbin/python",
+          "-B",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/activate-native-feed.py",
+          "--bundle",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/bundle",
+          "--feed-dir",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/feed",
+          "--public-trust",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/public-trust.json",
+          "--verifier",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/orbitchat-release",
+          "--expected-current-sha256",
+          "9ee73d5c5067675f357f516287090793f9e676716987086e5276ad32ba1b8ea8",
+          "--activate"
+        ],
+        "exit_code": 1,
+        "expected_exit_code": 1
+      },
+      {
+        "name": "activation-e2e-expired-rollback-negative",
+        "command": [
+          "/usr/sbin/python",
+          "-B",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/activate-native-feed.py",
+          "--bundle",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/bundle",
+          "--feed-dir",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/feed",
+          "--public-trust",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/public-trust.json",
+          "--verifier",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/orbitchat-release",
+          "--expected-current-sha256",
+          "9ee73d5c5067675f357f516287090793f9e676716987086e5276ad32ba1b8ea8",
+          "--activate"
+        ],
+        "exit_code": 1,
+        "expected_exit_code": 1
+      },
+      {
+        "name": "activation-e2e-dry-run",
+        "command": [
+          "/usr/sbin/python",
+          "-B",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/activate-native-feed.py",
+          "--bundle",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/bundle",
+          "--feed-dir",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/feed",
+          "--public-trust",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/public-trust.json",
+          "--verifier",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/orbitchat-release",
+          "--expected-current-sha256",
+          "9ee73d5c5067675f357f516287090793f9e676716987086e5276ad32ba1b8ea8",
+          "--rollback-manifest",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/renewed-rollback.json"
+        ],
+        "exit_code": 0,
+        "expected_exit_code": 0
+      },
+      {
+        "name": "activation-e2e-activate",
+        "command": [
+          "/usr/sbin/python",
+          "-B",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/activate-native-feed.py",
+          "--bundle",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/bundle",
+          "--feed-dir",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/feed",
+          "--public-trust",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/public-trust.json",
+          "--verifier",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/orbitchat-release",
+          "--expected-current-sha256",
+          "9ee73d5c5067675f357f516287090793f9e676716987086e5276ad32ba1b8ea8",
+          "--rollback-manifest",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/renewed-rollback.json",
+          "--activate"
+        ],
+        "exit_code": 0,
+        "expected_exit_code": 0
+      },
+      {
+        "name": "activation-e2e-stale-cas-negative",
+        "command": [
+          "/usr/sbin/python",
+          "-B",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/activate-native-feed.py",
+          "--bundle",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/bundle",
+          "--feed-dir",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/feed",
+          "--public-trust",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/public-trust.json",
+          "--verifier",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/orbitchat-release",
+          "--expected-current-sha256",
+          "9ee73d5c5067675f357f516287090793f9e676716987086e5276ad32ba1b8ea8",
+          "--rollback-manifest",
+          "/tmp/orbitchat-real-feed-ngzjfoyq/trusted/renewed-rollback.json",
+          "--activate"
+        ],
+        "exit_code": 1,
+        "expected_exit_code": 1
+      }
+    ],
+    "assertions": [
+      "dry-run did not mutate feed",
+      "current switched to exact signed candidate",
+      "only retained metadata renewed with exact signed bytes",
+      "both original metadata backups retained",
+      "previous packages and historical sentinel unchanged",
+      "new immutable release exact3files",
+      "stale CAS and expired prior and regressed time rejected"
+    ],
+    "network": "disabled",
+    "private_keys_accessed": false,
+    "live_server_used": false
+  },
+  "dependency_audit": {
+    "source": "local-process",
+    "head": "716e2024004fb3eaf8180952309fc94e525ede2c",
+    "versions": {
+      "rustsec": "cargo-audit 0.22.2",
+      "npm": "12.2.0"
+    },
+    "checks": [
+      {
+        "command": [
+          "cargo-audit",
+          "audit",
+          "--file",
+          "/workspace/client/native/Cargo.lock",
+          "--db",
+          "/cargo/advisory-db/repository",
+          "--deny",
+          "unsound",
+          "--json"
+        ],
+        "process_exit_code": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "seconds": 2.888,
+        "reason": "Actual auditor process completed",
+        "lockfile_sha256": "4391d1616826ac54e47cc43b61ec0fe629a69f7b915a9e31b091fd63086ed952",
+        "report": "rust.json"
+      },
+      {
+        "command": [
+          "npm",
+          "audit",
+          "--prefix",
+          "/workspace/client",
+          "--package-lock-only",
+          "--include=dev",
+          "--audit-level=high",
+          "--json"
+        ],
+        "process_exit_code": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "seconds": 1.058,
+        "reason": "Actual auditor process completed",
+        "lockfile_sha256": "b755691b38114e3a24fb3e441300140418524c9c1edda59b383769f35069906c",
+        "report": "npm-client.json"
+      },
+      {
+        "command": [
+          "npm",
+          "audit",
+          "--prefix",
+          "/workspace/client/scripts/contract-generator",
+          "--package-lock-only",
+          "--include=dev",
+          "--audit-level=high",
+          "--json"
+        ],
+        "process_exit_code": 0,
+        "exit_code": 0,
+        "result": "PASS",
+        "seconds": 1.074,
+        "reason": "Actual auditor process completed",
+        "lockfile_sha256": "d2ea74d8a83f8f4759ce9a2e3e086eddfabc50c0522e1152bdb343ce844878ad",
+        "report": "npm-contracts.json"
+      }
+    ],
+    "limits": "RustSec audits Cargo.lock; npm audits retained tool locks. Informational unmaintained warnings remain visible. Bundled C/C++ SDKs and OS packages are outside these auditors."
+  }
+}

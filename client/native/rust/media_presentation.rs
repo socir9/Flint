@@ -12,7 +12,7 @@ use orbitchat::{
         models::Scope,
     },
 };
-use slint::{ComponentHandle, Model};
+use slint::ComponentHandle;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -168,6 +168,16 @@ struct SelectedUpload {
     epoch: u64,
     attempt: Arc<tokio::sync::Mutex<UploadAttempt>>,
 }
+fn microphone_meter(rms: f32) -> (f32, String) {
+    if !rms.is_finite() || rms <= 0.000_001 {
+        return (0., "No input signal".into());
+    }
+    let db = 20. * rms.min(1.).log10();
+    (
+        ((db + 60.) / 60.).clamp(0., 1.),
+        format!("Input level: {db:.0} dBFS"),
+    )
+}
 fn preferences_from_ui(app: &OrbitChat) -> orbitchat::preferences::Preferences {
     orbitchat::preferences::Preferences {
         input_device: (!app.get_input_device().is_empty())
@@ -180,6 +190,7 @@ fn preferences_from_ui(app: &OrbitChat) -> orbitchat::preferences::Preferences {
         output_volume: app.get_output_volume(),
         camera_quality: app.get_camera_quality().to_string(),
         screen_quality: app.get_screen_quality().to_string(),
+        screen_video_bitrate_kbps: app.get_screen_video_bitrate() as u32,
         screen_source_preference: app.get_screen_source_preference().to_string(),
         video_codec: app.get_video_codec().to_string(),
         audio_bitrate: app.get_audio_bitrate() as u32,
@@ -187,13 +198,8 @@ fn preferences_from_ui(app: &OrbitChat) -> orbitchat::preferences::Preferences {
         ..Default::default()
     }
 }
-fn selected_device_index(model: slint::ModelRc<crate::NavRow>, id: &str) -> i32 {
-    (0..model.row_count())
-        .find(|index| model.row_data(*index).is_some_and(|row| row.id == id))
-        .unwrap_or(0) as i32
-}
 async fn refresh_settings_devices(
-    state: &Session,
+    _state: &Session,
     weak: &slint::Weak<OrbitChat>,
     api: &Arc<ApiClient>,
 ) -> Result<(), String> {
@@ -226,7 +232,6 @@ async fn refresh_settings_devices(
         outputs.unwrap_or_default(),
         cameras.unwrap_or_default(),
     );
-    let preferences = state.preferences.clone();
     let current = api.clone();
     let epoch = api.epoch();
     let _ = weak.upgrade_in_event_loop(move |app| {
@@ -272,15 +277,15 @@ async fn refresh_settings_devices(
                 index,
             )
         };
-        let (rows, names, index) = model(inputs, preferences.input_device.as_deref());
+        let (rows, names, index) = model(inputs, Some(app.get_input_device().as_str()));
         app.set_input_devices(rows);
         app.set_input_device_names(names);
         app.set_input_device_index(index);
-        let (rows, names, index) = model(outputs, preferences.output_device.as_deref());
+        let (rows, names, index) = model(outputs, Some(app.get_output_device().as_str()));
         app.set_output_devices(rows);
         app.set_output_device_names(names);
         app.set_output_device_index(index);
-        let (rows, names, index) = model(cameras, preferences.camera_device.as_deref());
+        let (rows, names, index) = model(cameras, Some(app.get_camera_device().as_str()));
         app.set_camera_devices(rows);
         app.set_camera_device_names(names);
         app.set_camera_device_index(index);
@@ -349,6 +354,20 @@ impl MediaPresentation {
         let joining = Arc::new(AtomicBool::new(false));
         let join_intent = joining.clone();
         app.on_media_action(move |action, id, kind| {
+            let selecting_device = matches!(action.as_str(), "select-device" | "select-camera");
+            if let Some(app) = weak_ui.upgrade() {
+                if (selecting_device || action == "Start local microphone test")
+                    && app.get_device_selection_pending()
+                {
+                    app.set_error(
+                        "Wait for device selection to finish before testing the microphone.".into(),
+                    );
+                    return;
+                }
+                if selecting_device {
+                    app.set_device_selection_pending(true);
+                }
+            }
             if let Some(app) = weak_ui.upgrade() {
                 preference_sender.send_replace(PreferenceUpdate {
                     value: preferences_from_ui(&app),
@@ -367,7 +386,7 @@ impl MediaPresentation {
             }
             if matches!(
                 action.as_str(),
-                "join" | "logout" | "logout-all" | "select-device"
+                "join" | "logout" | "logout-all" | "select-device" | "select-camera"
             ) {
                 mic_intent.request(false, session_api.epoch());
             }
@@ -382,6 +401,8 @@ impl MediaPresentation {
                     );
                     return;
                 }
+                app.set_error("".into());
+                app.set_mic_level_text("Starting microphone…".into());
                 app.set_mic_test_active(true); // Includes pending device setup.
                 app.set_input_level(0.);
                 mic_intent.request(true, session_api.epoch());
@@ -425,6 +446,7 @@ impl MediaPresentation {
                     app.set_busy(true);
                     app.set_dialog_title("".into());
                     app.set_authenticated(false);
+                    app.set_device_selection_pending(false);
                     app.set_media_open(false);
                 }
             }
@@ -442,6 +464,9 @@ impl MediaPresentation {
                     join_intent.store(false, Ordering::SeqCst);
                 }
                 if let Some(app) = weak_ui.upgrade() {
+                    if selecting_device {
+                        app.set_device_selection_pending(false);
+                    }
                     app.set_error("Media command queue is busy. Try again.".into());
                 }
             }
@@ -755,7 +780,7 @@ async fn run(
             },
             _=account_cancel.cancelled()=>{
                 leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
-                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_call_status("idle".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
+                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
             },
             _=tick.tick(),if state.call.is_some()||state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
                 if let Some(call)=&state.call {
@@ -768,7 +793,7 @@ async fn run(
                 let camera_error=state.camera.as_ref().and_then(Publisher::error);let screen_error=state.screen.as_ref().and_then(Publisher::error);
                 if let Some(error)=camera_error&&let Some(camera)=state.camera.take(){state.camera_generation.fetch_add(1,Ordering::SeqCst);camera.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_camera_on(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
                 if let Some(error)=screen_error&&let Some(screen)=state.screen.take(){state.screen_generation.fetch_add(1,Ordering::SeqCst);screen.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_sharing_screen(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
-                if let Some(test)=&state.mic_test{let level=test.level();let current=api.clone();let epoch=api.epoch();let control=state.mic_control.clone();let generation=state.mic_generation;let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()==epoch&&control.as_ref().is_none_or(|control|control.generation.load(Ordering::SeqCst)==generation){app.set_input_level(level);}});}
+                if let Some(test)=&state.mic_test{let level=test.level();let current=api.clone();let epoch=api.epoch();let control=state.mic_control.clone();let generation=state.mic_generation;let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()==epoch&&control.as_ref().is_none_or(|control|control.generation.load(Ordering::SeqCst)==generation){let (fraction, description) = microphone_meter(level); app.set_input_level(fraction); app.set_mic_level_text(description.into());}});}
                 if let Some(player)=&state.player{
                     let position=player.position() as f32;let duration=player.duration() as f32;
                     if let Some(error)=player.error(){state.player_error=Some(error);}
@@ -850,17 +875,18 @@ async fn run(
                     app.set_input_level(0.);
                 }
                 if selection_failed {
+                    app.set_device_selection_pending(false);
                     // The ComboBox has its own temporary highlighted item.
                     // Reassert the last accepted choice after a failed switch.
-                    let input = selected_device_index(
+                    let input = crate::settings::device_index(
                         app.get_input_devices(),
                         app.get_input_device().as_str(),
                     );
-                    let output = selected_device_index(
+                    let output = crate::settings::device_index(
                         app.get_output_devices(),
                         app.get_output_device().as_str(),
                     );
-                    let camera = selected_device_index(
+                    let camera = crate::settings::device_index(
                         app.get_camera_devices(),
                         app.get_camera_device().as_str(),
                     );
@@ -1079,6 +1105,7 @@ async fn media_action(
                     | "close-player"
                     | "play"
                     | "pause"
+                    | "refresh-codecs"
                     | "apply-preferences"
                     | "close-devices"
                     | "Start local microphone test"
@@ -1098,6 +1125,19 @@ async fn media_action(
                     state.preferences.output_volume,
                 );
             }
+        }
+        "refresh-codecs" => {
+            let codecs = tokio::task::spawn_blocking(orbitchat::media::video::codec_support)
+                .await
+                .map_err(|_| "Video codec query failed")?;
+            let current = api.clone();
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch { return; }
+                let names = codecs.iter().map(|codec| slint::SharedString::from(format!("{}{}", codec.label, if codec.can_encode { "" } else { " · encoder unavailable" }))).collect::<Vec<_>>();
+                app.set_video_codec_labels(slint::ModelRc::new(slint::VecModel::from(names)));
+                let available = codecs.iter().filter(|codec| codec.can_encode).map(|codec| codec.label).collect::<Vec<_>>().join(", ");
+                app.set_video_codec_status(format!("Encoders in this runtime: {available}. Unavailable preferences are kept, but cannot be published on this device.").into());
+            });
         }
         "refresh-settings-devices" => {
             refresh_settings_devices(state, weak, api).await?;
@@ -1249,11 +1289,22 @@ async fn media_action(
             let stamp = generation.load(Ordering::SeqCst);
             let active = state.camera.is_some();
             let _ = weak.upgrade_in_event_loop(move |app| {
-                if current.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
+                if current.epoch() != epoch {
                     return;
                 }
+                // The single-flight selection was accepted for this account.
+                // A later call leave/toggle only invalidates its preview, not
+                // persistence or completion of the accepted dropdown request.
+                app.set_error("".into());
+                app.set_device_selection_pending(false);
                 app.invoke_preference_device("camera".into(), id.clone().into());
-                app.set_camera_device_index(selected_device_index(app.get_camera_devices(), &id));
+                app.set_camera_device_index(crate::settings::device_index(
+                    app.get_camera_devices(),
+                    &id,
+                ));
+                if generation.load(Ordering::SeqCst) != stamp {
+                    return;
+                }
                 app.set_camera_on(active);
                 app.set_local_video_visible(active);
                 app.set_dialog_title("".into());
@@ -1415,13 +1466,14 @@ async fn media_action(
                 FrameTarget::Local,
             );
             state.screen = Some(
-                Publisher::screen_with_preferences(
+                Publisher::screen_with_bitrate_preferences(
                     state.call.as_ref().ok_or("Call unavailable")?.room.clone(),
                     window,
                     selected,
                     callback,
                     &state.preferences.screen_quality,
                     &state.preferences.video_codec,
+                    state.preferences.screen_video_bitrate_kbps,
                 )
                 .await?,
             );
@@ -1632,15 +1684,17 @@ async fn media_action(
                 if current.epoch() != epoch {
                     return;
                 }
+                app.set_error("".into());
                 app.invoke_preference_device(kind.clone().into(), device.clone().into());
+                app.set_device_selection_pending(false);
                 if kind == "input" {
-                    app.set_input_device_index(selected_device_index(
+                    app.set_input_device_index(crate::settings::device_index(
                         app.get_input_devices(),
                         &device,
                     ));
                 }
                 if kind == "output" {
-                    app.set_output_device_index(selected_device_index(
+                    app.set_output_device_index(crate::settings::device_index(
                         app.get_output_devices(),
                         &device,
                     ));

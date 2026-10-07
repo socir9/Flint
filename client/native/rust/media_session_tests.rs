@@ -800,3 +800,121 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
     assert_eq!(app.get_media_state(), "idle");
     assert_eq!(app.get_input_level(), 0.);
 }
+
+#[test]
+fn microphone_meter_is_visible_for_quiet_speech_and_rejects_invalid_samples() {
+    let (fraction, label) = microphone_meter(0.01);
+    assert!((fraction - 1. / 3.).abs() < 0.001);
+    assert!(label.contains("-40 dBFS"));
+    for value in [0., -1., f32::NAN, f32::INFINITY] {
+        assert_eq!(microphone_meter(value).0, 0.);
+    }
+    assert_eq!(microphone_meter(2.).0, 1.);
+}
+
+#[test]
+fn pending_device_selection_cannot_be_overtaken_by_microphone_test_and_is_saved() {
+    const NAME: &str = "media_presentation::media_session_tests::pending_device_selection_cannot_be_overtaken_by_microphone_test_and_is_saved";
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() != Ok(NAME) {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--nocapture"])
+            .env("ORBITCHAT_MEDIA_SESSION_CHILD", NAME);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        assert!(command.status().unwrap().success());
+        return;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (app, receiver) = offscreen();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let writer = crate::settings::bind_with_path(&app, path.clone()).unwrap();
+    app.set_call_status("idle".into());
+    let (commands, _commands) = mpsc::channel(4);
+    let media = MediaPresentation::bind_synthetic(
+        &app,
+        api("http://127.0.0.1:1/api/v1/", None),
+        commands,
+        &runtime,
+    );
+    // Current-thread runtime is intentionally not polled yet: selection stays queued.
+    app.invoke_media_action(
+        "select-device".into(),
+        "input:owned-synthetic-input".into(),
+        "audio".into(),
+    );
+    assert!(app.get_device_selection_pending());
+    app.invoke_media_action("Start local microphone test".into(), "".into(), "".into());
+    assert!(
+        !app.get_mic_test_active(),
+        "The new selection must commit before capture starts"
+    );
+    assert!(app.get_error().contains("Wait for device selection"));
+    for _ in 0..50 {
+        runtime.block_on(async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        });
+        pump(
+            &receiver,
+            || !app.get_device_selection_pending(),
+            Duration::from_millis(1),
+        );
+        if !app.get_device_selection_pending() {
+            break;
+        }
+    }
+    assert!(!app.get_device_selection_pending());
+    assert_eq!(app.get_input_device(), "owned-synthetic-input");
+    let camera_api = api("http://127.0.0.1:1/api/v1/", None);
+    let mut session = Session {
+        synthetic_output: true,
+        ..Default::default()
+    };
+    let (commands, _receiver) = mpsc::channel(4);
+    app.set_device_selection_pending(true);
+    runtime
+        .block_on(media_action(
+            &mut session,
+            &app.as_weak(),
+            &camera_api,
+            &commands,
+            (
+                "select-camera",
+                "owned-synthetic-camera",
+                "camera",
+                camera_api.epoch(),
+            ),
+            CancellationToken::new(),
+        ))
+        .unwrap();
+    // Leave/toggle happens before the selection's UI completion callback.
+    session.camera_generation.fetch_add(1, Ordering::SeqCst);
+    pump(
+        &receiver,
+        || !app.get_device_selection_pending(),
+        Duration::from_secs(1),
+    );
+    assert!(
+        !app.get_device_selection_pending(),
+        "Stale preview must not strand the accepted selection"
+    );
+    assert_eq!(app.get_camera_device(), "owned-synthetic-camera");
+    assert!(!app.get_camera_on());
+    assert!(!app.get_local_video_visible());
+    drop(media);
+    drop(writer);
+    assert_eq!(
+        orbitchat::preferences::Preferences::load(&path)
+            .unwrap()
+            .input_device
+            .as_deref(),
+        Some("owned-synthetic-input")
+    );
+}

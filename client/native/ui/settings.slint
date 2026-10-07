@@ -1,4 +1,4 @@
-import { ScrollView, LineEdit, TextEdit, ComboBox, CheckBox, Slider } from "std-widgets.slint";
+import { ScrollView, LineEdit, TextEdit, ComboBox, CheckBox, Slider, SpinBox } from "std-widgets.slint";
 import { Theme, ActionButton, Label, Avatar } from "widgets.slint";
 
 component SectionHeading inherits VerticalLayout {
@@ -18,6 +18,15 @@ component FieldHeading inherits VerticalLayout {
     if root.description != "": Label { text: root.description; color: Theme.muted; font-size: 12px * Theme.scale; wrap: word-wrap; }
 }
 component Divider inherits Rectangle { height: 1px; background: Theme.border; }
+
+component AudioBitrateField inherits VerticalLayout {
+    in property <int> bitrate: 64;
+    in property <bool> interactive: true;
+    callback changed(string);
+    spacing: 8px; vertical-stretch: 0;
+    FieldHeading { heading: "Call audio bitrate (Opus)"; description: "Microphone audio, also during screen sharing. Applies when you next join a call."; }
+    ComboBox { height: 36px; model: ["16 kbps", "32 kbps", "64 kbps", "96 kbps", "128 kbps", "192 kbps"]; current-index: root.bitrate == 16 ? 0 : root.bitrate == 32 ? 1 : root.bitrate == 96 ? 3 : root.bitrate == 128 ? 4 : root.bitrate == 192 ? 5 : 2; enabled: root.interactive; selected => { root.changed(self.current-index == 0 ? "16" : self.current-index == 1 ? "32" : self.current-index == 3 ? "96" : self.current-index == 4 ? "128" : self.current-index == 5 ? "192" : "64"); } }
+}
 
 export component SettingsPage inherits Rectangle {
     min-width: 0px; min-height: 0px;
@@ -56,6 +65,11 @@ export component SettingsPage inherits Rectangle {
     in property <string> screen-source: "ask";
     in property <string> codec: "vp8";
     in property <int> audio-bitrate: 64;
+    in property <int> screen-video-bitrate: 0;
+    in property <[string]> codec-labels;
+    in property <string> codec-status;
+    in property <bool> device-selection-pending;
+    in property <string> mic-level-text;
     in property <string> receive-quality: "high";
     in property <string> call-quality: "Not in a call";
     in property <string> connection;
@@ -157,8 +171,8 @@ export component SettingsPage inherits Rectangle {
                             spacing: 18px;
                             SectionHeading { heading: "Voice & video"; description: "Choose your devices and make your voice sound right."; }
                             HorizontalLayout { spacing: 16px;
-                                VerticalLayout { spacing: 8px; FieldHeading { heading: "Input device"; } ComboBox { height: 36px; model: root.input-names; current-index <=> root.input-index; enabled: root.interactive && root.input-names.length > 0; selected => { root.device("input", self.current-index); } } }
-                                VerticalLayout { spacing: 8px; FieldHeading { heading: "Output device"; } ComboBox { height: 36px; model: root.output-names; current-index <=> root.output-index; enabled: root.interactive && root.output-names.length > 0; selected => { root.device("output", self.current-index); } } }
+                                VerticalLayout { spacing: 8px; FieldHeading { heading: "Input device"; } ComboBox { height: 36px; model: root.input-names; current-index <=> root.input-index; enabled: root.interactive && !root.device-selection-pending && root.input-names.length > 0; selected => { root.device("input", self.current-index); } } }
+                                VerticalLayout { spacing: 8px; FieldHeading { heading: "Output device"; } ComboBox { height: 36px; model: root.output-names; current-index <=> root.output-index; enabled: root.interactive && !root.device-selection-pending && root.output-names.length > 0; selected => { root.device("output", self.current-index); } } }
                             }
                             HorizontalLayout { spacing: 16px;
                                 VerticalLayout { spacing: 7px; FieldHeading { heading: "Input volume"; } HorizontalLayout { spacing: 8px; Slider { height: 32px; value: root.input-volume * 100; minimum: 0; maximum: 100; enabled: root.interactive; changed(value) => { root.value("input-volume", "" + value / 100); } } Label { text: round(root.input-volume * 100) + "%"; width: 44px; } } }
@@ -166,8 +180,10 @@ export component SettingsPage inherits Rectangle {
                             }
                             FieldHeading { heading: "Microphone check"; description: "Hear yourself locally before joining a call. Your test audio is never published."; }
                             Rectangle { height: 8px; border-radius: 4px; background: Theme.control; Rectangle { width: parent.width * min(1, max(0, root.input-level)); height: parent.height; border-radius: 4px; background: Theme.accent; } }
+                            Label { text: root.device-selection-pending ? "Applying device selection…" : root.mic-test-active ? root.mic-level-text : "Start the test, then speak into your microphone."; color: Theme.muted; }
+                            if root.mic-test-active && root.output-volume == 0: Label { text: "Output volume is muted. Raise it to hear the monitor."; color: Theme.warning; wrap: word-wrap; }
                             HorizontalLayout { spacing: 10px;
-                                ActionButton { text: root.mic-test-active ? "Stop microphone test" : "Test microphone"; enabled: root.mic-test-active || root.call-status == "idle"; interactive: root.interactive; clicked => { root.media(root.mic-test-active ? "Stop local microphone test" : "Start local microphone test"); } }
+                                ActionButton { text: root.mic-test-active ? "Stop microphone test" : "Test microphone"; enabled: root.mic-test-active || (!root.device-selection-pending && root.call-status == "idle"); interactive: root.interactive; clicked => { root.media(root.mic-test-active ? "Stop local microphone test" : "Start local microphone test"); } }
                                 ActionButton { text: "Refresh devices"; interactive: root.interactive; clicked => { root.media("refresh-settings-devices"); } }
                                 Rectangle { horizontal-stretch: 1; }
                             }
@@ -180,7 +196,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             Divider {}
                             FieldHeading { heading: "Camera"; description: "Selecting a camera does not turn it on. Enable video when you join a call."; }
-                            ComboBox { height: 36px; model: root.camera-names; current-index <=> root.camera-index; enabled: root.interactive && root.camera-names.length > 0; selected => { root.device("camera", self.current-index); } }
+                            ComboBox { height: 36px; model: root.camera-names; current-index <=> root.camera-index; enabled: root.interactive && !root.device-selection-pending && root.camera-names.length > 0; selected => { root.device("camera", self.current-index); } }
                             FieldHeading { heading: "Camera quality"; description: "Applied the next time you enable your camera."; }
                             ComboBox { height: 36px; model: ["360p · Low bandwidth", "720p · Balanced", "1080p · High detail"]; current-index: root.camera-quality == "360p" ? 0 : root.camera-quality == "1080p" ? 2 : 1; enabled: root.interactive; selected => { root.value("camera-quality", self.current-index == 0 ? "360p" : self.current-index == 2 ? "1080p" : "720p"); } }
                         }
@@ -189,6 +205,13 @@ export component SettingsPage inherits Rectangle {
                             SectionHeading { heading: "Screen sharing"; description: "Set the quality and what the share picker offers first."; }
                             FieldHeading { heading: "Share quality"; description: "Higher detail and frame rates use more upload bandwidth. Applies to your next share."; }
                             ComboBox { height: 36px; model: ["720p · 15 fps · Save bandwidth", "1080p · 30 fps · Balanced", "1080p · 60 fps · Smooth motion"]; current-index: root.screen-quality == "720p" ? 0 : root.screen-quality == "1080p60" ? 2 : 1; enabled: root.interactive; selected => { root.value("screen-quality", self.current-index == 0 ? "720p" : self.current-index == 2 ? "1080p60" : "1080p"); } }
+                            FieldHeading { heading: "Maximum video bitrate"; description: "Limits upload bandwidth; actual use may be lower. A manual limit sends one quality level to viewers. Applies to your next share."; }
+                            CheckBox { font-size: 14px * Theme.scale; height: 28px; text: "Automatic bitrate for selected quality"; checked: root.screen-video-bitrate == 0; enabled: root.interactive; toggled => { root.value("screen-video-bitrate", self.checked ? "0" : root.screen-quality == "720p" ? "1500" : root.screen-quality == "1080p60" ? "6000" : "3000"); } }
+                            HorizontalLayout { spacing: 10px;
+                                SpinBox { height: 36px; minimum: 250; maximum: 50000; step-size: 250; value: root.screen-video-bitrate == 0 ? (root.screen-quality == "720p" ? 1500 : root.screen-quality == "1080p60" ? 6000 : 3000) : root.screen-video-bitrate; enabled: root.interactive && root.screen-video-bitrate != 0; edited(value) => { root.value("screen-video-bitrate", "" + value); } }
+                                Label { text: "kbps"; horizontal-stretch: 1; }
+                            }
+                            AudioBitrateField { bitrate: root.audio-bitrate; interactive: root.interactive; changed(value) => { root.value("audio-bitrate", value); } }
                             Divider {}
                             FieldHeading { heading: "Preferred source"; description: "A source is still selected explicitly for each share. On Wayland, your system's consent picker controls the selection."; }
                             ComboBox { height: 36px; model: ["Ask every time", "Display", "Application window"]; current-index: root.screen-source == "screen" ? 1 : root.screen-source == "window" ? 2 : 0; enabled: root.interactive; selected => { root.value("screen-source-preference", self.current-index == 1 ? "screen" : self.current-index == 2 ? "window" : "ask"); } }
@@ -205,10 +228,10 @@ export component SettingsPage inherits Rectangle {
                                     Label { text: root.call-status == "connected" ? "Measured during your current call" : "Join a call to see its connection quality"; color: Theme.muted; font-size: 12px; }
                                 }
                             }
-                            FieldHeading { heading: "Voice quality"; description: "Opus audio bitrate. A higher rate uses more bandwidth. Applies on your next call."; }
-                            ComboBox { height: 36px; model: ["32 kbps · Data saver", "64 kbps · Balanced", "96 kbps · High quality"]; current-index: root.audio-bitrate == 32 ? 0 : root.audio-bitrate == 96 ? 2 : 1; enabled: root.interactive; selected => { root.value("audio-bitrate", self.current-index == 0 ? "32" : self.current-index == 2 ? "96" : "64"); } }
+                            AudioBitrateField { bitrate: root.audio-bitrate; interactive: root.interactive; changed(value) => { root.value("audio-bitrate", value); } }
                             FieldHeading { heading: "Preferred video codec"; description: "Used for your next camera or screen publication. Unsupported encoders are reported instead of silently applying a different setting."; }
-                            ComboBox { height: 36px; model: ["VP8 · Broad compatibility", "H.264", "VP9"]; current-index: root.codec == "h264" ? 1 : root.codec == "vp9" ? 2 : 0; enabled: root.interactive; selected => { root.value("video-codec", self.current-index == 1 ? "h264" : self.current-index == 2 ? "vp9" : "vp8"); } }
+                            ComboBox { height: 36px; model: root.codec-labels; current-index: root.codec == "h264" ? 1 : root.codec == "vp9" ? 2 : root.codec == "av1" ? 3 : root.codec == "h265" ? 4 : 0; enabled: root.interactive; selected => { root.value("video-codec", self.current-index == 1 ? "h264" : self.current-index == 2 ? "vp9" : self.current-index == 3 ? "av1" : self.current-index == 4 ? "h265" : "vp8"); } }
+                            Label { text: root.codec-status; color: Theme.muted; wrap: word-wrap; }
                             FieldHeading { heading: "Incoming video quality"; description: "Choose the requested simulcast layer. Available layers depend on the sender."; }
                             ComboBox { height: 36px; model: ["Low · Save bandwidth", "Medium · Balanced", "High · Best available"]; current-index: root.receive-quality == "low" ? 0 : root.receive-quality == "medium" ? 1 : 2; enabled: root.interactive; selected => { root.value("receive-quality", self.current-index == 0 ? "low" : self.current-index == 1 ? "medium" : "high"); } }
                         }

@@ -1,5 +1,82 @@
 use super::*;
 
+#[test]
+fn microphone_monitor_negotiates_output_format_and_meters_before_output_gain() {
+    initialize().unwrap();
+    let source = element("audiotestsrc").unwrap();
+    source.set_property("is-live", true);
+    source.set_property("volume", 0.1f64);
+    let output = app::AppSink::builder()
+        .caps(
+            &gst::Caps::builder("audio/x-raw")
+                .field("format", "F32LE")
+                .field("layout", "interleaved")
+                .field("rate", 44100i32)
+                .field("channels", 2i32)
+                .build(),
+        )
+        .max_buffers(2)
+        .drop(true)
+        .sync(false)
+        .build();
+    let (sender, received) = std::sync::mpsc::sync_channel(2);
+    output.set_callbacks(
+        app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                let data = sample.buffer().unwrap().map_readable().unwrap();
+                let pcm = data
+                    .as_slice()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|sample| f32::from_le_bytes(*sample))
+                    .collect::<Vec<_>>();
+                let _ = sender.try_send((sample.caps().unwrap().to_owned(), pcm));
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    let monitor = MicTest::start_pipeline(source, output.upcast(), 0.5, 0.0, None).unwrap();
+    let (caps, samples) = received.recv_timeout(Duration::from_secs(3)).unwrap();
+    let format = caps.structure(0).unwrap();
+    assert_eq!(format.get::<String>("format").unwrap(), "F32LE");
+    assert_eq!(format.get::<i32>("rate").unwrap(), 44100);
+    assert_eq!(format.get::<i32>("channels").unwrap(), 2);
+    assert!(!samples.is_empty());
+    assert!(samples.iter().all(|sample| *sample == 0.0));
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while monitor.level() < 0.02 && std::time::Instant::now() < deadline {
+        assert!(monitor.error().is_none());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!((0.03..0.04).contains(&monitor.level()));
+
+    monitor.volumes(0.5, 0.5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "monitor output remained silent"
+        );
+        assert!(monitor.error().is_none());
+        let (_, samples) = received.recv_timeout(Duration::from_millis(500)).unwrap();
+        if samples.iter().any(|sample| sample.abs() > 0.001) {
+            let rms = (samples.iter().map(|sample| sample * sample).sum::<f32>()
+                / samples.len() as f32)
+                .sqrt();
+            assert!(
+                (0.014..0.020).contains(&rms),
+                "unexpected rendered gain: {rms}"
+            );
+            break;
+        }
+    }
+    let pipeline = monitor.pipeline.clone();
+    drop(monitor);
+    assert_eq!(pipeline.current_state(), gst::State::Null);
+}
+
 #[tokio::test]
 async fn cancelled_queued_microphone_start_never_opens_a_pipeline() {
     let cancel = tokio_util::sync::CancellationToken::new();
