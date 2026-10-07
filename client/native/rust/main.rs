@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(all(feature = "desktop", feature = "media"))]
 mod benchmark;
 #[cfg(all(feature = "desktop", feature = "media"))]
