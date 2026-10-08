@@ -667,3 +667,30 @@ type-complexity failures are retained. Hosted CI was not used. Exact commands,
 source hashes, controlled loading timings and limitations are recorded in
 `client/docs/verification/native-media-loading-016.md`. Release acceptance and
 publication use the existing private-policy flow after reviewed integration merge.
+
+## 2026-10-08 — 0.1.7 media responsiveness
+
+User reports two-click Play/Pause, intermittent conversation scrolling and slow
+4MiB videos. Existing behavior is corrected without adding new features/server
+contracts. Focus handling must deliver the first click; accepted transport intent
+is revision-fenced against stale native snapshots/errors. Timeline follows real
+content-y, including scrollbar wheel changes. Paused GStreamer preroll delivers
+video/poster pixels without starting clocks; verified staging/decoder setup moves
+off the async actor. Full size/SHA verification and account/view fences remain.
+
+Regression definitions cover real pointer controls, scrollbar/content wheel and
+history growth, actual paused/native Play/Pause, and a4MiB synthetic MP4 through
+cold/shared/warm protected HTTP load to actual Slint pixels with phase timings.
+The fixture pads a real320x180 H264 MP4 with a valid free box and uses controlled
+network pacing/fake audio; it does not measure production latency or physical
+devices. All execution is deferred to one final local validation phase.
+
+Final local Windows/Arch validation passed11/11 commands per platform, including
+86 library tests and38 main tests plus the retained opt-in limitations. First
+pointer/keyboard controls, scrollbar/content wheel with history growth, paused
+preroll, rapid native controls, attachment replacement, EOS replay and4MiB
+verification-to-render timing/tamper assertions passed. Both two-account
+HTTP/WebSocket/private-file integrations and real LiveKit PCM/video receivers
+passed; unfiltered dependency audits passed. Earlier compiler/lint/helper failures
+were retained. Exact commands, source hashes, measured phase timings and limits:
+`client/docs/verification/native-media-responsiveness-017.md`.

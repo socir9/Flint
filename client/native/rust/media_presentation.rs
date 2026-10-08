@@ -133,6 +133,8 @@ struct Session {
     camera_generation: Arc<AtomicU64>,
     screen_generation: Arc<AtomicU64>,
     player_generation: Arc<AtomicU64>,
+    transport_revision: Arc<AtomicU64>,
+    transport_applied: u64,
     record_file: Option<tempfile::TempPath>,
     finalized: Option<RecordedFile>,
     record_scope: Option<Scope>,
@@ -325,6 +327,8 @@ impl MediaPresentation {
         let preview_retries = image_sender.clone();
         let assets = crate::media_assets::MediaAssets::new(api.clone());
         let ui_assets = assets.clone();
+        let transport_revision = Arc::new(AtomicU64::new(0));
+        let transport_intents = transport_revision.clone();
         let tx = sender.clone();
         let (preference_sender, preference_updates) = watch::channel(PreferenceUpdate {
             value: preferences_from_ui(app),
@@ -506,9 +510,11 @@ impl MediaPresentation {
                 }
                 join_intent.store(true, Ordering::SeqCst);
             }
+            let transport = matches!(action.as_str(), "play" | "pause");
+            let revision = transport.then(|| transport_intents.fetch_add(1, Ordering::SeqCst) + 1);
             let sent = tx.try_send(MediaCommand::Action(
                 action.to_string(),
-                id.to_string(),
+                revision.map_or_else(|| id.to_string(), |value| value.to_string()),
                 kind.to_string(),
                 session_api.epoch(),
                 if action == "join" && kind == "direct_call" {
@@ -519,7 +525,28 @@ impl MediaPresentation {
                     None
                 },
             ));
+            if sent.is_ok()
+                && transport
+                && let Some(app) = weak_ui.upgrade()
+            {
+                app.set_media_transport_intent(
+                    if action == "play" {
+                        "playing"
+                    } else {
+                        "paused"
+                    }
+                    .into(),
+                );
+            }
             if sent.is_err() {
+                if let Some(revision) = revision {
+                    let _ = transport_intents.compare_exchange(
+                        revision,
+                        revision - 1,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
+                }
                 if action == "join" {
                     join_intent.store(false, Ordering::SeqCst);
                     let attempt = weak_ui
@@ -607,6 +634,7 @@ impl MediaPresentation {
             stop.clone(),
             Session {
                 assets: Some(assets),
+                transport_revision,
                 preferences,
                 preference_updates: Some(preference_updates),
                 mic_updates: Some(mic_updates),
@@ -657,6 +685,10 @@ fn frames(
         if !frame.validate() || api.epoch() != epoch || generation.load(Ordering::SeqCst) != stamp {
             return;
         }
+        #[cfg(test)]
+        if matches!(target, FrameTarget::Player) {
+            timing_phase("native_frame");
+        }
         if let Ok(mut slot) = latest.lock() {
             *slot = Some(frame)
         }
@@ -691,6 +723,8 @@ fn frames(
                     FrameTarget::Player => {
                         if app.get_media_open() {
                             app.set_media_image(slint::Image::from_rgba8(pixels));
+                            #[cfg(test)]
+                            timing_phase("slint_frame");
                         }
                     }
                 }
@@ -933,8 +967,16 @@ async fn run(
                     if let Some(error)=player.error(){state.player_error=Some(error);}
                     let error=state.player_error.clone();let volume=player.volume_value() as f32;
                     let phase=if error.is_some(){"error"}else if player.playing(){"playing"}else if player.ready(){"paused"}else{"loading"};
+                    let transitioning=player.transitioning();let transport=state.transport_revision.clone();let applied=state.transport_applied;
                     let current=api.clone();let epoch=api.epoch();let generation=state.player_generation.clone();let stamp=generation.load(Ordering::SeqCst);
-                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_media_position(position);app.set_media_duration(duration);app.set_media_volume(volume);app.set_media_state(phase.into());if let Some(error)=error{app.set_media_error(error.into());}});
+                    let _=weak.upgrade_in_event_loop(move |app| {
+                        if current.epoch()!=epoch || generation.load(Ordering::SeqCst)!=stamp || transport.load(Ordering::SeqCst)!=applied {return;}
+                        app.set_media_position(position);app.set_media_duration(duration);app.set_media_volume(volume);
+                        if !transitioning || error.is_some() {
+                            app.set_media_state(phase.into());app.set_media_transport_intent("".into());
+                        }
+                        if let Some(error)=error {app.set_media_error(error.into());}
+                    });
                 }
                 continue
             },
@@ -988,7 +1030,15 @@ async fn run(
         if let Err(error) = result
             && api.epoch() == epoch
         {
-            let preview = preview_kind(&action).is_some() || action == "Preview recording";
+            let preview = preview_kind(&action).is_some()
+                || action == "Preview recording"
+                || matches!(action.as_str(), "play" | "pause");
+            if matches!(action.as_str(), "play" | "pause") {
+                state.transport_applied = id
+                    .parse()
+                    .unwrap_or_else(|_| state.transport_revision.load(Ordering::SeqCst));
+                state.player_error = Some(error.clone());
+            }
             if preview && cancel.is_cancelled() {
                 continue;
             }
@@ -998,8 +1048,19 @@ async fn run(
             let mic_control = state.mic_control.clone();
             let mic_generation = id.parse::<u64>().ok();
             let current = api.clone();
+            let player_generation = state.player_generation.clone();
+            let player_stamp = player_generation.load(Ordering::SeqCst);
+            let transport = matches!(action.as_str(), "play" | "pause")
+                .then(|| (state.transport_revision.clone(), state.transport_applied));
             let _ = weak.upgrade_in_event_loop(move |app| {
-                if current.epoch() != epoch || (preview && cancel.is_cancelled()) {
+                if current.epoch() != epoch
+                    || (preview
+                        && (cancel.is_cancelled()
+                            || player_generation.load(Ordering::SeqCst) != player_stamp))
+                    || transport.as_ref().is_some_and(|(revision, applied)| {
+                        revision.load(Ordering::SeqCst) != *applied
+                    })
+                {
                     return;
                 }
                 if mic_start_failed {
@@ -1035,6 +1096,7 @@ async fn run(
                     app.set_camera_device_index(camera);
                 }
                 if preview {
+                    app.set_media_transport_intent("".into());
                     app.set_media_error(error.into());
                     app.set_media_state("error".into());
                     app.set_media_image(Default::default());
@@ -1066,7 +1128,53 @@ async fn run(
     state.finalized.take();
 }
 
+fn acknowledge_transport(
+    state: &mut Session,
+    weak: &slint::Weak<OrbitChat>,
+    api: &Arc<ApiClient>,
+    epoch: u64,
+    id: &str,
+    phase: &'static str,
+) {
+    state.player_error = None;
+    state.transport_applied = id
+        .parse()
+        .unwrap_or_else(|_| state.transport_revision.load(Ordering::SeqCst));
+    let applied = state.transport_applied;
+    let transport = state.transport_revision.clone();
+    let generation = state.player_generation.clone();
+    let stamp = generation.load(Ordering::SeqCst);
+    let api = api.clone();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if api.epoch() == epoch
+            && generation.load(Ordering::SeqCst) == stamp
+            && transport.load(Ordering::SeqCst) == applied
+            && app.get_media_open()
+        {
+            app.set_media_state(phase.into());
+            app.set_media_transport_intent(phase.into());
+        }
+    });
+}
+
+#[cfg(test)]
+type MediaTimings = Vec<(&'static str, std::time::Instant)>;
+#[cfg(test)]
+static MEDIA_TIMINGS: std::sync::OnceLock<Mutex<MediaTimings>> = std::sync::OnceLock::new();
+#[cfg(test)]
+fn timing_phase(phase: &'static str) {
+    let mut trace = MEDIA_TIMINGS.get_or_init(Default::default).lock().unwrap();
+    if !trace.iter().any(|(name, _)| *name == phase) {
+        trace.push((phase, std::time::Instant::now()));
+    }
+}
+#[cfg(test)]
+pub(crate) fn take_media_timings() -> Vec<(&'static str, std::time::Instant)> {
+    std::mem::take(&mut *MEDIA_TIMINGS.get_or_init(Default::default).lock().unwrap())
+}
+
 fn clear_player_view(app: &OrbitChat) {
+    app.set_media_transport_intent("".into());
     app.set_media_load_progress(-1.);
     app.set_media_load_text("".into());
     app.set_media_open(false);
@@ -1820,14 +1928,12 @@ async fn media_action(
             let _ = weak.upgrade_in_event_loop(|app| clear_player_view(&app));
         }
         "play" => {
-            if let Some(player) = &state.player {
-                player.play()?
-            }
+            state.player.as_ref().ok_or("No active player")?.play()?;
+            acknowledge_transport(state, weak, api, epoch, id, "playing");
         }
         "pause" => {
-            if let Some(player) = &state.player {
-                player.pause()?
-            }
+            state.player.as_ref().ok_or("No active player")?.pause()?;
+            acknowledge_transport(state, weak, api, epoch, id, "paused");
         }
         "audio-devices" => {
             refresh_settings_devices(state, weak, api).await?;
@@ -1900,6 +2006,7 @@ async fn media_action(
             state.player.take();
             state.file.take();
             state.player_error = None;
+            state.transport_applied = state.transport_revision.load(Ordering::SeqCst);
             let upload = id.parse::<Uuid>().map_err(|_| "Invalid attachment")?;
             let preview = preview_kind(value);
             if let Some(media_kind) = preview {
@@ -1915,6 +2022,7 @@ async fn media_action(
                     app.set_media_duration(0.);
                     app.set_media_error("".into());
                     app.set_media_load_progress(-1.);
+                    app.set_media_transport_intent("".into());
                     app.set_media_load_text("Loading…".into());
                     app.set_media_kind(media_kind.into());
                     app.set_media_inline(inline);
@@ -1951,6 +2059,8 @@ async fn media_action(
                         .map_err(|error| error.message)?,
                 )
             };
+            #[cfg(test)]
+            timing_phase("verified_body");
             if !mime.starts_with("image/")
                 && !mime.starts_with("audio/")
                 && !mime.starts_with("video/")
@@ -1988,7 +2098,11 @@ async fn media_action(
                 } else {
                     ".video"
                 };
-                let file = tokio::task::spawn_blocking(move || {
+                let synthetic_output = state.synthetic_output;
+                let volume = state.playback_volume.unwrap_or(1.);
+                let operation = cancel.clone();
+                let current = api.clone();
+                let (file, player) = tokio::task::spawn_blocking(move || {
                     let file = tempfile::Builder::new()
                         .suffix(suffix)
                         .tempfile()
@@ -1996,24 +2110,31 @@ async fn media_action(
                         .into_temp_path();
                     std::fs::write(&file, bytes.as_slice())
                         .map_err(|_| "Private media staging failed")?;
-                    Ok::<_, &'static str>(file)
+                    drop(bytes);
+                    #[cfg(test)]
+                    timing_phase("staged_file");
+                    if operation.is_cancelled() || current.epoch() != epoch {
+                        return Err("The media operation was cancelled".to_owned());
+                    }
+                    let player = Playback::open(&file, synthetic_output, callback)?;
+                    #[cfg(test)]
+                    timing_phase("decoder_open");
+                    player.volume(volume);
+                    if operation.is_cancelled() || current.epoch() != epoch {
+                        return Err("The media operation was cancelled".to_owned());
+                    }
+                    if inline {
+                        player.play()?;
+                    }
+                    Ok::<_, String>((file, player))
                 })
                 .await
                 .map_err(|_| "Private media staging failed")??;
                 if cancel.is_cancelled() || api.epoch() != epoch {
                     return Err("The media operation was cancelled".into());
                 }
-                state.player = Some(Playback::open(&file, state.synthetic_output, callback)?);
-                state
-                    .player
-                    .as_ref()
-                    .unwrap()
-                    .volume(state.playback_volume.unwrap_or(1.));
+                state.player = Some(player);
                 state.file = Some(file);
-                // Inline Play is explicit user intent; modal previews stay paused.
-                if inline {
-                    state.player.as_ref().unwrap().play()?;
-                }
             }
             let title = kind.to_owned();
             let current = api.clone();
@@ -2025,11 +2146,17 @@ async fn media_action(
                 app.set_media_state(
                     if preview == Some("image") {
                         "ready"
+                    } else if inline {
+                        "playing"
                     } else {
                         "loading"
                     }
                     .into(),
                 );
+                if inline && preview != Some("image") && app.get_media_transport_intent().is_empty()
+                {
+                    app.set_media_transport_intent("playing".into());
+                }
                 app.set_media_open(true);
                 app.set_dialog_title("".into());
             });

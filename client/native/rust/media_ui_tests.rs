@@ -21,6 +21,9 @@ use std::{
 
 type UiEvent = Box<dyn FnOnce() + Send>;
 
+#[path = "responsiveness_tests.rs"]
+mod responsiveness;
+
 #[test]
 fn player_slider_preserves_clock_binding_after_real_gestures() {
     const CHILD: &str = "ORBITCHAT_PLAYER_SLIDER_CHILD";
