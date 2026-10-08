@@ -765,3 +765,7 @@ passed 296 tests plus an unfiltered 102-requirement audit with zero advisories/s
 Fresh native Windows/Arch service integrations passed against the new backend lock.
 Native source bytes stayed unchanged during that dependency refresh. PR #141 is
 draft; no 0.1.9 package publication or production restart is claimed.
+
+## 2026-10-08 — 0.1.9 client published
+
+PR #141 merged as `118f25f3c18667cb96ab62e486414daf5cd2c69c`. Local Windows/Arch release builds, signatures, actual Windows 0.1.8→0.1.9 update/rollback, clean package runtime, real MP4 with packaged libraries and Arch install/software WGPU/uninstall passed. HTTPS readback confirmed the published bytes and signatures. Backend/Caddy/services and historical artifacts remained unchanged; backend changes in PR #141 were not deployed. Exact evidence and hardware/Setup limits: `client/docs/verification/native-file-and-linux-019-release.md`. Hosted CI was not used.
