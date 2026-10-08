@@ -32,6 +32,7 @@ pub fn apply(app: &OrbitChat, scene: &str) {
             | "call-failed"
             | "chat-attachments"
             | "chat-media-posters"
+            | "chat-media-loading"
             | "chat-grouped"
             | "image-zoom"
     ) {
@@ -91,6 +92,7 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                 size: "2.4 MB".into(),
                 poster: picture(320, 180),
                 preview_state: "ready".into(),
+                ..Default::default()
             };
             app.set_messages(ModelRc::new(VecModel::from(vec![
                 MessageRow {
@@ -117,7 +119,7 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                     ..Default::default()
                 },
             ])));
-            if scene == "chat-media-posters" {
+            if scene == "chat-media-posters" || scene == "chat-media-loading" {
                 let messages = app.get_messages();
                 let mut last = messages.row_data(2).unwrap();
                 let mut attachments: Vec<_> = last.attachments.iter().collect();
@@ -132,6 +134,16 @@ pub fn apply(app: &OrbitChat, scene: &str) {
                 last.attachments = ModelRc::new(VecModel::from(attachments));
                 messages.set_row_data(2, last);
                 app.set_media_open(false);
+                if scene == "chat-media-loading" {
+                    let row = messages.row_data(2).unwrap();
+                    let mut video = row.attachments.row_data(0).unwrap();
+                    video.preview_state = "loading".into();
+                    video.preview_progress = 0.35;
+                    video.preview_text = "Loading 1.4 / 4.0 MB".into();
+                    video.poster = Default::default();
+                    row.attachments.set_row_data(0, video);
+                    messages.set_row_data(2, row);
+                }
             }
             if scene == "chat-attachments" {
                 app.set_media_open(true);

@@ -14,6 +14,8 @@ mod fonts;
 mod gpu_probe;
 mod headless;
 #[cfg(all(feature = "desktop", feature = "media"))]
+mod media_assets;
+#[cfg(all(feature = "desktop", feature = "media"))]
 mod media_presentation;
 #[cfg(all(test, feature = "desktop", feature = "media"))]
 mod media_ui_tests;

@@ -645,6 +645,16 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                                 .get(&attachment.upload_id.to_string())
                                 .cloned()
                                 .unwrap_or_default(),
+                            preview_progress: images
+                                .progress
+                                .get(&attachment.upload_id.to_string())
+                                .map(|value| value.0)
+                                .unwrap_or(-1.),
+                            preview_text: images
+                                .progress
+                                .get(&attachment.upload_id.to_string())
+                                .map(|value| value.1.clone())
+                                .unwrap_or_default(),
                         })
                         .collect::<Vec<_>>(),
                 )),
@@ -881,6 +891,7 @@ struct UiImages {
     avatars: std::collections::BTreeMap<String, slint::Image>,
     thumbnails: std::collections::BTreeMap<String, slint::Image>,
     states: std::collections::BTreeMap<String, SharedString>,
+    progress: std::collections::BTreeMap<String, (f32, SharedString)>,
 }
 fn existing_images(app: &OrbitChat) -> UiImages {
     let mut images = UiImages::default();
@@ -900,6 +911,10 @@ fn existing_images(app: &OrbitChat) -> UiImages {
     }
     for row in app.get_messages().iter() {
         for attachment in row.attachments.iter() {
+            images.progress.insert(
+                attachment.id.to_string(),
+                (attachment.preview_progress, attachment.preview_text.clone()),
+            );
             if attachment.poster.size().width > 0 {
                 images
                     .thumbnails

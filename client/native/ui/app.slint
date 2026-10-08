@@ -7,7 +7,7 @@ import { MediaPlayer } from "media-player.slint";
 // Offscreen regression harness for the actual reusable player and slider events.
 // Normal startup constructs OrbitChat only.
 export component MediaControlsProbe inherits Window {
-    width: 320px; height: 160px;
+    width: 320px; height: 80px;
     in-out property <float> source-position;
     in-out property <float> source-volume: 1;
     in-out property <bool> active: true;
@@ -30,7 +30,7 @@ export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
 export struct EmojiChoice { glyph: string, label: string }
-export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, poster: image, preview-state: string }
+export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, poster: image, preview-state: string, preview-progress: float, preview-text: string }
 export struct MessageRow { grouped: bool, attachments: [AttachmentRow], id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
 
 export component OrbitTray inherits SystemTrayIcon {
@@ -220,6 +220,8 @@ export component OrbitChat inherits Window {
     in property <string> media-status;
     in property <string> media-kind: "audio";
     in property <string> media-state: "idle";
+    in property <float> media-load-progress: -1;
+    in property <string> media-load-text;
     in property <string> media-error;
     pure function playback-time(milliseconds: float) -> string {
         let seconds = floor(max(0, milliseconds) / 1000);
@@ -497,12 +499,14 @@ export component OrbitChat inherits Window {
                                             }
                                             if attachment.kind == "audio" || attachment.kind == "video": MediaPlayer {
                                                 private property <bool> active: root.media-open && root.media-inline && root.media-attachment-id == attachment.id;
-                                                height: attachment.kind == "audio" ? 156px : 340px;
-                                                preferred-width: 480px; max-width: 520px; min-width: 0px; horizontal-stretch: 0;
+                                                height: attachment.kind == "audio" ? 80px : min(390px,max(180px,self.picture.width > 0 && self.picture.height > 0 ? self.width * self.picture.height / self.picture.width : self.width * 9 / 16));
+                                                preferred-width: 440px; max-width: 500px; min-width: 0px; horizontal-stretch: 0;
                                                 picture: self.active && root.media-image.width > 0 ? root.media-image : attachment.poster;
                                                 kind: attachment.kind; title: attachment.filename; subtitle: attachment.size;
                                                 status: self.active ? root.media-state : "idle";
                                                 preview-state: attachment.preview-state;
+                                                load-progress: self.active ? root.media-load-progress : attachment.preview-progress;
+                                                load-text: self.active ? root.media-load-text : attachment.preview-text;
                                                 error: self.active ? root.media-error : "";
                                                 position: self.active ? root.media-position : 0;
                                                 duration: self.active ? root.media-duration : 0;

@@ -15,13 +15,23 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
+type DownloadCallback = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
+#[derive(Clone)]
+struct DownloadObserver {
+    cancel: CancellationToken,
+    callback: DownloadCallback,
+}
+struct BodyReadOptions {
+    limit: usize,
+    download: Option<DownloadObserver>,
+}
 pub struct UploadFile<'a> {
     pub path: &'a std::path::Path,
     pub content_type: &'a str,
@@ -606,6 +616,36 @@ impl ApiClient {
         })
     }
     pub async fn download(&self, id: Uuid, limit: usize) -> Result<Vec<u8>, ApiError> {
+        self.download_body(id, limit, None).await
+    }
+    /// Reports bytes actually received from the authenticated full-body API GET.
+    /// Cancellation drops the HTTP body; no storage URL or partial request is used.
+    pub async fn download_with_progress(
+        &self,
+        id: Uuid,
+        limit: usize,
+        cancel: CancellationToken,
+        progress: DownloadCallback,
+    ) -> Result<Vec<u8>, ApiError> {
+        if cancel.is_cancelled() {
+            return Err(ApiError::cancelled());
+        }
+        let observer = DownloadObserver {
+            cancel: cancel.clone(),
+            callback: progress,
+        };
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(ApiError::cancelled()),
+            result = self.download_body(id, limit, Some(observer)) => result,
+        }
+    }
+    async fn download_body(
+        &self,
+        id: Uuid,
+        limit: usize,
+        observer: Option<DownloadObserver>,
+    ) -> Result<Vec<u8>, ApiError> {
         let epoch = self.epoch();
         let previous = self
             .state
@@ -616,24 +656,30 @@ impl ApiClient {
             .map(|token| token.expose_secret().to_owned());
         let path = format!("uploads/{id}/content");
         let result = self
-            .raw_bytes(
+            .raw_bytes_read(
                 Method::GET,
                 &path,
                 None,
                 None,
                 epoch,
-                limit.min(100 * 1024 * 1024),
+                BodyReadOptions {
+                    limit: limit.min(100 * 1024 * 1024),
+                    download: observer.clone(),
+                },
             )
             .await;
         if result.as_ref().is_err_and(|error| error.status == 401) {
             self.refresh(epoch, previous).await?;
-            self.raw_bytes(
+            self.raw_bytes_read(
                 Method::GET,
                 &path,
                 None,
                 None,
                 epoch,
-                limit.min(100 * 1024 * 1024),
+                BodyReadOptions {
+                    limit: limit.min(100 * 1024 * 1024),
+                    download: observer,
+                },
             )
             .await
         } else {
@@ -666,6 +712,29 @@ impl ApiClient {
         epoch: u64,
         limit: usize,
     ) -> Result<Vec<u8>, ApiError> {
+        self.raw_bytes_read(
+            method,
+            path,
+            body,
+            nonce,
+            epoch,
+            BodyReadOptions {
+                limit,
+                download: None,
+            },
+        )
+        .await
+    }
+    async fn raw_bytes_read(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        nonce: Option<Uuid>,
+        epoch: u64,
+        options: BodyReadOptions,
+    ) -> Result<Vec<u8>, ApiError> {
+        let BodyReadOptions { limit, download } = options;
         if path.starts_with('/') || path.contains("..") || path.contains('#') {
             return Err(ApiError::local("endpoint", "Invalid API path"));
         }
@@ -706,6 +775,14 @@ impl ApiClient {
             return Err(ApiError::cancelled());
         }
         let status = response.status();
+        // Small media objects still need the bounded JSON error envelope so a
+        // 401 can reach the existing refresh gate. Ordinary raw_bytes/download
+        // callers retain their original response-size behavior.
+        let limit = if download.is_some() && !status.is_success() {
+            JSON_LIMIT
+        } else {
+            limit
+        };
         let cookies: Vec<String> = response
             .headers()
             .get_all(header::SET_COOKIE)
@@ -738,8 +815,25 @@ impl ApiClient {
                 "Server response exceeds the size limit",
             ));
         }
+        let total = response.content_length();
+        // Error response bytes are not media progress and a retried 401 never
+        // creates a false 0->error-length->0 progress sequence.
+        let observer = download.filter(|_| status == StatusCode::OK);
+        if let Some(observer) = &observer {
+            if observer.cancel.is_cancelled() || epoch != self.epoch() {
+                return Err(ApiError::cancelled());
+            }
+            (observer.callback)(0, total);
+        }
         let mut stream = response.bytes_stream();
-        let mut bytes = Vec::new();
+        // MediaAssets has reserved exactly this bound from authorized metadata.
+        // Preallocation avoids body-buffer growth/copies beyond that reservation.
+        let mut bytes = if observer.is_some() {
+            Vec::with_capacity(limit)
+        } else {
+            Vec::new()
+        };
+        let mut last_progress = Instant::now();
         loop {
             let chunk = tokio::select! {_ = cancel.cancelled()=>return Err(ApiError::cancelled()),chunk=stream.next()=>chunk};
             let Some(chunk) = chunk else { break };
@@ -752,6 +846,15 @@ impl ApiClient {
                 ));
             }
             bytes.extend_from_slice(&chunk);
+            if let Some(observer) = &observer {
+                if observer.cancel.is_cancelled() || epoch != self.epoch() {
+                    return Err(ApiError::cancelled());
+                }
+                if last_progress.elapsed() >= Duration::from_millis(80) {
+                    (observer.callback)(bytes.len() as u64, total);
+                    last_progress = Instant::now();
+                }
+            }
         }
         if epoch != self.epoch() {
             return Err(ApiError::cancelled());
@@ -791,6 +894,12 @@ impl ApiClient {
                             + ")"
                     }),
             });
+        }
+        if let Some(observer) = &observer {
+            if observer.cancel.is_cancelled() {
+                return Err(ApiError::cancelled());
+            }
+            (observer.callback)(bytes.len() as u64, total);
         }
         Ok(bytes)
     }
