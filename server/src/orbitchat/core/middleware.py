@@ -87,13 +87,22 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             self.metrics.request_finished(request.method, status_code, elapsed_seconds)
             route = request.scope.get("route")
             route_path = str(getattr(route, "path", "<unmatched>"))
+            error_code = getattr(request.state, "error_code", "none")
+            if not isinstance(error_code, str) or not re.fullmatch(r"[a-z0-9_]{1,80}", error_code):
+                error_code = "unknown"
+            operation_phase = getattr(request.state, "operation_phase", "http")
+            publish_source_count = getattr(request.state, "publish_source_count", 0)
             logger.info(
-                "request_completed method=%s route=%s status=%s latency_ms=%s request_id=%s",
+                "request_completed method=%s route=%s status=%s latency_ms=%s request_id=%s "
+                "error_code=%s phase=%s publish_source_count=%s",
                 request.method,
                 route_path,
                 status_code,
                 elapsed_ms,
                 request_id,
+                error_code,
+                operation_phase,
+                publish_source_count,
                 extra={
                     "request_id": request_id,
                     "http_method": request.method,
@@ -101,5 +110,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                     "http_status": status_code,
                     "latency_ms": elapsed_ms,
                     "error_class": f"{status_code // 100}xx",
+                    "error_code": error_code,
+                    "operation_phase": operation_phase,
+                    "publish_source_count": publish_source_count,
                 },
             )

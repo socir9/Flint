@@ -54,6 +54,7 @@ def error_response(
     details: dict[str, Any] | list[Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
+    request.state.error_code = code
     payload = ErrorEnvelope(
         error=ErrorBody(
             code=code,
@@ -102,7 +103,17 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> J
 
 
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("unhandled_request_error request_id=%s", _request_id(request), exc_info=exc)
+    if request.url.path.startswith("/api/v1/media/"):
+        # SDK exception strings can embed SFU URLs or authorization material.
+        logger.error(
+            "media_unhandled_error request_id=%s error_class=%s",
+            _request_id(request),
+            type(exc).__name__,
+        )
+    else:
+        logger.exception(
+            "unhandled_request_error request_id=%s", _request_id(request), exc_info=exc
+        )
     return error_response(request, 500, "internal_error", "An unexpected error occurred")
 
 

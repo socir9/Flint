@@ -14,6 +14,7 @@ from orbitchat.db.models import UploadPurpose
 from orbitchat.uploads.scanner import (
     ClamAVScanner,
     DevelopmentAllowScanner,
+    ScanLimitExceeded,
     ScanStatus,
     create_scanner,
 )
@@ -276,7 +277,7 @@ async def test_clamav_protocol_and_development_scanner() -> None:
 
     server, port = await _scanner_server(replies)
     async with server:
-        scanner = ClamAVScanner("127.0.0.1", port, 1)
+        scanner = ClamAVScanner("127.0.0.1", port, 1, limits_verified=True)
         await scanner.ping()
         assert (await scanner.scan(b"clean")).status is ScanStatus.CLEAN
         infected = await scanner.scan(b"infected")
@@ -286,12 +287,12 @@ async def test_clamav_protocol_and_development_scanner() -> None:
     unknown, unknown_port = await _scanner_server(lambda request: b"stream: ERROR\0")
     async with unknown:
         with pytest.raises(ConnectionError, match="indeterminate"):
-            await ClamAVScanner("127.0.0.1", unknown_port, 1).scan(b"sample")
+            await ClamAVScanner("127.0.0.1", unknown_port, 1, limits_verified=True).scan(b"sample")
 
     unsupported, unsupported_port = await _scanner_server(lambda request: b"ClamAV 1.x\0")
     async with unsupported:
         with pytest.raises(ConnectionError, match="INSTREAM"):
-            await ClamAVScanner("127.0.0.1", unsupported_port, 1).ping()
+            await ClamAVScanner("127.0.0.1", unsupported_port, 1, limits_verified=True).ping()
 
 
 async def test_clamav_transport_failures_and_scanner_factory() -> None:
@@ -303,7 +304,7 @@ async def test_clamav_transport_failures_and_scanner_factory() -> None:
     server = await asyncio.start_server(disconnect, "127.0.0.1", 0)
     port = int(server.sockets[0].getsockname()[1])
     async with server:
-        scanner = ClamAVScanner("127.0.0.1", port, 1)
+        scanner = ClamAVScanner("127.0.0.1", port, 1, limits_verified=True)
         with pytest.raises(ConnectionError, match="compatibility"):
             await scanner.ping()
         with pytest.raises(ConnectionError, match="scan failed"):
@@ -314,3 +315,39 @@ async def test_clamav_transport_failures_and_scanner_factory() -> None:
         create_scanner(Settings(environment="test", malware_scanner_mode="clamav")),
         ClamAVScanner,
     )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"INSTREAM size limit exceeded. ERROR\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0",
+    ],
+)
+async def test_known_scanner_size_limits_are_distinct_from_clean_and_malware(reply: bytes) -> None:
+    server, port = await _scanner_server(lambda _: reply)
+    async with server:
+        with pytest.raises(ScanLimitExceeded):
+            await ClamAVScanner("127.0.0.1", port, 1, limits_verified=True).scan(
+                io.BytesIO(b"payload")
+            )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"stream: Heuristics.Limits.Exceeded.MaxRecursion FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxFiles FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxScanTime FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded FOUND\0",
+    ],
+)
+async def test_non_size_scanner_limits_cannot_bypass_inspection(reply: bytes) -> None:
+    server, port = await _scanner_server(lambda _: reply)
+    async with server:
+        with pytest.raises(ConnectionError) as error:
+            await ClamAVScanner("127.0.0.1", port, 1, limits_verified=True).scan(
+                io.BytesIO(b"payload")
+            )
+        assert not isinstance(error.value, ScanLimitExceeded)

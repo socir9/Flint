@@ -7,11 +7,15 @@ ENV PATH="/app/.venv/bin:$PATH" \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_NO_PROGRESS=1 \
-    DISABLE_TELEMETRY=1
+    DISABLE_TELEMETRY=1 \
+    TMPDIR=/var/lib/orbitchat/upload-spool \
+    ORBITCHAT_UPLOAD_SPOOL_DIRECTORY=/var/lib/orbitchat/upload-spool
 WORKDIR /app
 RUN addgroup --system --gid 10001 app \
     && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app \
-    && chown app:app /app
+    && mkdir -p /var/lib/orbitchat/upload-spool \
+    && chown app:app /app /var/lib/orbitchat/upload-spool \
+    && chmod 0700 /var/lib/orbitchat/upload-spool
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --disable-pip-version-check "uv==0.11.8"
 COPY pyproject.toml uv.lock README.md ./

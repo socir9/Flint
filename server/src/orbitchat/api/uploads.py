@@ -18,6 +18,7 @@ from orbitchat.api.dependencies import (
     SettingsDependency,
     StorageDependency,
 )
+from orbitchat.core.async_io import finish_owned_task
 from orbitchat.core.errors import ErrorEnvelope
 from orbitchat.uploads.schemas import (
     UploadCompleteRequest,
@@ -108,7 +109,16 @@ async def get_upload(
 
 async def _stream_download(download: AuthorizedDownload) -> AsyncIterator[bytes]:
     try:
-        while chunk := await asyncio.to_thread(download.response.read, 64 * 1024):
+        while True:
+            reading = asyncio.create_task(asyncio.to_thread(download.response.read, 64 * 1024))
+            try:
+                chunk = await asyncio.shield(reading)
+            except asyncio.CancelledError:
+                with contextlib.suppress(Exception):
+                    await finish_owned_task(reading)
+                raise
+            if not chunk:
+                break
             yield chunk
     finally:
         with contextlib.suppress(OSError, RuntimeError):
@@ -143,11 +153,23 @@ async def download_upload(
     )
     filename = download.upload.display_filename
     ascii_filename = filename.encode("ascii", "ignore").decode().replace('"', "") or "download"
+    content_type = download.upload.detected_content_type or "application/octet-stream"
+    content_length = str(download.upload.actual_size)
+    # Authentication and metadata access are complete. Slow storage/client streams must
+    # not retain the request's SQL connection for the lifetime of the download.
+    try:
+        await session.close()
+    except BaseException:
+        with contextlib.suppress(OSError, RuntimeError):
+            download.response.close()
+        with contextlib.suppress(OSError, RuntimeError):
+            download.response.release_conn()
+        raise
     return StreamingResponse(
         _stream_download(download),
-        media_type=download.upload.detected_content_type or "application/octet-stream",
+        media_type=content_type,
         headers={
-            "Content-Length": str(download.upload.actual_size),
+            "Content-Length": content_length,
             "Content-Disposition": (
                 f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(filename)}"
             ),

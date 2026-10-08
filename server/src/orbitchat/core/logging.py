@@ -21,6 +21,9 @@ _STRUCTURED_FIELDS = (
     "http_status",
     "latency_ms",
     "error_class",
+    "error_code",
+    "operation_phase",
+    "publish_source_count",
 )
 
 

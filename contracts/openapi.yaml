@@ -5397,6 +5397,7 @@ paths:
                     content_type: image/png
                     size: 1
                     checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                    scan_status: not_scanned
                     image_width: null
                     image_height: null
                     voice: null
@@ -5532,6 +5533,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5637,6 +5639,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5733,6 +5736,7 @@ paths:
                     content_type: image/png
                     size: 1
                     checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                    scan_status: not_scanned
                     image_width: null
                     image_height: null
                     voice: null
@@ -5868,6 +5872,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5973,6 +5978,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -6667,6 +6673,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -6796,6 +6803,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -7840,6 +7848,7 @@ paths:
                 expected_size: 1
                 actual_size: 1
                 checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                scan_status: not_scanned
                 created_at: '2026-07-13T10:00:00Z'
                 expires_at: '2026-07-13T10:00:00Z'
                 completed_at: '2026-07-13T10:00:00Z'
@@ -7985,6 +7994,7 @@ paths:
                 expected_size: 1
                 actual_size: 1
                 checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                scan_status: not_scanned
                 created_at: '2026-07-13T10:00:00Z'
                 expires_at: '2026-07-13T10:00:00Z'
                 completed_at: '2026-07-13T10:00:00Z'
@@ -8118,6 +8128,7 @@ paths:
                 expected_size: 1
                 actual_size: 1
                 checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                scan_status: not_scanned
                 created_at: '2026-07-13T10:00:00Z'
                 expires_at: '2026-07-13T10:00:00Z'
                 completed_at: '2026-07-13T10:00:00Z'
@@ -9735,6 +9746,15 @@ components:
         checksum_sha256:
           type: string
           title: Checksum Sha256
+        scan_status:
+          type: string
+          enum:
+          - clean
+          - not_scanned_size
+          - not_scanned
+          - pending
+          title: Scan Status
+          default: not_scanned
         image_width:
           anyOf:
           - type: integer
@@ -11056,6 +11076,16 @@ components:
           - type: string
           - type: 'null'
           title: Checksum Sha256
+        scan_status:
+          type: string
+          enum:
+          - clean
+          - not_scanned_size
+          - not_scanned
+          - pending
+          title: Scan Status
+          description: Malware inspection provenance; size-exempt and unknown files are not clean
+          default: not_scanned
         created_at:
           type: string
           format: date-time
@@ -11167,6 +11197,16 @@ components:
           - type: string
           - type: 'null'
           title: Checksum Sha256
+        scan_status:
+          type: string
+          enum:
+          - clean
+          - not_scanned_size
+          - not_scanned
+          - pending
+          title: Scan Status
+          description: Malware inspection provenance; size-exempt and unknown files are not clean
+          default: not_scanned
         created_at:
           type: string
           format: date-time
