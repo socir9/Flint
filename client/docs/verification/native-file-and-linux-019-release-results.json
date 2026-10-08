@@ -1,0 +1,679 @@
+{
+  "version": "0.1.9",
+  "source_head": "118f25f3c18667cb96ab62e486414daf5cd2c69c",
+  "pr": 141,
+  "local_validation": "PASS within documented scope",
+  "hosted_ci": "NOT USED FOR VALIDATION",
+  "receipt": {
+    "version": "0.1.9",
+    "head": "118f25f3c18667cb96ab62e486414daf5cd2c69c",
+    "pr": 141,
+    "pr_merged": true,
+    "bundle": "I:\\OrbitChat-Releases\\0.1.9-118f25f\\OrbitChat-server-update-0.1.9.tar.gz",
+    "bundle_size": 154581793,
+    "bundle_sha256": "77b9ed5263ae419e398a7aa03b52dea2ca3b78b9b0583d44c0cbba7c1fbf16ca",
+    "manifest_sha256": "7b4747d226d189e3d6a24392728ca7b6f5f156527ccc138106fe97e1d0e6afec",
+    "installer_size": 52102696,
+    "installer_sha256": "51788354f3da6f12f6a25084287e891e15f35002cd6588abfea89562187f44f6",
+    "live_published": true,
+    "trusted_pins": {
+      "orbitchat-release": "24775559dd78f25461b65c72b7f787703865a24cb81134d79a8262e1dafafa7c",
+      "activate-native-feed.py": "e168c47c1e286ef8347767921a1fc00a389b1ba0e589806d72cc34790ee7f944",
+      "public-trust.json": "f86aa97d3ff6f096d29022640634b14d463498412c9109fecd994b3fecbc503c"
+    },
+    "feed": "https://ghostdrive.zapto.org/native/",
+    "published_manifest_sha256": "7b4747d226d189e3d6a24392728ca7b6f5f156527ccc138106fe97e1d0e6afec",
+    "local_acceptance": "PASS within documented scope",
+    "whole_host_isolation": "NOT VERIFIED",
+    "backend_deployed": false
+  },
+  "public_verification": {
+    "source": "local-process",
+    "exit_code": 0,
+    "release": "0.1.9",
+    "completed_utc": "2026-10-08T17:47:34.516966+00:00",
+    "downloads": [
+      {
+        "url": "https://ghostdrive.zapto.org/native/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "7b4747d226d189e3d6a24392728ca7b6f5f156527ccc138106fe97e1d0e6afec",
+        "sha512": "gZ4NphO0KfBU7qcuPea2pX51B1G6k7D9i1ncrJPbcNEkmKLJfnwV5mY4zhIzh3Hynee9KEPfQVQESBfYFCtY2Q==",
+        "status": 200,
+        "seconds": 0.2,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.9/orbitchat-rust-0.1.9-1-x86_64.pkg.tar.zst",
+        "bytes": 42567714,
+        "sha256": "21d98ecb23c0f5f6c0ce033bf51c93e823cfe257ed7390ecc725512600e2b85d",
+        "sha512": "JzHvh63Mb29hBbnbTTA7k3epjRAzWKz2ohzwWRFrmJpUrFcwxMWWJhAMJcFbGwTQJtXLZtF3tI4yEivsJw0VFg==",
+        "status": 200,
+        "seconds": 0.39,
+        "cache_control": null
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.9/OrbitChat-Rust-0.1.9-native-runtime-windows-x86_64.zip",
+        "bytes": 61334596,
+        "sha256": "0b6b08bbdd0c103372f44ea01cc2a779cce8bb68621653d50230efc0344fa98e",
+        "sha512": "T9LJvJ8Wc9VLba4/ag77niwoKoZlLmuUDIGBxFDkN7grZrgY7PLbR57BripPQEaKDPOA20U0WufE+IZgltNQwA==",
+        "status": 200,
+        "seconds": 0.53,
+        "cache_control": null
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/installers/0.1.9/OrbitChat-Setup-0.1.9-x86_64.exe",
+        "bytes": 52102696,
+        "sha256": "51788354f3da6f12f6a25084287e891e15f35002cd6588abfea89562187f44f6",
+        "sha512": "h5sZ3mp3wyxATLFj8n9z17zPKHHysk7IqL10NQx7UlfZ2BHxRGgvAQzfQQhEyfmUpi8K4xV2D2V/QJHSIFpkTA==",
+        "status": 200,
+        "seconds": 0.45,
+        "cache_control": null
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.8/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "a08c9f3bdb24a77dff7f18431a82e52bc81efa9963d4c8e280f739aac77a5389",
+        "sha512": "rKgAXhGybL7PkAj+7TJVAPSyjWTbc+WUq70njStK0M+PAREklKreEEyzzlJqBZba3yw0ssMW8epEriBlYUecdg==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.0/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "abc55dc8625a31c5b5e6854b8f354116665e0a9a376ccd93ca31497682962294",
+        "sha512": "xme2NVsIgfl7pEwuPX2OfH14vCxppbkO1q2g/Ah6rydPzeM9ya52fNhNtY6RHsV2H+QvmFHOss+pu9KUNLN37A==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.1/native-update-manifest.json",
+        "bytes": 981,
+        "sha256": "00aea447ed813db7a7b267930c0668b21c55350175b7a1f81a37d891895ec9bc",
+        "sha512": "mcA/qeBiHt2FV2055FDghFT++vvXRhWUgjQeLOLqi94TwBZU05wyejptIzSJEPSZBwl2cAfJvekjS0BOn5JsfQ==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.2/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "09ca190b31870667b45d250c4445cb1c1c183716bc79e36fef0754409bfaa4fd",
+        "sha512": "sxmr7oKpq/jEHbTpMqRkBDgCIcSRgBCGW1U1A8TFoUVnudWDuC9ymofsYaviZup5adUxBRmW4VoYwx2G+g3Mpw==",
+        "status": 200,
+        "seconds": 0.02,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.3/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "0456d31c74ac4809c53b0d3e6788c87df260a14a382d4df61203e133bb064e50",
+        "sha512": "fONOKensKtajYuWSiFztN1TuzGDMXvaPyh9TzSqIKOhitthgzMkadXtmnS37stIpQcOCOCtgWagfvB0o99tRhw==",
+        "status": 200,
+        "seconds": 0.02,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.4/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "7f22828b8d20b8b2dc2d72812902fba3e6df085e75207da57114360cd76d3d8f",
+        "sha512": "53erleM3Yh02kobgbYifVTJRFmRZaVsqr8PJeW/qnIVZ4AnEpPwVzPHnuuK4X56z3Ytzhe/zfHK/838bpe5+ug==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.5/native-update-manifest.json",
+        "bytes": 981,
+        "sha256": "84cc90e40a4c4eb95fdc84811bbd67bdc2b2c9cf4b51e2d1eb0c7bde8dde59e1",
+        "sha512": "1hQd2gO5Z7W3W+eqcq/QhC/S/FdxvQhWuQKw0K3/A4yn0AJrsRN5qPEbO+DfzaiqCyUNZJtIEARkF+JhYOu78g==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.6/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "6f311c40f1137df465744a715ef0c6a9f8ee783dbbb6b603e85bc1c6379d658e",
+        "sha512": "J9QbYSICFbJ/bGSInfWi2PTS2grvgh7nvwNnHKbVGDQdCWlPGaQnQVxexZYU5i66JX9wCCk6OcaRafGI4r618w==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      },
+      {
+        "url": "https://ghostdrive.zapto.org/native/releases/0.1.7/native-update-manifest.json",
+        "bytes": 987,
+        "sha256": "96db4a0722c5faea798264fcda62606c73aa22011beacc03343cb236c3919ba0",
+        "sha512": "3f3qCu8kkl0HJazteiMJDYnpVH+2rcuMu7YLg5JnPr1AORmUjryQfcFaRVAbS4lacmEUxLhRiIW6MGKSBXu0WA==",
+        "status": 200,
+        "seconds": 0.03,
+        "cache_control": "no-store"
+      }
+    ],
+    "checks": [
+      {
+        "argv": [
+          "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat-release.exe",
+          "verify-manifest",
+          "--config",
+          "I:\\OrbitChat-Releases\\0.1.9-118f25f\\Trust\\public-trust.json",
+          "--manifest",
+          "I:\\OrbitChat-Releases\\0.1.9-118f25f\\public-downloads\\native-update-manifest.json"
+        ],
+        "exit_code": 0
+      },
+      {
+        "argv": [
+          "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat-release.exe",
+          "verify-windows-file",
+          "--config",
+          "I:\\OrbitChat-Releases\\0.1.9-118f25f\\Trust\\public-trust.json",
+          "--file",
+          "I:\\OrbitChat-Releases\\0.1.9-118f25f\\public-downloads\\OrbitChat-Setup-0.1.9-x86_64.exe"
+        ],
+        "exit_code": 0
+      }
+    ],
+    "Ed25519": "PASS",
+    "package_hashes": "PASS",
+    "Setup_Authenticode": "PASS",
+    "retained_rollback": "PASS",
+    "backend_ready": true,
+    "application_started": false
+  },
+  "unchanged_services": true,
+  "unchanged_backend_and_caddy": true,
+  "historical_files_preserved": true,
+  "media_runtime_isolation": "PASS",
+  "whole_host_isolation": "NOT VERIFIED",
+  "test_evidence": {
+    "version": 1,
+    "tests": [
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo build --workspace --release --locked",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/windows-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "C:\\Users\\scr\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/package.py windows --output \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\unsigned\"",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/windows-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "C:\\Users\\scr\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/verify-private-updater-guard.py I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat.exe --public-trust \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\public-trust.json\"",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/windows-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat.exe --build-info",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/windows-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat.exe --verify-ui",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/windows-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat.exe --verify-media",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/windows-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo build --workspace --release --locked",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/arch-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/sbin/python scripts/package.py arch --output /workspace/client/native/artifacts/release-0.1.9/arch",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/arch-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/sbin/python scripts/verify-private-updater-guard.py /build/release/orbitchat --public-trust /workspace/client/native/artifacts/release-0.1.9/public-trust.json",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/arch-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/build/release/orbitchat --build-info",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/arch-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/build/release/orbitchat --verify-ui",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/arch-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/build/release/orbitchat --verify-media",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/arch-private-build.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-Releases\\0.1.2-live-20261007\\transport-venv\\Scripts\\python.exe scripts/release-native.py --unsigned-windows \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\unsigned\\OrbitChat-Rust-0.1.9-native-runtime-windows-x86_64.zip\" --arch \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\arch\\orbitchat-rust-0.1.9-1-x86_64.pkg.tar.zst\" --public-trust \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\public-trust.json\" --key-id orbitchat-private-20261006 --version 0.1.9 --minimum 0.1.0 --source-ref refs/heads/integration --output \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\signed\" --feed-dir \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\local-feed\" --private-key-provider C:\\Users\\scr\\AppData\\Local\\OrbitChat\\PrivateRelease\\20261006 --expected-current-sha256 c27b9d01d3a3826a613dab637242384ee02e10cb937c6ecd34ed786f4be9d50e",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/sign-process.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-Releases\\0.1.2-live-20261007\\transport-venv\\Scripts\\python.exe scripts/build-windows-installer.py --package \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\signed\\OrbitChat-Rust-0.1.9-native-runtime-windows-x86_64.zip\" --public-trust \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\public-trust.json\" --output \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\installer\" --authority-tool I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat-release.exe --source-sha 118f25f3c18667cb96ab62e486414daf5cd2c69c",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/installer-process.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-Releases\\0.1.2-live-20261007\\transport-venv\\Scripts\\python.exe \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\actual-update-0.1.8-to-0.1.9.py\" --execute --authority-tool I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat-release.exe",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/updater-process.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "E:\\Temp\\orbitchat-019-clean-runtime-6xo0tt4d\\runtime\\orbitchat.exe --build-info",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/windows-clean-runtime.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "E:\\Temp\\orbitchat-019-clean-runtime-6xo0tt4d\\runtime\\orbitchat.exe --verify-ui",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/windows-clean-runtime.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "E:\\Temp\\orbitchat-019-clean-runtime-6xo0tt4d\\runtime\\orbitchat.exe --verify-media",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/windows-clean-runtime.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-Releases\\0.1.2-live-20261007\\transport-venv\\Scripts\\python.exe \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\scripts\\verify-private-updater-guard.py\" E:\\Temp\\orbitchat-019-clean-runtime-6xo0tt4d\\runtime\\orbitchat.exe --public-trust \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\public-trust.json\"",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/windows-clean-runtime.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "I:\\OrbitChat-Releases\\0.1.2-live-20261007\\transport-venv\\Scripts\\python.exe \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\scripts\\verify-windows-subsystem.py\" E:\\Temp\\orbitchat-019-clean-runtime-6xo0tt4d\\runtime\\orbitchat.exe E:\\Temp\\orbitchat-019-clean-runtime-6xo0tt4d\\runtime\\orbitchat-update.exe",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/windows-clean-runtime.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "pacman -U --noconfirm artifacts/release-0.1.9/arch/orbitchat-rust-0.1.9-1-x86_64.pkg.tar.zst",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/bin/orbitchat-rust --build-info",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/bin/orbitchat-rust --verify-ui",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/bin/orbitchat-rust --verify-media",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "python scripts/verify-private-updater-guard.py /usr/bin/orbitchat-rust --public-trust artifacts/release-0.1.9/public-trust.json",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/bin/orbitchat-rust --gpu-probe /workspace/client/native/artifacts/release-0.1.9/arch-installed/gpu-software.png cpu",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "pacman -R --noconfirm orbitchat-rust",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/arch-installed/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "docker run --rm --pull=never --name orbitchat-019-verifier --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current,target=/source,readonly\" --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\static-verifier,target=/export\" --mount type=volume,source=orbitchat-rust-ci-feed-verifier-cargo-3b383aa0b9,target=/cargo --mount type=volume,source=orbitchat-rust-ci-feed-verifier-target-3b383aa0b9,target=/build -e ORBITCHAT_SOURCE_SHA=118f25f3c18667cb96ab62e486414daf5cd2c69c -e ORBITCHAT_UPDATE_TRUST_FILE=/source/client/native/artifacts/release-0.1.9/public-trust.json orbitchat-feed-verifier-1.98-musl:local cargo build -p orbitchat-release --release --locked",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/static-verifier/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "docker run --rm --pull=never --name orbitchat-019-verifier --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current,target=/source,readonly\" --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\static-verifier,target=/export\" --mount type=volume,source=orbitchat-rust-ci-feed-verifier-cargo-3b383aa0b9,target=/cargo --mount type=volume,source=orbitchat-rust-ci-feed-verifier-target-3b383aa0b9,target=/build -e ORBITCHAT_SOURCE_SHA=118f25f3c18667cb96ab62e486414daf5cd2c69c -e ORBITCHAT_UPDATE_TRUST_FILE=/source/client/native/artifacts/release-0.1.9/public-trust.json orbitchat-feed-verifier-1.98-musl:local cp /build/x86_64-unknown-linux-musl/release/orbitchat-release /export/orbitchat-release",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/static-verifier/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "docker run --rm --pull=never --name orbitchat-019-verifier --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current,target=/source,readonly\" --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\static-verifier,target=/export\" --mount type=volume,source=orbitchat-rust-ci-feed-verifier-cargo-3b383aa0b9,target=/cargo --mount type=volume,source=orbitchat-rust-ci-feed-verifier-target-3b383aa0b9,target=/build -e ORBITCHAT_SOURCE_SHA=118f25f3c18667cb96ab62e486414daf5cd2c69c -e ORBITCHAT_UPDATE_TRUST_FILE=/source/client/native/artifacts/release-0.1.9/public-trust.json orbitchat-feed-verifier-1.98-musl:local /export/orbitchat-release --build-info",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/static-verifier/manifest.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "docker run --rm --pull=never --network none --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9,target=/release,readonly\" --entrypoint /release/static-verifier/orbitchat-release orbitchat-feed-verifier-scratch:local --build-info",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/static-verifier/feed-validation.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "docker run --rm --pull=never --network none --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9,target=/release,readonly\" --entrypoint /release/static-verifier/orbitchat-release orbitchat-feed-verifier-scratch:local verify-manifest --config /release/public-trust.json --manifest /release/signed/native-update-manifest.json",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/static-verifier/feed-validation.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "docker run --rm --pull=never --network none --mount \"type=bind,source=I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9,target=/release,readonly\" --entrypoint /release/static-verifier/orbitchat-release orbitchat-feed-verifier-scratch:local verify-manifest --config /release/public-trust.json --manifest /release/signed/retained-rollback-manifest.json",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.9/static-verifier/feed-validation.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "\"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\packaged-real-media-a3\\owned-runtime-c69jg789\\harness\\orbitchat-0c3049d0392ccbd7.exe\" --exact media::pipeline::playback_tests::reported_mp4_decodes_pcm_frames_and_clock_with_one_play_pause --ignored --nocapture --test-threads=1",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/packaged-real-media.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "\"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\packaged-real-media-a3\\owned-runtime-c69jg789\\harness\\orbitchat-736d952a0b981fd2.exe\" --exact media_ui_tests::responsiveness::reported_mp4_runs_through_verified_http_slint_and_native_controls --ignored --nocapture --test-threads=1",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/packaged-real-media.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "C:\\Users\\scr\\AppData\\Local\\Programs\\Python\\Python310\\python.exe \"I:\\orbi chat\\.tmp\\release-019-20261008\\verify-packaged-real-media.py\" --expected-archive-sha256 0b6b08bbdd0c103372f44ea01cc2a779cce8bb68621653d50230efc0344fa98e --output \"I:\\orbi chat\\.worktrees\\integration-current\\client\\native\\artifacts\\release-0.1.9\\packaged-real-media-a2\"",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "Evidence/packaged-media-harness-initial-failure.json",
+        "reason": "Harness evidence-path escaping failed before either media test ran. Original attempt retained; corrected path and new a3 attempt passed without changing application/package or weakening module checks.",
+        "process_exit_code": 1
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "integration",
+        "command": "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat-release.exe verify-manifest --config I:\\OrbitChat-Releases\\0.1.9-118f25f\\Trust\\public-trust.json --manifest I:\\OrbitChat-Releases\\0.1.9-118f25f\\public-downloads\\native-update-manifest.json",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "public-verification.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "integration",
+        "command": "I:\\OrbitChat-BuildCache\\windows-native\\release\\orbitchat-release.exe verify-windows-file --config I:\\OrbitChat-Releases\\0.1.9-118f25f\\Trust\\public-trust.json --file I:\\OrbitChat-Releases\\0.1.9-118f25f\\public-downloads\\OrbitChat-Setup-0.1.9-x86_64.exe",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "public-verification.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "integration",
+        "command": "I:\\OrbitChat-Releases\\0.1.2-live-20261007\\transport-venv\\Scripts\\python.exe \"I:\\orbi chat\\.tmp\\release-019-20261008\\public-verify.py\"",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "public-verification.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "integration",
+        "command": "SSH reviewed server-after.py; sudo -S -p empty python3 -; script SHA and exact safe output recorded",
+        "environment": "Read-only server snapshot after file publication; no service changes or remote builds/tests",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Evidence/server-after-result.json",
+        "process_exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "NOT RUN \u2014 physical GPU/audio, actual Niri/file-manager desktop",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "NOT RUN",
+        "source": "self-reported",
+        "artifact": "none",
+        "reason": "Only headless media and software WGPU were exercised; no host peripheral/display/keyring access."
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "NOT RUN \u2014 physical GPU/audio, actual Niri/file-manager desktop",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "NOT RUN",
+        "source": "self-reported",
+        "artifact": "none",
+        "reason": "Only headless media and software WGPU were exercised; no host peripheral/display/keyring access."
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "NOT RUN \u2014 interactive Setup installation into the real user profile",
+        "environment": "Local Windows or owned Arch container; no hosted build/test runner",
+        "result": "NOT RUN",
+        "source": "self-reported",
+        "artifact": "none",
+        "reason": "Setup build and OS signature verified; actual signed ZIP update/start/rollback ran in isolated portable fixtures. Real installation untouched."
+      }
+    ],
+    "limitations": [
+      "HOSTED_CI: NOT USED FOR VALIDATION. No workflow dispatch, reruns or result polling; automatic runs may exist.",
+      "Publication is client files and signed metadata only. Merged backend upload-policy/security changes are NOT deployed to production by this release.",
+      "Source tests, two-account integrations, isolated Wayland/Secret Service and advisory audits are recorded in native-file-and-linux-019.md; those are not physical Niri acceptance.",
+      "Whole-host module isolation is NOT VERIFIED. Exact previously observed host extension paths and shared System32 CRTs are recorded separately; unknown external media libraries still fail the gate.",
+      "Real MP4 debug harnesses test release-shipped media DLLs, not physical audio/GPU or every release UI execution path.",
+      "Private-self-signed CNG/Ed25519 policy is unchanged; no public-CA/TSA claim and no private keys in delivery.",
+      "Arch package install/start/software WGPU/uninstall passed. Full signed Arch N-to-N+1/polkit rollback was not rerun for this release.",
+      "Historical artifacts, rollback metadata history, backend, database, Caddy, firewall and router configuration were preserved."
+    ]
+  }
+}
