@@ -5000,7 +5000,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "axum",
  "chrono",
@@ -5065,7 +5065,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-update"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "axum",
  "base64 0.23.1",
