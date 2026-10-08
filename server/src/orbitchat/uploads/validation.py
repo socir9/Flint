@@ -187,6 +187,8 @@ def validate_claim(
 ) -> tuple[str, str]:
     safe_filename = sanitize_filename(filename)
     normalized_type = normalize_content_type(content_type)
+    if normalized_type == "application/octet-stream" and purpose is UploadPurpose.ATTACHMENT:
+        return safe_filename, normalized_type
     if normalized_type not in MIME_EXTENSIONS:
         raise UploadValidationError("mime_not_allowed", "This file type is not allowed")
     if purpose is UploadPurpose.VOICE_MESSAGE and normalized_type not in VOICE_MIME_TYPES:
@@ -206,6 +208,14 @@ def validate_claim(
 def inspect_upload(
     data: UploadBytes, claimed_content_type: str, purpose: UploadPurpose
 ) -> UploadInspection:
+    if claimed_content_type == "application/octet-stream":
+        if purpose is not UploadPurpose.ATTACHMENT:
+            raise UploadValidationError(
+                "mime_not_allowed", "Opaque files are only supported as attachments"
+            )
+        # Opaque downloads keep their original bytes and never become inline media.
+        # Completion still verifies size/hash and runs the same quarantine scanner.
+        return UploadInspection(content_type="application/octet-stream")
     detected = _detect_content_type(data, claimed_content_type)
     if detected != claimed_content_type:
         raise UploadValidationError(

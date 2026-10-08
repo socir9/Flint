@@ -11001,7 +11001,9 @@ components:
           maxLength: 127
           minLength: 1
           title: Content Type
-          description: Claimed MIME type from the allowlist; bytes are inspected on completion
+          description: Claimed media MIME type with inspected bytes, or application/octet-stream for opaque
+            attachments of any filename type; all uploads retain size, checksum and malware inspection.
+            Avatars and voice messages require their supported media types.
         size:
           type: integer
           exclusiveMinimum: 0.0

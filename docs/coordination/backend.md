@@ -2,6 +2,23 @@
 
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
 
+## 2026-10-08 — opaque attachments
+
+`UploadPurpose.ATTACHMENT` accepts `application/octet-stream` with any sanitized
+filename. The body stays opaque/download-only; existing authorization, size/hash,
+quarantine, scanner policy and immutable promotion remain in force. Known media
+validation and strict avatar/voice purposes are retained. No schema shape, endpoint
+or migration change; the generated OpenAPI MIME description documents this fallback.
+Client coordination: CR-018.
+
+Linux/Docker full source suite: **318 PASS, 0 FAIL/SKIP/ERROR**, combined coverage
+**97.97409924349276%** against the unchanged 90% gate; Ruff/format/Pyright and
+contract parity PASS. Initial 317/1 result is retained: the concurrently running
+owned fixture API published outbox events before the existing test could observe
+them. Pausing only that fixture API resolved the conflict; it was restored afterward.
+Native Windows Python and hosted CI NOT RUN. API deployment is separate from these
+local results. [Exact evidence and limits](../../server/docs/verification/opaque-attachments.md).
+
 ## 2026-10-08 — large-file transfer and scan provenance (local validation complete)
 
 - Wire addition: `scan_status` on UploadResponse and MessageAttachmentResponse, also carried by

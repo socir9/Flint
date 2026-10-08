@@ -1,5 +1,25 @@
 # Client coordination
 
+## 2026-10-08 — native calls, message actions and arbitrary attachments
+
+Based on current `integration`, the native UI now distinguishes pointer from
+keyboard focus, keeps message openers on the right, and integrates the supplied
+five-action Slint popup with existing permissions and callbacks. All five rows
+fit at 640x480, including 125% text. Unknown extensions use opaque downloads under
+CR-018; the backend owner implemented the matching acceptance without relaxing
+scanner, integrity, avatar/voice or authorization policy.
+
+Local final evidence: Windows 265 passed/8 ignored, Arch 250 passed/8 ignored,
+strict Clippy on both, backend 318 passed with 97.9741% coverage, real Windows
+headless API/UI community creation, and actual RX 9060 XT offscreen rendering on
+Arch/WSL through explicitly opted-in Mesa Dozen. Public synthetic PCM succeeded
+from both Windows and Linux after the independently backed-up live RTC egress
+filter repair. Physical media and hosted CI are not claimed. Eight ignored tests
+per platform and all meaningful failed attempts are retained in the
+[combined Test Evidence](../../client/docs/verification/native-call-message-actions.md).
+Only the RTC configuration repair is deployed; client binaries and the new API
+file-type acceptance require separate delivery.
+
 ## 2026-10-06 - Private self-signed native release
 
 Operator authorized a separate private-self-signed profile for two trusted users.

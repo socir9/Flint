@@ -1,0 +1,141 @@
+import { Theme, ActionButton } from "widgets.slint";
+
+// Adapted from the user-supplied OrbitChat_Message_Actions_Slint.zip component.
+// Keep all five rows in the 346 x 388 popup, including disabled actions.
+component ActionRow inherits Rectangle {
+    in property <string> action-text;
+    in property <image> action-icon;
+    in property <bool> destructive: false;
+    in property <bool> enabled: true;
+    in property <bool> interactive: true;
+    callback triggered();
+    private property <bool> pointer-focus: false;
+    private property <bool> keyboard-focus: keys.has-focus && !root.pointer-focus;
+    height: 54px;
+    border-radius: 14px;
+    border-width: root.keyboard-focus ? 2px : 1px;
+    border-color: root.keyboard-focus ? Theme.focus : hit.has-hover && root.enabled ? #515359 : #37383c;
+    background: hit.pressed ? #3b3d41
+        : hit.has-hover && root.enabled ? #34363a
+        : @linear-gradient(100deg, #2c2d30 0%, #292a2d 100%);
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.action-text;
+    accessible-enabled: root.enabled && root.interactive;
+    accessible-action-default => { if root.enabled && root.interactive { root.triggered(); } }
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.enabled && root.interactive;
+        focus-on-click: false;
+        changed has-focus => { if !self.has-focus { root.pointer-focus = false; } }
+        key-pressed(event) => {
+            root.pointer-focus = false;
+            if event.text == "\n" || event.text == " " { root.triggered(); return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        x: 10px; y: 5px; width: 47px; height: 44px; border-radius: 12px;
+        background: root.destructive
+            ? @linear-gradient(140deg, #3b3034 0%, #302c30 100%)
+            : @linear-gradient(140deg, #303d3b 0%, #2d3435 100%);
+        Image {
+            x: 11px; y: 9px; width: 25px; height: 25px;
+            image-fit: contain; source: root.action-icon;
+            colorize: root.destructive ? #ff595f : #60c9b1;
+        }
+    }
+    Text {
+        x: 75px; width: parent.width - 88px; height: parent.height;
+        text: root.action-text; color: root.destructive ? #f6f3f4 : #f3f3f5;
+        font-size: 16px * Theme.scale; font-weight: 400;
+        vertical-alignment: center; horizontal-alignment: left;
+        overflow: elide;
+    }
+    hit := TouchArea {
+        enabled: root.enabled && root.interactive;
+        clicked => { root.pointer-focus = true; keys.focus(); root.triggered(); }
+    }
+}
+
+export component MessageActions inherits Rectangle {
+    in property <bool> can-reply;
+    in property <bool> can-pin;
+    in property <bool> can-react;
+    in property <bool> can-edit;
+    in property <bool> can-delete;
+    in property <string> pin-action: "Pin";
+    in property <string> delete-action: "Delete";
+    in property <bool> interactive: true;
+    in property <bool> actions-enabled: true;
+    in property <int> focus-revision;
+    in property <string> error;
+    callback action(string);
+    callback close-clicked();
+    width: 346px; height: 388px;
+    border-radius: 20px; border-width: 1px; border-color: #414249;
+    background: @linear-gradient(115deg, #242528 0%, #28292c 53%, #232427 100%);
+    drop-shadow-color: #00000095; drop-shadow-blur: 38px; drop-shadow-offset-y: 15px;
+    TouchArea { }
+    changed focus-revision => { menu-input.focus(); }
+    menu-input := FocusScope {
+        enabled: root.interactive;
+        focus-on-click: false; focus-on-tab-navigation: false;
+        init => { self.focus(); }
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.close-clicked(); return accept; }
+            return reject;
+        }
+        Text {
+            x: 16px; y: root.error == "" ? 20px : 8px; width: 255px; height: 36px;
+            text: "Message actions"; color: #f1f1f3;
+            font-size: 20px; font-weight: 700; vertical-alignment: center;
+        }
+        if root.error != "": Text {
+            x: 16px; y: 42px; width: 255px; height: 20px;
+            text: root.error; color: Theme.error; font-size: 11px;
+            overflow: elide; accessible-label: root.error;
+        }
+        ActionButton {
+            x: 285px; y: 14px; width: 44px; height: 44px; border-radius: 10px;
+            text: "Close message actions"; icon: @image-url("../assets/message-actions/close.svg");
+            interactive: root.interactive;
+            clicked => { root.close-clicked(); }
+        }
+        ActionRow {
+            x: 15px; y: 68px; width: 316px;
+            action-text: "Reply"; action-icon: @image-url("../assets/message-actions/reply.svg");
+            enabled: root.actions-enabled && root.can-reply;
+            interactive: root.interactive;
+            triggered => { root.action("Reply"); }
+        }
+        ActionRow {
+            x: 15px; y: 130px; width: 316px;
+            action-text: root.pin-action; action-icon: @image-url("../assets/message-actions/pin.svg");
+            enabled: root.actions-enabled && root.can-pin;
+            interactive: root.interactive;
+            triggered => { root.action(root.pin-action); }
+        }
+        ActionRow {
+            x: 15px; y: 192px; width: 316px;
+            action-text: "React"; action-icon: @image-url("../assets/message-actions/react.svg");
+            enabled: root.actions-enabled && root.can-react;
+            interactive: root.interactive;
+            triggered => { root.action("React"); }
+        }
+        ActionRow {
+            x: 15px; y: 254px; width: 316px;
+            action-text: "Edit"; action-icon: @image-url("../assets/message-actions/edit.svg");
+            enabled: root.actions-enabled && root.can-edit;
+            interactive: root.interactive;
+            triggered => { root.action("Edit"); }
+        }
+        ActionRow {
+            x: 15px; y: 316px; width: 316px; destructive: true;
+            action-text: root.delete-action; action-icon: @image-url("../assets/message-actions/trash.svg");
+            enabled: root.actions-enabled && root.can-delete;
+            interactive: root.interactive;
+            triggered => { root.action(root.delete-action); }
+        }
+    }
+}

@@ -12,14 +12,16 @@ component MediaButton inherits Rectangle {
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: button; accessible-label: root.label;
     forward-focus: keys;
-    border-width: keys.has-focus ? 1px : 0px; border-color: Theme.accent;
+    private property <bool> pointer-focus: false;
+    border-width: keys.has-focus && !root.pointer-focus ? 1px : 0px; border-color: Theme.accent;
     accessible-action-default => { if root.interactive && root.enabled { root.clicked(); } }
     Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; source: root.icon; image-fit: contain; }
     keys := FocusScope { enabled: root.interactive && root.enabled;
         focus-on-click: false;
-        key-pressed(event) => { if event.text == " " || event.text == "\n" {root.clicked();return accept;} return reject; }
+        changed has-focus => { if !self.has-focus { root.pointer-focus = false; } }
+        key-pressed(event) => { root.pointer-focus = false; if event.text == " " || event.text == "\n" {root.clicked();return accept;} return reject; }
     }
-    mouse := TouchArea { enabled: root.interactive && root.enabled; clicked => { keys.focus(); root.clicked(); } }
+    mouse := TouchArea { enabled: root.interactive && root.enabled; clicked => { root.pointer-focus = true; keys.focus(); root.clicked(); } }
 }
 
 export component MediaPlayer inherits Rectangle {

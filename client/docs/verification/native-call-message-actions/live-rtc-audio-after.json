@@ -1,0 +1,30 @@
+[
+  {
+    "single_peer_connection": true,
+    "exit_code": 0,
+    "seconds": 2.009,
+    "results": [
+      {
+        "single_peer_connection": true,
+        "result": "connected",
+        "elapsed_ms": 116,
+        "physical_devices": false,
+        "received_audio_samples": 5000
+      }
+    ]
+  },
+  {
+    "single_peer_connection": false,
+    "exit_code": 0,
+    "seconds": 3.998,
+    "results": [
+      {
+        "single_peer_connection": false,
+        "result": "connected",
+        "elapsed_ms": 1080,
+        "physical_devices": false,
+        "received_audio_samples": 5269
+      }
+    ]
+  }
+]

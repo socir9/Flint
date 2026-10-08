@@ -122,9 +122,13 @@ Uploads use a target-bound, direct-to-S3 POST flow. A desktop client must:
    returns attachment disposition, `nosniff`, sandbox CSP, and private/no-store headers. Object
    storage is never a permanent public-read origin.
 
-Allowed general types are PDF, MP3, Ogg, WAV, WebM audio/video, MP4, GIF, JPEG, PNG, and UTF-8 plain
-text; SVG, HTML, executables, mismatched extensions, binary text, and unrecognized bytes fail
-closed. Voice messages are restricted to verified PCM WAV, Ogg Opus, or WebM Opus. Duration and
+Typed media claims support PDF, MP3, Ogg, WAV, WebM audio/video, MP4, GIF, JPEG, PNG, and UTF-8
+plain text; their filename extensions and bytes must match. Attachments of any filename type,
+including archives, SVG, HTML, executables and extensionless files, may instead claim
+`application/octet-stream`. This fallback preserves the sanitized filename and exact opaque bytes
+for authenticated download, without media parsing, inline preview or type promotion. The same
+size/hash, quarantine and scanner policy applies. Other unsupported MIME claims still fail closed.
+Voice messages are restricted to verified PCM WAV, Ogg Opus, or WebM Opus. Duration and
 codec come from the file; the optional 0–255 waveform is client-provided visualization data and is
 not treated as trusted media metadata. Images are dimension- and pixel-bounded. User and community
 quotas include pending/quarantined reservations, which prevents parallel prepares from bypassing
@@ -134,7 +138,7 @@ Application byte ceilings are disabled by default: `ORBITCHAT_UPLOAD_MAX_BYTES`,
 `ORBITCHAT_VOICE_MAX_BYTES`, `ORBITCHAT_USER_STORAGE_QUOTA_BYTES`, and
 `ORBITCHAT_SERVER_STORAGE_QUOTA_BYTES` use `0` for disabled. Positive operator values
 remain enforced. Avatars keep their MIME, complete-image and 4096-pixel validation,
-without a separate compressed-file byte cap. Empty files, invalid MIME/extension,
+without a separate compressed-file byte cap. Empty files, invalid typed media claims,
 checksum/length mismatches, image pixel bounds and voice duration bounds still fail.
 Avatar decoding has a separate resource-safety budget: each verify/load pass can read at most
 eight encoded bytes per pixel plus 2 MiB of container overhead, in requests no larger than 1 MiB.

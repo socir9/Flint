@@ -45,8 +45,11 @@ def main():
     offer = 0xFF000000
     accepted = copied = dropped = received = finished = destroyed = False
 
+    def event_bytes(obj, opcode, payload=b""):
+        return integer(obj) + integer(((8 + len(payload)) << 16) | opcode) + payload
+
     def event(obj, opcode, payload=b""):
-        client.sendall(integer(obj) + integer(((8 + len(payload)) << 16) | opcode) + payload)
+        client.sendall(event_bytes(obj, opcode, payload))
 
     try:
         while True:
@@ -69,8 +72,11 @@ def main():
                 interface = objects[obj]
                 if interface == "wl_display" and opcode == 0:
                     callback = struct.unpack_from("=I", payload)[0]
-                    event(callback, 0, integer(1))
-                    event(1, 1, integer(callback))
+                    # The final roundtrip may immediately close the display.
+                    # Queue done and delete_id together so the owner cannot
+                    # finish on done while a second send is still pending.
+                    client.sendall(event_bytes(callback, 0, integer(1))
+                                   + event_bytes(1, 1, integer(callback)))
                 elif interface == "wl_display" and opcode == 1:
                     registry = struct.unpack_from("=I", payload)[0]
                     objects[registry] = "wl_registry"

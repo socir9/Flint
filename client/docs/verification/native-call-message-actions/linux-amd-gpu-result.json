@@ -1,0 +1,14 @@
+{
+  "actual_hardware": true,
+  "adapter": "Microsoft Direct3D12 (AMD Radeon RX 9060 XT)",
+  "backend": "Vulkan",
+  "device_type": "DiscreteGpu",
+  "driver": "Dozen",
+  "driver_info": "Mesa 26.2.4-arch1.1",
+  "experimental_adapter_opt_in": true,
+  "rendered_pixels": 1024000,
+  "renderer": "Slint FemtoVG/WGPU30",
+  "result": "PASS",
+  "unique_colors": 926,
+  "vendor_id": 4098
+}

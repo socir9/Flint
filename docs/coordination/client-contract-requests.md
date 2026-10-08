@@ -405,3 +405,20 @@ ClamAV size/alert configuration and enable the approved operator policy explicit
 Do not use `/tmp` tmpfs for arbitrary-sized spools. Exact prerequisites are in
 `server/docs/verification/native-file-transfer-019.md`; client did not mutate
 production Compose/Caddy/firewall or claim that local fixtures establish live policy.
+
+## CR-018 — Arbitrary file attachments (2026-10-08)
+
+The user requests sending every file type. The native file chooser/drop path will
+retain existing recognized media declarations and submit all other extensions
+(including archives, documents, source files, executables and extensionless files)
+as `application/octet-stream` with purpose `attachment`. The original filename and
+bytes remain intact, subject to existing server filename sanitization.
+
+Backend acceptance must allow that opaque MIME only for ordinary attachments;
+avatar and voice-message validation remain strict. Opaque files must pass the
+existing authorization, hash, scanner/quarantine and configured storage policies.
+Serve them as downloads with `Content-Disposition: attachment` and `nosniff`;
+never treat the extension as permission to execute or preview them. Existing
+scan-status warnings remain applicable. No endpoint, DTO shape or migration is
+requested. Local implementation/testing and deployment are reported separately in
+the call/message-actions evidence report.

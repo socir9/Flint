@@ -3,6 +3,7 @@ import { Theme, ActionButton, InteractiveRow, Label, Avatar, SelectableMessage }
 import { SettingsPage, UpdateProgress } from "settings.slint";
 import { ImagePreview } from "image-preview.slint";
 import { MediaPlayer } from "media-player.slint";
+import { MessageActions } from "message-actions.slint";
 
 // Offscreen regression harness for the actual reusable player and slider events.
 // Normal startup constructs OrbitChat only.
@@ -271,6 +272,13 @@ export component OrbitChat inherits Window {
     in-out property <string> second-value;
     in property <[NavRow]> dialog-rows;
     in property <[string]> dialog-actions;
+    in property <bool> message-can-reply;
+    in property <bool> message-can-pin;
+    in property <bool> message-can-react;
+    in property <bool> message-can-edit;
+    in property <bool> message-can-delete;
+    in property <string> message-pin-label: "Pin";
+    in property <string> message-delete-label: "Delete";
     private property <bool> background-interactive: !root.update-restarting && root.dialog-title == "" && !(root.media-open && !root.media-inline) && !root.emoji-open && !root.settings-open;
     changed media-open => { root.view-state-changed(); root.ptt-reset();
         if root.media-open && root.emoji-open { root.close-emoji(); }
@@ -389,8 +397,8 @@ export component OrbitChat inherits Window {
                         ActionButton { interactive: root.background-interactive; y: 4px; height: 48px; width: parent.width; text: server.initials; selected: root.server-id == server.id; clicked => { root.select-server(server.id); } }
                     }
                 }
-                ActionButton { interactive: root.background-interactive; text: "+"; clicked => { root.action("add-community"); } }
-                ActionButton { interactive: root.background-interactive; text: "⚙"; height: 48px; clicked => { root.action("settings"); } }
+                ActionButton { interactive: root.background-interactive; text: "+"; accessible-label: "Add community"; clicked => { root.action("add-community"); } }
+                ActionButton { interactive: root.background-interactive; text: "⚙"; accessible-label: "Settings"; height: 48px; clicked => { root.action("settings"); } }
             }
         }
         if root.width > 760px || root.sidebar-open: Rectangle {
@@ -522,15 +530,13 @@ export component OrbitChat inherits Window {
                                     padding-top: message.grouped ? 4px : 12px; padding-bottom: message.grouped ? 4px : 12px; padding-left: 20px; padding-right: 20px; spacing: 12px;
                                     Rectangle { width: 32px;
                                         if !message.grouped: Avatar { picture: message.avatar; initials: message.initials; }
-                                        if message.grouped: ActionButton { text: "···"; quiet: true; width: 32px; min-width: 32px; height: 24px; min-height: 24px; max-height: 24px; interactive: root.background-interactive; accessible-label: "Message actions"; clicked => { root.message-menu-x=self.absolute-position.x;root.message-menu-y=self.absolute-position.y+self.height;root.message-action(message.id,"menu"); } }
                                     }
                                     message-body := VerticalLayout {
-                                        spacing: 4px;
+                                        spacing: 4px; horizontal-stretch: 1;
                                         if !message.grouped: HorizontalLayout {
                                             Label { text: message.author; font-weight: 700; }
                                             Label { text: message.time; color: Theme.muted; font-size: 11px; }
                                             Rectangle { horizontal-stretch: 1; }
-                                            message-menu-button := ActionButton { interactive: root.background-interactive; text: "···"; quiet: true; width: 36px; height: 28px; accessible-label: "Message actions"; clicked => { root.message-menu-x = self.absolute-position.x; root.message-menu-y = self.absolute-position.y + self.height; root.message-action(message.id, "menu"); } }
                                         }
                                         if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
                                         if message.content != "": SelectableMessage { text: message.content; interactive: root.background-interactive; }
@@ -582,6 +588,19 @@ export component OrbitChat inherits Window {
                                             }
                                         }
                                         if message.status != "": Label { text: message.status; color: Theme.muted; font-size: 11px; }
+                                    }
+                                    Rectangle {
+                                        width: 36px;
+                                        ActionButton {
+                                            width: 36px; height: 28px;
+                                            interactive: root.background-interactive; quiet: true;
+                                            text: "Message actions"; icon: @image-url("../assets/message-actions/more.svg");
+                                            clicked => {
+                                                root.message-menu-x = self.absolute-position.x + self.width;
+                                                root.message-menu-y = self.absolute-position.y + self.height;
+                                                root.message-action(message.id, "menu");
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -803,14 +822,34 @@ export component OrbitChat inherits Window {
             }
         }
     }
-    if root.dialog-title != "" && root.dialog-kind != "user-search" && !(root.media-open && !root.media-inline) && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
-        background: root.dialog-kind == "message" ? transparent : Theme.overlay;
+    if root.dialog-title != "" && root.dialog-kind == "message" && !(root.media-open && !root.media-inline): Rectangle {
+        TouchArea { enabled: !root.update-restarting; clicked => { root.close-dialog(); } }
+        MessageActions {
+            x: min(root.width - self.width - 12px, max(12px, root.message-menu-x - self.width));
+            y: min(root.height - self.height - 12px, max(12px, root.message-menu-y));
+            can-reply: root.message-can-reply;
+            can-pin: root.message-can-pin;
+            can-react: root.message-can-react;
+            can-edit: root.message-can-edit;
+            can-delete: root.message-can-delete;
+            pin-action: root.message-pin-label;
+            delete-action: root.message-delete-label;
+            interactive: !root.update-restarting;
+            actions-enabled: !root.dialog-busy && !root.dialog-read-only;
+            focus-revision: root.dialog-focus-revision;
+            error: root.error;
+            action(value) => { root.dialog-action(value); }
+            close-clicked => { root.close-dialog(); }
+        }
+    }
+    if root.dialog-title != "" && root.dialog-kind != "message" && root.dialog-kind != "user-search" && !(root.media-open && !root.media-inline) && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
+        background: Theme.overlay;
         TouchArea { enabled: !root.update-restarting; clicked => { root.close-dialog(); } }
         Rectangle {
-            x: root.dialog-kind == "message" ? min(root.width - self.width - 12px,max(12px,root.message-menu-x - self.width+36px)) : max(16px, (root.width - self.width) / 2);
-            y: root.dialog-kind == "message" ? min(root.height - self.height - 12px,max(12px,root.message-menu-y)) : max(16px, (root.height - self.height) / 2);
-            width: min(root.dialog-kind == "message" ? 248px : 520px, root.width - 32px);
-            height: min(root.dialog-kind == "message" ? 64px+root.dialog-actions.length*38px : root.dialog-kind == "user-search" ? 360px : root.dialog-kind == "request-command" ? 280px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
+            x: max(16px, (root.width - self.width) / 2);
+            y: max(16px, (root.height - self.height) / 2);
+            width: min(520px, root.width - 32px);
+            height: min(root.dialog-kind == "request-command" ? 280px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
             TouchArea { }
             popup-input := FocusScope {
@@ -824,10 +863,10 @@ export component OrbitChat inherits Window {
                 return reject;
               }
               VerticalLayout {
-                padding: root.dialog-kind == "message" ? 10px : 22px; spacing: 10px;
+                padding: 22px; spacing: 10px;
                 HorizontalLayout {
-                    height: root.dialog-kind == "message" ? 28px : 38px;
-                    Label { text: root.dialog-title; font-size: root.dialog-kind == "message" ? 13px : 20px; font-weight: 700; horizontal-stretch: 1; }
+                    height: 38px;
+                    Label { text: root.dialog-title; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
                     ActionButton { text: "X"; interactive: !root.update-restarting; width: 36px; height: 36px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
                 }
                 ScrollView {
@@ -874,7 +913,7 @@ export component OrbitChat inherits Window {
                 Label { text: root.error; color: Theme.error; wrap: word-wrap; }
                 VerticalLayout {
                     spacing: 6px;
-                    for action in root.dialog-actions: ActionButton { preferred-height: 36px; max-height: 36px; left-aligned: root.dialog-kind == "message"; quiet: root.dialog-kind == "message"; text: action; interactive: !root.update-restarting; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
+                    for action in root.dialog-actions: ActionButton { preferred-height: 36px; max-height: 36px; text: action; interactive: !root.update-restarting; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
                 }
                   }
                 }

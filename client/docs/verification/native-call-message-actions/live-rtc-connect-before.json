@@ -1,0 +1,28 @@
+[
+  {
+    "single_peer_connection": true,
+    "exit_code": 1,
+    "seconds": 15.376,
+    "results": [
+      {
+        "single_peer_connection": true,
+        "result": "connection",
+        "elapsed_ms": 15206,
+        "physical_devices": false
+      }
+    ]
+  },
+  {
+    "single_peer_connection": false,
+    "exit_code": 1,
+    "seconds": 15.217,
+    "results": [
+      {
+        "single_peer_connection": false,
+        "result": "connection",
+        "elapsed_ms": 15055,
+        "physical_devices": false
+      }
+    ]
+  }
+]
