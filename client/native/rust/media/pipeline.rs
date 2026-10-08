@@ -47,6 +47,37 @@ fn element(name: &str) -> Result<gst::Element, String> {
         .build()
         .map_err(|_| format!("Required media plugin is unavailable: {name}"))
 }
+fn frame_from_sample(sample: &gst::Sample) -> Result<Frame, gst::FlowError> {
+    let caps = sample.caps().ok_or(gst::FlowError::Error)?;
+    let info = video::VideoInfo::from_caps(caps).map_err(|_| gst::FlowError::Error)?;
+    let width = info.width();
+    let height = info.height();
+    if width == 0 || height == 0 || width > 3840 || height > 2160 {
+        return Err(gst::FlowError::Error);
+    }
+    let buffer = sample.buffer().ok_or(gst::FlowError::Error)?;
+    let mapped = buffer.map_readable().map_err(|_| gst::FlowError::Error)?;
+    let stride = info.stride()[0] as usize;
+    let mut rgba = vec![0; width as usize * height as usize * 4];
+    for y in 0..height as usize {
+        let source = y * stride;
+        let target = y * width as usize * 4;
+        let count = width as usize * 4;
+        if source + count > mapped.len() {
+            return Err(gst::FlowError::Error);
+        }
+        rgba[target..target + count].copy_from_slice(&mapped[source..source + count]);
+    }
+    Ok(Frame {
+        width,
+        height,
+        rgba,
+        timestamp_us: buffer
+            .pts()
+            .map(|pts| pts.useconds() as i64)
+            .unwrap_or_default(),
+    })
+}
 pub fn video_sink(callback: Arc<dyn Fn(Frame) + Send + Sync>) -> Result<app::AppSink, String> {
     let sink = app::AppSink::builder()
         .caps(
@@ -58,39 +89,17 @@ pub fn video_sink(callback: Arc<dyn Fn(Frame) + Send + Sync>) -> Result<app::App
         .drop(true)
         .sync(false)
         .build();
+    let preroll_callback = callback.clone();
     sink.set_callbacks(
         app::AppSinkCallbacks::builder()
+            .new_preroll(move |sink| {
+                let sample = sink.pull_preroll().map_err(|_| gst::FlowError::Eos)?;
+                preroll_callback(frame_from_sample(&sample)?);
+                Ok(gst::FlowSuccess::Ok)
+            })
             .new_sample(move |sink| {
                 let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                let caps = sample.caps().ok_or(gst::FlowError::Error)?;
-                let info = video::VideoInfo::from_caps(caps).map_err(|_| gst::FlowError::Error)?;
-                let width = info.width();
-                let height = info.height();
-                if width == 0 || height == 0 || width > 3840 || height > 2160 {
-                    return Err(gst::FlowError::Error);
-                }
-                let buffer = sample.buffer().ok_or(gst::FlowError::Error)?;
-                let mapped = buffer.map_readable().map_err(|_| gst::FlowError::Error)?;
-                let stride = info.stride()[0] as usize;
-                let mut rgba = vec![0; width as usize * height as usize * 4];
-                for y in 0..height as usize {
-                    let source = y * stride;
-                    let target = y * width as usize * 4;
-                    let count = width as usize * 4;
-                    if source + count > mapped.len() {
-                        return Err(gst::FlowError::Error);
-                    }
-                    rgba[target..target + count].copy_from_slice(&mapped[source..source + count]);
-                }
-                callback(Frame {
-                    width,
-                    height,
-                    rgba,
-                    timestamp_us: buffer
-                        .pts()
-                        .map(|pts| pts.useconds() as i64)
-                        .unwrap_or_default(),
-                });
+                callback(frame_from_sample(&sample)?);
                 Ok(gst::FlowSuccess::Ok)
             })
             .build(),
@@ -166,6 +175,9 @@ impl Playback {
             self.pipeline.current_state(),
             gst::State::Paused | gst::State::Playing
         )
+    }
+    pub fn transitioning(&self) -> bool {
+        self.pipeline.pending_state() != gst::State::VoidPending
     }
     pub fn playing(&self) -> bool {
         let duration = self.duration();
@@ -243,8 +255,9 @@ impl Drop for Playback {
     }
 }
 
-/// Decode a bounded poster through native playback with an explicit fake audio
-/// sink. Preview loading never opens an output device or changes the active player.
+/// Decode a bounded poster from paused preroll with an explicit fake audio sink.
+/// Preview loading never starts a clock, opens an output device or changes the
+/// active player.
 pub fn video_thumbnail(
     path: &Path,
     cancel: &tokio_util::sync::CancellationToken,
@@ -260,7 +273,6 @@ pub fn video_thumbnail(
             let _ = sender.try_send(frame);
         }),
     )?;
-    player.play()?;
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         if cancel.is_cancelled() {

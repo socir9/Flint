@@ -1,6 +1,89 @@
 use super::*;
 
 #[test]
+fn h264_preroll_is_visible_before_play_and_one_play_pause_controls_the_actual_clock() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("paused-h264.mp4");
+    synthetic_h264_video(&path).unwrap();
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let frames = count.clone();
+    let (sender, received) = std::sync::mpsc::sync_channel(16);
+    let player = Playback::open(
+        &path,
+        true,
+        Arc::new(move |frame| {
+            frames.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = sender.try_send(frame);
+        }),
+    )
+    .unwrap();
+    let first = received
+        .recv_timeout(Duration::from_secs(5))
+        .expect("Paused H.264 playback did not deliver its decoded first frame before Play");
+    assert!(first.validate());
+    assert_eq!((first.width, first.height), (320, 180));
+    let colors: std::collections::HashSet<_> = first.rgba.as_chunks::<4>().0.iter().collect();
+    assert!(colors.len() > 4, "Preroll must contain real decoded pixels");
+    let (_, state, pending) = player.pipeline.state(gst::ClockTime::from_seconds(2));
+    assert_eq!(state, gst::State::Paused);
+    assert_eq!(pending, gst::State::VoidPending);
+    assert!(player.ready());
+    assert!(!player.playing());
+    assert!(!player.transitioning());
+    let paused_position = player.position();
+    let paused_frames = count.load(std::sync::atomic::Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(
+        player.position(),
+        paused_position,
+        "Opening must not start the clock"
+    );
+    assert_eq!(
+        count.load(std::sync::atomic::Ordering::SeqCst),
+        paused_frames,
+        "Opening must not start a running video stream"
+    );
+
+    player.play().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let mut advanced_frame = false;
+    while player.position() <= paused_position + 100 || !advanced_frame {
+        assert!(player.error().is_none());
+        assert!(
+            std::time::Instant::now() < deadline,
+            "One Play did not advance actual H.264 frames and the clock"
+        );
+        if let Ok(frame) = received.recv_timeout(Duration::from_millis(20)) {
+            assert!(frame.validate());
+            advanced_frame |= frame.timestamp_us > first.timestamp_us;
+        }
+    }
+    assert!(player.playing());
+    assert!(!player.transitioning());
+
+    player.pause().unwrap();
+    let (_, state, pending) = player.pipeline.state(gst::ClockTime::from_seconds(2));
+    assert_eq!(state, gst::State::Paused);
+    assert_eq!(pending, gst::State::VoidPending);
+    assert!(!player.playing());
+    assert!(!player.transitioning());
+    let stopped_position = player.position();
+    let stopped_frames = count.load(std::sync::atomic::Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(
+        player.position(),
+        stopped_position,
+        "One Pause did not stop the actual playback clock"
+    );
+    assert_eq!(
+        count.load(std::sync::atomic::Ordering::SeqCst),
+        stopped_frames,
+        "Paused playback continued delivering running video frames"
+    );
+    assert!(player.error().is_none());
+}
+
+#[test]
 fn video_poster_decodes_actual_h264_pixels_without_audio_and_rejects_bad_media() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("poster.mp4");

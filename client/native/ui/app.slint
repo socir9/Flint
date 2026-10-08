@@ -11,13 +11,16 @@ export component MediaControlsProbe inherits Window {
     in-out property <float> source-position;
     in-out property <float> source-volume: 1;
     in-out property <bool> active: true;
+    in-out property <string> source-status: "playing";
+    in-out property <string> source-intent;
     out property <float> observed-position: player.position;
     out property <float> observed-seek: player.seek-value;
     out property <float> observed-volume: player.volume-value;
     callback action(string);
     player := MediaPlayer {
         width: parent.width; height: parent.height; kind: "audio";
-        status: root.active ? "playing" : "idle";
+        status: root.active ? root.source-status : "idle";
+        transport-intent: root.source-intent;
         duration: root.active ? 12000 : 0;
         position: root.active ? root.source-position : 0;
         volume: root.active ? root.source-volume : 1;
@@ -220,6 +223,7 @@ export component OrbitChat inherits Window {
     in property <string> media-status;
     in property <string> media-kind: "audio";
     in property <string> media-state: "idle";
+    in property <string> media-transport-intent;
     in property <float> media-load-progress: -1;
     in property <string> media-load-text;
     in property <string> media-error;
@@ -300,6 +304,12 @@ export component OrbitChat inherits Window {
     focus-composer => { if root.background-interactive { root.ptt-reset(); root.composer-focus-revision += 1; } }
     focus-dialog => { if root.settings-open && (root.dialog-title == "" || root.dialog-kind == "profile") { settings-page.take-focus(); } else { root.dialog-focus-revision += 1; } }
     private property <int> scroll-revision;
+    out property <length> conversation-scroll-y;
+    out property <length> conversation-content-height;
+    out property <length> conversation-visible-height;
+    out property <length> conversation-right;
+    out property <length> conversation-top;
+    out property <bool> conversation-follows-tail: true;
     scroll-to-bottom => { root.scroll-revision += 1; }
 
     FocusScope {
@@ -451,13 +461,26 @@ export component OrbitChat inherits Window {
                             clicked => { if root.history-focus != "" { root.action("latest-messages"); root.scroll-to-bottom(); } else { root.load-earlier(); } }
                         }
                         if root.scope-id != "" && root.messages.length > 0: timeline := ListView {
+                            horizontal-scrollbar-policy: always-off;
                             private property <int> revision: root.scroll-revision;
+                            private property <string> scope: root.scope-id;
                             private property <bool> follow-tail: true;
-                            changed revision => { self.follow-tail = true; self.content-y = min(0px, self.visible-height - self.content-height); }
-                            changed content-height => {
-                                if self.follow-tail { self.content-y = min(0px, self.visible-height - self.content-height); }
+                            private property <length> view-height: self.visible-height;
+                            private property <{right: length,top: length}> geometry: {right:self.absolute-position.x+self.width,top:self.absolute-position.y};
+                            changed geometry => { root.conversation-right=self.geometry.right;root.conversation-top=self.geometry.top; }
+                            changed view-height => { root.conversation-visible-height=self.visible-height; }
+                            changed follow-tail => { root.conversation-follows-tail=self.follow-tail; }
+                            changed scope => { self.follow-tail=true;self.content-y=min(0px,self.visible-height - self.content-height); }
+                            changed revision => { self.follow-tail=true;self.content-y=min(0px,self.visible-height - self.content-height); }
+                            changed content-y => {
+                                root.conversation-scroll-y=self.content-y;
+                                self.follow-tail=self.content-height+self.content-y<=self.visible-height+24px;
                             }
-                            scrolled => { self.follow-tail = self.content-height + self.content-y <= self.visible-height + 24px; }
+                            changed content-height => {
+                                root.conversation-content-height=self.content-height;
+                                if self.follow-tail {self.content-y=min(0px,self.visible-height - self.content-height);}
+                            }
+                            scrolled => {self.follow-tail=self.content-height+self.content-y<=self.visible-height+24px;}
                             for message in root.messages: Rectangle {
                                 height: max(message.grouped ? 28px : 60px, message-body.preferred-height + (message.grouped ? 8px : 24px));
                                 HorizontalLayout {
@@ -504,6 +527,7 @@ export component OrbitChat inherits Window {
                                                 picture: self.active && root.media-image.width > 0 ? root.media-image : attachment.poster;
                                                 kind: attachment.kind; title: attachment.filename; subtitle: attachment.size;
                                                 status: self.active ? root.media-state : "idle";
+                                                transport-intent: self.active ? root.media-transport-intent : "";
                                                 preview-state: attachment.preview-state;
                                                 load-progress: self.active ? root.media-load-progress : attachment.preview-progress;
                                                 load-text: self.active ? root.media-load-text : attachment.preview-text;

@@ -15,10 +15,11 @@ component MediaButton inherits Rectangle {
     border-width: keys.has-focus ? 1px : 0px; border-color: Theme.accent;
     accessible-action-default => { if root.interactive && root.enabled { root.clicked(); } }
     Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; source: root.icon; image-fit: contain; }
-    mouse := TouchArea { enabled: root.interactive && root.enabled; clicked => { root.clicked(); } }
     keys := FocusScope { enabled: root.interactive && root.enabled;
+        focus-on-click: false;
         key-pressed(event) => { if event.text == " " || event.text == "\n" {root.clicked();return accept;} return reject; }
     }
+    mouse := TouchArea { enabled: root.interactive && root.enabled; clicked => { keys.focus(); root.clicked(); } }
 }
 
 export component MediaPlayer inherits Rectangle {
@@ -28,6 +29,7 @@ export component MediaPlayer inherits Rectangle {
     in property <string> subtitle;
     in property <string> preview-state;
     in property <string> status;
+    in property <string> transport-intent;
     in property <string> error;
     in property <float> position;
     in property <float> duration;
@@ -39,6 +41,7 @@ export component MediaPlayer inherits Rectangle {
     private property <float> seek-position;
     private property <float> playback-volume: 1;
     private property <bool> usable: root.status == "playing" || root.status == "paused";
+    private property <bool> play-requested: root.transport-intent != "" ? root.transport-intent == "playing" : root.status == "playing";
     private property <bool> loading: root.status == "loading" || (root.status == "idle" && (root.preview-state == "queued" || root.preview-state == "loading" || root.preview-state == "decoding"));
     out property <float> seek-value: seek-control.value;
     out property <float> volume-value: volume-control.value;
@@ -56,7 +59,7 @@ export component MediaPlayer inherits Rectangle {
             Label { x: 12px; y: 8px; width: parent.width - 88px; text: root.title; font-size: 12px; color: #f2f3f5; overflow: elide; }
             Label { x: parent.width - 68px; y: 8px; width: 56px; text: root.subtitle; color: #b5bac1; font-size: 11px; horizontal-alignment: right; }
         }
-        if root.status == "idle" || root.status == "paused" || root.status == "error": Rectangle {
+        if !root.play-requested && (root.status == "idle" || root.status == "paused" || root.status == "error"): Rectangle {
             width: 64px; height: 64px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             background: #000000b0; border-radius: 32px;
             MediaButton { x: 12px; y: 12px; width: 40px; height: 40px; icon: @image-url("../assets/media-play.svg"); label: "Play video in message"; interactive: root.interactive; clicked => { root.action("play"); } }
@@ -82,7 +85,7 @@ export component MediaPlayer inherits Rectangle {
         x: 0px; width: root.width; height: 48px; y: root.height - self.height;
         background: root.kind == "audio" ? transparent : #000000b8;
         HorizontalLayout { x: 8px; y: 3px; width: parent.width - 16px; height: 28px; spacing: 6px;
-            MediaButton { icon: root.status == "playing" ? @image-url("../assets/media-pause.svg") : @image-url("../assets/media-play.svg"); label: root.status == "playing" ? "Pause" : root.status == "error" ? "Retry playback" : "Play"; interactive: root.interactive; enabled: root.status != "loading"; clicked => { root.action(root.status == "playing" ? "pause" : "play"); } }
+            MediaButton { icon: root.play-requested ? @image-url("../assets/media-pause.svg") : @image-url("../assets/media-play.svg"); label: root.play-requested ? "Pause" : root.status == "error" ? "Retry playback" : "Play"; interactive: root.interactive; enabled: root.status != "loading" || root.transport-intent != ""; clicked => { root.action(root.play-requested ? "pause" : "play"); } }
             Label { text: root.kind == "audio" && root.error != "" ? root.error : root.kind == "audio" && root.loading ? (root.load-text != "" ? root.load-text : "Loading…") : root.time(root.position) + " / " + (root.duration > 0 ? root.time(root.duration) : "–:––"); font-size: 11px; color: root.kind == "audio" && root.error != "" ? Theme.error : #f2f3f5; horizontal-stretch: 1; overflow: elide; }
             MediaButton { icon: root.volume > 0 ? @image-url("../assets/media-volume.svg") : @image-url("../assets/media-muted.svg"); label: root.volume > 0 ? "Mute playback" : "Unmute playback"; interactive: root.interactive; enabled: root.usable; clicked => { root.action("volume:" + (root.volume > 0 ? "0" : "1")); } }
             volume-control := Slider { width: 64px; height: 22px; enabled: root.interactive && root.usable; value <=> root.playback-volume; minimum: 0; maximum: 1; accessible-label: "Playback volume"; changed(value) => { root.action("volume:"+value); } }

@@ -149,3 +149,18 @@ categories and Rust panic source locations. It does not record credentials,
 message contents, attachment names, SDK error payloads, backtraces or memory dumps.
 Native access violations and the reported 0.1.3 Windows crash are not inferred to
 be fixed merely because diagnostics and source regressions exist.
+
+## Media responsiveness (0.1.7)
+
+Transport buttons activate on their first pointer click and retain normal
+keyboard/accessibility actions. Play/Pause shows the last accepted intent while
+the engine changes state; scoped revisions reject stale confirmations/errors.
+Actual engine position/readiness is still authoritative. Conversation scrolling
+tracks its real position, including wheel gestures over scrollbars; content
+growth keeps a reader in history and only follows the tail when near it.
+
+Paused video preroll now delivers a first frame before Play. Posters use that
+preroll with fake audio, without starting clocks. File staging and native decoder
+initialization execute on a blocking worker. The client still authorizes and
+verifies the complete body before passing it to a decoder; no partial-body
+integrity bypass or backend streaming contract was introduced.
