@@ -33,7 +33,11 @@ class UploadPrepareRequest(BaseModel):
     content_type: str = Field(
         min_length=1,
         max_length=127,
-        description="Claimed MIME type from the allowlist; bytes are inspected on completion",
+        description=(
+            "Claimed media MIME type with inspected bytes, or application/octet-stream for "
+            "opaque attachments of any filename type; all uploads retain size, checksum and "
+            "malware inspection. Avatars and voice messages require their supported media types."
+        ),
     )
     size: int = Field(
         gt=0, description="Exact byte length enforced by upload policy and completion"
