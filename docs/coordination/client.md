@@ -709,10 +709,28 @@ Windows/Arch local source matrices passed 6/6 commands each, including the actua
 operator MP4 decoded to nonzero PCM/distinct frames and loopback HTTP-to-Slint
 controls. Updater core security/rollback regressions and current dependency audits
 passed. The physical-device report was not reproduced; physical audio/GPU and
-fresh service integrations are not claimed. Most behavioral checks used version
-0.1.7; Windows actual-file Slint/check/Clippy used the version-only 0.1.8 bump.
+fresh service integrations are not claimed. The Windows workspace suite and Arch
+matrix used 0.1.7. Windows actual-file native/Slint tests, check and Clippy compiled
+0.1.8 after the version-only bump, as confirmed by their retained compiler logs.
 Release package/lifecycle acceptance is separate. Hosted CI was not used.
 
 Exact commands, retained failures/skips, safe numeric observations and source
 hashes: `client/docs/verification/native-playback-startup-018.md` and its JSON index.
 <!-- playback-startup-018:end -->
+
+## 2026-10-08 — 0.1.8 published after local release acceptance
+
+PR #139 merged as `b7cb377572e93e76ecf3ac76d26568e73aedfdcf`.
+Local Windows/Arch release builds, package startup, real signed0.1.7→0.1.8
+portable update/forced rollback and Arch install/software WGPU/uninstall passed.
+The actual MP4 also passed against verified packaged media DLLs without SDK
+fallback. Whole-host isolation remains unverified because of injected host
+extensions/shared OS CRT; physical audio/GPU and the reported hardware stall
+were not validated. Setup was built and its OS signature verified; interactive
+installation into the real user profile was not run.
+
+Signed0.1.8 feed and immutable Setup/Arch downloads were published and read back
+over HTTPS. Backend/Caddy/service identity and historical files were preserved.
+Automatic GitHub checks were observed once and not used for validation.
+Exact commands, retained isolation failure, signatures and deployment evidence:
+`client/docs/verification/native-playback-startup-018-release.md` and its JSON.
