@@ -28,6 +28,7 @@ export global Theme {
 
 export component ActionButton inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <bool> primary: false;
     in property <bool> selected: false;
     in property <bool> enabled: true;
@@ -48,17 +49,23 @@ export component ActionButton inherits Rectangle {
     accessible-label: text;
     accessible-enabled: enabled && interactive;
     accessible-action-default => { if root.enabled && root.interactive { root.clicked(); } }
+    forward-focus: focus;
+    private property <bool> pointer-focus: false;
     focus := FocusScope {
         enabled: root.enabled && root.interactive;
+        focus-on-click: false;
+        changed has-focus => { if !self.has-focus { root.pointer-focus = false; } }
         key-pressed(event) => {
+            root.pointer-focus = false;
             if event.text == "\n" || event.text == " " { root.clicked(); return accept; }
             return reject;
         }
     }
-    border-width: focus.has-focus ? 2px : 0px;
+    border-width: focus.has-focus && !root.pointer-focus ? 2px : 0px;
     border-color: Theme.focus;
     caption := Text {
         text: root.text;
+        visible: root.icon.width == 0;
         color: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
         font-size: root.font-size;
         x: root.left-aligned ? 12px : 0px;
@@ -68,7 +75,13 @@ export component ActionButton inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    touch := TouchArea { enabled: root.enabled && root.interactive; clicked => { focus.focus(); root.clicked(); } }
+    if root.icon.width > 0: Image {
+        width: 20px; height: 20px;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        source: root.icon; image-fit: contain;
+        colorize: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
+    }
+    touch := TouchArea { enabled: root.enabled && root.interactive; clicked => { root.pointer-focus = true; focus.focus(); root.clicked(); } }
 }
 
 // A row has the same keyboard and accessibility contract as a button, while its

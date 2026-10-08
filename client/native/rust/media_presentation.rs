@@ -2612,13 +2612,27 @@ fn thumbnail_state(
 }
 
 fn attachment_mime(path: &std::path::Path) -> Result<&'static str, String> {
-    match path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
-        "png" => Ok("image/png"), "jpg" | "jpeg" | "jpe" => Ok("image/jpeg"),
-        "gif" => Ok("image/gif"), "pdf" => Ok("application/pdf"),
-        "txt" | "log" | "md" => Ok("text/plain"), "ogg" | "opus" => Ok("audio/ogg"),
-        "wav" | "wave" => Ok("audio/wav"), "mp3" => Ok("audio/mpeg"),
-        "webm" => Ok("video/webm"), "mp4" | "m4v" => Ok("video/mp4"),
-        _ => Err("This file type is not accepted by the server. Use PNG/JPEG/GIF, PDF/text, Ogg/WAV/MP3, MP4 or WebM.".into()),
+    match path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" => Ok("image/png"),
+        "jpg" | "jpeg" | "jpe" => Ok("image/jpeg"),
+        "gif" => Ok("image/gif"),
+        "pdf" => Ok("application/pdf"),
+        "txt" | "log" | "md" => Ok("text/plain"),
+        "ogg" | "opus" => Ok("audio/ogg"),
+        "wav" | "wave" => Ok("audio/wav"),
+        "mp3" => Ok("audio/mpeg"),
+        "webm" => Ok("video/webm"),
+        "mp4" | "m4v" => Ok("video/mp4"),
+        // Arbitrary attachments are opaque downloads. The server still owns
+        // authorization, integrity checks, quarantine and scan policy; no
+        // extension grants inline rendering or execution privileges.
+        _ => Ok("application/octet-stream"),
     }
 }
 

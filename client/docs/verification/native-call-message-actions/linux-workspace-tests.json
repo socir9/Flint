@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"test\",\"--workspace\",\"--release\",\"--locked\",\"--\",\"--test-threads=1\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-08T20:16:33.920Z",
+  "finished": "2026-10-08T20:21:23.512Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

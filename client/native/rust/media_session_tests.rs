@@ -409,7 +409,7 @@ fn held_upload_keeps_playback_controls_and_priority_leave_responsive() {
 }
 
 #[test]
-fn file_drop_extensions_match_server_policy_without_accepting_executables() {
+fn file_drop_preserves_media_types_and_sends_other_files_as_downloads() {
     for (filename, mime) in [
         ("voice.opus", "audio/ogg"),
         ("audio.wave", "audio/wav"),
@@ -423,8 +423,25 @@ fn file_drop_extensions_match_server_policy_without_accepting_executables() {
             mime
         );
     }
-    for filename in ["app.exe", "script.js", "archive.zip", "file.unknown"] {
-        assert!(attachment_mime(std::path::Path::new(filename)).is_err());
+    for filename in [
+        "app.exe",
+        "script.js",
+        "archive.zip",
+        "file.unknown",
+        "model.gguf",
+        "document.docx",
+        "vector.svg",
+        "image.webp",
+        "config.json",
+        "LICENSE",
+        "projekt.kicad_pcb",
+        "zażółć.7z",
+    ] {
+        assert_eq!(
+            attachment_mime(std::path::Path::new(filename)).unwrap(),
+            "application/octet-stream",
+            "Unrecognized files must remain downloadable with their original name and bytes"
+        );
     }
     assert_eq!(webm_mime(b"bounded header A_OPUS"), "audio/webm");
     assert_eq!(webm_mime(b"bounded header V_VP9 A_OPUS"), "video/webm");

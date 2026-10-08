@@ -31,7 +31,17 @@ pub fn run(path: &str, vendor: &str) -> Result<(), Box<dyn std::error::Error>> {
     if !["amd", "intel", "cpu", "any"].contains(&vendor) {
         return Err("GPU vendor must be amd, intel, cpu or any".into());
     }
+    // Mesa Dozen exposes a real WSL GPU but is not Vulkan-conformance certified.
+    // Only this offscreen test probe may opt into it; normal desktop selection
+    // keeps WGPU's default policy and all rendering validation stays enabled.
+    let experimental_adapter =
+        std::env::var("ORBITCHAT_GPU_PROBE_ALLOW_EXPERIMENTAL").as_deref() == Ok("1");
+    let mut flags = wgpu::InstanceFlags::default();
+    if experimental_adapter {
+        flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;
+    }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        flags,
         backends: if cfg!(windows) {
             wgpu::Backends::DX12 | wgpu::Backends::VULKAN
         } else {
@@ -151,7 +161,10 @@ pub fn run(path: &str, vendor: &str) -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         serde_json::json!({"renderer":"Slint FemtoVG/WGPU30","adapter":info.name,
         "vendor_id":info.vendor,"backend":format!("{:?}",info.backend),"device_type":format!("{:?}",info.device_type),
-        "actual_hardware":info.device_type != wgpu::DeviceType::Cpu,"rendered_pixels":1280*800,"unique_colors":colors.len(),"result":"PASS"})
+        "actual_hardware":info.device_type != wgpu::DeviceType::Cpu,
+        "experimental_adapter_opt_in":experimental_adapter,
+        "driver":info.driver,"driver_info":info.driver_info,
+        "rendered_pixels":1280*800,"unique_colors":colors.len(),"result":"PASS"})
     );
     Ok(())
 }

@@ -10,7 +10,7 @@ ports={name:port() for name in ['POSTGRES_HOST_PORT','REDIS_HOST_PORT','MINIO_HO
 project='orbitchat-rust-'+secrets.token_hex(5)
 environment=os.environ.copy();environment.update(DISABLE_TELEMETRY='1',POSTGRES_PASSWORD=secrets.token_hex(32),MINIO_ROOT_PASSWORD=secrets.token_hex(32),LIVEKIT_API_SECRET=secrets.token_hex(32),LIVEKIT_API_KEY='rustfixture',POSTGRES_USER='rust_fixture',POSTGRES_DB='rust_fixture',MINIO_ROOT_USER='rust_fixture')
 environment.update({name:str(value) for name,value in ports.items()})
-arguments=argparse.ArgumentParser();arguments.add_argument('--repair-owned-rtc',action='store_true');arguments.add_argument('--rtc-bind-ip',default='127.0.0.1');arguments.add_argument('--rtc-internal',action='store_true');arguments.add_argument('--output',default=str(root/'client/native/artifacts/backend-test'));arguments.add_argument('--wait',action='store_true');args=arguments.parse_args()
+arguments=argparse.ArgumentParser();arguments.add_argument('--repair-owned-rtc',action='store_true');arguments.add_argument('--rtc-bind-ip',default='127.0.0.1');arguments.add_argument('--rtc-internal',action='store_true');arguments.add_argument('--network-subnet',help='Explicit unused private IPv4 subnet when Docker default pools are exhausted');arguments.add_argument('--output',default=str(root/'client/native/artifacts/backend-test'));arguments.add_argument('--wait',action='store_true');args=arguments.parse_args()
 output=Path(args.output).resolve();output.relative_to(root/'client/native/artifacts');output.mkdir(parents=True,exist_ok=True)
 rtc_address=ipaddress.ip_address(args.rtc_bind_ip)
 if not (rtc_address.is_loopback or rtc_address.is_private):raise SystemExit('Fixture RTC binding must remain on a local or private test interface')
@@ -33,6 +33,13 @@ storage=json.loads((root/'client/scripts/test-storage-services.json').read_text(
 for name,suffix in [('minio','storage'),('minio-init','storage-init')]:storage[name]['image']=project+'-'+suffix
 override.write_text(json.dumps({'services':{**storage,'api':{'environment':{'ORBITCHAT_ALLOWED_ORIGINS':'["orbitchat://app"]','ORBITCHAT_AUTH_RATE_LIMIT_ATTEMPTS':'100','ORBITCHAT_LIVEKIT_PUBLIC_URL':f'ws://127.0.0.1:{ports["LIVEKIT_HOST_PORT"]}'}},'livekit':{'command':['--dev','--bind','0.0.0.0']+([] if args.rtc_internal else ['--node-ip',str(rtc_address)]),'environment':{'LIVEKIT_CONFIG':f'rtc:\n  tcp_port: {ports["LIVEKIT_RTC_TCP_PORT"]}\n  udp_port: {ports["LIVEKIT_RTC_UDP_PORT"]}\n  use_external_ip: false\nlogging:\n  level: info\n'},'ports':[] if args.rtc_internal else [f'{rtc_address}:{ports["LIVEKIT_RTC_TCP_PORT"]}:{ports["LIVEKIT_RTC_TCP_PORT"]}/tcp',f'{rtc_address}:{ports["LIVEKIT_RTC_UDP_PORT"]}:{ports["LIVEKIT_RTC_UDP_PORT"]}/udp']}}}),encoding='utf-8')
 public={'project':project,'api':f'http://127.0.0.1:{ports["API_HOST_PORT"]}/api/v1/','media':f'ws://127.0.0.1:{ports["LIVEKIT_HOST_PORT"]}','storage':f'http://127.0.0.1:{ports["MINIO_HOST_PORT"]}','ports':ports}
+if args.network_subnet:
+    subnet=ipaddress.ip_network(args.network_subnet)
+    if subnet.version!=4 or not subnet.is_private or subnet.is_loopback or subnet.prefixlen<24:
+        raise SystemExit('Fixture subnet must be a private IPv4 /24 or smaller network')
+    config=json.loads(override.read_text(encoding='utf-8'))
+    config['networks']={'dev':{'ipam':{'config':[{'subnet':str(subnet)}]}}}
+    override.write_text(json.dumps(config),encoding='utf-8')
 (output/'owner.json').write_text(json.dumps(public,indent=2),encoding='utf-8')
 command=['docker','compose','-p',project,'-f',str(root/'compose.yaml'),'-f',str(override),'up','-d']+(['--no-deps','livekit'] if args.repair_owned_rtc else ['--build'])
 if args.wait:command+=['--wait','--wait-timeout','180']

@@ -77,3 +77,7 @@ path = "rust/lib.rs"
 [[test]]
 name = "api-rust"
 path = "tests/api-rust.rs"
+
+[[example]]
+name = "rtc-connect-probe"
+required-features = ["media"]

@@ -1110,6 +1110,24 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
     {
         return;
     }
+    // Derive the fixed message menu from the same permission-filtered actions
+    // used by the controller, without assuming their order or exposing attachments
+    // as extra rows in the five-action popup.
+    let allowed =
+        |action: &str| value.kind == "message" && value.actions.iter().any(|a| a == action);
+    let pin_action = if allowed("Unpin") { "Unpin" } else { "Pin" };
+    let delete_action = if allowed("Delete as moderator") {
+        "Delete as moderator"
+    } else {
+        "Delete"
+    };
+    app.set_message_can_reply(allowed("Reply"));
+    app.set_message_can_pin(allowed(pin_action));
+    app.set_message_can_react(allowed("React"));
+    app.set_message_can_edit(allowed("Edit"));
+    app.set_message_can_delete(allowed(delete_action));
+    app.set_message_pin_label(pin_action.into());
+    app.set_message_delete_label(delete_action.into());
     app.set_dialog_read_only(value.read_only);
     app.set_dialog_title(value.title.into());
     app.set_dialog_kind(value.kind.into());
