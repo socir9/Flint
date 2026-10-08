@@ -320,6 +320,202 @@ async fn explicit_recovery_can_retire_a_prepared_update_without_handoff() {
 }
 
 #[tokio::test]
+async fn terminal_history_is_not_reopened_reported_or_rewritten() {
+    for terminal in [Phase::Complete, Phase::RolledBack] {
+        for archive_state in ["intact", "missing", "tampered"] {
+            let temp = tempfile::tempdir().unwrap();
+            let old = installation(temp.path(), "app", "0.1.0");
+            let new = installation(temp.path(), "release", "0.2.0");
+            let (store, stage, trust) = common::staged(temp.path(), package(&new)).await;
+            let mut transaction = PortableTransaction::prepare(&stage, &old, &trust).unwrap();
+            let path = transaction.path().to_path_buf();
+            let phase = if terminal == Phase::Complete {
+                transaction.apply(&trust, &store, |_| Ok(())).unwrap()
+            } else {
+                transaction.recover().unwrap()
+            };
+            assert_eq!(phase, terminal);
+            drop(transaction);
+            match archive_state {
+                "missing" => std::fs::remove_file(path.join("package")).unwrap(),
+                "tampered" => std::fs::write(path.join("package"), b"retained evidence").unwrap(),
+                _ => {}
+            }
+            let journal = std::fs::read(path.join("journal.json")).unwrap();
+            let metadata = std::fs::read(path.join("metadata-sync.json")).ok();
+            let current = std::fs::read(old.join("orbitchat.exe")).unwrap();
+            let archive = std::fs::read(path.join("package")).ok();
+            assert!(
+                PortableTransaction::recover_for_install(&old, &trust)
+                    .unwrap()
+                    .is_empty(),
+                "terminal {terminal:?}/{archive_state} must not become recovery work"
+            );
+            assert_eq!(std::fs::read(path.join("journal.json")).unwrap(), journal);
+            assert_eq!(
+                std::fs::read(path.join("metadata-sync.json")).ok(),
+                metadata
+            );
+            assert_eq!(std::fs::read(path.join("package")).ok(), archive);
+            assert_eq!(std::fs::read(old.join("orbitchat.exe")).unwrap(), current);
+            assert!(
+                path.join(if terminal == Phase::Complete {
+                    "old"
+                } else {
+                    "new"
+                })
+                .is_dir()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn terminal_history_does_not_hide_pending_recovery_or_its_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = installation(temp.path(), "app", "0.1.0");
+    let new = installation(temp.path(), "release", "0.2.0");
+    let (_store, stage, trust) = common::staged(temp.path(), package(&new)).await;
+    let mut history = PortableTransaction::prepare(&stage, &old, &trust).unwrap();
+    history.recover().unwrap();
+    let history_path = history.path().to_path_buf();
+    drop(history);
+    std::fs::remove_file(history_path.join("package")).unwrap();
+    let historical_journal = std::fs::read(history_path.join("journal.json")).unwrap();
+    let pending = PortableTransaction::prepare(&stage, &old, &trust).unwrap();
+    let pending_path = pending.path().to_path_buf();
+    assert_eq!(
+        PortableTransaction::recover_for_install(&old, &trust)
+            .unwrap_err()
+            .code,
+        "busy"
+    );
+    drop(pending);
+    std::fs::rename(&old, pending_path.join("old")).unwrap();
+    std::fs::rename(pending_path.join("new"), &old).unwrap();
+    assert_eq!(
+        PortableTransaction::recover_for_install(&old, &trust).unwrap(),
+        vec![(pending_path.clone(), Phase::RolledBack)]
+    );
+    assert_eq!(
+        std::fs::read_to_string(old.join("orbitchat.exe")).unwrap(),
+        "native fixture 0.1.0"
+    );
+    assert!(pending_path.join("failed/orbitchat.exe").exists());
+    assert_eq!(
+        std::fs::read(history_path.join("journal.json")).unwrap(),
+        historical_journal
+    );
+    assert!(!history_path.join("package").exists());
+}
+
+#[tokio::test]
+async fn untrusted_pending_journals_and_archives_never_mutate_the_installation() {
+    for case in ["package", "signature", "schema", "target"] {
+        let temp = tempfile::tempdir().unwrap();
+        let old = installation(temp.path(), "app", "0.1.0");
+        let new = installation(temp.path(), "release", "0.2.0");
+        let (_store, stage, trust) = common::staged(temp.path(), package(&new)).await;
+        let pending = PortableTransaction::prepare(&stage, &old, &trust).unwrap();
+        let path = pending.path().to_path_buf();
+        drop(pending);
+        match case {
+            "package" => std::fs::write(path.join("package"), b"tampered").unwrap(),
+            "signature" => edit_failure_json(&path.join("manifest.json"), |value| {
+                value["payload"]["releaseVersion"] = serde_json::json!("9.9.9");
+            }),
+            "schema" => edit_failure_json(&path.join("journal.json"), |value| {
+                value["schema"] = serde_json::json!(2);
+            }),
+            "target" => edit_failure_json(&path.join("journal.json"), |value| {
+                value["install_name"] = serde_json::json!("../app");
+            }),
+            _ => unreachable!(),
+        }
+        let journal = std::fs::read(path.join("journal.json")).unwrap();
+        assert!(PortableTransaction::open(&path, &trust).is_err(), "{case}");
+        assert!(
+            PortableTransaction::recover_for_install(&old, &trust)
+                .unwrap()
+                .is_empty(),
+            "{case}"
+        );
+        assert_eq!(std::fs::read(path.join("journal.json")).unwrap(), journal);
+        assert_eq!(
+            std::fs::read_to_string(old.join("orbitchat.exe")).unwrap(),
+            "native fixture 0.1.0"
+        );
+        assert!(path.join("new/orbitchat.exe").is_file());
+        assert!(!path.join("old").exists());
+    }
+}
+
+#[tokio::test]
+async fn terminal_phase_hint_cannot_authorize_a_changed_current_installation() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = installation(temp.path(), "app", "0.1.0");
+    let new = installation(temp.path(), "release", "0.2.0");
+    let (_store, stage, trust) = common::staged(temp.path(), package(&new)).await;
+    let pending = PortableTransaction::prepare(&stage, &old, &trust).unwrap();
+    let path = pending.path().to_path_buf();
+    drop(pending);
+    edit_failure_json(&path.join("journal.json"), |value| {
+        value["phase"] = serde_json::json!("complete");
+    });
+    std::fs::write(old.join("orbitchat.exe"), b"untrusted current executable").unwrap();
+    assert!(
+        PortableTransaction::recover_for_install(&old, &trust)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(PortableTransaction::prepare(&stage, &old, &trust).is_err());
+    assert_eq!(
+        std::fs::read(old.join("orbitchat.exe")).unwrap(),
+        b"untrusted current executable"
+    );
+    assert!(path.join("new/orbitchat.exe").is_file());
+}
+
+#[test]
+fn malformed_or_foreign_terminal_journals_cannot_trigger_current_metadata_work() {
+    for case in ["schema", "target", "other-installation", "unknown-field"] {
+        let temp = tempfile::tempdir().unwrap();
+        let app = installation(temp.path(), "app", "0.1.0");
+        let path = failure_fixture(temp.path(), "0.2.0");
+        edit_failure_json(&path.join("journal.json"), |value| {
+            value["phase"] = serde_json::json!("complete");
+            match case {
+                "schema" => value["schema"] = serde_json::json!(2),
+                "target" => value["install_name"] = serde_json::json!("../app"),
+                "other-installation" => value["install_name"] = serde_json::json!("other"),
+                "unknown-field" => value["unexpected"] = serde_json::json!(true),
+                _ => unreachable!(),
+            }
+        });
+        let journal = std::fs::read(path.join("journal.json")).unwrap();
+        assert!(
+            PortableTransaction::recover_for_install(
+                &app,
+                &common::trust("https://updates.example/native/")
+            )
+            .unwrap()
+            .is_empty(),
+            "{case}"
+        );
+        assert!(
+            !temp.path().join(".orbitchat-install.lock").exists(),
+            "{case}"
+        );
+        assert_eq!(std::fs::read(path.join("journal.json")).unwrap(), journal);
+        assert!(!path.join("metadata-sync.json").exists());
+        assert_eq!(
+            std::fs::read_to_string(app.join("orbitchat.exe")).unwrap(),
+            "native fixture 0.1.0"
+        );
+    }
+}
+
+#[tokio::test]
 async fn cancelled_handoff_clears_only_its_own_receipt_and_keeps_preparation() {
     let temp = tempfile::tempdir().unwrap();
     let old = installation(temp.path(), "app", "0.1.0");

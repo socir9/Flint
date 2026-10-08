@@ -791,7 +791,7 @@ export component OrbitChat inherits Window {
                 }
                 if root.media-error != "": Label { text: root.media-error; color: Theme.error; wrap: word-wrap; }
                 if root.media-kind == "audio": Label {
-                    text: root.media-state == "loading" ? "Loading audio…" : root.media-state == "playing" ? "Playing" : root.media-state == "error" ? "Playback unavailable" : "Paused";
+                    text: root.media-state == "loading" ? "Loading audio…" : root.media-state == "starting" ? root.media-load-text : root.media-state == "playing" ? "Playing" : root.media-state == "error" ? "Playback unavailable" : "Paused";
                     color: Theme.secondary;
                 }
                 if root.media-kind == "image": ImagePreview { vertical-stretch: 1; picture: root.media-image; zoom <=> root.image-zoom; }
@@ -799,7 +799,7 @@ export component OrbitChat inherits Window {
                     vertical-stretch: 1; min-height: 40px;
                     Image { width: parent.width; height: parent.height; source: root.media-image; image-fit: contain; }
                     if root.media-image.width == 0: Label {
-                        text: root.media-state == "loading" ? "Loading media…" : root.media-state == "error" ? "Preview unavailable" : "Press Play to start";
+                        text: root.media-state == "loading" ? "Loading media…" : root.media-state == "starting" ? root.media-load-text : root.media-state == "error" ? "Preview unavailable" : "Press Play to start";
                         horizontal-alignment: center; color: Theme.muted;
                     }
                 }
@@ -807,8 +807,8 @@ export component OrbitChat inherits Window {
                     spacing: 8px;
                     HorizontalLayout {
                         spacing: 10px; height: 36px;
-                        ActionButton { text: "Play"; width: 64px; enabled: root.media-state == "paused"; clicked => { root.media-action("play", "", ""); } }
-                        ActionButton { text: "Pause"; width: 64px; enabled: root.media-state == "playing"; clicked => { root.media-action("pause", "", ""); } }
+                        ActionButton { text: "Play"; width: 64px; enabled: root.media-state == "paused" || (root.media-state == "starting" && root.media-transport-intent == "paused"); clicked => { root.media-action("play", "", ""); } }
+                        ActionButton { text: "Pause"; width: 64px; enabled: root.media-state == "playing" || (root.media-state == "starting" && root.media-transport-intent == "playing"); clicked => { root.media-action("pause", "", ""); } }
                         Label { text: root.playback-time(root.media-position) + " / " + (root.media-duration > 0 ? root.playback-time(root.media-duration) : "–:––"); horizontal-stretch: 1; }
                     }
                     HorizontalLayout {

@@ -157,6 +157,12 @@ fn update_existing(
 /// Caller holds the installation lock. Derive version from the currently validated tree,
 /// never from a historical completed journal or a failed target release.
 pub fn sync_display_version(runtime: &Path) -> Result<bool> {
+    let public = crate::config::public()?;
+    let publisher = public.windows_publisher.as_ref().ok_or_else(fail)?;
+    sync_display_version_at(runtime, INNO_KEY, &publisher.name)
+}
+
+fn sync_display_version_at(runtime: &Path, key_path: &str, publisher: &str) -> Result<bool> {
     if runtime
         .file_name()
         .and_then(|name| name.to_str())
@@ -167,11 +173,12 @@ pub fn sync_display_version(runtime: &Path) -> Result<bool> {
     let Some(installation) = crate::install::inspect_install_destination(runtime)? else {
         return Err(fail());
     };
-    installation.revalidate()?;
-    let public = crate::config::public()?;
-    let publisher = public.windows_publisher.as_ref().ok_or_else(fail)?;
+    // Inspection already validates the no-follow namespace and every marker
+    // hash. There is no runtime mutation or handoff before this metadata-only
+    // write; repeating the identical full-tree scan adds no trust boundary.
+    // Lifecycle mutations still call ManagedInstallation::revalidate.
     let root = runtime.parent().ok_or_else(fail)?;
-    update_existing(INNO_KEY, root, &publisher.name, installation.version())
+    update_existing(key_path, root, publisher, installation.version())
 }
 
 #[cfg(test)]
@@ -244,6 +251,60 @@ mod tests {
             &format!("\"{}\"", uninstaller.display()),
         );
         Fixture { key, path, root }
+    }
+    fn runtime(fixture: &Fixture) -> std::path::PathBuf {
+        let runtime = fixture.root.path().join("runtime");
+        std::fs::create_dir_all(runtime.join("lib")).unwrap();
+        std::fs::write(
+            runtime.join("orbitchat.exe"),
+            b"current fixture application",
+        )
+        .unwrap();
+        std::fs::write(
+            runtime.join("orbitchat-update.exe"),
+            b"current fixture helper",
+        )
+        .unwrap();
+        std::fs::write(runtime.join("lib/media.dll"), b"current fixture dependency").unwrap();
+        crate::install::write_marker(&runtime, "0.1.7".parse().unwrap()).unwrap();
+        runtime
+    }
+    #[test]
+    fn metadata_sync_uses_the_current_inspected_runtime_version() {
+        let f = fixture();
+        let runtime = runtime(&f);
+        assert!(sync_display_version_at(&runtime, &f.path, "OrbitChat Private Release").unwrap());
+        assert_eq!(read(&f.key, "DisplayVersion").unwrap(), "0.1.7");
+        assert_eq!(read(&f.key, "Sentinel").unwrap(), "preserve");
+    }
+    #[test]
+    fn metadata_sync_rejects_changed_or_unowned_runtime_before_registry_write() {
+        for case in [
+            "executable",
+            "dependency",
+            "marker",
+            "unknown-file",
+            "unknown-directory",
+        ] {
+            let f = fixture();
+            let runtime = runtime(&f);
+            match case {
+                "executable" => std::fs::write(runtime.join("orbitchat.exe"), b"changed").unwrap(),
+                "dependency" => std::fs::write(runtime.join("lib/media.dll"), b"changed").unwrap(),
+                "marker" => std::fs::remove_file(runtime.join("native-install.json")).unwrap(),
+                "unknown-file" => {
+                    std::fs::write(runtime.join("operator.txt"), b"preserve").unwrap()
+                }
+                "unknown-directory" => std::fs::create_dir(runtime.join("operator")).unwrap(),
+                _ => unreachable!(),
+            }
+            assert!(
+                sync_display_version_at(&runtime, &f.path, "OrbitChat Private Release").is_err(),
+                "{case}"
+            );
+            assert_eq!(read(&f.key, "DisplayVersion").unwrap(), "0.1.0", "{case}");
+            assert_eq!(read(&f.key, "Sentinel").unwrap(), "preserve");
+        }
     }
     #[test]
     fn existing_version_and_rollback_only_change_display_version() {

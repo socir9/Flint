@@ -4,9 +4,15 @@ use gstreamer_app as app;
 use gstreamer_video as video;
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
 };
+
+#[path = "playback_state.rs"]
+mod playback_state;
 
 #[cfg(test)]
 #[path = "playback_tests.rs"]
@@ -108,6 +114,17 @@ pub fn video_sink(callback: Arc<dyn Fn(Frame) + Send + Sync>) -> Result<app::App
 }
 pub struct Playback {
     pipeline: gst::Element,
+    progress: Mutex<playback_state::Progress>,
+    frames: Arc<AtomicU64>,
+    opened: Instant,
+}
+
+pub struct PlaybackSnapshot {
+    pub phase: &'static str,
+    pub position: u64,
+    pub duration: u64,
+    pub error: Option<String>,
+    ended: bool,
 }
 impl Playback {
     pub fn open(
@@ -115,23 +132,109 @@ impl Playback {
         synthetic_output: bool,
         callback: Arc<dyn Fn(Frame) + Send + Sync>,
     ) -> Result<Self, String> {
+        Self::open_with_output(path, synthetic_output, None, callback)
+    }
+    pub fn open_with_output(
+        path: &Path,
+        synthetic_output: bool,
+        output_device: Option<&str>,
+        callback: Arc<dyn Fn(Frame) + Send + Sync>,
+    ) -> Result<Self, String> {
+        initialize()?;
+        let audio = if synthetic_output {
+            element("fakesink")?
+        } else {
+            super::audio::device_element("output", output_device)?
+        };
+        audio.set_property("sync", true);
+        crate::diagnostics::record(
+            "media_output",
+            &[(
+                "selection",
+                crate::diagnostics::Value::Code(if synthetic_output {
+                    "synthetic"
+                } else if output_device.is_some_and(|id| !id.is_empty()) {
+                    "selected"
+                } else {
+                    "system_default"
+                }),
+            )],
+        );
+        Self::open_with_sink(path, audio, callback)
+    }
+    fn open_with_sink(
+        path: &Path,
+        audio: gst::Element,
+        callback: Arc<dyn Fn(Frame) + Send + Sync>,
+    ) -> Result<Self, String> {
         initialize()?;
         let pipeline = element("playbin3")?;
         let url = url::Url::from_file_path(path).map_err(|_| "Invalid media file path")?;
-        let sink = video_sink(callback)?;
+        let frames = Arc::new(AtomicU64::new(0));
+        let observed = frames.clone();
+        let sink = video_sink(Arc::new(move |frame| {
+            observed.fetch_add(1, Ordering::Relaxed);
+            callback(frame);
+        }))?;
         sink.set_property("sync", true);
+        // Only verified local files reach this player. There is no network
+        // buffering controller or subtitle UI here; do not request those streams.
+        pipeline.set_property_from_str(
+            "flags",
+            "video+audio+soft-volume+deinterlace+soft-colorbalance",
+        );
         pipeline.set_property("uri", url.as_str());
         pipeline.set_property("video-sink", sink.upcast::<gst::Element>());
-        let audio = element(if synthetic_output {
-            "fakesink"
-        } else {
-            "autoaudiosink"
-        })?;
-        if synthetic_output {
-            audio.set_property("sync", true);
-        }
         pipeline.set_property("audio-sink", audio);
-        let player = Self { pipeline };
+        pipeline
+            .downcast_ref::<gst::Bin>()
+            .ok_or("Invalid native player")?
+            .connect_deep_element_added(|_, _, element| {
+                if let Some(factory) = element.factory()
+                    && let Some(class) = factory.metadata("klass")
+                    && class.split('/').any(|part| part == "Decoder")
+                {
+                    let name = factory.name();
+                    let backend = if name.starts_with("avdec_") {
+                        "ffmpeg"
+                    } else if name.starts_with("d3d12") {
+                        "d3d12"
+                    } else if name.starts_with("d3d11") {
+                        "d3d11"
+                    } else if name.starts_with("va") {
+                        "va"
+                    } else if name.starts_with("nv") {
+                        "nv"
+                    } else if name == "openh264dec" {
+                        "openh264"
+                    } else {
+                        "other"
+                    };
+                    crate::diagnostics::record(
+                        "media_decoder",
+                        &[
+                            ("backend", crate::diagnostics::Value::Code(backend)),
+                            (
+                                "kind",
+                                crate::diagnostics::Value::Code(if class.contains("Video") {
+                                    "video"
+                                } else if class.contains("Audio") {
+                                    "audio"
+                                } else {
+                                    "other"
+                                }),
+                            ),
+                        ],
+                    );
+                }
+            });
+        let opened = Instant::now();
+        let player = Self {
+            pipeline,
+            frames,
+            opened,
+            progress: Mutex::new(playback_state::Progress::new(opened)),
+        };
         player
             .pipeline
             .set_state(gst::State::Paused)
@@ -139,20 +242,33 @@ impl Playback {
         Ok(player)
     }
     pub fn play(&self) -> Result<(), String> {
+        // Drain the previous stream's EOS before a replay/seek resets the guard.
+        let observed = self.snapshot();
+        if let Some(error) = observed.error {
+            return Err(error);
+        }
         let duration = self.duration();
-        if duration > 0 && self.position() >= duration {
+        if observed.ended || (duration > 0 && self.position() >= duration) {
             self.seek(0)?;
         }
         self.pipeline
             .set_state(gst::State::Playing)
-            .map(|_| ())
-            .map_err(|_| "Playback could not start".into())
+            .map_err(|_| "Playback could not start".to_owned())?;
+        self.progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .request(true, self.position(), Instant::now());
+        Ok(())
     }
     pub fn pause(&self) -> Result<(), String> {
         self.pipeline
             .set_state(gst::State::Paused)
-            .map(|_| ())
-            .map_err(|_| "Playback could not pause".into())
+            .map_err(|_| "Playback could not pause".to_owned())?;
+        self.progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .request(false, self.position(), Instant::now());
+        Ok(())
     }
     pub fn seek(&self, milliseconds: u64) -> Result<(), String> {
         self.pipeline
@@ -160,7 +276,12 @@ impl Playback {
                 gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
                 gst::ClockTime::from_mseconds(milliseconds),
             )
-            .map_err(|_| "This media cannot seek".into())
+            .map_err(|_| "This media cannot seek".to_owned())?;
+        self.progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reset(milliseconds, Instant::now());
+        Ok(())
     }
     pub fn volume(&self, value: f64) {
         if value.is_finite() {
@@ -197,13 +318,95 @@ impl Playback {
             .unwrap_or(0)
     }
     pub fn error(&self) -> Option<String> {
-        self.pipeline
-            .bus()?
-            .pop_filtered(&[gst::MessageType::Error])
-            .map(|message| match message.view() {
-                gst::MessageView::Error(error) => playback_error(&error.error()),
-                _ => "Media playback failed".into(),
-            })
+        self.snapshot().error
+    }
+    pub fn snapshot(&self) -> PlaybackSnapshot {
+        let position = self.position();
+        let duration = self.duration();
+        let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(bus) = self.pipeline.bus() {
+            // Bounded work on the controller tick. Never copy SDK messages,
+            // private file paths, stream tags or device identifiers into logs.
+            for message in bus.iter().take(256) {
+                match message.view() {
+                    gst::MessageView::Error(error) => {
+                        if progress.fault.is_none() {
+                            progress.fault = Some(playback_error(&error.error()));
+                        }
+                    }
+                    gst::MessageView::Eos(_) => progress.eos = true,
+                    gst::MessageView::Warning(_) => {
+                        crate::diagnostics::record("media_native_warning", &[])
+                    }
+                    gst::MessageView::Element(element)
+                        if element
+                            .structure()
+                            .is_some_and(|s| s.name() == "missing-plugin") =>
+                    {
+                        crate::diagnostics::record("media_missing_optional_plugin", &[]);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // EOS is a native bus event. A position query can still show the old
+        // end while a seek is pending, and duration metadata can be inaccurate.
+        let phase = progress.phase(
+            Instant::now(),
+            self.ready(),
+            self.playing(),
+            self.transitioning(),
+            position,
+        );
+        let changed = progress.last_phase != phase;
+        if changed {
+            crate::diagnostics::record(
+                "media_native_state",
+                &[
+                    ("phase", crate::diagnostics::Value::Code(phase)),
+                    (
+                        "state",
+                        crate::diagnostics::Value::Code(state_code(self.pipeline.current_state())),
+                    ),
+                    (
+                        "pending",
+                        crate::diagnostics::Value::Code(state_code(self.pipeline.pending_state())),
+                    ),
+                    ("position_ms", crate::diagnostics::Value::Count(position)),
+                    (
+                        "frames",
+                        crate::diagnostics::Value::Count(self.frames.load(Ordering::Relaxed)),
+                    ),
+                    (
+                        "elapsed_ms",
+                        crate::diagnostics::Value::Count(self.opened.elapsed().as_millis() as u64),
+                    ),
+                ],
+            );
+            progress.last_phase = phase;
+        }
+        let snapshot = PlaybackSnapshot {
+            phase,
+            position,
+            duration,
+            error: progress.fault.clone(),
+            ended: progress.eos,
+        };
+        drop(progress);
+        if changed && phase == "error" {
+            let _ = self.pipeline.set_state(gst::State::Null);
+        }
+        snapshot
+    }
+}
+
+fn state_code(state: gst::State) -> &'static str {
+    match state {
+        gst::State::Null => "null",
+        gst::State::Ready => "ready",
+        gst::State::Paused => "paused",
+        gst::State::Playing => "playing",
+        _ => "none",
     }
 }
 
