@@ -108,6 +108,15 @@ pub enum Command {
         command: Box<Command>,
     },
     Restore,
+    RetryProtectedStorage {
+        user: Uuid,
+        epoch: u64,
+    },
+    OpenCall {
+        resource: Uuid,
+        direct: bool,
+        server: Option<Uuid>,
+    },
     Login {
         username: String,
         password: String,
@@ -352,6 +361,8 @@ impl Worker {
             Command::Login { .. }
                 | Command::SelectServer(_)
                 | Command::SelectScope(_)
+                | Command::OpenCall { .. }
+                | Command::RetryProtectedStorage { .. }
                 | Command::Send(_)
                 | Command::Earlier
                 | Command::Refresh
@@ -362,6 +373,63 @@ impl Worker {
                 | Command::RevealMessage { .. }
         );
         match command {
+            Command::OpenCall {
+                resource,
+                direct,
+                server,
+            } => {
+                if direct {
+                    if self.state.calls.iter().any(|call| {
+                        call.conversation_id == resource
+                            && matches!(call.state.as_str(), "accepted" | "ringing")
+                    }) {
+                        self.select_scope(Scope::Conversation(resource)).await?;
+                    }
+                } else if let Some(server) = server {
+                    self.save_draft();
+                    self.stop_typing();
+                    let channels: Page<Channel> =
+                        self.api.get(&format!("servers/{server}/channels")).await?;
+                    if !channels
+                        .items
+                        .iter()
+                        .any(|channel| channel.id == resource && channel.kind == "voice")
+                    {
+                        return Err(ApiError::local(
+                            "call_channel_missing",
+                            "This voice channel is no longer available.",
+                        ));
+                    }
+                    self.state.server = Some(server);
+                    self.state.channels = channels.items;
+                    self.state.scope = Some(Scope::Channel(resource));
+                    self.state.history_focus = None;
+                    self.state.next_cursor = None;
+                    self.state.messages.clear();
+                    self.state.draft.clear();
+                    self.state.reply = None;
+                    self.state.uploads.clear();
+                    self.state.typing.clear();
+                    self.state.members.clear();
+                    self.state.member_roles.clear();
+                    self.state.capabilities = Value::Null;
+                }
+            }
+            Command::RetryProtectedStorage { user, epoch } => {
+                if self.api.epoch() != epoch || self.state.user.as_ref().map(|u| u.id) != Some(user)
+                {
+                    return Ok(());
+                }
+                let result = self.api.retry_protected_storage().await;
+                self.state.session_warning = self
+                    .api
+                    .persistence_error
+                    .lock()
+                    .await
+                    .clone()
+                    .unwrap_or_default();
+                result?;
+            }
             Command::ReadVisible { scope, epoch } => {
                 if self.api.epoch() == epoch
                     && self.state.epoch == epoch
@@ -445,6 +513,7 @@ impl Worker {
             }
             Command::SelectServer(server) => {
                 self.state.history_focus = None;
+                self.state.next_cursor = None;
                 self.save_draft();
                 self.state.server = server;
                 self.state.scope = None;
@@ -588,12 +657,37 @@ impl Worker {
                 scope,
                 epoch,
             } => {
-                if self.state.epoch == epoch
-                    && self.state.scope == Some(scope)
-                    && self.state.uploads.len() < 10
-                    && !self.state.uploads.contains(&upload)
-                {
-                    self.state.uploads.push(upload);
+                if self.state.epoch != epoch || self.api.epoch() != epoch {
+                    return Ok(());
+                }
+                let Some(user) = self.state.user.as_ref().map(|user| user.id) else {
+                    return Ok(());
+                };
+                if self.state.scope == Some(scope) {
+                    if !self.state.uploads.contains(&upload) {
+                        if self.state.uploads.len() >= 10 {
+                            return Err(ApiError::local(
+                                "attachments",
+                                "This draft already has 10 attachments. Send or remove attachments before uploading more.",
+                            ));
+                        }
+                        self.state.uploads.push(upload);
+                        self.save_draft();
+                    }
+                } else {
+                    let mut uploads = self.drafts.uploads(user, scope);
+                    if !uploads.contains(&upload) {
+                        if uploads.len() >= 10 {
+                            return Err(ApiError::local(
+                                "attachments",
+                                "The original draft already has 10 attachments. Open that conversation to review them.",
+                            ));
+                        }
+                        uploads.push(upload);
+                        let text = self.drafts.get(user, scope);
+                        self.drafts.set_with_uploads(user, scope, &text, &uploads);
+                        self.draft_dirty = self.draft_path.is_some();
+                    }
                 }
             }
         }
@@ -674,6 +768,7 @@ impl Worker {
             self.state.server = None;
             self.state.scope = None;
             self.state.draft.clear();
+            self.state.uploads.clear();
             self.state.channels.clear();
             self.state.messages.clear();
             self.state.members.clear();
@@ -755,7 +850,8 @@ impl Worker {
     }
     fn save_draft(&mut self) {
         if let (Some(user), Some(scope)) = (&self.state.user, self.state.scope) {
-            self.drafts.set(user.id, scope, &self.state.draft);
+            self.drafts
+                .set_with_uploads(user.id, scope, &self.state.draft, &self.state.uploads);
             self.draft_dirty = self.draft_path.is_some();
         }
     }
@@ -810,7 +906,12 @@ impl Worker {
         self.state.next_cursor = None;
         self.state.history_focus = None;
         self.state.reply = None;
-        self.state.uploads.clear();
+        self.state.uploads = self
+            .state
+            .user
+            .as_ref()
+            .map(|user| self.drafts.uploads(user.id, scope))
+            .unwrap_or_default();
         self.state.typing.clear();
         self.state.draft = self
             .state
@@ -1091,7 +1192,25 @@ impl Worker {
                 self.state.history_focus = None;
                 self.messages(false).await?;
             }
-            "friends" => self.bootstrap().await?,
+            "friends" => {
+                self.save_draft();
+                self.stop_typing();
+                self.state.server = None;
+                self.state.scope = None;
+                self.state.history_focus = None;
+                self.state.next_cursor = None;
+                self.state.messages.clear();
+                self.state.channels.clear();
+                self.state.members.clear();
+                self.state.member_roles.clear();
+                self.state.capabilities = Value::Null;
+                self.state.typing.clear();
+                self.state.reply = None;
+                self.state.uploads.clear();
+                self.state.draft.clear();
+                self.bootstrap().await?;
+            }
+            "dismiss-error" => self.state.error.clear(),
             "requests" => {
                 let page: Page<Value> = self.api.get("friends/requests").await?;
                 self.selected_request = None;
@@ -1268,6 +1387,8 @@ impl Worker {
                         });
                         self.joined_call = None;
                         self.call_intent = None;
+                        self.state.calls.retain(|row| row.call_id != call.call_id);
+                        self.publish();
                         let ended: DirectCall = self
                             .api
                             .mutate(
@@ -1354,7 +1475,17 @@ impl Worker {
                     });
                 }
             }
-            "uploads" => {}
+            "uploads" => {
+                if !self.state.uploads.is_empty() {
+                    self.dialog(Dialog {
+                        title: "Draft attachments".into(),
+                        kind: "draft-attachments".into(),
+                        description: format!("{} attachment(s) are ready in this conversation's draft. They will be sent only when you send the message.", self.state.uploads.len()),
+                        actions: vec!["Remove attachments".into()],
+                        ..Default::default()
+                    });
+                }
+            }
             value if value.starts_with("open-dm:") => {
                 if let Ok(id) = value[8..].parse::<Uuid>() {
                     let conversation: Conversation = self
@@ -1460,6 +1591,10 @@ impl Worker {
             return Ok(());
         }
         match (self.dialog.kind.as_str(), action) {
+            ("draft-attachments", "Remove attachments") => {
+                self.state.uploads.clear();
+                self.save_draft();
+            }
             ("roles", "Create role") => {
                 self.dialog(Dialog {
                     title: "Create role".into(),
@@ -1636,12 +1771,20 @@ impl Worker {
                 self.bootstrap().await?
             }
             ("user-search", "Search") => {
+                let query = field.trim();
+                self.dialog.field = field.into();
+                self.dialog.preserve_fields = true;
+                if query.is_empty() {
+                    self.dialog.rows.clear();
+                    (self.notify)(Update::Dialog(self.dialog.clone()));
+                    return Ok(());
+                }
                 let page: Page<Value> = self
                     .api
                     .get(&format!(
                         "users/search?q={}",
                         percent_encoding::utf8_percent_encode(
-                            field,
+                            query,
                             percent_encoding::NON_ALPHANUMERIC
                         )
                     ))
@@ -2025,6 +2168,14 @@ impl Worker {
                 return Ok(());
             }
             "user-search" => {
+                if !self.dialog.rows.iter().any(|row| {
+                    row["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()) == Some(id)
+                }) {
+                    return Err(ApiError::local(
+                        "friend_search_changed",
+                        "Search again before sending this request.",
+                    ));
+                }
                 self.send_friend_request(id).await?;
             }
             "requests" => {
@@ -2102,12 +2253,6 @@ impl Worker {
             .or_else(|| message.direct_conversation_id.map(Scope::Conversation))
             .ok_or_else(|| ApiError::local("scope", "The message has no conversation"))?;
         if self.state.scope != Some(scope) {
-            if !self.state.uploads.is_empty() {
-                return Err(ApiError::local(
-                    "draft",
-                    "Send or remove the current attachments before opening another conversation",
-                ));
-            }
             let server = if let Scope::Channel(channel) = scope {
                 let channel: Channel = self.api.get(&format!("channels/{channel}")).await?;
                 Some(channel.server_id)
@@ -2153,6 +2298,12 @@ impl Worker {
                 .as_ref()
                 .map(|user| self.drafts.get(user.id, scope))
                 .unwrap_or_default();
+            self.state.uploads = self
+                .state
+                .user
+                .as_ref()
+                .map(|user| self.drafts.uploads(user.id, scope))
+                .unwrap_or_default();
             self.bootstrap().await?;
         }
         if !self.state.messages.iter().any(|row| row.id == id) {
@@ -2169,6 +2320,236 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::network::{endpoints::Endpoints, vault::MemoryVault};
+    type UploadDraftFixture = (
+        Worker,
+        tokio::task::JoinHandle<()>,
+        Arc<std::sync::Mutex<Vec<Value>>>,
+    );
+    async fn upload_draft_worker() -> UploadDraftFixture {
+        let submitted = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let observed = submitted.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new().fallback(axum::routing::any(move |method: axum::http::Method, uri: axum::http::Uri, body: axum::body::Bytes| {
+            let observed = observed.clone();
+            async move {
+                let value = if method == axum::http::Method::POST && uri.path().ends_with("/messages") {
+                    let value: Value = serde_json::from_slice(&body).unwrap();
+                    observed.lock().unwrap().push(value.clone());
+                    json!({"id":Uuid::new_v4(),"author_id":null,"content":value["content"],"created_at":"2026-10-08T10:00:00Z"})
+                } else { json!({"items":[],"next_cursor":null}) };
+                axum::Json(value)
+            }
+        }));
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let worker = Worker::new(api, Arc::new(|_| {}));
+        (worker, task, submitted)
+    }
+    #[tokio::test]
+    async fn attachment_completion_after_navigation_is_restored_durably_only_to_its_owner() {
+        let (mut worker, task, submitted) = upload_draft_worker().await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        worker.draft_path = Some(path.clone());
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let source = Scope::Conversation(Uuid::new_v4());
+        let other = Scope::Conversation(Uuid::new_v4());
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let unrelated = Uuid::new_v4();
+        worker.state.user = Some(User {
+            id: a,
+            ..Default::default()
+        });
+        worker.state.scope = Some(source);
+        worker.state.draft = "Original text".into();
+        worker.state.uploads = vec![first];
+        worker.select_scope(other).await.unwrap();
+        worker.state.draft = "Other chat".into();
+        worker.state.uploads = vec![unrelated];
+        worker.save_draft();
+        let (events, _) = mpsc::channel(8);
+        for _ in 0..2 {
+            worker
+                .command(
+                    Command::AttachmentReady {
+                        upload: second,
+                        scope: source,
+                        epoch: 0,
+                    },
+                    events.clone(),
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(worker.state.draft, "Other chat");
+        assert_eq!(worker.state.uploads, vec![unrelated]);
+        assert_eq!(worker.drafts.uploads(a, source), vec![first, second]);
+        assert!(
+            submitted.lock().unwrap().is_empty(),
+            "completed upload posted itself into a chat"
+        );
+        worker.select_scope(source).await.unwrap();
+        assert_eq!(worker.state.draft, "Original text");
+        assert_eq!(worker.state.uploads, vec![first, second]);
+        worker
+            .command(Command::SessionCleared(0), events.clone())
+            .await
+            .unwrap();
+        assert!(worker.state.user.is_none());
+        assert!(worker.state.uploads.is_empty());
+        worker
+            .command(
+                Command::AttachmentReady {
+                    upload: Uuid::new_v4(),
+                    scope: source,
+                    epoch: 0,
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        let disk = crate::drafts::DraftStore::load(&path).unwrap();
+        assert_eq!(disk.uploads(a, source), vec![first, second]);
+        assert_eq!(disk.uploads(a, other), vec![unrelated]);
+        assert!(disk.uploads(b, source).is_empty());
+        worker.drafts = disk;
+        worker.state.user = Some(User {
+            id: b,
+            ..Default::default()
+        });
+        worker.select_scope(source).await.unwrap();
+        assert!(worker.state.draft.is_empty());
+        assert!(worker.state.uploads.is_empty());
+        worker.state.epoch = 1;
+        worker
+            .command(
+                Command::AttachmentReady {
+                    upload: Uuid::new_v4(),
+                    scope: source,
+                    epoch: 0,
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        worker
+            .command(
+                Command::AttachmentReady {
+                    upload: Uuid::new_v4(),
+                    scope: source,
+                    epoch: 1,
+                },
+                events,
+            )
+            .await
+            .unwrap();
+        assert!(
+            worker.state.uploads.is_empty(),
+            "state and API epoch both must match before accepting an upload"
+        );
+        worker.state.user = Some(User {
+            id: a,
+            ..Default::default()
+        });
+        worker.state.scope = None;
+        worker.state.epoch = 0;
+        worker.select_scope(source).await.unwrap();
+        assert_eq!(worker.state.uploads, vec![first, second]);
+        task.abort();
+    }
+    #[tokio::test]
+    async fn attachment_only_draft_survives_friends_and_successful_send_or_discard_clears_disk_ids()
+    {
+        let (mut worker, task, submitted) = upload_draft_worker().await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        worker.draft_path = Some(path.clone());
+        let account = Uuid::new_v4();
+        let scope = Scope::Conversation(Uuid::new_v4());
+        let upload = Uuid::new_v4();
+        worker.state.user = Some(User {
+            id: account,
+            ..Default::default()
+        });
+        worker.state.scope = Some(scope);
+        let (events, _) = mpsc::channel(8);
+        worker.action("friends").await.unwrap();
+        worker
+            .command(
+                Command::AttachmentReady {
+                    upload,
+                    scope,
+                    epoch: 0,
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        worker.flush_drafts().await;
+        assert_eq!(
+            crate::drafts::DraftStore::load(&path)
+                .unwrap()
+                .uploads(account, scope),
+            vec![upload]
+        );
+        assert!(worker.state.scope.is_none());
+        assert!(worker.state.uploads.is_empty());
+        worker.select_scope(scope).await.unwrap();
+        assert_eq!(worker.state.uploads, vec![upload]);
+        assert!(worker.state.draft.is_empty());
+        worker
+            .command(Command::Send(String::new()), events.clone())
+            .await
+            .unwrap();
+        worker.flush_drafts().await;
+        assert_eq!(
+            submitted.lock().unwrap()[0]["attachment_ids"],
+            json!([upload])
+        );
+        assert!(worker.state.uploads.is_empty());
+        assert!(
+            crate::drafts::DraftStore::load(&path)
+                .unwrap()
+                .uploads(account, scope)
+                .is_empty()
+        );
+        worker
+            .command(
+                Command::AttachmentReady {
+                    upload,
+                    scope,
+                    epoch: 0,
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        worker
+            .command(Command::Draft("Keep this text".into()), events)
+            .await
+            .unwrap();
+        worker.action("uploads").await.unwrap();
+        worker
+            .dialog_action("Remove attachments", "", "")
+            .await
+            .unwrap();
+        worker.flush_drafts().await;
+        let disk = crate::drafts::DraftStore::load(&path).unwrap();
+        assert!(disk.uploads(account, scope).is_empty());
+        assert_eq!(disk.get(account, scope), "Keep this text");
+        task.abort();
+    }
     #[tokio::test]
     async fn stale_user_scope_and_epoch_commands_cannot_overwrite_or_send_another_accounts_draft() {
         let api = Arc::new(

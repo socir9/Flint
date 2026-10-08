@@ -1,6 +1,413 @@
 //! Controller regressions with offscreen Slint and owned synthetic sources only.
 use super::*;
 
+fn isolated_review_test(name: &str) -> bool {
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() == Ok(name) {
+        return false;
+    }
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", name, "--nocapture"])
+        .env("ORBITCHAT_MEDIA_SESSION_CHILD", name);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    assert!(command.status().unwrap().success());
+    true
+}
+
+#[test]
+fn review_priority_leave_invalidates_join_queued_by_the_actual_ui_callback() {
+    const NAME: &str = "media_presentation::media_session_tests::review_priority_leave_invalidates_join_queued_by_the_actual_ui_callback";
+    if isolated_review_test(NAME) {
+        return;
+    }
+    use axum::{Router, routing::post};
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (app, events) = offscreen();
+    let requests = Arc::new(AtomicU64::new(0));
+    let seen = requests.clone();
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let origin = format!("http://{}/api/v1/", listener.local_addr().unwrap());
+    let server = runtime.spawn(async move {
+        axum::serve(
+            listener,
+            Router::new().route(
+                "/api/v1/media/token",
+                post(move || {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    async { axum::http::StatusCode::FORBIDDEN }
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    });
+    let api = api(&origin, None);
+    let (commands, _) = mpsc::channel(8);
+    let bound = MediaPresentation::bind_synthetic(&app, api.clone(), commands, &runtime);
+    // The current-thread runtime has not polled the actor: Join is queued when
+    // the actual Leave callback publishes its higher-priority intent.
+    let resource = Uuid::from_u128(19).to_string();
+    app.invoke_media_action(
+        "join".into(),
+        resource.clone().into(),
+        "voice_channel".into(),
+    );
+    app.invoke_media_action("leave-call".into(), "".into(), "".into());
+    runtime.block_on(async { tokio::time::sleep(Duration::from_millis(80)).await });
+    pump(&events, || false, Duration::from_millis(30));
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        0,
+        "A queued Join reached authorization after Leave"
+    );
+    assert_eq!(app.get_call_status(), "idle");
+    // Leave must fence old requests without preventing a subsequent explicit join.
+    app.invoke_media_action("join".into(), resource.into(), "voice_channel".into());
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while requests.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    });
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    runtime.block_on(bound.shutdown());
+    server.abort();
+}
+
+#[test]
+fn review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_remaining_batch() {
+    const NAME: &str = "media_presentation::media_session_tests::review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_remaining_batch";
+    if isolated_review_test(NAME) {
+        return;
+    }
+    use axum::{Json, Router, extract::Path, routing::post};
+    use serde_json::{Value, json};
+    let runtime = runtime();
+    let (app, events) = offscreen();
+    let directory = tempfile::tempdir().unwrap();
+    let paths = (0..8)
+        .map(|i| {
+            let path = directory.path().join(format!("owned-{i}.txt"));
+            std::fs::write(&path, format!("owned synthetic file {i}")).unwrap();
+            path
+        })
+        .collect::<Vec<_>>();
+    let prepared = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let stored = Arc::new(Mutex::new(Vec::<String>::new()));
+    let held = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let hold = Arc::new(AtomicBool::new(true));
+    let fail = Arc::new(AtomicBool::new(false));
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let storage = origin.clone();
+    let inputs = prepared.clone();
+    let received = stored.clone();
+    let waiting = held.clone();
+    let gate = release.clone();
+    let hold_next = hold.clone();
+    let fail_next = fail.clone();
+    let router = Router::new()
+        .route("/api/v1/uploads/prepare", post(move |Json(body): Json<Value>| {
+            let inputs = inputs.clone(); let storage = storage.clone();
+            async move {
+                let mut inputs = inputs.lock().unwrap(); inputs.push(body);
+                let id = Uuid::from_u128(inputs.len() as u128);
+                Json(json!({"id":id,"upload_url":format!("{storage}/storage/{id}"),"upload_method":"POST","upload_fields":{}}))
+            }
+        }))
+        .route("/storage/{id}", post(move |Path(id): Path<String>, body: axum::body::Bytes| {
+            let received = received.clone(); let waiting = waiting.clone(); let gate = gate.clone(); let hold_next = hold_next.clone(); let fail_next = fail_next.clone();
+            async move {
+                assert!(body.windows(b"owned synthetic file".len()).any(|part| part == b"owned synthetic file"));
+                received.lock().unwrap().push(id);
+                if hold_next.swap(false, Ordering::SeqCst) { waiting.notify_one(); gate.notified().await; }
+                if fail_next.swap(false, Ordering::SeqCst) { return axum::http::StatusCode::SERVICE_UNAVAILABLE; }
+                axum::http::StatusCode::NO_CONTENT
+            }
+        }))
+        .route("/api/v1/uploads/{id}/complete", post(|Path(id): Path<Uuid>| async move {
+            Json(json!({"id":id,"state":"ready","filename":"owned.txt"}))
+        }));
+    let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let api = api(&format!("{origin}/api/v1/"), None);
+    let (commands, mut ready) = mpsc::channel(16);
+    let bound = MediaPresentation::bind_synthetic(&app, api.clone(), commands, &runtime);
+    let scope = Uuid::from_u128(29);
+    app.set_authenticated(true);
+    app.set_scope_id(scope.to_string().into());
+    for path in &paths[..2] {
+        app.invoke_dropped_file(path.to_str().unwrap().into());
+    }
+    runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(3), held.notified()).await })
+        .unwrap();
+    app.set_scope_id(Uuid::from_u128(30).to_string().into());
+    // Give the actor time to admit the second drop while the first HTTP body is held.
+    pump(&events, || false, Duration::from_millis(100));
+    assert_eq!(
+        prepared.lock().unwrap().len(),
+        1,
+        "Queued file started concurrently"
+    );
+    release.notify_one();
+    for expected in 1..=2 {
+        let completion = runtime
+            .block_on(async { tokio::time::timeout(Duration::from_secs(3), ready.recv()).await })
+            .unwrap();
+        assert!(
+            matches!(completion, Some(Command::AttachmentReady { upload, scope: Scope::Conversation(destination), epoch: 0 }) if upload == Uuid::from_u128(expected) && destination == scope)
+        );
+    }
+    assert!(pump(
+        &events,
+        || !app.get_uploading(),
+        Duration::from_secs(2)
+    ));
+    let inputs = prepared.lock().unwrap();
+    assert_eq!(inputs.len(), 2);
+    assert!(
+        inputs
+            .iter()
+            .all(|input| input["direct_conversation_id"] == json!(scope)
+                || input["conversation_id"] == json!(scope))
+    );
+    drop(inputs);
+    // Cancel an active transfer with another real file already queued. Neither
+    // the queued file nor a stale queued drop may begin after cancellation.
+    hold.store(true, Ordering::SeqCst);
+    for path in &paths[2..4] {
+        app.invoke_dropped_file(path.to_str().unwrap().into());
+    }
+    runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(3), held.notified()).await })
+        .unwrap();
+    pump(&events, || false, Duration::from_millis(100));
+    app.invoke_media_action("cancel-upload".into(), "".into(), "".into());
+    assert!(pump(
+        &events,
+        || !app.get_uploading(),
+        Duration::from_secs(2)
+    ));
+    release.notify_one();
+    pump(&events, || false, Duration::from_millis(100));
+    assert_eq!(prepared.lock().unwrap().len(), 3);
+    assert!(ready.try_recv().is_err());
+    // Dismissing a failed upload's dialog must not silently strand new drops.
+    fail.store(true, Ordering::SeqCst);
+    app.invoke_dropped_file(paths[4].to_str().unwrap().into());
+    assert!(pump(
+        &events,
+        || app.get_dialog_title() == "Upload interrupted",
+        Duration::from_secs(3)
+    ));
+    app.set_dialog_title("".into());
+    app.invoke_dropped_file(paths[5].to_str().unwrap().into());
+    assert!(pump(
+        &events,
+        || app.get_dialog_title() == "Upload interrupted"
+            && app.get_error().contains("earlier file"),
+        Duration::from_secs(3)
+    ));
+    assert_eq!(prepared.lock().unwrap().len(), 4);
+    app.invoke_media_action("Retry upload".into(), "".into(), "".into());
+    for expected in 4..=5 {
+        let completion = runtime
+            .block_on(async { tokio::time::timeout(Duration::from_secs(3), ready.recv()).await })
+            .unwrap();
+        assert!(
+            matches!(completion, Some(Command::AttachmentReady { upload, .. }) if upload == Uuid::from_u128(expected))
+        );
+    }
+    assert!(pump(
+        &events,
+        || !app.get_uploading(),
+        Duration::from_secs(2)
+    ));
+    // An account change also clears the queued selection before it can prepare.
+    hold.store(true, Ordering::SeqCst);
+    for path in &paths[6..] {
+        app.invoke_dropped_file(path.to_str().unwrap().into());
+    }
+    runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(3), held.notified()).await })
+        .unwrap();
+    runtime.block_on(api.invalidate());
+    release.notify_one();
+    pump(&events, || false, Duration::from_millis(150));
+    assert_eq!(prepared.lock().unwrap().len(), 6);
+    assert!(ready.try_recv().is_err());
+    runtime.block_on(bound.shutdown());
+    server.abort();
+}
+
+#[test]
+fn held_upload_keeps_playback_controls_and_priority_leave_responsive() {
+    const NAME: &str = "media_presentation::media_session_tests::held_upload_keeps_playback_controls_and_priority_leave_responsive";
+    if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() != Ok(NAME) {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--nocapture"])
+            .env("ORBITCHAT_MEDIA_SESSION_CHILD", NAME);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        assert!(command.status().unwrap().success());
+        return;
+    }
+    use axum::{Json, Router, routing::post};
+    use serde_json::json;
+    let runtime = runtime();
+    let (app, events) = offscreen();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("synthetic.txt");
+    std::fs::write(&path, b"owned transfer fixture").unwrap();
+    let video = directory.path().join("synthetic.mp4");
+    orbitchat::media::pipeline::synthetic_h264_video(&video).unwrap();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let storage = format!("{origin}/storage");
+    let seen = started.clone();
+    let gate = release.clone();
+    let router=Router::new()
+        .route("/api/v1/uploads/prepare",post(move||{let storage=storage.clone();async move{Json(json!({"id":Uuid::from_u128(1),"upload_url":storage,"upload_method":"POST","upload_fields":{}}))}}))
+        .route("/storage",post(move|body:axum::body::Bytes|{let seen=seen.clone();let gate=gate.clone();async move{assert!(!body.is_empty());seen.notify_one();gate.notified().await;axum::http::StatusCode::NO_CONTENT}}))
+        .route("/api/v1/uploads/{id}/complete",post(||async{Json(json!({"id":Uuid::from_u128(1),"state":"ready","filename":"synthetic.txt"}))}));
+    let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let api = api(&format!("{origin}/api/v1/"), None);
+    let track = native_track();
+    track.unmute();
+    let native_gate = Arc::new(Mutex::new(Some(track.clone())));
+    let player = Playback::open(&video, true, Arc::new(|_| {})).unwrap();
+    app.set_media_open(true);
+    app.set_media_kind("video".into());
+    app.set_call_status("connected".into());
+    app.set_microphone_on(true);
+    let (leave_intent, leave_requests) = watch::channel(None);
+    let state = Session {
+        synthetic_output: true,
+        player: Some(player),
+        transmit_track: native_gate.clone(),
+        leave_requests: Some(leave_requests),
+        retry: Some(SelectedUpload {
+            path,
+            mime: "text/plain".into(),
+            purpose: "attachment".into(),
+            scope: Some(Scope::Conversation(Uuid::from_u128(9))),
+            epoch: api.epoch(),
+            attempt: Default::default(),
+        }),
+        ..Default::default()
+    };
+    let (commands, mut ready) = mpsc::channel(8);
+    let (actions, actions_rx) = mpsc::channel(8);
+    let (_ptt, ptt_rx) = watch::channel((false, false));
+    let stop = CancellationToken::new();
+    let task = runtime.spawn(run(
+        (actions_rx, ptt_rx),
+        app.as_weak(),
+        api.clone(),
+        commands,
+        Arc::new(Mutex::new(CancellationToken::new())),
+        stop.clone(),
+        state,
+    ));
+    let send = |action: &str| {
+        runtime
+            .block_on(actions.send(MediaCommand::Action(
+                action.into(),
+                String::new(),
+                String::new(),
+                api.epoch(),
+                None,
+                IntentStamp::default(),
+            )))
+            .unwrap()
+    };
+    send("Retry upload");
+    runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(4), started.notified()).await })
+        .unwrap();
+    send("play");
+    assert!(
+        pump(
+            &events,
+            || app.get_uploading()
+                && app.get_media_state() == "playing"
+                && app.get_media_position() > 50.,
+            Duration::from_secs(3)
+        ),
+        "Upload blocked native clock/status polling"
+    );
+    send("pause");
+    assert!(pump(
+        &events,
+        || app.get_media_state() == "paused" && app.get_media_transport_intent().is_empty(),
+        Duration::from_secs(2)
+    ));
+    let position = app.get_media_position();
+    pump(&events, || false, Duration::from_millis(300));
+    assert!((app.get_media_position() - position).abs() < 40.);
+    send("close-player");
+    assert!(pump(
+        &events,
+        || !app.get_media_open(),
+        Duration::from_secs(2)
+    ));
+    assert!(
+        app.get_uploading(),
+        "Closing playback cancelled unrelated upload"
+    );
+    leave_intent.send_replace(Some((api.epoch(), 0)));
+    assert!(
+        pump(
+            &events,
+            || app.get_call_status() == "idle"
+                && track.is_muted()
+                && native_gate.lock().unwrap().is_none(),
+            Duration::from_secs(2)
+        ),
+        "Leave waited for the file transfer"
+    );
+    assert!(
+        app.get_uploading(),
+        "Leave cancelled unrelated file transfer"
+    );
+    release.notify_one();
+    assert!(pump(
+        &events,
+        || !app.get_uploading(),
+        Duration::from_secs(3)
+    ));
+    assert!(matches!(
+        runtime.block_on(ready.recv()),
+        Some(Command::AttachmentReady { .. })
+    ));
+    stop.cancel();
+    runtime.block_on(task).unwrap();
+    server.abort();
+}
+
 #[test]
 fn file_drop_extensions_match_server_policy_without_accepting_executables() {
     for (filename, mime) in [
@@ -325,7 +732,7 @@ fn closing_settings_stops_local_test_and_settings_devices_keep_the_page_open() {
             &app.as_weak(),
             &api,
             &commands,
-            ("close-devices", "", "", api.epoch()),
+            ("close-devices", "", "", api.epoch(), IntentStamp::default()),
             CancellationToken::new(),
         ))
         .unwrap();
@@ -387,6 +794,7 @@ fn pending_microphone_close_bypasses_full_queue_and_slider_changes_coalesce() {
                 String::new(),
                 api.epoch(),
                 None,
+                IntentStamp::default(),
             ))
             .unwrap();
     }
@@ -553,7 +961,13 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
             &app.as_weak(),
             &api,
             &commands,
-            ("toggle-microphone", "", "", api.epoch()),
+            (
+                "toggle-microphone",
+                "",
+                "",
+                api.epoch(),
+                IntentStamp::default(),
+            ),
             CancellationToken::new(),
         ))
         .unwrap();
@@ -597,7 +1011,8 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
                         "select-device",
                         &format!("{kind}:unavailable"),
                         "",
-                        api.epoch()
+                        api.epoch(),
+                        IntentStamp::default()
                     ),
                     CancellationToken::new()
                 ))
@@ -669,7 +1084,13 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
             &app.as_weak(),
             &api,
             &commands,
-            ("select-camera", "owned-generated-camera", "", api.epoch()),
+            (
+                "select-camera",
+                "owned-generated-camera",
+                "",
+                api.epoch(),
+                IntentStamp::default(),
+            ),
             CancellationToken::new(),
         ))
         .unwrap();
@@ -724,7 +1145,13 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
         &app.as_weak(),
         &api,
         &commands,
-        ("select-camera", "unavailable-camera", "", api.epoch()),
+        (
+            "select-camera",
+            "unavailable-camera",
+            "",
+            api.epoch(),
+            IntentStamp::default(),
+        ),
         CancellationToken::new(),
     ));
     callback(Frame {
@@ -976,6 +1403,7 @@ fn pending_device_selection_cannot_be_overtaken_by_microphone_test_and_is_saved(
                 "owned-synthetic-camera",
                 "camera",
                 camera_api.epoch(),
+                IntentStamp::default(),
             ),
             CancellationToken::new(),
         ))

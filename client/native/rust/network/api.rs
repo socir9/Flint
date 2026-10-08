@@ -21,6 +21,10 @@ use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[path = "file_transfer.rs"]
+mod file_transfer;
+pub use file_transfer::DownloadedFile;
+
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
 type DownloadCallback = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
 #[derive(Clone)]
@@ -296,6 +300,7 @@ struct AuthResponse {
 pub struct ApiClient {
     pub endpoints: Endpoints,
     http: Client,
+    file_http: Client,
     requests: Arc<Semaphore>,
     state: Arc<Mutex<AuthState>>,
     refresh_gate: Arc<Mutex<()>>,
@@ -313,9 +318,18 @@ impl ApiClient {
             .user_agent("OrbitChat-Rust/0.1")
             .build()
             .map_err(|_| ApiError::local("transport", "Could not initialize HTTPS"))?;
+        // File operations have progress/idle deadlines, not a total duration
+        // proportional to neither size nor the user's connection speed.
+        let file_http = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .user_agent("OrbitChat-Rust/0.1")
+            .build()
+            .map_err(|_| ApiError::local("transport", "Could not initialize file HTTPS"))?;
         Ok(Self {
             endpoints,
             http,
+            file_http,
             requests: Arc::new(Semaphore::new(6)),
             state: Arc::new(Mutex::new(AuthState::default())),
             refresh_gate: Arc::new(Mutex::new(())),
@@ -375,17 +389,27 @@ impl ApiClient {
         let encoded = serde_json::to_string(&snapshot)
             .map_err(|_| ApiError::local("storage", "Could not encode protected session"))?;
         let vault = self.vault.clone();
-        let saved = tokio::task::spawn_blocking(move || vault.write(&encoded))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .is_some();
-        if !saved {
-            *self.persistence_error.lock().await =
-                Some("Session-only sign-in: protected storage is unavailable".into());
-        }
+        let saved = tokio::task::spawn_blocking(move || vault.write(&encoded)).await;
+        *self.persistence_error.lock().await = match saved {
+            Ok(Ok(())) => None,
+            Ok(Err(reason)) => Some(reason),
+            Err(_) => Some(
+                "Protected storage worker failed; sign-in is kept for this session only".into(),
+            ),
+        };
         if epoch != self.epoch() {
             return Err(ApiError::cancelled());
+        }
+        Ok(())
+    }
+    pub async fn retry_protected_storage(&self) -> Result<(), ApiError> {
+        let epoch = self.epoch();
+        if self.state.lock().await.token.is_none() {
+            return Err(ApiError::local("unauthenticated", "Sign in first"));
+        }
+        self.persist(epoch).await?;
+        if let Some(reason) = self.persistence_error.lock().await.clone() {
+            return Err(ApiError::local("storage", &reason));
         }
         Ok(())
     }
@@ -394,9 +418,11 @@ impl ApiClient {
         let vault = self.vault.clone();
         let encoded = match tokio::task::spawn_blocking(move || vault.read()).await {
             Ok(Ok(value)) => value,
-            _ => {
-                *self.persistence_error.lock().await =
-                    Some("Protected storage unavailable; sign in for this session".into());
+            failed => {
+                *self.persistence_error.lock().await = Some(match failed {
+                    Ok(Err(reason)) => reason,
+                    _ => "Protected storage worker failed; sign in for this session".into(),
+                });
                 return Ok(None);
             }
         };
@@ -663,7 +689,7 @@ impl ApiClient {
                 None,
                 epoch,
                 BodyReadOptions {
-                    limit: limit.min(100 * 1024 * 1024),
+                    limit,
                     download: observer.clone(),
                 },
             )
@@ -677,7 +703,7 @@ impl ApiClient {
                 None,
                 epoch,
                 BodyReadOptions {
-                    limit: limit.min(100 * 1024 * 1024),
+                    limit,
                     download: observer,
                 },
             )
@@ -735,77 +761,29 @@ impl ApiClient {
         options: BodyReadOptions,
     ) -> Result<Vec<u8>, ApiError> {
         let BodyReadOptions { limit, download } = options;
-        if path.starts_with('/') || path.contains("..") || path.contains('#') {
-            return Err(ApiError::local("endpoint", "Invalid API path"));
-        }
-        let url = self
-            .endpoints
-            .api
-            .join(path)
-            .map_err(|_| ApiError::local("endpoint", "Invalid API path"))?;
-        if url.origin() != self.endpoints.api.origin() {
-            return Err(ApiError::local("endpoint", "API request changed origin"));
-        }
-        let state = self.state.lock().await;
-        if epoch != self.epoch() {
-            return Err(ApiError::cancelled());
-        }
-        let cancel = state.cancel.clone();
-        let jar = state.jar.clone();
-        let mut request = self
-            .http
-            .request(method, url.clone())
-            .header(header::ORIGIN, "orbitchat://app");
-        if let Some(token) = &state.token {
-            request = request.bearer_auth(token.expose_secret())
-        }
-        if let Some(cookies) = jar.cookies(&url) {
-            request = request.header(header::COOKIE, cookies)
-        }
-        if let Some(nonce) = nonce {
-            request = request.header("Idempotency-Key", nonce.to_string())
-        }
-        drop(state);
-        if let Some(body) = body {
-            request = request.json(&body)
-        }
-        let _permit = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),permit=self.requests.acquire()=>permit.map_err(|_|ApiError::cancelled())?};
-        let response = tokio::select! {_ = cancel.cancelled()=>return Err(ApiError::cancelled()),response=request.send()=>response.map_err(|_|ApiError::local("network","Could not reach the server; check the address and connection"))?};
-        if epoch != self.epoch() {
-            return Err(ApiError::cancelled());
-        }
+        let file_transfer::AuthenticatedResponse {
+            response,
+            cancel,
+            _permit,
+        } = self
+            .open_response(
+                method,
+                path,
+                body,
+                nonce,
+                epoch,
+                download.is_some()
+                    || (path.starts_with("uploads/")
+                        && (path.ends_with("/content") || path.ends_with("/complete"))),
+            )
+            .await?;
         let status = response.status();
-        // Small media objects still need the bounded JSON error envelope so a
-        // 401 can reach the existing refresh gate. Ordinary raw_bytes/download
-        // callers retain their original response-size behavior.
+        // Error envelopes remain bounded JSON, never file progress.
         let limit = if download.is_some() && !status.is_success() {
             JSON_LIMIT
         } else {
             limit
         };
-        let cookies: Vec<String> = response
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .filter_map(|value| value.to_str().ok().map(str::to_owned))
-            .collect();
-        if !cookies.is_empty() {
-            let mut state = self.state.lock().await;
-            if epoch != self.epoch() {
-                return Err(ApiError::cancelled());
-            }
-            for cookie in cookies {
-                let name = cookie.split('=').next().unwrap_or_default();
-                if ["orbitchat_refresh", "__Host-orbitchat_refresh"].contains(&name) {
-                    state.jar.add_cookie_str(&cookie, &url);
-                    if cookie.to_ascii_lowercase().contains("max-age=0") {
-                        state.cookies.remove(name);
-                    } else {
-                        state.cookies.insert(name.into(), cookie);
-                    }
-                }
-            }
-        }
         if response
             .content_length()
             .is_some_and(|size| size > limit as u64)
@@ -835,7 +813,7 @@ impl ApiClient {
         };
         let mut last_progress = Instant::now();
         loop {
-            let chunk = tokio::select! {_ = cancel.cancelled()=>return Err(ApiError::cancelled()),chunk=stream.next()=>chunk};
+            let chunk = tokio::select! {_ = cancel.cancelled()=>return Err(ApiError::cancelled()),chunk=tokio::time::timeout(Duration::from_secs(30), stream.next())=>chunk.map_err(|_|ApiError::local("network", "The download stopped making progress"))?};
             let Some(chunk) = chunk else { break };
             let chunk =
                 chunk.map_err(|_| ApiError::local("network", "The download was interrupted"))?;
@@ -860,40 +838,7 @@ impl ApiClient {
             return Err(ApiError::cancelled());
         }
         if !status.is_success() {
-            let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            let code = value
-                .pointer("/error/code")
-                .and_then(Value::as_str)
-                .filter(|v| {
-                    v.len() <= 80 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                })
-                .unwrap_or("request_failed");
-            return Err(ApiError {
-                status: status.as_u16(),
-                code: code.into(),
-                retry_after_seconds: value
-                    .pointer("/error/details/retry_after_seconds")
-                    .and_then(Value::as_u64)
-                    .filter(|s| *s <= 21600),
-                message: authentication_error(path, code, &value)
-                    .or_else(|| relationship_error(path, code, status))
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| {
-                        match status {
-                            StatusCode::UNAUTHORIZED => "Session expired; sign in again",
-                            StatusCode::FORBIDDEN => "You do not have permission for this action",
-                            StatusCode::TOO_MANY_REQUESTS => "Please wait before trying again",
-                            StatusCode::CONFLICT => {
-                                "This action conflicts with the current server state"
-                            }
-                            _ => "The server rejected the request",
-                        }
-                        .to_owned()
-                            + " ("
-                            + path.split('?').next().unwrap_or("API")
-                            + ")"
-                    }),
-            });
+            return Err(response_error(status, path, &bytes));
         }
         if let Some(observer) = &observer {
             if observer.cancel.is_cancelled() {
@@ -997,34 +942,59 @@ impl ApiClient {
                 "Transfer belongs to a previous session",
             ));
         }
+        if !tokio::fs::metadata(path)
+            .await
+            .map_err(|_| ApiError::local("file", "Could not inspect selected file"))?
+            .is_file()
+        {
+            return Err(ApiError::local("file", "Select a regular file"));
+        }
         let mut file = tokio::fs::File::open(path)
             .await
             .map_err(|_| ApiError::local("file", "Could not open selected file"))?;
-        let size = file
+        let metadata = file
             .metadata()
             .await
-            .map_err(|_| ApiError::local("file", "Could not inspect selected file"))?
-            .len();
-        if size == 0 || size > 100 * 1024 * 1024 {
-            return Err(ApiError::local(
-                "size",
-                "File must be between 1 byte and 100 MiB",
-            ));
+            .map_err(|_| ApiError::local("file", "Could not inspect selected file"))?;
+        if !metadata.is_file() {
+            return Err(ApiError::local("file", "Select a regular file"));
+        }
+        let size = metadata.len();
+        if size == 0 {
+            return Err(ApiError::local("size", "The selected file is empty"));
         }
         let mut hash = Sha256::new();
         let mut buffer = vec![0; 65536];
-        loop {
-            let count = file
-                .read(&mut buffer)
-                .await
-                .map_err(|_| ApiError::local("file", "File read failed"))?;
-            if count == 0 {
-                break;
-            }
+        let mut remaining = size;
+        while remaining > 0 {
             if cancel.is_cancelled() || self.epoch() != epoch {
                 return Err(ApiError::cancelled());
             }
+            let capacity = remaining.min(buffer.len() as u64) as usize;
+            let count = file
+                .read(&mut buffer[..capacity])
+                .await
+                .map_err(|_| ApiError::local("file", "File read failed"))?;
+            if count == 0 {
+                return Err(ApiError::local(
+                    "upload_changed",
+                    "The selected file changed while preparing the upload",
+                ));
+            }
             hash.update(&buffer[..count]);
+            remaining -= count as u64;
+        }
+        if file
+            .metadata()
+            .await
+            .map_err(|_| ApiError::local("file", "Could not inspect selected file"))?
+            .len()
+            != size
+        {
+            return Err(ApiError::local(
+                "upload_changed",
+                "The selected file changed while preparing the upload",
+            ));
         }
         file.rewind()
             .await
@@ -1080,9 +1050,11 @@ impl ApiClient {
         }
         if !attempt.stored {
             let mut transferred = 0u64;
-            let stream =
-                tokio_util::io::ReaderStream::with_capacity(file, 65536).inspect_ok(move |chunk| {
+            let (activity, receiver) = tokio::sync::watch::channel(tokio::time::Instant::now());
+            let stream = tokio_util::io::ReaderStream::with_capacity(file.take(size), 65536)
+                .inspect_ok(move |chunk| {
                     transferred += chunk.len() as u64;
+                    activity.send_replace(tokio::time::Instant::now());
                     progress(transferred, size);
                 });
             let part = reqwest::multipart::Part::stream_with_length(
@@ -1098,7 +1070,12 @@ impl ApiClient {
             }
             form = form.part("file", part);
             let session_cancel = self.cancel_token().await;
-            let response = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),_=session_cancel.cancelled()=>return Err(ApiError::cancelled()),value=self.http.post(url).multipart(form).timeout(Duration::from_secs(300)).send()=>value.map_err(|_|ApiError::local("upload","Storage upload failed"))?};
+            let response = tokio::select! {
+                _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+                _=session_cancel.cancelled()=>return Err(ApiError::cancelled()),
+                _=file_transfer::upload_idle(receiver, Duration::from_secs(30))=>return Err(ApiError::local("upload_stalled", "The upload stopped making progress; retry when the connection is available")),
+                value=self.file_http.post(url).multipart(form).send()=>value.map_err(|_|ApiError::local("upload","Storage upload failed"))?
+            };
             if !response.status().is_success() {
                 return Err(ApiError::local("upload", "Storage rejected the file"));
             }
@@ -1159,5 +1136,39 @@ impl ApiClient {
             ));
         }
         Ok(token)
+    }
+}
+
+fn response_error(status: StatusCode, path: &str, bytes: &[u8]) -> ApiError {
+    let value: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
+    let code = value
+        .pointer("/error/code")
+        .and_then(Value::as_str)
+        .filter(|v| v.len() <= 80 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or("request_failed");
+    ApiError {
+        status: status.as_u16(),
+        code: code.into(),
+        retry_after_seconds: value
+            .pointer("/error/details/retry_after_seconds")
+            .and_then(Value::as_u64)
+            .filter(|s| *s <= 21600),
+        message: authentication_error(path, code, &value)
+            .or_else(|| relationship_error(path, code, status))
+            .or_else(|| file_transfer::transfer_error(path, code))
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                match status {
+                    StatusCode::UNAUTHORIZED => "Session expired; sign in again",
+                    StatusCode::FORBIDDEN => "You do not have permission for this action",
+                    StatusCode::TOO_MANY_REQUESTS => "Please wait before trying again",
+                    StatusCode::CONFLICT => "This action conflicts with the current server state",
+                    _ => "The server rejected the request",
+                }
+                .to_owned()
+                    + " ("
+                    + path.split('?').next().unwrap_or("API")
+                    + ")"
+            }),
     }
 }

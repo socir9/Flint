@@ -20,6 +20,8 @@ pub enum Value {
     Bool(bool),
     Count(u64),
     Code(&'static str),
+    /// A parsed request correlation UUID, never an arbitrary header/string.
+    Correlation(uuid::Uuid),
 }
 
 struct Store {
@@ -148,6 +150,7 @@ fn event_line(event: &'static str, values: &[(&'static str, Value)]) -> Option<V
         }
         let value = match value {
             Value::Bool(value) => json!(value),
+            Value::Correlation(value) => json!(value.to_string()),
             Value::Count(value) => json!(value),
             Value::Code(value) if identifier(value) => json!(value),
             Value::Code(_) => return None,

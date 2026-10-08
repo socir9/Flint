@@ -25,10 +25,18 @@ use uuid::Uuid;
 #[path = "media_session_tests.rs"]
 mod media_session_tests;
 
+#[path = "media_transfers.rs"]
+mod transfers;
+
 #[derive(Debug)]
 enum MediaCommand {
-    Action(String, String, String, u64, Option<Uuid>),
+    Action(String, String, String, u64, Option<Uuid>, IntentStamp),
     Shutdown,
+}
+#[derive(Clone, Copy, Debug, Default)]
+struct IntentStamp {
+    call: u64,
+    upload: u64,
 }
 #[derive(Clone)]
 struct PreferenceUpdate {
@@ -104,6 +112,16 @@ pub struct MediaPresentation {
 }
 #[derive(Default)]
 struct Session {
+    leave_requests: Option<watch::Receiver<Option<(u64, u64)>>>,
+    call_intent_generation: Arc<AtomicU64>,
+    upload_intent_generation: Arc<AtomicU64>,
+    upload_job: Option<transfers::Job<()>>,
+    pending_uploads: std::collections::VecDeque<SelectedUpload>,
+    preview_job: Option<transfers::Job<transfers::PreparedPreview>>,
+    download_job: Option<transfers::Job<()>>,
+    upload_cancel: Arc<Mutex<CancellationToken>>,
+    preview_cancel: Arc<Mutex<CancellationToken>>,
+    download_cancel: Arc<Mutex<CancellationToken>>,
     assets: Option<crate::media_assets::MediaAssets>,
     synthetic_output: bool,
     account_epoch: u64,
@@ -329,6 +347,17 @@ impl MediaPresentation {
         let ui_assets = assets.clone();
         let transport_revision = Arc::new(AtomicU64::new(0));
         let transport_intents = transport_revision.clone();
+        let (leave_intent, leave_requests) = watch::channel(None::<(u64, u64)>);
+        let call_intent_generation = Arc::new(AtomicU64::new(0));
+        let call_intent = call_intent_generation.clone();
+        let upload_intent_generation = Arc::new(AtomicU64::new(0));
+        let upload_intent = upload_intent_generation.clone();
+        let upload_cancel = Arc::new(Mutex::new(CancellationToken::new()));
+        let preview_cancel = Arc::new(Mutex::new(CancellationToken::new()));
+        let download_cancel = Arc::new(Mutex::new(CancellationToken::new()));
+        let upload_control = upload_cancel.clone();
+        let preview_control = preview_cancel.clone();
+        let download_control = download_cancel.clone();
         let tx = sender.clone();
         let (preference_sender, preference_updates) = watch::channel(PreferenceUpdate {
             value: preferences_from_ui(app),
@@ -357,6 +386,7 @@ impl MediaPresentation {
         let stop = CancellationToken::new();
         let active = Arc::new(Mutex::new(CancellationToken::new()));
         let operation = active.clone();
+        let manual_track = transmit_track.clone();
         let session_api = api.clone();
         let handle = runtime.handle().clone();
         let commands_copy = commands.clone();
@@ -382,6 +412,18 @@ impl MediaPresentation {
             }
         });
         app.on_media_action(move |action, id, kind| {
+            if matches!(
+                action.as_str(),
+                "join" | "leave-call" | "logout" | "logout-all"
+            ) {
+                call_intent.fetch_add(1, Ordering::SeqCst);
+            }
+            if matches!(
+                action.as_str(),
+                "cancel-upload" | "Cancel upload" | "cancel-context" | "logout" | "logout-all"
+            ) {
+                upload_intent.fetch_add(1, Ordering::SeqCst);
+            }
             if matches!(action.as_str(), "cancel-context" | "logout" | "logout-all") {
                 ui_assets.reset();
             }
@@ -463,13 +505,19 @@ impl MediaPresentation {
                 return;
             }
             if action == "cancel-upload" {
-                if let Ok(token) = operation.lock() {
+                if let Ok(token) = upload_control.lock() {
+                    token.cancel();
+                }
+                return;
+            }
+            if action == "cancel-download" {
+                if let Ok(token) = download_control.lock() {
                     token.cancel();
                 }
                 return;
             }
             if action == "close-player" || action == "cancel-context" {
-                if let Ok(token) = operation.lock() {
+                if let Ok(token) = preview_control.lock() {
                     token.cancel();
                 }
                 if let Some(app) = weak_ui.upgrade() {
@@ -479,6 +527,11 @@ impl MediaPresentation {
             if action == "logout" || action == "logout-all" {
                 if let Ok(token) = operation.lock() {
                     token.cancel();
+                }
+                for slot in [&upload_control, &preview_control, &download_control] {
+                    if let Ok(token) = slot.lock() {
+                        token.cancel();
+                    }
                 }
                 let api = session_api.clone();
                 let commands = commands_copy.clone();
@@ -497,8 +550,55 @@ impl MediaPresentation {
                     app.set_media_open(false);
                 }
             }
+            if action == "leave-call" {
+                // Interrupt a pending connection immediately. File jobs have
+                // their own tokens and keep running when the user leaves voice.
+                if let Ok(token) = operation.lock() {
+                    token.cancel();
+                }
+            }
+            if action == "leave-call"
+                || (action == "toggle-microphone"
+                    && weak_ui.upgrade().is_some_and(|app| app.get_microphone_on()))
+            {
+                // Privacy intent does not wait for an in-flight device/join
+                // operation; the actor performs the full cleanup immediately
+                // after cancellation. Unmute still follows the normal gate.
+                if let Ok(track) = manual_track.lock()
+                    && let Some(track) = track.as_ref()
+                {
+                    track.mute();
+                }
+            }
+            if action == "leave-call" {
+                // Leave is never lost to the bounded ordinary command queue.
+                leave_intent.send_replace(Some((
+                    session_api.epoch(),
+                    call_intent.load(Ordering::SeqCst),
+                )));
+                if let Some(app) = weak_ui.upgrade() {
+                    app.set_call_status("idle".into());
+                    app.set_native_call_scope_id("".into());
+                    app.set_native_call_server_id("".into());
+                    app.set_call_participants(Default::default());
+                    app.set_microphone_on(false);
+                    app.set_call_video_visible(false);
+                    app.set_local_video_visible(false);
+                }
+                return;
+            }
             if action == "join" {
                 if let Some(app) = weak_ui.upgrade() {
+                    app.set_native_call_scope_id(if kind == "direct_call" {
+                        "".into()
+                    } else {
+                        id.clone()
+                    });
+                    app.set_native_call_server_id(if kind == "direct_call" {
+                        "".into()
+                    } else {
+                        app.get_server_id()
+                    });
                     app.set_call_title(if app.get_scope_id() == id {
                         app.get_conversation_title()
                     } else {
@@ -523,6 +623,10 @@ impl MediaPresentation {
                         .and_then(|app| app.get_call_attempt_id().parse().ok())
                 } else {
                     None
+                },
+                IntentStamp {
+                    call: call_intent.load(Ordering::SeqCst),
+                    upload: upload_intent.load(Ordering::SeqCst),
                 },
             ));
             if sent.is_ok()
@@ -575,6 +679,8 @@ impl MediaPresentation {
                                     && app.get_call_attempt_id().as_str() == call.to_string()
                                 {
                                     app.set_call_status("idle".into());
+                                    app.set_native_call_scope_id("".into());
+                                    app.set_native_call_server_id("".into());
                                     app.set_call_error(
                                         "The media command queue is busy. Try connecting again."
                                             .into(),
@@ -584,6 +690,8 @@ impl MediaPresentation {
                         });
                     } else if let Some(app) = weak_ui.upgrade() {
                         app.set_call_status("idle".into());
+                        app.set_native_call_scope_id("".into());
+                        app.set_native_call_server_id("".into());
                     }
                 }
                 if let Some(app) = weak_ui.upgrade() {
@@ -633,6 +741,12 @@ impl MediaPresentation {
             active,
             stop.clone(),
             Session {
+                leave_requests: Some(leave_requests),
+                call_intent_generation,
+                upload_intent_generation,
+                upload_cancel,
+                preview_cancel,
+                download_cancel,
                 assets: Some(assets),
                 transport_revision,
                 preferences,
@@ -853,6 +967,10 @@ async fn run(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         if state.account_epoch != api.epoch() {
+            state.upload_job.take();
+            state.pending_uploads.clear();
+            state.preview_job.take();
+            state.download_job.take();
             state.account_epoch = api.epoch();
             state.joining.store(false, Ordering::SeqCst);
             leave(&mut state).await;
@@ -874,6 +992,8 @@ async fn run(
                 }
                 app.invoke_ptt_reset();
                 app.set_call_status("idle".into());
+                app.set_native_call_scope_id("".into());
+                app.set_native_call_server_id("".into());
                 app.set_call_error("".into());
                 app.set_call_participants(Default::default());
                 app.set_call_quality("Not in a call".into());
@@ -888,6 +1008,7 @@ async fn run(
                 clear_player_view(&app);
                 app.set_recording(false);
                 app.set_uploading(false);
+                app.set_download_active(false);
                 app.set_microphone_on(false);
                 app.set_camera_on(false);
                 app.set_sharing_screen(false);
@@ -897,6 +1018,27 @@ async fn run(
         let command = tokio::select! {
             biased;
             _=stop.cancelled()=>break,
+            changed=watch_changed(&mut state.leave_requests)=>{
+                if changed.is_err(){state.leave_requests=None;continue;}
+                let epoch=state.leave_requests.as_mut().and_then(|rx|*rx.borrow_and_update());
+                if epoch!=Some((api.epoch(),state.call_intent_generation.load(Ordering::SeqCst))){continue;}
+                Some(MediaCommand::Action("leave-call".into(),String::new(),String::new(),api.epoch(),None,IntentStamp::default()))
+            },
+            outcome=transfers::finish(&mut state.upload_job)=>{
+                state.upload_job.take();
+                transfers::finish_upload(&mut state,&weak,&api,&commands,outcome);
+                continue;
+            },
+            outcome=transfers::finish(&mut state.preview_job)=>{
+                state.preview_job.take();
+                transfers::finish_preview(&mut state,&weak,&api,outcome);
+                continue;
+            },
+            outcome=transfers::finish(&mut state.download_job)=>{
+                state.download_job.take();
+                transfers::finish_download(&weak,&api,outcome);
+                continue;
+            },
             changed=transmit.changed()=>{
                 if changed.is_err(){break;}
                 (state.ptt_enabled,state.ptt_held) = *transmit.borrow_and_update();
@@ -933,11 +1075,11 @@ async fn run(
                     let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=request.epoch||control.as_ref().is_some_and(|control|control.generation.load(Ordering::SeqCst)!=request.generation){return;}app.set_mic_test_active(false);app.set_input_level(0.);});
                     continue;
                 }
-                Some(MediaCommand::Action("Start local microphone test".into(),request.generation.to_string(),String::new(),request.epoch,None))
+                Some(MediaCommand::Action("Start local microphone test".into(),request.generation.to_string(),String::new(),request.epoch,None,IntentStamp::default()))
             },
             _=account_cancel.cancelled()=>{
-                leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
-                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_call_participants(Default::default());app.set_call_error("".into());app.set_call_attempt_id("".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);});continue
+                state.upload_job.take();state.pending_uploads.clear();state.preview_job.take();state.download_job.take();leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
+                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_native_call_scope_id("".into());app.set_native_call_server_id("".into());app.set_call_participants(Default::default());app.set_call_error("".into());app.set_call_attempt_id("".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);app.set_download_active(false);});continue
             },
             _=tick.tick(),if state.call.is_some()||state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
                 if let Some(call)=&state.call {
@@ -982,9 +1124,17 @@ async fn run(
             },
             value=receiver.recv()=>value
         };
-        let Some(MediaCommand::Action(action, id, kind, epoch, attempt)) = command else {
+        let Some(MediaCommand::Action(action, id, kind, epoch, attempt, intent)) = command else {
             break;
         };
+        // Priority cancellation must invalidate work already in the ordinary
+        // queue, not merely the operation that happened to be active in the UI.
+        if (action == "join" && intent.call != state.call_intent_generation.load(Ordering::SeqCst))
+            || (action == "drop-attachment"
+                && intent.upload != state.upload_intent_generation.load(Ordering::SeqCst))
+        {
+            continue;
+        }
         if api.epoch() != epoch && !action.starts_with("logout") {
             if action == "join" {
                 state.joining.store(false, Ordering::SeqCst);
@@ -1003,7 +1153,7 @@ async fn run(
             _=stop.cancelled()=>break,
             _=session.cancelled(),if !action.starts_with("logout")=>Err("Operation cancelled by account change".into()),
             _=cancel.cancelled()=>Err("Transfer cancelled; retry is available".into()),
-            value=media_action(&mut state,&weak,&api,&commands,(&action,&id,&kind,epoch),cancel.clone())=>value
+            value=media_action(&mut state,&weak,&api,&commands,(&action,&id,&kind,epoch,intent),cancel.clone())=>value
         };
         if action == "join" {
             state.joining.store(false, Ordering::SeqCst);
@@ -1042,7 +1192,17 @@ async fn run(
             if preview && cancel.is_cancelled() {
                 continue;
             }
-            let retry = state.retry.is_some();
+            let uploading = state.upload_job.is_some();
+            let retry = !uploading
+                && state.retry.is_some()
+                && matches!(
+                    action.as_str(),
+                    "attach"
+                        | "avatar-upload"
+                        | "drop-attachment"
+                        | "Retry upload"
+                        | "Send recording"
+                );
             let selection_failed = matches!(action.as_str(), "select-camera" | "select-device");
             let mic_start_failed = action == "Start local microphone test";
             let mic_control = state.mic_control.clone();
@@ -1104,7 +1264,7 @@ async fn run(
                 } else {
                     app.set_error(error.into());
                 }
-                app.set_uploading(false);
+                app.set_uploading(uploading);
                 if retry {
                     crate::presentation::dialog(
                         &app,
@@ -1244,18 +1404,22 @@ fn scope(id: &str, kind: &str) -> Result<Scope, String> {
         Scope::Conversation(id)
     })
 }
-async fn upload(
-    state: &mut Session,
+async fn upload_selected(
+    selected: SelectedUpload,
     weak: &slint::Weak<OrbitChat>,
     api: &Arc<ApiClient>,
     commands: &mpsc::Sender<Command>,
     cancel: CancellationToken,
 ) -> Result<(), String> {
-    let selected = state.retry.clone().ok_or("No selected file to retry")?;
     if api.epoch() != selected.epoch {
         return Err("Transfer belongs to a previous account".into());
     }
-    let _ = weak.upgrade_in_event_loop(|app| {
+    let current = api.clone();
+    let upload_epoch = selected.epoch;
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if current.epoch() != upload_epoch {
+            return;
+        }
         app.set_uploading(true);
         app.set_upload_progress(0.);
         app.set_error("".into());
@@ -1266,7 +1430,7 @@ async fn upload(
     let current = api.clone();
     let epoch = selected.epoch;
     let progress = Arc::new(move |bytes: u64, total: u64| {
-        let percent = (bytes * 100 / total.max(1)).min(100);
+        let percent = ((bytes as f64 / total.max(1) as f64) * 100.).clamp(0., 100.) as u64;
         if last.swap(percent, Ordering::SeqCst) == percent {
             return;
         }
@@ -1287,11 +1451,14 @@ async fn upload(
                 scope: selected.scope,
             },
             &mut attempt,
-            cancel,
+            cancel.clone(),
             progress,
         )
         .await
         .map_err(|error| error.message)?;
+    if api.epoch() != epoch || cancel.is_cancelled() {
+        return Err("Upload cancelled".into());
+    }
     if let Some(scope) = selected.scope {
         commands
             .send(Command::AttachmentReady {
@@ -1320,11 +1487,11 @@ async fn upload(
             .map_err(|error| error.message)?;
         let _ = commands.send(Command::Refresh).await;
     }
-    state.retry = None;
-    state.finalized = None;
-    state.record_file = None;
-    state.record_scope = None;
-    let _ = weak.upgrade_in_event_loop(|app| {
+    let current = api.clone();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if current.epoch() != epoch {
+            return;
+        }
         app.set_uploading(false);
         app.set_recording(false);
         app.set_dialog_title("".into());
@@ -1350,10 +1517,10 @@ async fn media_action(
     weak: &slint::Weak<OrbitChat>,
     api: &Arc<ApiClient>,
     commands: &mpsc::Sender<Command>,
-    event: (&str, &str, &str, u64),
-    cancel: CancellationToken,
+    event: (&str, &str, &str, u64, IntentStamp),
+    _cancel: CancellationToken,
 ) -> Result<(), String> {
-    let (action, id, kind, epoch) = event;
+    let (action, id, kind, epoch, intent) = event;
     if state.synthetic_output
         && !(preview_kind(action).is_some()
             || action.starts_with("seek:")
@@ -1590,6 +1757,10 @@ async fn media_action(
             });
         }
         "join" => {
+            let call_intent = state.call_intent_generation.clone();
+            if call_intent.load(Ordering::SeqCst) != intent.call {
+                return Ok(());
+            }
             let id = id.parse::<Uuid>().map_err(|_| "Invalid call resource")?;
             if state
                 .resource
@@ -1639,6 +1810,8 @@ async fn media_action(
                     }
                     app.set_call_error(message.into());
                     app.set_call_status("idle".into());
+                    app.set_native_call_scope_id("".into());
+                    app.set_native_call_server_id("".into());
                     app.set_call_quality("Not in a call".into());
                     app.set_mic_test_active(false);
                     app.set_input_level(0.);
@@ -1649,13 +1822,13 @@ async fn media_action(
             let attempt = state.join_attempt;
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if current.epoch() != epoch
+                    || call_intent.load(Ordering::SeqCst) != intent.call
                     || attempt
                         .is_some_and(|call| app.get_call_attempt_id().as_str() != call.to_string())
                 {
                     return;
                 }
                 app.set_call_status("connected".into());
-                app.set_media_status("Live call".into());
             });
         }
         "leave-call" | "logout" | "logout-all" => {
@@ -1663,6 +1836,7 @@ async fn media_action(
             leave(state).await;
             state.join_attempt = None;
             if action.starts_with("logout") {
+                state.pending_uploads.clear();
                 state.player_generation.fetch_add(1, Ordering::SeqCst);
                 state.player.take();
                 state.file.take();
@@ -1671,8 +1845,12 @@ async fn media_action(
                 state.finalized.take();
                 state.retry.take();
             }
-            let _ = weak.upgrade_in_event_loop(|app| {
+            let signing_out = action.starts_with("logout");
+            let uploading = state.upload_job.is_some();
+            let _ = weak.upgrade_in_event_loop(move |app| {
                 app.set_call_status("idle".into());
+                app.set_native_call_scope_id("".into());
+                app.set_native_call_server_id("".into());
                 app.set_call_quality("Not in a call".into());
                 app.set_mic_test_active(false);
                 app.set_call_video_visible(false);
@@ -1682,10 +1860,14 @@ async fn media_action(
                 app.set_sharing_screen(false);
                 app.set_local_video_visible(false);
                 app.set_local_video_image(Default::default());
-                app.set_media_image(Default::default());
-                app.set_media_open(false);
-                app.set_recording(false);
-                app.set_uploading(false);
+                if signing_out {
+                    clear_player_view(&app);
+                    app.set_recording(false);
+                    app.set_uploading(false);
+                    app.set_download_active(false);
+                } else {
+                    app.set_uploading(uploading);
+                }
             });
         }
         "toggle-microphone" => {
@@ -1860,6 +2042,9 @@ async fn media_action(
             });
         }
         "Send recording" => {
+            if state.upload_job.is_some() || !state.pending_uploads.is_empty() {
+                return Err("A file is already uploading; finish or cancel it first".into());
+            }
             let record = state.finalized.as_ref().ok_or("No finalized recording")?;
             state.player.take();
             state.retry = Some(SelectedUpload {
@@ -1870,9 +2055,12 @@ async fn media_action(
                 epoch,
                 attempt: Default::default(),
             });
-            upload(state, weak, api, commands, cancel).await?;
+            transfers::start_upload(state, weak, api, commands)?;
         }
         "Cancel recording" | "Cancel upload" | "cancel-context" => {
+            state.upload_job.take();
+            state.pending_uploads.clear();
+            state.preview_job.take();
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player.take();
             state.file.take();
@@ -1889,8 +2077,13 @@ async fn media_action(
                 app.set_dialog_title("".into());
             });
         }
-        "Retry upload" => upload(state, weak, api, commands, cancel).await?,
+        "Retry upload" => transfers::start_upload(state, weak, api, commands)?,
         "attach" | "avatar-upload" | "drop-attachment" => {
+            if action != "drop-attachment"
+                && (state.upload_job.is_some() || !state.pending_uploads.is_empty())
+            {
+                return Err("A file is already uploading; finish or cancel it first".into());
+            }
             let (path, target) = if action == "drop-attachment" {
                 let (scope_kind, resource) = kind.split_once(':').ok_or("Invalid drop target")?;
                 (
@@ -1918,10 +2111,16 @@ async fn media_action(
                 return Err("Drop a regular file rather than a directory".into());
             }
             let mime = selected_attachment_mime(&path).await?;
+            if action == "drop-attachment"
+                && (api.epoch() != epoch
+                    || state.upload_intent_generation.load(Ordering::SeqCst) != intent.upload)
+            {
+                return Ok(());
+            }
             if action == "avatar-upload" && !["image/png", "image/jpeg"].contains(&mime) {
                 return Err("Choose a PNG or JPEG avatar".into());
             }
-            state.retry = Some(SelectedUpload {
+            let selected = SelectedUpload {
                 path,
                 mime: mime.into(),
                 purpose: if action == "avatar-upload" {
@@ -1933,8 +2132,13 @@ async fn media_action(
                 scope: target,
                 epoch,
                 attempt: Default::default(),
-            });
-            upload(state, weak, api, commands, cancel).await?;
+            };
+            if action == "drop-attachment" {
+                transfers::queue_upload(state, weak, api, commands, selected)?;
+            } else {
+                state.retry = Some(selected);
+                transfers::start_upload(state, weak, api, commands)?;
+            }
         }
         "expand-player" => {
             let _ = weak.upgrade_in_event_loop(|app| app.set_media_inline(false));
@@ -1943,6 +2147,7 @@ async fn media_action(
             let _ = weak.upgrade_in_event_loop(|app| app.set_media_inline(true));
         }
         "close-player" => {
+            state.preview_job.take();
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player.take();
             state.file.take();
@@ -2021,179 +2226,16 @@ async fn media_action(
                 app.set_dialog_title("".into());
             });
         }
+        "save-attachment" => transfers::start_download(
+            state,
+            weak,
+            api,
+            id.parse::<Uuid>().map_err(|_| "Invalid attachment")?,
+            kind,
+            epoch,
+        )?,
         value if value.starts_with("attachment:") || value.starts_with("inline-attachment:") => {
-            let started = std::time::Instant::now();
-            let inline = value.starts_with("inline-attachment:");
-            let mime = value.split_once(':').ok_or("Invalid attachment type")?.1;
-            state.player_generation.fetch_add(1, Ordering::SeqCst);
-            state.player.take();
-            state.file.take();
-            state.player_error = None;
-            state.transport_applied = state.transport_revision.load(Ordering::SeqCst);
-            let upload = id.parse::<Uuid>().map_err(|_| "Invalid attachment")?;
-            let preview = preview_kind(value);
-            if let Some(media_kind) = preview {
-                let title = kind.to_owned();
-                let current = api.clone();
-                let operation = cancel.clone();
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    if current.epoch() != epoch || operation.is_cancelled() {
-                        return;
-                    }
-                    app.set_media_image(Default::default());
-                    app.set_media_position(0.);
-                    app.set_media_duration(0.);
-                    app.set_media_error("".into());
-                    app.set_media_load_progress(-1.);
-                    app.set_media_transport_intent("".into());
-                    app.set_media_load_text("Loading…".into());
-                    app.set_media_kind(media_kind.into());
-                    app.set_media_inline(inline);
-                    app.set_media_attachment_id(upload.to_string().into());
-                    app.set_image_zoom(1.0);
-                    app.set_media_status(title.into());
-                    app.set_media_state("loading".into());
-                    app.set_dialog_title("".into());
-                    app.set_media_open(true);
-                });
-            }
-            let bytes = if let Some(assets) = &state.assets {
-                let progress = loading_progress(
-                    weak.clone(),
-                    api.clone(),
-                    assets.clone(),
-                    epoch,
-                    assets.generation(),
-                    None,
-                    state.player_generation.clone(),
-                );
-                assets
-                    .load(
-                        upload,
-                        crate::media_assets::Priority::Playback,
-                        cancel.clone(),
-                        progress,
-                    )
-                    .await?
-            } else {
-                Arc::new(
-                    api.download(upload, 100 * 1024 * 1024)
-                        .await
-                        .map_err(|error| error.message)?,
-                )
-            };
-            #[cfg(test)]
-            timing_phase("verified_body");
-            playback_timing("verified_body", started);
-            if !mime.starts_with("image/")
-                && !mime.starts_with("audio/")
-                && !mime.starts_with("video/")
-            {
-                if let Some(file) = rfd::AsyncFileDialog::new()
-                    .set_file_name(kind)
-                    .save_file()
-                    .await
-                {
-                    let path = file.path().to_owned();
-                    tokio::task::spawn_blocking(move || std::fs::write(path, bytes.as_slice()))
-                        .await
-                        .map_err(|_| "Could not save the selected attachment")?
-                        .map_err(|_| "Could not save the selected attachment")?;
-                }
-                return Ok(());
-            }
-            let callback = frames(
-                weak.clone(),
-                api.clone(),
-                epoch,
-                state.player_generation.clone(),
-                FrameTarget::Player,
-            );
-            if mime.starts_with("image/") {
-                let image = tokio::task::spawn_blocking(move || {
-                    decode_image(SharedBody(bytes), 1920, 1080)
-                })
-                .await
-                .map_err(|_| "Image decoding failed")??;
-                callback(image);
-            } else {
-                let suffix = if mime.starts_with("audio/") {
-                    ".ogg"
-                } else {
-                    ".video"
-                };
-                let synthetic_output = state.synthetic_output;
-                let output_device = state.preferences.output_device.clone();
-                let volume = state.playback_volume.unwrap_or(1.);
-                let operation = cancel.clone();
-                let current = api.clone();
-                let (file, player) = tokio::task::spawn_blocking(move || {
-                    let file = tempfile::Builder::new()
-                        .suffix(suffix)
-                        .tempfile()
-                        .map_err(|_| "Private media staging failed")?
-                        .into_temp_path();
-                    std::fs::write(&file, bytes.as_slice())
-                        .map_err(|_| "Private media staging failed")?;
-                    drop(bytes);
-                    #[cfg(test)]
-                    timing_phase("staged_file");
-                    playback_timing("staged_file", started);
-                    if operation.is_cancelled() || current.epoch() != epoch {
-                        return Err("The media operation was cancelled".to_owned());
-                    }
-                    let player = Playback::open_with_output(
-                        &file,
-                        synthetic_output,
-                        output_device.as_deref(),
-                        callback,
-                    )?;
-                    #[cfg(test)]
-                    timing_phase("decoder_open");
-                    playback_timing("decoder_open", started);
-                    player.volume(volume);
-                    if operation.is_cancelled() || current.epoch() != epoch {
-                        return Err("The media operation was cancelled".to_owned());
-                    }
-                    if inline {
-                        player.play()?;
-                    }
-                    Ok::<_, String>((file, player))
-                })
-                .await
-                .map_err(|_| "Private media staging failed")??;
-                if cancel.is_cancelled() || api.epoch() != epoch {
-                    return Err("The media operation was cancelled".into());
-                }
-                state.player = Some(player);
-                state.file = Some(file);
-            }
-            let title = kind.to_owned();
-            let current = api.clone();
-            let _ = weak.upgrade_in_event_loop(move |app| {
-                if current.epoch() != epoch || cancel.is_cancelled() {
-                    return;
-                }
-                app.set_media_status(title.into());
-                app.set_media_state(
-                    if preview == Some("image") {
-                        "ready"
-                    } else {
-                        "starting"
-                    }
-                    .into(),
-                );
-                if preview != Some("image") {
-                    app.set_media_load_text("Starting playback…".into());
-                    app.set_media_load_progress(-1.);
-                }
-                if inline && preview != Some("image") && app.get_media_transport_intent().is_empty()
-                {
-                    app.set_media_transport_intent("playing".into());
-                }
-                app.set_media_open(true);
-                app.set_dialog_title("".into());
-            });
+            transfers::start_preview(state, weak, api, value, id, kind, epoch)?;
         }
         value if value.starts_with("seek:") => {
             if let Some(player) = &state.player {
@@ -2221,7 +2263,14 @@ impl AsRef<[u8]> for SharedBody {
     }
 }
 fn decode_image<T: AsRef<[u8]>>(bytes: T, width: u32, height: u32) -> Result<Frame, String> {
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+    decode_image_reader(std::io::Cursor::new(bytes), width, height)
+}
+fn decode_image_reader<R: std::io::BufRead + std::io::Seek>(
+    source: R,
+    width: u32,
+    height: u32,
+) -> Result<Frame, String> {
+    let mut reader = image::ImageReader::new(source)
         .with_guessed_format()
         .map_err(|_| "Image format not supported")?;
     let mut limits = image::Limits::default();

@@ -1,5 +1,5 @@
 import { ListView, ScrollView, LineEdit, TextEdit, Palette, AboutSlint, Slider } from "std-widgets.slint";
-import { Theme, ActionButton, InteractiveRow, Label, Avatar } from "widgets.slint";
+import { Theme, ActionButton, InteractiveRow, Label, Avatar, SelectableMessage } from "widgets.slint";
 import { SettingsPage, UpdateProgress } from "settings.slint";
 import { ImagePreview } from "image-preview.slint";
 import { MediaPlayer } from "media-player.slint";
@@ -33,7 +33,7 @@ export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
 export struct EmojiChoice { glyph: string, label: string }
-export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, poster: image, preview-state: string, preview-progress: float, preview-text: string }
+export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, scan-notice: string, poster: image, preview-state: string, preview-progress: float, preview-text: string }
 export struct MessageRow { grouped: bool, attachments: [AttachmentRow], id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
 
 export component OrbitTray inherits SystemTrayIcon {
@@ -63,6 +63,14 @@ export component GlyphProbe inherits Window {
     default-font-family: Theme.font-family;
     in-out property <string> glyph;
     Label { width: root.width; height: root.height; text: root.glyph; font-size: 32px; color: #ffffff; horizontal-alignment: center; }
+}
+
+export component MessageSelectionProbe inherits Window {
+    width: 420px; height: 100px;
+    out property <int> cursor: message.cursor;
+    out property <int> anchor: message.anchor;
+    out property <string> content: message.text;
+    message := SelectableMessage { width: parent.width; height: parent.height; text: "Select this message without editing it."; }
 }
 
 export component OrbitChat inherits Window {
@@ -169,6 +177,9 @@ export component OrbitChat inherits Window {
     in property <string> send-restriction;
     in property <bool> has-attachments: false;
     in property <string> upload-summary;
+    in property <bool> download-active;
+    in property <float> download-progress;
+    in property <string> download-label;
     in-out property <string> draft;
     in-out property <bool> members-open: true;
     in-out property <bool> sidebar-open: false;
@@ -205,9 +216,21 @@ export component OrbitChat inherits Window {
     in property <[CallParticipantRow]> call-participants;
     in-out property <string> call-title: "Voice call";
     in-out property <string> call-attempt-id;
+    in property <string> direct-call-scope-id;
+    in-out property <string> native-call-scope-id;
+    in-out property <string> native-call-server-id;
+    callback open-call-target(string,bool,string);
+    private property <bool> active-call-direct: root.native-call-scope-id == "" || root.call-status == "idle";
+    private property <string> active-call-scope: root.active-call-direct ? root.direct-call-scope-id : root.native-call-scope-id;
+    out property <bool> call-panel-visible: root.scope-id != "" && root.scope-id == root.active-call-scope && (root.call-status != "idle" || root.direct-call-active);
+    out property <bool> compact-call-visible: !root.call-panel-visible && (root.call-status != "idle" || root.direct-call-active);
     in property <string> direct-call-state;
     in-out property <string> call-error;
     in property <string> session-warning;
+    callback retry-protected-storage();
+    callback friend-search-changed(string);
+    in-out property <bool> friend-search-pending;
+    in-out property <string> friend-search-term;
     in-out property <bool> drop-hover;
     callback dropped-file(string);
     in-out property <length> message-menu-x;
@@ -310,6 +333,9 @@ export component OrbitChat inherits Window {
     out property <length> conversation-right;
     out property <length> conversation-top;
     out property <bool> conversation-follows-tail: true;
+    out property <length> composer-x;
+    out property <length> composer-y;
+    out property <length> composer-height;
     scroll-to-bottom => { root.scroll-revision += 1; }
 
     FocusScope {
@@ -380,8 +406,8 @@ export component OrbitChat inherits Window {
                 for action in root.server-actions: ActionButton { interactive: root.background-interactive; text: action; clicked => { root.action(action); } }
                 if root.server-id == "": HorizontalLayout {
                     padding: 8px; spacing: 6px;
-                    ActionButton { interactive: root.background-interactive; text: "Friends"; selected: root.home-title == "Friends"; clicked => { root.action("friends"); } }
-                    ActionButton { interactive: root.background-interactive; text: "Requests"; selected: root.home-title != "Friends"; clicked => { root.action("requests"); } }
+                    ActionButton { preferred-width: 0px; horizontal-stretch: 1; interactive: root.background-interactive; text: "Friends"; selected: root.scope-id == "" && !(root.dialog-title != "" && root.dialog-kind == "requests"); clicked => { root.action("friends"); } }
+                    ActionButton { preferred-width: 0px; horizontal-stretch: 1; interactive: root.background-interactive; text: "Requests"; selected: root.dialog-title != "" && root.dialog-kind == "requests"; clicked => { root.action("requests"); } }
                 }
                 ListView {
                     for item in root.navigation: InteractiveRow {
@@ -403,6 +429,18 @@ export component OrbitChat inherits Window {
                         }
                     }
                 }
+                if root.compact-call-visible: Rectangle {
+                    height: 96px; background: Theme.rail;
+                    VerticalLayout { padding: 10px; spacing: 6px;
+                        Label { text: root.call-title; font-weight: 600; }
+                        Label { text: root.call-status == "connected" ? "Voice connected" : root.direct-call-state == "ringing" ? "Ringing…" : root.call-status == "idle" ? "Call not connected" : "Connecting…"; color: Theme.muted; font-size: 11px; }
+                        HorizontalLayout { spacing: 6px;
+                            ActionButton { text: "Open"; height: 30px; interactive: root.background-interactive; enabled: root.active-call-scope != ""; clicked => { root.open-call-target(root.active-call-scope,root.active-call-direct,root.native-call-server-id); } }
+                            if root.call-status == "connected": ActionButton { text: root.microphone-on ? "Mute" : "Unmute"; height: 30px; interactive: root.background-interactive; clicked => { root.action("toggle-microphone"); } }
+                            ActionButton { text: "Leave"; height: 30px; background: #a82f46; interactive: root.background-interactive; clicked => { root.action("leave-call"); } }
+                        }
+                    }
+                }
                 Rectangle { height: 1px; background: Theme.border; }
                 HorizontalLayout {
                     padding: 12px; height: 60px; spacing: 8px;
@@ -419,16 +457,13 @@ export component OrbitChat inherits Window {
                 HorizontalLayout {
                     height: 58.4px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 20px; spacing: 12px;
                     if root.width <= 760px: ActionButton { interactive: root.background-interactive; text: "☰"; clicked => { root.sidebar-open = !root.sidebar-open; } }
-                    Label { text: root.conversation-title; font-weight: 700; horizontal-stretch: 1; }
+                    Label { text: root.scope-id == "" ? "Friends" : root.conversation-title; font-weight: 700; horizontal-stretch: 1; }
                     if root.server-id == "" && root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Call"; quiet: true; width: 64px; enabled: root.call-status == "idle" && !root.direct-call-active; clicked => { root.action("start-direct-call"); } }
                     if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Search"; quiet: true; width: 64px; clicked => { root.action("search"); } }
                     if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Pins"; quiet: true; width: 64px; clicked => { root.action("pins"); } }
                     if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Members"; quiet: true; width: 72px; clicked => { root.members-open = !root.members-open; } }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
-                if root.session-warning != "": Label { text: root.session-warning; color: Theme.warning; wrap: word-wrap; }
-                if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
-                if root.connection != "" && root.connection != "connected": Label { text: root.connection; color: Theme.secondary; }
                 if root.incoming-caller != "": HorizontalLayout {
                     height: 60px; padding: 10px; spacing: 8px;
                     Label { text: root.incoming-caller + " is calling"; }
@@ -440,13 +475,13 @@ export component OrbitChat inherits Window {
                     Label { text: "Voice channel"; color: Theme.muted; horizontal-stretch: 1; }
                     ActionButton { text: "Join voice"; primary: true; interactive: root.background-interactive; clicked => { root.action("join-voice"); } }
                 }
-                if root.call-status != "idle" || root.direct-call-active: CallPanel {
+                if root.call-panel-visible: CallPanel {
                     height: root.call-expanded ? min(520px, root.height * 0.65) : min(300px,root.height * 0.42);
                     title: root.call-title; status: root.call-status == "idle" && root.direct-call-state == "ringing" ? "ringing" : root.call-status; quality: root.call-quality; error: root.call-error;
                     participants: root.call-participants; remote-picture: root.call-video-image; local-picture: root.local-video-image;
                     remote-video: root.call-video-visible; local-video: root.local-video-visible;
                     microphone-on: root.microphone-on; camera-on: root.camera-on; sharing: root.sharing-screen;
-                    direct: root.direct-call-active; interactive: root.background-interactive;
+                    direct: root.active-call-direct; interactive: root.background-interactive;
                     expanded <=> root.call-expanded;
                     action(value) => { root.action(value); }
                 }
@@ -498,7 +533,7 @@ export component OrbitChat inherits Window {
                                             message-menu-button := ActionButton { interactive: root.background-interactive; text: "···"; quiet: true; width: 36px; height: 28px; accessible-label: "Message actions"; clicked => { root.message-menu-x = self.absolute-position.x; root.message-menu-y = self.absolute-position.y + self.height; root.message-action(message.id, "menu"); } }
                                         }
                                         if message.reply != "": Label { text: "↪ " + message.reply; color: Theme.secondary; }
-                                        content := Label { text: message.content; wrap: word-wrap; overflow: clip; }
+                                        if message.content != "": SelectableMessage { text: message.content; interactive: root.background-interactive; }
                                         if message.thumbnail-key != "": InteractiveRow {
                                             height: 150px; preferred-width: 300px; max-width: 300px; min-width: 80px; horizontal-stretch: 0; background: Theme.surface; border-radius: 8px; clip: true;
                                             interactive: root.background-interactive;
@@ -509,6 +544,11 @@ export component OrbitChat inherits Window {
                                         }
                                         for attachment in message.attachments: VerticalLayout {
                                             spacing: 6px;
+                                            if attachment.scan-notice != "": Label { text: attachment.scan-notice; color: Theme.warning; font-size: 11px; wrap: word-wrap; }
+                                            if attachment.kind == "audio" || attachment.kind == "video" || attachment.kind == "image": HorizontalLayout { height: 28px;
+                                                Rectangle { horizontal-stretch: 1; }
+                                                ActionButton { text: "Download"; quiet: true; height: 28px; interactive: root.background-interactive; clicked => { root.media-action("save-attachment",attachment.id,attachment.filename); } }
+                                            }
                                             if attachment.kind != "audio" && attachment.kind != "video": Rectangle { height: 54px; border-radius: 8px; background: Theme.surface; border-color: Theme.border; border-width: 1px;
                                                 HorizontalLayout { padding: 9px; spacing: 10px;
                                                     VerticalLayout { spacing: 3px; horizontal-stretch: 1;
@@ -522,7 +562,9 @@ export component OrbitChat inherits Window {
                                             }
                                             if attachment.kind == "audio" || attachment.kind == "video": MediaPlayer {
                                                 private property <bool> active: root.media-open && root.media-inline && root.media-attachment-id == attachment.id;
-                                                height: attachment.kind == "audio" ? 80px : min(390px,max(180px,self.picture.width > 0 && self.picture.height > 0 ? self.width * self.picture.height / self.picture.width : self.width * 9 / 16));
+                                                // Keep the timeline's row height stable while a poster
+                                                // becomes decoded video or changes resolution.
+                                                height: attachment.kind == "audio" ? 80px : min(390px,max(180px,self.width * 9 / 16));
                                                 preferred-width: 440px; max-width: 500px; min-width: 0px; horizontal-stretch: 0;
                                                 picture: self.active && root.media-image.width > 0 ? root.media-image : attachment.poster;
                                                 kind: attachment.kind; title: attachment.filename; subtitle: attachment.size;
@@ -571,13 +613,14 @@ export component OrbitChat inherits Window {
                                     interactive: root.background-interactive;
                                     accessible-label: friend.title;
                                     clicked => { root.home-action(friend.id); }
-                                    height: 64px;
+                                    height: 64px; border-radius: 8px;
                                     HorizontalLayout {
-                                        spacing: 12px;
-                                        Avatar { picture: friend.avatar; initials: friend.initials; }
-                                        VerticalLayout { Label { text: friend.title; } Label { text: friend.subtitle; color: Theme.secondary; } }
-                                        ActionButton { interactive: root.background-interactive; text: "Open"; width: 64px; clicked => { root.home-action(friend.id); } }
+                                        padding-top: 12px; padding-bottom: 12px; padding-left: 10px; padding-right: 10px; spacing: 12px;
+                                        Avatar { picture: friend.avatar; initials: friend.initials; width: 40px; height: 40px; border-radius: 20px; }
+                                        VerticalLayout { spacing: 4px; horizontal-stretch: 1; Label { text: friend.title; font-weight: 600; } Label { text: friend.subtitle; color: Theme.secondary; font-size: 11px; } }
+                                        ActionButton { interactive: root.background-interactive; text: "Open"; width: 64px; height: 32px; clicked => { root.home-action(friend.id); } }
                                     }
+                                    Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
                                 }
                             }
                         }
@@ -590,16 +633,16 @@ export component OrbitChat inherits Window {
                             if root.typing-text != "": Label { text: root.typing-text; color: Theme.muted; font-size: 11px; }
                             if root.upload-summary != "": ActionButton { interactive: root.background-interactive; text: root.upload-summary; clicked => { root.action("uploads"); } }
                             Rectangle {
-                                min-height: 64px * Theme.scale; preferred-height: 64px * Theme.scale; max-height: 140px * Theme.scale; background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+                                height: min(176px * Theme.scale,max(64px * Theme.scale,draft-measure.preferred-height + 28px));
+                                vertical-stretch: 0; background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.border;
+                                draft-measure := Text { x: 60px; width: max(80px,parent.width - 270px); text: root.draft == "" ? "Message" : root.draft; font-size: 14px * Theme.scale; wrap: word-wrap; visible: false; }
                                 HorizontalLayout {
-                                    padding: 6px; spacing: 8px;
+                                    padding: 10px; spacing: 8px;
                                     ActionButton { interactive: root.background-interactive; text: "+"; width: 36px; clicked => { root.action("attach"); } }
-                                    ActionButton { interactive: root.background-interactive; text: root.recording ? "Stop" : "Voice"; enabled: !root.uploading; clicked => { root.action("record-voice"); } }
-                                    ActionButton { interactive: root.background-interactive; text: "☺"; width: 36px; font-size: 22px; accessible-label: "Add emoji"; enabled: root.can-send; clicked => { root.open-emoji(); } }
                                     if root.uploading: ActionButton { interactive: root.background-interactive; text: "Cancel " + round(root.upload-progress * 100) + "%"; clicked => { root.media-action("cancel-upload", "", ""); } }
                                     FocusScope {
                                         horizontal-stretch: 1;
-                                        min-height: 48px * Theme.scale;
+                                        min-height: 40px * Theme.scale;
                                         min-width: 80px;
                                         focus-on-click: false;
                                         focus-on-tab-navigation: false;
@@ -611,6 +654,8 @@ export component OrbitChat inherits Window {
                                             return reject;
                                         }
                                         composer := TextEdit {
+                                            private property <{x:length,y:length,h:length}> geometry: {x:self.absolute-position.x,y:self.absolute-position.y,h:self.height};
+                                            changed geometry => {root.composer-x=self.geometry.x;root.composer-y=self.geometry.y;root.composer-height=self.geometry.h;}
                                             changed has-focus => { root.composer-editing=self.has-focus; if self.has-focus { root.ptt-reset(); } }
                                             init => { if root.background-interactive && root.can-send { self.focus(); } }
                                             private property <int> focus-revision: root.composer-focus-revision;
@@ -618,6 +663,8 @@ export component OrbitChat inherits Window {
                                             width: parent.width; height: parent.height; text <=> root.draft; enabled: root.can-send && !root.busy && root.background-interactive; accessible-label: "Message composer"; edited => { root.draft-changed(root.draft); }
                                         }
                                     }
+                                    ActionButton { interactive: root.background-interactive; text: "☺"; quiet: true; width: 36px; font-size: 22px; accessible-label: "Add emoji"; enabled: root.can-send; clicked => { root.open-emoji(); } }
+                                    ActionButton { interactive: root.background-interactive; text: root.recording ? "Stop" : "Voice"; quiet: true; enabled: !root.uploading; clicked => { root.action("record-voice"); } }
                                     ActionButton { interactive: root.background-interactive; text: "Send"; primary: true; enabled: root.can-submit && !root.busy && (root.draft != "" || root.has-attachments); clicked => { root.send(root.draft); } }
                                 }
                             }
@@ -659,6 +706,7 @@ export component OrbitChat inherits Window {
         interactive: !root.update-restarting && (root.dialog-title == "" || root.dialog-kind == "profile");
         section: root.settings-section; username: root.username; avatar: root.user-avatar; initials: root.user-initials; error: root.error;
         session-warning: root.session-warning;
+        retry-protected-storage => { root.retry-protected-storage(); }
         profile-name <=> root.field-value; profile-bio <=> root.second-value;
         input-names: root.input-device-names; output-names: root.output-device-names; camera-names: root.camera-device-names;
         input-index <=> root.input-device-index; output-index <=> root.output-device-index; camera-index <=> root.camera-device-index;
@@ -686,7 +734,76 @@ export component OrbitChat inherits Window {
         save-ptt => { root.settings-save-ptt(); }
         update-action(action) => { root.update-action(action); }
     }
-    if root.dialog-title != "" && !(root.media-open && !root.media-inline) && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
+    if root.authenticated && root.download-active: Rectangle {
+        x: max(16px,root.width - self.width - 20px); y: root.height - self.height - (root.error == "" ? 20px : 110px);
+        width: min(440px,root.width - 32px); height: 58px; background: Theme.rail; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+        HorizontalLayout { padding: 10px; spacing: 12px;
+            Label { text: root.download-label + " · " + round(max(0,root.download-progress)*100) + "%"; horizontal-stretch: 1; }
+            ActionButton { text: "Cancel"; clicked => { root.media-action("cancel-download","",""); } }
+        }
+        Rectangle { x: 1px; y: parent.height - 4px; height: 3px; width: (parent.width - 2px)*min(1,max(0,root.download-progress)); background: Theme.accent; }
+    }
+    if root.authenticated && !root.settings-open && root.dialog-title == "" && root.error != "": Rectangle {
+        x: max(16px,root.width - self.width - 20px); y: root.height - self.height - 20px;
+        width: min(520px,root.width - 32px); height: toast-message.preferred-height + 28px;
+        background: Theme.rail; border-radius: 10px; border-width: 1px; border-color: Theme.error;
+        HorizontalLayout { padding: 12px; spacing: 10px;
+            toast-message := Label { text: root.error; wrap: word-wrap; color: Theme.error; horizontal-stretch: 1; }
+            ActionButton { text: "×"; quiet: true; accessible-label: "Dismiss notification"; width: 30px; height: 28px; clicked => { root.action("dismiss-error"); } }
+        }
+    }
+    if root.dialog-title != "" && root.dialog-kind == "user-search": Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { root.close-dialog(); } }
+        Rectangle {
+            x: (root.width - self.width) / 2; y: max(16px,(root.height - self.height)/2);
+            width: min(620px,root.width - 32px); height: min(root.height - 32px,root.dialog-rows.length > 0 ? 430px : 340px);
+            background: Theme.surface; border-radius: 18px; border-color: Theme.border; border-width: 1px;
+            TouchArea { }
+            FocusScope {
+                capture-key-pressed(event) => { if event.text == Key.Escape { root.close-dialog(); return accept; } return reject; }
+                VerticalLayout { padding: 28px; spacing: 20px;
+                    HorizontalLayout { height: 78px; spacing: 18px;
+                        Rectangle { width: 70px; height: 70px; border-radius: 35px; background: Theme.control;
+                            Image { x: 14px; y: 14px; width: 42px; height: 42px; source: @image-url("icons/friend-add.svg"); }
+                        }
+                        VerticalLayout { spacing: 6px; horizontal-stretch: 1;
+                            Label { text: "Add friend"; font-size: 26px; font-weight: 700; }
+                            Label { text: "Enter a username or display name\nto send a friend request."; color: Theme.muted; wrap: word-wrap; }
+                        }
+                        ActionButton { text: "×"; width: 38px; height: 38px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
+                    }
+                    Rectangle { height: 60px; background: Theme.rail; border-radius: 12px; border-width: 2px; border-color: friend-input.has-focus ? Theme.focus : Theme.border;
+                        HorizontalLayout { padding: 12px; spacing: 12px;
+                            Image { width: 26px; height: 26px; source: @image-url("icons/search.svg"); }
+                            Rectangle { horizontal-stretch: 1;
+                                if root.field-value == "": Label { text: "Username or display name"; color: Theme.muted; }
+                                friend-input := TextInput { width: parent.width; height: parent.height; text <=> root.field-value; color: Theme.text; single-line: true; font-size: 16px; vertical-alignment: center; accessible-label: "Username or display name";
+                                    init => { self.focus(); }
+                                    edited => { root.friend-search-changed(root.field-value); }
+                                    accepted => { root.dialog-action("Search"); }
+                                }
+                            }
+                            if root.field-value != "": ActionButton { text: "×"; quiet: true; width: 30px; accessible-label: "Clear search"; clicked => { root.field-value="";root.friend-search-changed("");friend-input.focus(); } }
+                        }
+                    }
+                    if root.friend-search-pending: Label { text: "Searching…"; color: Theme.muted; }
+                    if !root.friend-search-pending && root.friend-search-term != "" && root.dialog-rows.length == 0 && root.error == "": Label { text: "No matching people. Try another name."; color: Theme.muted; }
+                    if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                    ListView { horizontal-scrollbar-policy: always-off;
+                        for person in root.dialog-rows: Rectangle { height: 76px; border-radius: 12px; background: Theme.control;
+                            HorizontalLayout { padding: 14px; spacing: 16px;
+                                Avatar { picture: person.avatar; initials: person.initials; width: 44px; height: 44px; border-radius: 22px; }
+                                Label { text: person.title; font-weight: 600; font-size: 17px; horizontal-stretch: 1; }
+                                ActionButton { text: "Add"; primary: true; width: 90px; height: 38px; enabled: !root.busy; clicked => { root.dialog-row(person.id); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.dialog-title != "" && root.dialog-kind != "user-search" && !(root.media-open && !root.media-inline) && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
         background: root.dialog-kind == "message" ? transparent : Theme.overlay;
         TouchArea { enabled: !root.update-restarting; clicked => { root.close-dialog(); } }
         Rectangle {

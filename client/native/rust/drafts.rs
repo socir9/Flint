@@ -12,6 +12,9 @@ const MAX_BYTES: u64 = 24 * 1024 * 1024;
 struct Draft {
     scope: Scope,
     text: String,
+    /// Already uploaded objects only; never local paths, signed URLs or tokens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    uploads: Vec<Uuid>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Account {
@@ -64,7 +67,12 @@ impl DraftStore {
             ids.insert(a.id)
                 && a.drafts.len() <= 100
                 && a.drafts.iter().all(|d| {
-                    scopes.insert(d.scope) && !d.text.is_empty() && d.text.chars().count() <= 4000
+                    let mut uploads = std::collections::HashSet::new();
+                    scopes.insert(d.scope)
+                        && (!d.text.is_empty() || !d.uploads.is_empty())
+                        && d.text.chars().count() <= 4000
+                        && d.uploads.len() <= 10
+                        && d.uploads.iter().all(|id| uploads.insert(*id))
                 })
         })
     }
@@ -100,7 +108,25 @@ impl DraftStore {
             .unwrap_or_default()
     }
     pub fn set(&mut self, account: Uuid, scope: Scope, text: &str) {
+        self.set_with_uploads(account, scope, text, &[]);
+    }
+    pub fn uploads(&self, account: Uuid, scope: Scope) -> Vec<Uuid> {
+        self.accounts
+            .iter()
+            .find(|a| a.id == account)
+            .and_then(|a| a.drafts.iter().find(|d| d.scope == scope))
+            .map(|d| d.uploads.clone())
+            .unwrap_or_default()
+    }
+    pub fn set_with_uploads(&mut self, account: Uuid, scope: Scope, text: &str, uploads: &[Uuid]) {
         let text: String = text.chars().take(4000).collect();
+        let mut seen = std::collections::HashSet::new();
+        let uploads = uploads
+            .iter()
+            .copied()
+            .filter(|id| seen.insert(*id))
+            .take(10)
+            .collect::<Vec<_>>();
         let mut current = self
             .accounts
             .iter()
@@ -111,8 +137,12 @@ impl DraftStore {
                 drafts: Vec::new(),
             });
         current.drafts.retain(|d| d.scope != scope);
-        if !text.is_empty() {
-            current.drafts.push(Draft { scope, text });
+        if !text.is_empty() || !uploads.is_empty() {
+            current.drafts.push(Draft {
+                scope,
+                text,
+                uploads,
+            });
         }
         if current.drafts.len() > 100 {
             current.drafts.remove(0);
@@ -129,6 +159,70 @@ impl DraftStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn attachment_only_drafts_survive_restart_and_explicit_discard() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let scope = Scope::Conversation(Uuid::new_v4());
+        let upload = Uuid::new_v4();
+        let mut store = DraftStore::default();
+        store.set_with_uploads(a, scope, "", &[upload, upload]);
+        store.set_with_uploads(b, scope, "Bob", &[Uuid::new_v4()]);
+        store.save(&path).unwrap();
+        let mut loaded = DraftStore::load(&path).unwrap();
+        assert_eq!(loaded.get(a, scope), "");
+        assert_eq!(loaded.uploads(a, scope), vec![upload]);
+        assert!(loaded.uploads(a, Scope::Channel(scope.id())).is_empty());
+        assert_ne!(loaded.uploads(a, scope), loaded.uploads(b, scope));
+        loaded.set_with_uploads(a, scope, "", &[]);
+        loaded.save(&path).unwrap();
+        let loaded = DraftStore::load(&path).unwrap();
+        assert!(loaded.uploads(a, scope).is_empty());
+        assert_eq!(loaded.get(b, scope), "Bob");
+        assert_eq!(loaded.uploads(b, scope).len(), 1);
+    }
+    #[test]
+    fn old_v1_drafts_load_and_malformed_attachment_lists_preserve_rejected_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        let account = Uuid::new_v4();
+        let scope = Scope::Conversation(Uuid::new_v4());
+        let mut value = serde_json::json!({"version":1,"accounts":[{"id":account,"drafts":[{"scope":scope,"text":"old client draft"}]}]});
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let legacy = DraftStore::load(&path).unwrap();
+        assert_eq!(legacy.get(account, scope), "old client draft");
+        assert!(legacy.uploads(account, scope).is_empty());
+        for ids in [vec![Uuid::nil(); 2], (0..11).map(Uuid::from_u128).collect()] {
+            value["accounts"][0]["drafts"][0]["uploads"] = serde_json::json!(ids);
+            let rejected = serde_json::to_vec(&value).unwrap();
+            fs::write(&path, &rejected).unwrap();
+            let mut store = DraftStore::load(&path).unwrap();
+            assert!(store.get(account, scope).is_empty());
+            assert!(store.uploads(account, scope).is_empty());
+            store.set(account, scope, "recovery");
+            store.save(&path).unwrap();
+            assert!(
+                fs::read_dir(dir.path())
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .any(|entry| entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("drafts-corrupt-")
+                        && fs::read(entry.path()).unwrap() == rejected)
+            );
+        }
+        let mut bounded = DraftStore::default();
+        bounded.set_with_uploads(
+            account,
+            scope,
+            "",
+            &(0..20).map(Uuid::from_u128).collect::<Vec<_>>(),
+        );
+        assert_eq!(bounded.uploads(account, scope).len(), 10);
+    }
     #[test]
     fn restart_is_account_and_conversation_scoped_and_discard_is_durable() {
         let dir = tempfile::tempdir().unwrap();

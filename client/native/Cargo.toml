@@ -1,6 +1,6 @@
 [package]
 name = "orbitchat"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 rust-version = "1.92"
 publish = false
@@ -12,7 +12,7 @@ resolver = "3"
 
 [features]
 default = ["gpu", "media"]
-desktop = ["slint/backend-winit", "slint/accessibility", "slint/system-tray", "slint/unstable-winit-030", "dep:zbus", "dep:windows"]
+desktop = ["slint/backend-winit", "slint/accessibility", "slint/system-tray", "slint/unstable-winit-030", "dep:zbus", "dep:windows", "dep:wayland-client", "dep:raw-window-handle"]
 gpu = ["desktop", "slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30", "dep:wgpu", "dep:pollster"]
 media = ["dep:livekit", "dep:libwebrtc", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-audio", "dep:gstreamer-video"]
 
@@ -52,6 +52,9 @@ windows = { version = "=0.62.2", optional = true, features = ["Foundation", "Dat
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+dbus-secret-service = { version = "=4.1.0", default-features = false, features = ["crypto-rust"] }
+wayland-client = { version = "=0.31.15", features = ["system", "dlopen"], optional = true }
+raw-window-handle = { version = "=0.6.2", optional = true }
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"], optional = true }
 
 [dev-dependencies]

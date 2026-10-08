@@ -476,6 +476,7 @@ mod controller {
             && !app.get_recording()
             && !app.get_mic_test_active()
             && !app.get_uploading()
+            && !app.get_download_active()
             && !app.get_sharing_screen()
             && !app.get_media_open()
             && app.get_call_status() == "idle"

@@ -28,6 +28,50 @@ fn avatar_picture(width: u32, height: u32) -> slint::Image {
 pub fn apply(app: &OrbitChat, scene: &str) {
     if matches!(
         scene,
+        "friends-search" | "friends-search-results" | "chat-composer" | "friends-call-compact"
+    ) {
+        app.set_authenticated(true);
+        app.set_settings_open(false);
+        app.set_error("".into());
+        app.set_dialog_title("".into());
+        if scene.starts_with("friends-search") {
+            app.set_scope_id("".into());
+            app.set_dialog_title("Add friend".into());
+            app.set_dialog_kind("user-search".into());
+            app.set_field_value(
+                if scene.ends_with("results") {
+                    "alex"
+                } else {
+                    ""
+                }
+                .into(),
+            );
+            app.set_friend_search_term(app.get_field_value());
+            app.set_dialog_rows(if scene.ends_with("results") {
+                ModelRc::new(VecModel::from(vec![NavRow {
+                    id: "synthetic-user".into(),
+                    title: "Alex Morgan".into(),
+                    initials: "AM".into(),
+                    ..Default::default()
+                }]))
+            } else {
+                Default::default()
+            });
+        } else if scene == "chat-composer" {
+            app.set_can_send(true);
+            app.set_can_submit(true);
+            app.set_draft("A composer with room for a thoughtful message.\nShift+Enter starts a new line.\nAttachments and emoji stay within reach.".into());
+        } else {
+            app.set_scope_id("".into());
+            app.set_direct_call_active(true);
+            app.set_direct_call_scope_id("synthetic-call-room".into());
+            app.set_call_title("Alex Morgan".into());
+            app.set_call_status("connected".into());
+        }
+        return;
+    }
+    if matches!(
+        scene,
         "call-panel"
             | "call-failed"
             | "chat-attachments"
@@ -41,6 +85,7 @@ pub fn apply(app: &OrbitChat, scene: &str) {
         app.set_authenticated(true);
         if scene.starts_with("call-") {
             app.set_direct_call_active(true);
+            app.set_direct_call_scope_id(app.get_scope_id());
             app.set_call_title("Synthetic conversation".into());
             app.set_call_status(
                 if scene == "call-failed" {

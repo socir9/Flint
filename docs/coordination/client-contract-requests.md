@@ -388,3 +388,20 @@ provenance. Actual PFX/protected Environment/ref policy is NOT VERIFIED by local
 tests. Client did not edit another owner's security document or weaken server
 security; precise current boundaries are in rust-advisory-audit.md and native
 signing scripts. This stale NSIS wording is not a new production release approval.
+
+## 2026-10-08 — File scan provenance and default byte-policy follow-up
+
+User approved removal of default client/server file-size limits and a visible
+exception for files beyond verified scanner capability. Backend owner implemented
+the additive `scan_status` on upload and message-attachment DTOs/event snapshots,
+and regenerated `contracts/openapi.yaml`: `clean`, `not_scanned_size`,
+`not_scanned`, `pending`. Client treats absent/unknown values as unscanned and
+never promotes a size exception to clean. No schema migration is required.
+
+Bootstrap follow-up: root security documentation and production Compose should
+reflect the opt-in exception, retained scanner failure closure, bounded decoder
+resources and dedicated disk-backed spool. Before deployment, verify effective
+ClamAV size/alert configuration and enable the approved operator policy explicitly.
+Do not use `/tmp` tmpfs for arbitrary-sized spools. Exact prerequisites are in
+`server/docs/verification/native-file-transfer-019.md`; client did not mutate
+production Compose/Caddy/firewall or claim that local fixtures establish live policy.

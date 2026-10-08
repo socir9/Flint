@@ -70,6 +70,8 @@ pub struct Attachment {
     pub content_type: String,
     pub size: u64,
     #[serde(default)]
+    pub scan_status: String,
+    #[serde(default)]
     pub voice: Option<Value>,
 }
 #[derive(Clone, Deserialize, Serialize)]
@@ -156,6 +158,8 @@ pub struct Upload {
     pub actual_size: Option<u64>,
     pub checksum_sha256: Option<String>,
     pub voice: Option<Value>,
+    #[serde(default)]
+    pub scan_status: String,
 }
 #[derive(Deserialize)]
 pub struct MediaToken {
