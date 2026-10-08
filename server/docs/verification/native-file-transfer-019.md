@@ -2,25 +2,28 @@
 
 The backend changes remove default application byte ceilings, stream/spool/hash transfers with
 bounded buffers and separately bounded avatar decoder resources, publish the exact inspected
-snapshot under an immutable private key, and expose malware-scan provenance to senders and recipients. Positive operator quotas still
-apply. The explicitly approved scanner-size exception is opt-in and never labels a file clean;
+snapshot under an immutable private key, and expose malware-scan provenance to senders and
+recipients. Positive operator quotas still apply. The explicitly approved scanner-size exception
+is opt-in and never labels a file clean;
 avatars remain scan-required because profile UI has no recipient warning. Media diagnostics add
 safe technical error codes and phases without logging SDK payloads.
 
-Final local result: **290 passed, 0 failed, 0 skipped** in the complete backend suite; 69 focused
-regressions also passed. Combined statement/branch coverage is **97.9838%**, above the unchanged
-90% gate (98.55% statements, 95.37% branches). Formatting, Ruff, strict Pyright, six contract tests,
-empty-database migration and Alembic drift verification passed. Hosted CI was not used.
+Final local result: **296 passed, 0 failed, 0 skipped** in the complete backend suite; 28 focused
+contract/auth checks also passed. The full run includes all earlier upload regressions. Combined
+statement/branch coverage is **97.9838%**, above the unchanged 90% gate (98.55% statements,
+95.37% branches). Formatting, Ruff, strict Pyright and six contract tests passed. Earlier
+empty-database migration and Alembic drift checks remain recorded; this dependency update changes
+no schema. Hosted CI was not used.
 
 The exact source-file digest manifest and child-process commands/exit codes are in
 [the sanitized results](native-file-transfer-019-results.json). The tested working tree is identified
-by manifest SHA-256 `85bd45f957ed3a9a1441e04434af7e1d7bb4e6ecd519fb957254ebcd52a36bf0`;
+by manifest SHA-256 `08c7a2f33ff88b3d321e4193e57e83c95f335216a4d2594827d5065b913a41a9`;
 the report does not claim an uncommitted tree is the base Git commit.
 
 ## Actual runtime and large-file path
 
 The actual `server/Dockerfile` image was built locally as
-`sha256:91099a9437e0c6efb4162152ffc27b4ebfe4fe1dc10e27d0edfe05c21515fd9a`.
+`sha256:273612a05994d48e048c4ea9fcd5292c93a0b8b4763ef5181721ed902964c343`.
 It ran as UID 10001 with a read-only root filesystem, dropped capabilities, a 16 MiB `/tmp`
 tmpfs, and a separately mounted disk-backed upload spool. Ready health passed. Two synthetic
 accounts prepared, uploaded through the real signed MinIO POST, completed, attached and downloaded
@@ -28,8 +31,8 @@ accounts prepared, uploaded through the real signed MinIO POST, completed, attac
 digest: `4e59bc627d5427e18c9afe25832e602fb09e0b62324cafa1d41f75be64ea6af0`.
 The fixture used `development_allow` and explicitly returned `scan_status=not_scanned`.
 
-The complete probe took 3.177 seconds; individual prepare/store/complete/download observations
-were 0.024/0.402/1.219/0.942 seconds. These are one local Docker fixture observation, not a WAN,
+The complete probe took 3.429 seconds; individual prepare/store/complete/download observations
+were 0.025/0.407/1.317/1.086 seconds. These are one local Docker fixture observation, not a WAN,
 production or cross-platform benchmark. The bounded-memory regression independently processed
 101 MiB plus 17 bytes and asserted peak traced Python allocation below 8 MiB. That assertion does
 not measure total RSS or MinIO SDK multipart buffers.
@@ -56,6 +59,37 @@ retain an intact >5 MiB PNG and its original SHA, reject duplicate dimensions, a
 scanner refusal paths precede the decoder. The full suite, focused suite, static checks and actual
 runtime were rerun on the final source. Prior results, source mapping and logs remain retained.
 
+## Final dependency security remediation
+
+An unfiltered audit of the earlier frozen lock failed with **23 advisories in five packages**.
+Targeted updates retain the existing major-version APIs: httpx2/httpcore2 2.5.0 → 2.12.0,
+multidict 6.7.1 → 6.9.1, PyJWT 2.13.0 → 2.15.1, urllib3 2.7.0 → 2.8.0. Direct requirements and
+uv transitive constraints retain the security floors. The only new lock entry is httpx2's
+Emscripten-only jsfetch dependency; it is not installed in this Linux runtime.
+
+The rebuilt test image's baked pyproject and uv.lock hashes match the working source. Its frozen
+requirements were exported and audited with `pip-audit --strict --disable-pip`, with **102 audited,
+zero known advisories, zero skipped requirements and no ignores**. This covers Python application/
+development requirements, not OS-image/native-library CVEs. Raw advisory descriptions remain local;
+the tracked JSON contains only packages, versions, IDs, fix versions and process evidence.
+
+The options-mutation advisory had no `fix_versions` value in the initial audit. We checked
+[the upstream advisory](https://github.com/jpadilla/pyjwt/security/advisories/GHSA-gvp8-978c-rx2q),
+[2.15.1 release](https://github.com/jpadilla/pyjwt/releases/tag/2.15.1), and
+[the tagged implementation](https://github.com/jpadilla/pyjwt/blob/2.15.1/jwt/api_jwt.py): the new
+implementation copies the options mapping. The actual installed dependency passes a regression
+that reuses options across diagnostic and verified decoding and still rejects expiration.
+Additional application tests convert deeply nested signed payloads/headers and invalid date claim
+types to safe `TokenError` outcomes. No production auth implementation was changed.
+
+Final source/lock validation: **296 full-suite PASS**, **28 contract/auth PASS**, strict format/Ruff/
+Pyright PASS; unchanged 90% coverage gate. The rebuilt actual runtime again passed isolated
+startup and >101 MiB recipient SHA verification, and its installed PyJWT/multidict/urllib3 versions
+and application source were checked. Historical a8/a9 results retain their original source/lock
+binding and must not be presented as this dependency run. No production services were changed.
+After verification, only the owned runtime and four fixture services were stopped; their
+containers, images, volumes and logs were retained (`a17-runtime-stop` and `a17-stop`).
+
 ## Failed attempts retained
 
 - `a1-imports`: formatting/import pass found a long existing configuration string and intentional
@@ -66,12 +100,17 @@ runtime were rerun on the final source. Prior results, source mapping and logs r
   without removing expiry/cleanup assertions. `a4-focused` and `a4-full` then passed.
 - `a6-imports`: Ruff requested a single combined context manager; corrected.
 - `a7-types`: Pillow required an explicit BinaryIO type adapter; corrected.
+- `a11-dependency-audit`: default non-root cache was unavailable; explicit writable cache fixed it.
+- `a12-dependency-audit`: audit failed and its raw report was overwritten by a same-named process
+  record. `a13` preserved the actual 23-advisory failure; no PASS was inferred from a12.
+- `a13-dependency-audit`: 23 advisories in five dependencies, resolved by the targeted updates.
+- `a15-locked-export`: uv's default non-root cache was unavailable; explicit cache fixed it in a16.
 
 Raw local logs remain private under `I:\orbi chat\.tmp\backend-native-019-20261008`; they can include
 synthetic invitation URLs and SQL fixture rows and must not be uploaded. Sanitized process metadata,
 coverage totals and test names are sufficient for the checked-in record. Focused and full JUnit
-files are separately retained as `a8-focused-junit.xml` and `a8-full-junit.xml`; the a4
-files and their earlier source binding are also preserved.
+files for final dependencies are `a16-full-junit.xml` and `a16-contract-auth-junit.xml`;
+a4/a8 files and their earlier source/lock bindings are also preserved.
 
 ## Test Evidence
 
@@ -245,6 +284,116 @@ All entries below are self-reported pointers to actual local process records, no
       "source": "self-reported",
       "artifact": "native-file-transfer-019-results.json",
       "reason": "Locally rebuilt runtime passed readiness/isolation/>101MiB recipient hash verification; installed Python source hashes match final working source"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "pip-audit --strict --disable-pip (a11-dependency-audit)",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Missing default non-root cache; later run uses explicit writable cache"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "pip-audit --strict --disable-pip (a12-dependency-audit)",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Raw report collided with process record; a13 preserved actual advisory data"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "pip-audit --strict --disable-pip (a13-dependency-audit)",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "23 advisories in five earlier locked packages; retained as failed evidence"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "uv export --frozen --no-emit-project (a15-locked-export)",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Non-root cache missing; corrected command a16 passes"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "python \"I:\\orbi chat\\.tmp\\backend-native-019-20261008\\dependency_validate_a16.py\"",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Baked dependency input hashes match; frozen export; strict unfiltered audit 102 packages, zero advisories/skips; exit0"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "python \"I:\\orbi chat\\.tmp\\backend-native-019-20261008\\harness.py\" static --tag a16",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Format, Ruff and strict Pyright exit0"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "pytest -q -W error -p no:cacheprovider tests/contract tests/unit/test_auth_security.py --junitxml=/reports/a16-contract-auth-junit.xml",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "28 contract/auth tests, including six dependency security regressions; exit0"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "python \"I:\\orbi chat\\.tmp\\backend-native-019-20261008\\harness.py\" full --tag a16",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "296 tests; 97.9838% combined coverage; exit0"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python \"I:\\orbi chat\\.tmp\\backend-native-019-20261008\\runtime_phase_a17.py\"",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Rebuilt runtime startup/isolation/large transfer verified; exit0"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "python \"I:\\orbi chat\\.tmp\\backend-native-019-20261008\\verify_runtime_source_a17.py\"",
+      "environment": "Final security-updated lock; local Linux amd64 Docker; exact argv/exit in sanitized results JSON",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-file-transfer-019-results.json",
+      "reason": "Installed application source and runtime security dependency versions match expected final source/lock; exit0"
     }
   ],
   "limitations": [

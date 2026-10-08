@@ -60,6 +60,22 @@ Earlier compiler/lint/protocol-fixture failures are retained. Initial integratio
 - RustSec/npm audits cover the locked dependency sets, not every bundled C/C++ library or OS component.
 - Exact working source is bound by LF-normalized hashes, not falsely identified as the unmodified base SHA.
 
+## Final backend dependency audit
+
+A local audit after the first push found 23 advisories in five Python packages.
+The bounded security refresh keeps the existing major compatibility ranges and
+updates the affected locked packages. Final unfiltered strict pip-audit: **0 known
+advisories**, 102 frozen requirements, no ignored advisories or skipped packages.
+The original failing audit and cache/setup failures remain in backend evidence.
+The backend suite/runtime were rerun on the final lock; fresh Windows and Arch
+two-account/native-media integrations also passed. Native source bytes did not
+change during this dependency refresh; source matrices above remain applicable.
+This does not close or classify every alert on GitHub's separate default branch.
+
+Audited versions: `httpcore2 2.12.0`, `httpx2 2.12.0`, `multidict 6.9.1`, `pyjwt 2.15.1`, `urllib3 2.8.0`.
+
+Final normalized `server/uv.lock` SHA256: `2b93f3be298bf95b1838f1bb5c9ef88ab7d74f76328ad67530cc18362f398808`. Primary release/advisory references and full backend evidence are in the linked backend report. No production service or feed was changed.
+
 ## Test Evidence
 
 ```json
@@ -714,6 +730,28 @@ Earlier compiler/lint/protocol-fixture failures are retained. Initial integratio
       "source": "self-reported",
       "artifact": "none \u2014 not run",
       "reason": "Task validation was local/headless; no physical peripherals or host desktop accessed"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python \"I:\\orbi chat\\.tmp\\file-transfer-audit-019\\windows-security-a1.py\"",
+      "environment": "Fresh owned Compose built from final Python security lock; two accounts, private audio/video and real LiveKit receiver",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\orbi chat\\.worktrees\\microphone-audio-settings\\client\\native\\artifacts\\file-linux-019\\windows-security-a1.log",
+      "process_exit_code": 0
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python \"I:\\orbi chat\\.tmp\\file-transfer-audit-019\\arch-security-a1.py\" --profile debug --image orbitchat-019-acceptance:local",
+      "environment": "Fresh owned Compose built from final Python security lock; two accounts, private audio/video and real LiveKit receiver",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\orbi chat\\.worktrees\\microphone-audio-settings\\client\\native\\artifacts\\file-linux-019\\arch-security-a1.log",
+      "process_exit_code": 0
     }
   ],
   "limitations": [

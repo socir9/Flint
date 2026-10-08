@@ -756,3 +756,12 @@ are separate, NOT RUN acceptance. Hosted CI was not used. See
 `client/docs/verification/native-file-and-linux-019.md` and its process/source index;
 backend validation and deployment prerequisites are linked there. Production
 services and the signed update feed remain unchanged by this source validation.
+
+The final code review also fenced queued Join against priority Leave and added a
+bounded per-destination drop FIFO, cancellation and retry regressions. Final native
+matrices passed on both platforms after those fixes. A later strict Python audit
+found 23 dependency advisories; the backend owner refreshed five packages and
+passed 296 tests plus an unfiltered 102-requirement audit with zero advisories/skips.
+Fresh native Windows/Arch service integrations passed against the new backend lock.
+Native source bytes stayed unchanged during that dependency refresh. PR #141 is
+draft; no 0.1.9 package publication or production restart is claimed.

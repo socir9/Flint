@@ -1,6 +1,6 @@
 {
   "source": "local-process",
-  "captured_utc": "2026-10-08T16:40:20.066326+00:00",
+  "captured_utc": "2026-10-08T16:58:43.287724+00:00",
   "base_sha": "88f7fe38efc50e93e7a69ee8a2b414ac9989accd",
   "source_hashing": "LF normalized SHA256",
   "source_manifest_sha256": "90b393e0cb47082e7e8d511f1f9279b8098522dd64bc6de8776a553786ad2417",
@@ -1766,7 +1766,7 @@
     "Multiple drop commands could be rejected behind an upload; bounded FIFO preserves original destinations and cancel/retry order"
   ],
   "backend_report": "server/docs/verification/native-file-transfer-019-results.json",
-  "backend_report_sha256": "a8e3b3551ce0b34d1fd07c61141ad5df056a6babd500774cc58d6938639df60a",
+  "backend_report_sha256": "c97b2e63cbdaccf54a1c7834c2ecc57493c8be60344d2752190a2f1c31abef2c",
   "limitations": [
     "HOSTED_CI: NOT USED FOR VALIDATION.",
     "No live backend, scanner configuration or update feed was changed by these validations.",
@@ -1778,5 +1778,95 @@
     "Large-file scanner exception needs explicit deployment policy; scanner outages fail closed. Avatars remain scan-required.",
     "RustSec/npm audits cover the locked dependency sets, not every bundled C/C++ library or OS component.",
     "Exact working source is bound by LF-normalized hashes, not falsely identified as the unmodified base SHA."
-  ]
+  ],
+  "backend_security_refresh": {
+    "previous_advisories": 23,
+    "previous_affected_packages": 5,
+    "final_advisories": 0,
+    "audited_requirements": 102,
+    "versions": {
+      "httpcore2": "2.12.0",
+      "httpx2": "2.12.0",
+      "multidict": "6.9.1",
+      "pyjwt": "2.15.1",
+      "urllib3": "2.8.0"
+    },
+    "lock_sha256": "2b93f3be298bf95b1838f1bb5c9ef88ab7d74f76328ad67530cc18362f398808",
+    "audit_process": {
+      "name": "a16-dependency-audit",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--init",
+        "--security-opt",
+        "no-new-privileges:true",
+        "-e",
+        "DISABLE_TELEMETRY=1",
+        "-e",
+        "PYTHONPATH=/app/src",
+        "--mount",
+        "type=bind,source=I:\\orbi chat\\.worktrees\\microphone-audio-settings\\server\\src,target=/app/src,readonly",
+        "--mount",
+        "type=bind,source=I:\\orbi chat\\.worktrees\\microphone-audio-settings\\server\\tests,target=/app/tests,readonly",
+        "--mount",
+        "type=bind,source=I:\\orbi chat\\.worktrees\\microphone-audio-settings\\server\\scripts,target=/app/scripts,readonly",
+        "--mount",
+        "type=bind,source=I:\\orbi chat\\.worktrees\\microphone-audio-settings\\server\\pyproject.toml,target=/app/pyproject.toml,readonly",
+        "--mount",
+        "type=bind,source=I:\\orbi chat\\.worktrees\\microphone-audio-settings\\contracts,target=/contracts,readonly",
+        "--mount",
+        "type=bind,source=I:\\orbi chat\\.tmp\\backend-native-019-20261008,target=/reports",
+        "orbitchat-backend-native019:test",
+        "pip-audit",
+        "--strict",
+        "--disable-pip",
+        "--cache-dir",
+        "/reports/a12-pip-audit-cache",
+        "--requirement",
+        "/reports/a16-locked-requirements.txt",
+        "--format",
+        "json",
+        "--output",
+        "/reports/a16-advisories.json"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 4.563,
+      "log": "I:\\orbi chat\\.tmp\\backend-native-019-20261008\\a16-dependency-audit.log"
+    },
+    "post_refresh_integrations": [
+      {
+        "source": "local-process",
+        "phase": "windows-security-a1",
+        "argv": [
+          "python",
+          "I:\\orbi chat\\.tmp\\file-transfer-audit-019\\windows-security-a1.py"
+        ],
+        "exit_code": 0,
+        "seconds": 93.296,
+        "log": "I:\\orbi chat\\.worktrees\\microphone-audio-settings\\client\\native\\artifacts\\file-linux-019\\windows-security-a1.log"
+      },
+      {
+        "source": "local-process",
+        "phase": "arch-security-a1",
+        "argv": [
+          "python",
+          "I:\\orbi chat\\.tmp\\file-transfer-audit-019\\arch-security-a1.py",
+          "--profile",
+          "debug",
+          "--image",
+          "orbitchat-019-acceptance:local"
+        ],
+        "exit_code": 0,
+        "seconds": 77.907,
+        "log": "I:\\orbi chat\\.worktrees\\microphone-audio-settings\\client\\native\\artifacts\\file-linux-019\\arch-security-a1.log"
+      }
+    ],
+    "initial_attempts": [
+      "a11 non-root default audit-cache setup failed",
+      "a12 audit found23 advisories but the wrapper overwrote its raw output with process metadata; reproduced a13 with distinct filename",
+      "a13 unfiltered audit found23 advisories in5 packages; retained raw local result"
+    ],
+    "production_deployment": false
+  }
 }

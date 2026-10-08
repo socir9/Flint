@@ -41,6 +41,14 @@ Record backend changes affecting client contracts, migration dependencies, readi
   passed. The rebuilt isolated runtime again passed >101 MiB real HTTP recipient hash verification.
   Earlier a4/a5 evidence and source binding remain in the report; production remains unchanged.
 
+- Final dependency audit found 23 advisories in five prior lock entries. Targeted compatible
+  httpx2/httpcore2 2.12.0, multidict 6.9.1, PyJWT 2.15.1 and urllib3 2.8.0 updates now pass strict
+  unfiltered pip-audit (102 requirements, zero findings/skips/ignores). Security floors are retained.
+  Baked lock hashes match source. Final dependencies: **296 full-suite PASS**, **28 contract/auth PASS**,
+  **97.9838%** combined coverage, static checks and actual runtime large-file/source/version
+  verification PASS. Six JWT regressions cover claim-policy reuse and malformed signed inputs.
+  Prior a8/a9 evidence remains bound to its earlier lock; no production auth implementation changed.
+
 ## 2026-09-29 — Issues #64-#67
 
 - Channel category/order behavior reuses `Channel.type`, `category_id`, and the existing global `position` unique constraint; no migration was needed. Category deletion relies on `ON DELETE SET NULL` and preserves children.
