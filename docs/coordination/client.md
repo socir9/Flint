@@ -647,3 +647,23 @@ ACK, signatures, fresh metadata and rollback remain required. No server contract
 
 Tests are deferred until both parts and review are complete, per user instruction.
 Final results and release provenance will be recorded in the 0.1.5 evidence report.
+
+## 2026-10-08 — 0.1.6 media layout/loading refinement
+
+User approved video aspect-ratio/overlay controls, compact audio, actual progress,
+priority loading and shared poster/player bodies, then requested faster loading.
+Existing API get/download authorization is reused; no server/contract change.
+The account/view-scoped loader coalesces transfers, provides bounded buffering
+and reauthorizes retained bytes through uploads/{id} with READY/id/size/SHA256
+validation. Preview workers are independent from foreground playback. All
+validation is deferred until the complete change and source review are ready.
+
+Final local candidate matrix passed on Windows and Arch: full strict Rust suites,
+20 loader regressions, real Slint controls/lifecycle, final card snapshots, both
+two-account API/realtime/private upload integrations with actual LiveKit PCM and
+video receivers, and dependency audit. A render-only title/icon correction was
+verified with targeted UI/compile checks after the full matrix. Earlier Clippy
+type-complexity failures are retained. Hosted CI was not used. Exact commands,
+source hashes, controlled loading timings and limitations are recorded in
+`client/docs/verification/native-media-loading-016.md`. Release acceptance and
+publication use the existing private-policy flow after reviewed integration merge.

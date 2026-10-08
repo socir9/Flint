@@ -55,7 +55,7 @@ fn player_slider_preserves_clock_binding_after_real_gestures() {
     let captured = actions.clone();
     probe.on_action(move |value| captured.borrow_mut().push(value.to_string()));
     probe.show().unwrap();
-    window.set_size(slint::PhysicalSize::new(320, 160));
+    window.set_size(slint::PhysicalSize::new(320, 80));
     let render = || {
         while let Ok(event) = receiver.try_recv() {
             event();
@@ -65,8 +65,8 @@ fn player_slider_preserves_clock_binding_after_real_gestures() {
     };
     render();
     use slint::platform::{PointerEventButton, WindowEvent};
-    for y in [64., 96.] {
-        let position = slint::LogicalPosition::new(200., y);
+    for (x, y) in [(180., 69.), (275., 48.)] {
+        let position = slint::LogicalPosition::new(x, y);
         window.dispatch_event(WindowEvent::PointerPressed {
             position,
             button: PointerEventButton::Left,
@@ -175,6 +175,7 @@ struct Fixture {
     audio: Arc<Vec<u8>>,
     video: Arc<Vec<u8>>,
     posters: Arc<AtomicUsize>,
+    poster_metadata: Arc<AtomicUsize>,
     deny_video: Arc<std::sync::atomic::AtomicBool>,
     slow: Arc<AtomicUsize>,
     fast: Arc<AtomicUsize>,
@@ -268,6 +269,30 @@ async fn content(
     (StatusCode::OK, state.png.as_ref().clone())
 }
 
+async fn metadata(
+    Path(id): Path<String>,
+    State(state): State<Fixture>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    use sha2::{Digest, Sha256};
+    if id.ends_with('6') {
+        state.poster_metadata.fetch_add(1, Ordering::SeqCst);
+        if state.deny_video.load(Ordering::SeqCst) {
+            return axum::http::StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    let bytes: &[u8] = if id.ends_with('4') {
+        state.audio.as_slice()
+    } else if id.ends_with('6') {
+        state.video.as_slice()
+    } else if id.ends_with('1') || id.ends_with('2') || id.ends_with('5') {
+        state.png.as_slice()
+    } else {
+        b"deliberately damaged image"
+    };
+    axum::Json(serde_json::json!({"id":id,"state":"ready","filename":"synthetic-media","detected_content_type":"application/octet-stream","actual_size":bytes.len(),"checksum_sha256":format!("{:x}",Sha256::digest(bytes))})).into_response()
+}
+
 #[test]
 fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     let directory = tempfile::tempdir().unwrap();
@@ -301,6 +326,7 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
             Arc::new(std::fs::read(path).unwrap())
         },
         posters: Default::default(),
+        poster_metadata: Default::default(),
         deny_video: Default::default(),
         slow: Default::default(),
         fast: Default::default(),
@@ -312,6 +338,7 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         upload_request: Default::default(),
     };
     let router = Router::new()
+        .route("/api/v1/uploads/{id}", get(metadata))
         .route("/api/v1/uploads/{id}/content", get(content))
         .route("/api/v1/uploads/prepare", post(prepare_upload))
         .route("/storage", post(store_upload))
@@ -569,6 +596,11 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
         &|| app.get_media_state() == "paused",
         Duration::from_secs(1)
     ));
+    assert_eq!(
+        fixture.posters.load(Ordering::SeqCst),
+        1,
+        "Poster and first Play must share one body transfer"
+    );
     app.invoke_media_action("close-player".into(), "".into(), "".into());
     assert!(pump(&|| !app.get_media_open(), Duration::from_secs(1)));
     let conversation = uuid::Uuid::from_u128(9).to_string();
@@ -808,6 +840,7 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     // A new account epoch must authorize a new poster fetch; rejected content
     // cannot reuse pixels from the preceding account or retry on every redraw.
     let before = fixture.posters.load(Ordering::SeqCst);
+    let metadata_before = fixture.poster_metadata.load(Ordering::SeqCst);
     runtime.block_on(api.invalidate());
     fixture.deny_video.store(true, Ordering::SeqCst);
     let video_id = uuid::Uuid::from_u128(6).to_string();
@@ -834,7 +867,11 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
             == "error",
         Duration::from_secs(2)
     ));
-    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 1);
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), before);
+    assert_eq!(
+        fixture.poster_metadata.load(Ordering::SeqCst),
+        metadata_before + 1
+    );
     assert_eq!(
         app.get_messages()
             .row_data(0)
@@ -849,7 +886,7 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
     );
     app.invoke_media_action("cache-video".into(), video_id.clone().into(), "".into());
     pump(&|| false, Duration::from_millis(120));
-    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 1);
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), before);
     fixture.deny_video.store(false, Ordering::SeqCst);
     app.invoke_media_action("retry-video".into(), video_id.into(), "".into());
     assert!(pump(
@@ -866,7 +903,7 @@ fn preview_reports_loading_cancels_promptly_and_keeps_errors_visible() {
             > 0,
         Duration::from_secs(6)
     ));
-    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 2);
+    assert_eq!(fixture.posters.load(Ordering::SeqCst), before + 1);
     runtime.block_on(media.shutdown());
     server.abort();
     app.hide().unwrap();

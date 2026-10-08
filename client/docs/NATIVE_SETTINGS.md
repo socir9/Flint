@@ -119,6 +119,21 @@ block the action. New work, cancellation or failure revokes the pending intent;
 a new explicit click is needed after work ends. The helper still performs fresh
 metadata validation, the final UI readiness handshake and startup rollback.
 
+## Media layout and loading (0.1.6)
+
+Video uses its natural aspect ratio inside bounded card dimensions, with central
+Play and playback controls over the lower edge. Audio uses an 80 px transport
+strip. Loading keeps an existing poster visible and displays actual received
+bytes/total (indeterminate if the total is unavailable).
+
+Two preview workers and a separate foreground transfer slot keep a selected
+attachment from waiting behind unrelated posters. Poster and Play share a single
+in-flight authenticated body transfer. Completed bodies may be retained briefly
+in account/view-scoped memory (128 MiB/8 entries, 100 MiB/file, 60 s lifetime),
+with metadata reauthorization and size/SHA256 checks before reuse. Navigation,
+logout and account changes invalidate pending data; cache reuse cannot bypass
+permission failures. This is client buffering, not a server Range-streaming API.
+
 Native drag-and-drop uses the same scoped upload operation as the file picker.
 It accepts only the server's existing PNG/JPEG/GIF, PDF/text, Ogg/WAV/MP3, MP4/WebM
 formats and matching extensions. It cannot upload from sign-in/settings/dialogs

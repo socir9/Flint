@@ -104,6 +104,7 @@ pub struct MediaPresentation {
 }
 #[derive(Default)]
 struct Session {
+    assets: Option<crate::media_assets::MediaAssets>,
     synthetic_output: bool,
     account_epoch: u64,
     call: Option<Call>,
@@ -321,6 +322,9 @@ impl MediaPresentation {
     ) -> Self {
         let (sender, receiver) = mpsc::channel(32);
         let (image_sender, image_receiver) = mpsc::channel(32);
+        let preview_retries = image_sender.clone();
+        let assets = crate::media_assets::MediaAssets::new(api.clone());
+        let ui_assets = assets.clone();
         let tx = sender.clone();
         let (preference_sender, preference_updates) = watch::channel(PreferenceUpdate {
             value: preferences_from_ui(app),
@@ -374,6 +378,9 @@ impl MediaPresentation {
             }
         });
         app.on_media_action(move |action, id, kind| {
+            if matches!(action.as_str(), "cancel-context" | "logout" | "logout-all") {
+                ui_assets.reset();
+            }
             let selecting_device = matches!(action.as_str(), "select-device" | "select-camera");
             if let Some(app) = weak_ui.upgrade() {
                 if !matches!(
@@ -446,6 +453,7 @@ impl MediaPresentation {
                         session_api.epoch(),
                         action.starts_with("retry-"),
                         action.ends_with("video"),
+                        ui_assets.generation(),
                     ));
                 }
                 return;
@@ -560,12 +568,32 @@ impl MediaPresentation {
             }
         });
         let weak = app.as_weak();
-        let images = runtime.spawn(image_worker(
-            image_receiver,
-            weak.clone(),
-            api.clone(),
-            stop.clone(),
-        ));
+        let queue = Arc::new(tokio::sync::Mutex::new(image_receiver));
+        let image_cache = Arc::new(Mutex::new(PreviewCache::default()));
+        let previews = [
+            image_worker(
+                queue.clone(),
+                weak.clone(),
+                api.clone(),
+                stop.clone(),
+                assets.clone(),
+                image_cache.clone(),
+                preview_retries.clone(),
+            ),
+            image_worker(
+                queue,
+                weak.clone(),
+                api.clone(),
+                stop.clone(),
+                assets.clone(),
+                image_cache,
+                preview_retries,
+            ),
+        ];
+        let images = runtime.spawn(async move {
+            let [first, second] = previews;
+            tokio::join!(first, second);
+        });
         let preferences = preferences_from_ui(app);
         let account_epoch = api.epoch();
         let ptt_enabled = app.get_ptt_enabled();
@@ -578,6 +606,7 @@ impl MediaPresentation {
             active,
             stop.clone(),
             Session {
+                assets: Some(assets),
                 preferences,
                 preference_updates: Some(preference_updates),
                 mic_updates: Some(mic_updates),
@@ -1038,6 +1067,8 @@ async fn run(
 }
 
 fn clear_player_view(app: &OrbitChat) {
+    app.set_media_load_progress(-1.);
+    app.set_media_load_text("".into());
     app.set_media_open(false);
     app.set_media_inline(false);
     app.set_media_attachment_id("".into());
@@ -1883,6 +1914,8 @@ async fn media_action(
                     app.set_media_position(0.);
                     app.set_media_duration(0.);
                     app.set_media_error("".into());
+                    app.set_media_load_progress(-1.);
+                    app.set_media_load_text("Loading…".into());
                     app.set_media_kind(media_kind.into());
                     app.set_media_inline(inline);
                     app.set_media_attachment_id(upload.to_string().into());
@@ -1893,10 +1926,31 @@ async fn media_action(
                     app.set_media_open(true);
                 });
             }
-            let bytes = api
-                .download(upload, 100 * 1024 * 1024)
-                .await
-                .map_err(|error| error.message)?;
+            let bytes = if let Some(assets) = &state.assets {
+                let progress = loading_progress(
+                    weak.clone(),
+                    api.clone(),
+                    assets.clone(),
+                    epoch,
+                    assets.generation(),
+                    None,
+                    state.player_generation.clone(),
+                );
+                assets
+                    .load(
+                        upload,
+                        crate::media_assets::Priority::Playback,
+                        cancel.clone(),
+                        progress,
+                    )
+                    .await?
+            } else {
+                Arc::new(
+                    api.download(upload, 100 * 1024 * 1024)
+                        .await
+                        .map_err(|error| error.message)?,
+                )
+            };
             if !mime.starts_with("image/")
                 && !mime.starts_with("audio/")
                 && !mime.starts_with("video/")
@@ -1906,8 +1960,10 @@ async fn media_action(
                     .save_file()
                     .await
                 {
-                    tokio::fs::write(file.path(), &bytes)
+                    let path = file.path().to_owned();
+                    tokio::task::spawn_blocking(move || std::fs::write(path, bytes.as_slice()))
                         .await
+                        .map_err(|_| "Could not save the selected attachment")?
                         .map_err(|_| "Could not save the selected attachment")?;
                 }
                 return Ok(());
@@ -1920,9 +1976,11 @@ async fn media_action(
                 FrameTarget::Player,
             );
             if mime.starts_with("image/") {
-                let image = tokio::task::spawn_blocking(move || decode_image(bytes, 1920, 1080))
-                    .await
-                    .map_err(|_| "Image decoding failed")??;
+                let image = tokio::task::spawn_blocking(move || {
+                    decode_image(SharedBody(bytes), 1920, 1080)
+                })
+                .await
+                .map_err(|_| "Image decoding failed")??;
                 callback(image);
             } else {
                 let suffix = if mime.starts_with("audio/") {
@@ -1930,14 +1988,21 @@ async fn media_action(
                 } else {
                     ".video"
                 };
-                let file = tempfile::Builder::new()
-                    .suffix(suffix)
-                    .tempfile()
-                    .map_err(|_| "Private media staging failed")?
-                    .into_temp_path();
-                tokio::fs::write(&file, &bytes)
-                    .await
-                    .map_err(|_| "Private media staging failed")?;
+                let file = tokio::task::spawn_blocking(move || {
+                    let file = tempfile::Builder::new()
+                        .suffix(suffix)
+                        .tempfile()
+                        .map_err(|_| "Private media staging failed")?
+                        .into_temp_path();
+                    std::fs::write(&file, bytes.as_slice())
+                        .map_err(|_| "Private media staging failed")?;
+                    Ok::<_, &'static str>(file)
+                })
+                .await
+                .map_err(|_| "Private media staging failed")??;
+                if cancel.is_cancelled() || api.epoch() != epoch {
+                    return Err("The media operation was cancelled".into());
+                }
                 state.player = Some(Playback::open(&file, state.synthetic_output, callback)?);
                 state
                     .player
@@ -1988,7 +2053,13 @@ async fn media_action(
     }
     Ok(())
 }
-fn decode_image(bytes: Vec<u8>, width: u32, height: u32) -> Result<Frame, String> {
+struct SharedBody(Arc<Vec<u8>>);
+impl AsRef<[u8]> for SharedBody {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+fn decode_image<T: AsRef<[u8]>>(bytes: T, width: u32, height: u32) -> Result<Frame, String> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| "Image format not supported")?;
@@ -2010,109 +2081,228 @@ fn decode_image(bytes: Vec<u8>, width: u32, height: u32) -> Result<Frame, String
     })
 }
 
+#[derive(Default)]
+struct PreviewCache {
+    scope: (u64, u64),
+    frames: std::collections::HashMap<(Uuid, bool), Arc<Frame>>,
+    pending: std::collections::HashSet<(Uuid, bool)>,
+    failed: std::collections::HashSet<(Uuid, bool)>,
+    order: std::collections::VecDeque<(Uuid, bool)>,
+}
+fn loading_progress(
+    weak: slint::Weak<OrbitChat>,
+    api: Arc<ApiClient>,
+    assets: crate::media_assets::MediaAssets,
+    epoch: u64,
+    generation: u64,
+    id: Option<Uuid>,
+    player: Arc<AtomicU64>,
+) -> Arc<dyn Fn(u64, Option<u64>) + Send + Sync> {
+    let player_stamp = player.load(Ordering::SeqCst);
+    Arc::new(move |received, total| {
+        let ratio = total
+            .filter(|value| *value > 0)
+            .map(|value| (received as f32 / value as f32).min(1.))
+            .unwrap_or(-1.);
+        let text = if let Some(total) = total {
+            format!(
+                "Loading {:.1} / {:.1} MB",
+                received as f64 / 1048576.,
+                total as f64 / 1048576.
+            )
+        } else {
+            format!("Loading {:.1} MB", received as f64 / 1048576.)
+        };
+        let api = api.clone();
+        let assets = assets.clone();
+        let player = player.clone();
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if api.epoch() != epoch || assets.generation() != generation {
+                return;
+            }
+            if let Some(id) = id {
+                let model = app.get_messages();
+                for index in 0..model.row_count() {
+                    if let Some(row) = model.row_data(index) {
+                        for item in 0..row.attachments.row_count() {
+                            if let Some(mut attachment) = row.attachments.row_data(item)
+                                && attachment.id == id.to_string()
+                            {
+                                attachment.preview_progress = ratio;
+                                attachment.preview_text = text.clone().into();
+                                row.attachments.set_row_data(item, attachment);
+                            }
+                        }
+                    }
+                }
+            } else if player.load(Ordering::SeqCst) == player_stamp
+                && app.get_media_state() == "loading"
+            {
+                app.set_media_load_progress(ratio);
+                app.set_media_load_text(text.into());
+            }
+        });
+    })
+}
+type PreviewRequest = (Uuid, u64, bool, bool, u64);
+
 async fn image_worker(
-    mut receiver: mpsc::Receiver<(Uuid, u64, bool, bool)>,
+    receiver: Arc<tokio::sync::Mutex<mpsc::Receiver<PreviewRequest>>>,
     weak: slint::Weak<OrbitChat>,
     api: Arc<ApiClient>,
     stop: CancellationToken,
+    assets: crate::media_assets::MediaAssets,
+    cache: Arc<Mutex<PreviewCache>>,
+    retries: mpsc::Sender<PreviewRequest>,
 ) {
-    use slint::Model;
-    let mut cache = std::collections::HashMap::<(Uuid, bool), Arc<Frame>>::new();
-    let mut order = std::collections::VecDeque::new();
-    let mut failed = std::collections::HashSet::new();
-    let mut account = api.epoch();
     loop {
         let account_cancel = api.cancel_token().await;
-        if account != api.epoch() {
-            cache.clear();
-            order.clear();
-            failed.clear();
-            account = api.epoch();
-        }
+        let view_cancel = assets.token();
         let request = tokio::select! {
             _=stop.cancelled()=>break,
             _=account_cancel.cancelled()=>continue,
-            value=receiver.recv()=>value
+            _=view_cancel.cancelled()=>continue,
+            value=async {receiver.lock().await.recv().await}=>value,
         };
-        let Some((id, epoch, retry, video)) = request else {
+        let Some((id, epoch, retry, video, generation)) = request else {
             break;
         };
-        if epoch != account || api.epoch() != epoch {
+        if epoch != api.epoch() || generation != assets.generation() {
             continue;
         }
-        let cache_key = (id, video);
-        if retry {
-            failed.remove(&cache_key);
-        }
-        if !retry
-            && (failed.contains(&cache_key)
-                || (failed.len() >= 128 && !cache.contains_key(&cache_key)))
-        {
-            thumbnail_state(&weak, &api, id, epoch, "error");
+        let key = (id, video);
+        let (frame, failed) = {
+            let mut state = cache.lock().unwrap();
+            if state.scope != (epoch, generation) {
+                *state = PreviewCache {
+                    scope: (epoch, generation),
+                    ..Default::default()
+                };
+            }
+            if retry {
+                state.failed.remove(&key);
+            }
+            let failed = state.failed.contains(&key)
+                || state.failed.len() >= 128 && !state.frames.contains_key(&key);
+            let frame = state.frames.get(&key).cloned();
+            if !failed && frame.is_none() && !state.pending.insert(key) {
+                continue;
+            }
+            (frame, failed)
+        };
+        if failed {
+            thumbnail_state(&weak, &api, &assets, generation, id, epoch, "error");
             continue;
         }
-        let frame = if let Some(frame) = cache.get(&cache_key) {
-            frame.clone()
+        let frame = if let Some(frame) = frame {
+            frame
         } else {
-            thumbnail_state(&weak, &api, id, epoch, "loading");
+            thumbnail_state(&weak, &api, &assets, generation, id, epoch, "loading");
             let limit = if video {
                 100 * 1024 * 1024
             } else {
                 25 * 1024 * 1024
             };
-            let result = tokio::select! {_=stop.cancelled()=>break,_=account_cancel.cancelled()=>continue,value=api.download(id,limit)=>value};
-            let frame = match result {
-                Ok(bytes) => {
-                    let cancel = account_cancel.child_token();
-                    let decoder_cancel = cancel.clone();
-                    let stopping = stop.clone();
-                    let operation = tokio::task::spawn_blocking(move || {
-                        if video {
-                            let file = tempfile::Builder::new()
-                                .suffix(".video")
-                                .tempfile()
-                                .map_err(|_| "Private preview staging failed".to_owned())?;
-                            std::fs::write(file.path(), bytes)
-                                .map_err(|_| "Private preview staging failed".to_owned())?;
-                            // The decoder always uses a fake audio sink. Its file and
-                            // pipeline are dropped on completion, failure or cancellation.
-                            orbitchat::media::pipeline::video_thumbnail(file.path(), &cancel)
-                        } else {
-                            decode_image(bytes, 256, 256)
-                        }
-                    });
+            let progress = loading_progress(
+                weak.clone(),
+                api.clone(),
+                assets.clone(),
+                epoch,
+                generation,
+                Some(id),
+                Arc::new(AtomicU64::new(0)),
+            );
+            let loaded = tokio::select! {
+                _=stop.cancelled()=>break,
+                _=account_cancel.cancelled()=>continue,
+                _=view_cancel.cancelled()=>continue,
+                value=assets.load_with_limit(id,crate::media_assets::Priority::Preview,limit,view_cancel.clone(),progress)=>value,
+            };
+            if loaded
+                .as_ref()
+                .err()
+                .is_some_and(|error| crate::media_assets::was_preempted(error))
+            {
+                if assets.generation() == generation && api.epoch() == epoch {
+                    cache.lock().unwrap().pending.remove(&key);
+                    thumbnail_state(&weak, &api, &assets, generation, id, epoch, "queued");
+                    let _ = assets.wait_for_foreground(view_cancel.clone()).await;
                     tokio::select! {
-                        _ = stopping.cancelled() => { decoder_cancel.cancel(); break; },
-                        _ = account_cancel.cancelled() => continue,
-                        decoded = operation => decoded.ok().and_then(Result::ok),
+                        _=stop.cancelled()=>break,
+                        _=view_cancel.cancelled()=>continue,
+                        _=account_cancel.cancelled()=>continue,
+                        _=tokio::time::sleep(std::time::Duration::from_millis(150))=>{},
+                    }
+                    if let Err(tokio::sync::mpsc::error::TrySendError::Full(request)) =
+                        retries.try_send((id, epoch, false, video, generation))
+                    {
+                        let retry_queue = retries.clone();
+                        let ending = stop.clone();
+                        let view = view_cancel.clone();
+                        tokio::spawn(async move {
+                            tokio::select! {
+                                _=ending.cancelled()=>{}, _=view.cancelled()=>{}, _=retry_queue.send(request)=>{},
+                            }
+                        });
                     }
                 }
-                Err(_) => None,
-            };
-            let Some(frame) = frame else {
-                if failed.len() < 128 {
-                    failed.insert(cache_key);
-                }
-                thumbnail_state(&weak, &api, id, epoch, "error");
-                continue;
-            };
-            if api.epoch() != epoch {
                 continue;
             }
+            let frame = if let Ok(bytes) = loaded {
+                thumbnail_state(&weak, &api, &assets, generation, id, epoch, "decoding");
+                let cancelled = view_cancel.child_token();
+                let decoder_cancel = cancelled.clone();
+                let operation = tokio::task::spawn_blocking(move || {
+                    if video {
+                        let file = tempfile::Builder::new()
+                            .suffix(".video")
+                            .tempfile()
+                            .map_err(|_| "Private preview staging failed".to_owned())?;
+                        std::fs::write(file.path(), bytes.as_slice())
+                            .map_err(|_| "Private preview staging failed".to_owned())?;
+                        drop(bytes);
+                        orbitchat::media::pipeline::video_thumbnail(file.path(), &cancelled)
+                    } else {
+                        decode_image(SharedBody(bytes), 256, 256)
+                    }
+                });
+                tokio::select! {
+                    _=stop.cancelled()=>{decoder_cancel.cancel();break;},
+                    _=account_cancel.cancelled()=>{decoder_cancel.cancel();continue;},
+                    _=view_cancel.cancelled()=>continue,
+                    decoded=operation=>decoded.ok().and_then(Result::ok),
+                }
+            } else {
+                None
+            };
+            if api.epoch() != epoch || assets.generation() != generation {
+                continue;
+            }
+            let mut state = cache.lock().unwrap();
+            state.pending.remove(&key);
+            let Some(frame) = frame else {
+                if state.failed.len() < 128 {
+                    state.failed.insert(key);
+                }
+                drop(state);
+                thumbnail_state(&weak, &api, &assets, generation, id, epoch, "error");
+                continue;
+            };
             let frame = Arc::new(frame);
-            cache.insert(cache_key, frame.clone());
-            order.push_back(cache_key);
-            while cache.len() > 32 {
-                if let Some(old) = order.pop_front() {
-                    cache.remove(&old);
+            state.frames.insert(key, frame.clone());
+            state.order.push_back(key);
+            while state.frames.len() > 32 {
+                if let Some(old) = state.order.pop_front() {
+                    state.frames.remove(&old);
                 }
             }
             frame
         };
         let current = api.clone();
+        let current_assets = assets.clone();
         let key = id.to_string();
         let _ = weak.upgrade_in_event_loop(move |app| {
-            if current.epoch() != epoch {
+            if current.epoch() != epoch || current_assets.generation() != generation {
                 return;
             }
             let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
@@ -2172,15 +2362,18 @@ async fn image_worker(
 fn thumbnail_state(
     weak: &slint::Weak<OrbitChat>,
     api: &Arc<ApiClient>,
+    assets: &crate::media_assets::MediaAssets,
+    generation: u64,
     id: Uuid,
     epoch: u64,
     state: &'static str,
 ) {
     use slint::Model;
     let current = api.clone();
+    let current_assets = assets.clone();
     let key = id.to_string();
     let _ = weak.upgrade_in_event_loop(move |app| {
-        if current.epoch() != epoch {
+        if current.epoch() != epoch || current_assets.generation() != generation {
             return;
         }
         let model = app.get_messages();
