@@ -694,3 +694,25 @@ HTTP/WebSocket/private-file integrations and real LiveKit PCM/video receivers
 passed; unfiltered dependency audits passed. Earlier compiler/lint/helper failures
 were retained. Exact commands, source hashes, measured phase timings and limits:
 `client/docs/verification/native-media-responsiveness-017.md`.
+
+<!-- playback-startup-018:start -->
+## 2026-10-08 — Playback startup and updater preparation candidate
+
+Accepted Play is now distinguished from advancing native playback; saved output
+selection, bounded startup/stall errors and sanitized diagnostics are included.
+Terminal updater history is preserved without repeated archive verification;
+pending recovery and independent integrity boundaries remain unchanged. No server
+or contract change. EOS replay and expanded-player pending UI were corrected in
+source review before final verification.
+
+Windows/Arch local source matrices passed 6/6 commands each, including the actual
+operator MP4 decoded to nonzero PCM/distinct frames and loopback HTTP-to-Slint
+controls. Updater core security/rollback regressions and current dependency audits
+passed. The physical-device report was not reproduced; physical audio/GPU and
+fresh service integrations are not claimed. Most behavioral checks used version
+0.1.7; Windows actual-file Slint/check/Clippy used the version-only 0.1.8 bump.
+Release package/lifecycle acceptance is separate. Hosted CI was not used.
+
+Exact commands, retained failures/skips, safe numeric observations and source
+hashes: `client/docs/verification/native-playback-startup-018.md` and its JSON index.
+<!-- playback-startup-018:end -->

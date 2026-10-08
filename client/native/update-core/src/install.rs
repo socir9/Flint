@@ -769,8 +769,10 @@ impl PortableTransaction {
         }
         Ok(found)
     }
-    /// Discover only UUID journals naming this one installation. Malformed,
-    /// untrusted and operator directories are preserved; contention is fatal.
+    /// Recover only nonterminal UUID journals naming this one installation.
+    /// Terminal history is evidence, not work: its archive need not still exist.
+    /// Malformed, untrusted and operator directories are preserved; contention
+    /// during recovery or current-install metadata reconciliation is fatal.
     pub fn recover_for_install(install: &Path, trust: &Trust) -> Result<Vec<(PathBuf, Phase)>> {
         let parent_path = install
             .parent()
@@ -779,9 +781,15 @@ impl PortableTransaction {
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or_else(|| Error::new("journal", "Missing installation name"))?;
+        archive::safe_path(install_name)?;
+        if install_name.starts_with(".orbitchat-update-") {
+            return Err(Error::new("journal", "Invalid transaction target"));
+        }
         let parent = fs::open_root(parent_path, false)?;
         let mut report = Vec::new();
         let mut scanned = 0;
+        #[cfg(windows)]
+        let mut terminal_history = false;
         for entry in parent.entries()? {
             let entry = entry?;
             let name = entry.file_name();
@@ -806,10 +814,17 @@ impl PortableTransaction {
             let journal = fs::read_file(&dir, "journal.json", 8 * 1024 * 1024)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok());
-            if journal
-                .as_ref()
-                .is_none_or(|j| j.install_name != install_name)
-            {
+            let Some(journal) = journal.filter(|j| j.schema == 1 && j.install_name == install_name)
+            else {
+                continue;
+            };
+            if matches!(journal.phase, Phase::Complete | Phase::RolledBack) {
+                // This hint authorizes no tree changes or execution. In
+                // particular, never derive the installed version from it.
+                #[cfg(windows)]
+                {
+                    terminal_history = true;
+                }
                 continue;
             }
             let path = parent_path.join(name);
@@ -820,6 +835,19 @@ impl PortableTransaction {
             };
             let phase = transaction.recover()?;
             report.push((path, phase));
+        }
+        #[cfg(windows)]
+        if terminal_history && report.is_empty() {
+            // Completion can precede a crash during DisplayVersion sync. Repair
+            // that once from the current fully inspected runtime, under the
+            // same lock, without reopening or rewriting historical evidence.
+            // A recovered pending transaction already performed this step.
+            let _lock = installation_lock(&parent, install_name)?;
+            if crate::windows_metadata::sync_display_version(install).is_err() {
+                eprintln!(
+                    "Installation metadata reconciliation rejected; runtime and history retained"
+                );
+            }
         }
         Ok(report)
     }

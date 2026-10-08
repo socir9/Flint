@@ -1,6 +1,188 @@
 use super::*;
 
 #[test]
+fn native_eos_replays_even_before_the_reported_duration() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("early-eos.mp4");
+    synthetic_h264_video(&path).unwrap();
+    let player = Playback::open(&path, true, Arc::new(|_| {})).unwrap();
+    player
+        .pipeline
+        .state(gst::ClockTime::from_seconds(2))
+        .0
+        .unwrap();
+    player.seek(500).unwrap();
+    player
+        .pipeline
+        .state(gst::ClockTime::from_seconds(2))
+        .0
+        .unwrap();
+    assert!(player.position() >= 500 && player.position() < player.duration());
+    // Model demuxer EOS with inaccurate duration metadata. Verify the real
+    // decoder's seek/clock response, not just a transport label.
+    player
+        .pipeline
+        .post_message(gst::message::Eos::new())
+        .unwrap();
+    assert!(player.snapshot().ended);
+    player.play().unwrap();
+    let started = Instant::now();
+    loop {
+        let state = player.snapshot();
+        assert!(state.error.is_none());
+        if state.phase == "playing" && state.position > 0 && state.position < 500 {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "Play did not rewind after native EOS"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn pending_native_preroll_times_out_without_claiming_playback() {
+    initialize().unwrap();
+    // A real native pipeline waiting for its first buffer. No sleeps or physical
+    // devices: move only the watchdog's origin to exercise its deadline.
+    let pipeline = gst::Pipeline::new();
+    let source = app::AppSrc::builder().format(gst::Format::Time).build();
+    let sink = element("fakesink").unwrap();
+    pipeline.add_many([source.upcast_ref(), &sink]).unwrap();
+    source.link(&sink).unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let now = Instant::now();
+    let player = Playback {
+        pipeline: pipeline.upcast(),
+        progress: Mutex::new(playback_state::Progress::new(now)),
+        frames: Arc::new(AtomicU64::new(0)),
+        opened: now,
+    };
+    player.progress.lock().unwrap().request(true, 0, now);
+    let starting = player.snapshot();
+    assert_eq!(starting.phase, "starting");
+    assert_eq!(starting.position, 0);
+    assert!(player.transitioning());
+    player
+        .progress
+        .lock()
+        .unwrap()
+        .request(true, 0, now - Duration::from_secs(9));
+    let failed = player.snapshot();
+    assert_eq!(failed.phase, "error");
+    assert!(failed.error.unwrap().contains("output device"));
+    assert_eq!(player.pipeline.current_state(), gst::State::Null);
+    assert_eq!(player.snapshot().phase, "error");
+}
+
+#[test]
+fn attachment_output_selection_rejects_foreign_id_instead_of_falling_back() {
+    let result = Playback::open_with_output(
+        Path::new("unused.mp4"),
+        false,
+        Some("gst:input:synthetic:device:microphone"),
+        Arc::new(|_| {}),
+    );
+    assert!(matches!(result, Err(message) if message.contains("Saved device")));
+}
+
+#[test]
+#[ignore = "requires ORBITCHAT_REAL_MEDIA_FILE; local private fixture, never uploaded"]
+fn reported_mp4_decodes_pcm_frames_and_clock_with_one_play_pause() {
+    initialize().unwrap();
+    let source =
+        std::env::var_os("ORBITCHAT_REAL_MEDIA_FILE").expect("Set local media fixture path");
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("local-fixture.mp4");
+    std::fs::copy(source, &path).expect("Local fixture cannot be staged");
+    let pcm = Arc::new(AtomicU64::new(0));
+    let nonzero = Arc::new(AtomicU64::new(0));
+    let samples = pcm.clone();
+    let signal = nonzero.clone();
+    let audio = app::AppSink::builder()
+        .caps(
+            &gst::Caps::builder("audio/x-raw")
+                .field("format", "F32LE")
+                .field("layout", "interleaved")
+                .build(),
+        )
+        .sync(true)
+        .max_buffers(2)
+        .drop(true)
+        .build();
+    audio.set_callbacks(
+        app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                let data = sample
+                    .buffer()
+                    .ok_or(gst::FlowError::Error)?
+                    .map_readable()
+                    .map_err(|_| gst::FlowError::Error)?;
+                let decoded = data.as_slice().as_chunks::<4>().0;
+                samples.fetch_add(decoded.len() as u64, Ordering::Relaxed);
+                signal.fetch_add(
+                    decoded
+                        .iter()
+                        .filter(|sample| f32::from_le_bytes(**sample).abs() > 0.00001)
+                        .count() as u64,
+                    Ordering::Relaxed,
+                );
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    let frames = Arc::new(Mutex::new(std::collections::HashSet::new()));
+    let observed = frames.clone();
+    let player = Playback::open_with_sink(
+        &path,
+        audio.upcast(),
+        Arc::new(move |frame| {
+            use sha2::{Digest, Sha256};
+            assert!(frame.validate());
+            let mut observed = observed.lock().unwrap();
+            if observed.len() < 120 {
+                observed.insert(format!("{:x}", Sha256::digest(&frame.rgba)));
+            }
+        }),
+    )
+    .unwrap();
+    let started = Instant::now();
+    player.play().unwrap();
+    loop {
+        let state = player.snapshot();
+        assert!(state.error.is_none(), "{:?}", state.error);
+        if state.phase == "playing"
+            && state.position >= 2000
+            && frames.lock().unwrap().len() > 15
+            && nonzero.load(Ordering::Relaxed) > 1000
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "Actual audio/video/clock did not advance"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    player.pause().unwrap();
+    let (_, native, pending) = player.pipeline.state(gst::ClockTime::from_seconds(2));
+    assert_eq!(native, gst::State::Paused);
+    assert_eq!(pending, gst::State::VoidPending);
+    let paused = player.position();
+    let paused_pcm = pcm.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(player.position(), paused);
+    assert_eq!(pcm.load(Ordering::Relaxed), paused_pcm);
+    assert_eq!(player.snapshot().phase, "paused");
+    println!(
+        "REAL_MEDIA {}",
+        serde_json::json!({"position_ms":paused,"pcm_samples":paused_pcm,"nonzero_pcm_samples":nonzero.load(Ordering::Relaxed),"distinct_frames":frames.lock().unwrap().len(),"headless":true,"physical_output":false})
+    );
+}
+
+#[test]
 fn h264_preroll_is_visible_before_play_and_one_play_pause_controls_the_actual_clock() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("paused-h264.mp4");

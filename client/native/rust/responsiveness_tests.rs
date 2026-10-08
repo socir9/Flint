@@ -19,7 +19,13 @@ fn child(name: &str, sample: Option<&std::path::Path>) -> bool {
     }
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            name,
+            "--nocapture",
+            "--test-threads=1",
+            "--include-ignored",
+        ])
         .env("ORBITCHAT_RESPONSE_CHILD", name);
     if let Some(sample) = sample {
         command.env("ORBITCHAT_RESPONSE_VIDEO", sample);
@@ -207,6 +213,7 @@ struct VideoFixture {
     metadata: Arc<AtomicUsize>,
     content: Arc<AtomicUsize>,
     tampered: Arc<AtomicBool>,
+    paced: bool,
 }
 
 #[test]
@@ -226,6 +233,21 @@ fn real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls(
         assert!(child(name, Some(&path)));
         return;
     }
+    verify_video_fixture(true);
+}
+
+#[test]
+#[ignore = "requires ORBITCHAT_REAL_MEDIA_FILE; local private fixture, never uploaded"]
+fn reported_mp4_runs_through_verified_http_slint_and_native_controls() {
+    let name = "media_ui_tests::responsiveness::reported_mp4_runs_through_verified_http_slint_and_native_controls";
+    let path = std::env::var_os("ORBITCHAT_REAL_MEDIA_FILE").expect("Set local media fixture path");
+    if child(name, Some(std::path::Path::new(&path))) {
+        return;
+    }
+    verify_video_fixture(false);
+}
+
+fn verify_video_fixture(paced: bool) {
     use axum::{
         Router,
         body::{Body, Bytes},
@@ -235,12 +257,16 @@ fn real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls(
     use sha2::{Digest, Sha256};
     let bytes =
         Arc::new(std::fs::read(std::env::var_os("ORBITCHAT_RESPONSE_VIDEO").unwrap()).unwrap());
-    assert_eq!(bytes.len(), 4 * 1024 * 1024);
+    if paced {
+        assert_eq!(bytes.len(), 4 * 1024 * 1024);
+    }
+    assert!(bytes.len() < 100 * 1024 * 1024);
     let fixture = VideoFixture {
         bytes,
         metadata: Default::default(),
         content: Default::default(),
         tampered: Default::default(),
+        paced,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -254,20 +280,21 @@ fn real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls(
     let router=Router::new().route("/api/v1/uploads/{id}",get(move|axum::extract::Path(upload):axum::extract::Path<uuid::Uuid>|{
         let metadata=metadata.clone();let checksum=checksum.clone();async move{
             metadata.metadata.fetch_add(1,Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            if metadata.paced { tokio::time::sleep(Duration::from_millis(25)).await; }
             axum::Json(serde_json::json!({"id":upload,"state":"ready","filename":"four-mib.mp4","actual_size":metadata.bytes.len(),"checksum_sha256":checksum}))
         }
     })).route("/api/v1/uploads/{id}/content",get(move||{
         let fixture=content.clone();async move{
             fixture.content.fetch_add(1,Ordering::SeqCst);
+            let size=fixture.bytes.len();
             let stream=futures_util::stream::unfold((fixture,0usize),|(fixture,offset)|async move{
                 if offset==fixture.bytes.len(){return None;}
-                tokio::time::sleep(Duration::from_millis(8)).await;
+                if fixture.paced { tokio::time::sleep(Duration::from_millis(8)).await; }
                 let end=(offset+65536).min(fixture.bytes.len());let mut part=fixture.bytes[offset..end].to_vec();
                 if offset==0 && fixture.tampered.load(Ordering::SeqCst){part[0]^=1;}
                 Some((Ok::<_,std::convert::Infallible>(Bytes::from(part)),(fixture,end)))
             });
-            axum::http::Response::builder().header("content-length",4*1024*1024).body(Body::from_stream(stream)).unwrap()
+            axum::http::Response::builder().header("content-length",size).body(Body::from_stream(stream)).unwrap()
         }
     }));
     let listener = runtime
@@ -343,10 +370,12 @@ fn real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls(
         );
         assert!(
             pump(
-                &|| app.get_media_image().size().width > 0 && app.get_media_state() == "playing",
+                &|| app.get_media_image().size().width > 0
+                    && app.get_media_state() == "playing"
+                    && app.get_media_position() > 0.,
                 Duration::from_secs(6)
             ),
-            "4MiB video never produced actual Slint pixels and accepted playback"
+            "Video never produced actual Slint pixels and advancing clock"
         );
         let rendered_ms = started.elapsed().as_secs_f64() * 1000.;
         let phases = crate::media_presentation::take_media_timings();
@@ -403,7 +432,7 @@ fn real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls(
         let position = app.get_media_position();
         pump(&|| false, Duration::from_millis(350));
         assert!((app.get_media_position() - position).abs() < 50.);
-        rows.push(serde_json::json!({"mode":mode,"bytes":4*1024*1024,"phases_ms":phases,"first_rendered_ms":rendered_ms,"content_gets":fixture.content.load(Ordering::SeqCst),"metadata_gets":fixture.metadata.load(Ordering::SeqCst)}));
+        rows.push(serde_json::json!({"mode":mode,"bytes":fixture.bytes.len(),"phases_ms":phases,"first_rendered_and_playing_ms":rendered_ms,"content_gets":fixture.content.load(Ordering::SeqCst),"metadata_gets":fixture.metadata.load(Ordering::SeqCst)}));
         app.invoke_media_action("close-player".into(), "".into(), "".into());
         assert!(pump(&|| !app.get_media_open(), Duration::from_secs(1)));
     }
@@ -496,13 +525,13 @@ fn real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls(
             .iter()
             .any(|(phase, _)| *phase == "native_frame")
     );
-    let artifact = std::path::Path::new("artifacts/media-responsiveness-017").join(format!(
+    let artifact = std::path::Path::new("artifacts/playback-startup-018").join(format!(
         "{}-four-mib-{}.json",
         std::env::consts::OS,
         std::process::id()
     ));
     std::fs::create_dir_all(artifact.parent().unwrap()).unwrap();
-    let report = serde_json::json!({"source":"local-process","complete":true,"rows":rows,"whole_body_before_decode":true,"tamper_rejected":true,"fixture":"H264320x180 MP4 padded with a valid free box to4MiB; local25ms metadata/8ms per64KiB content pacing; fake audio; fresh child process for cold SDK"});
+    let report = serde_json::json!({"source":"local-process","complete":true,"rows":rows,"whole_body_before_decode":true,"tamper_rejected":true,"fixture":if paced {"Synthetic H264320x180 padded to4MiB; 25ms metadata/8ms per64KiB pacing"} else {"Operator-provided actual MP4; loopback HTTP, no artificial pacing"},"physical_audio":false,"rendering":"headless Slint software"});
     use std::io::Write;
     std::fs::OpenOptions::new()
         .write(true)

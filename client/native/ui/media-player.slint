@@ -42,7 +42,7 @@ export component MediaPlayer inherits Rectangle {
     private property <float> playback-volume: 1;
     private property <bool> usable: root.status == "playing" || root.status == "paused";
     private property <bool> play-requested: root.transport-intent != "" ? root.transport-intent == "playing" : root.status == "playing";
-    private property <bool> loading: root.status == "loading" || (root.status == "idle" && (root.preview-state == "queued" || root.preview-state == "loading" || root.preview-state == "decoding"));
+    private property <bool> loading: root.status == "loading" || root.status == "starting" || (root.status == "idle" && (root.preview-state == "queued" || root.preview-state == "loading" || root.preview-state == "decoding"));
     out property <float> seek-value: seek-control.value;
     out property <float> volume-value: volume-control.value;
     changed position => { root.seek-position = root.position; }
@@ -72,7 +72,7 @@ export component MediaPlayer inherits Rectangle {
         Label { text: root.subtitle; font-size: 11px; color: #949ba4; }
     }
     if root.loading && root.kind != "audio": VerticalLayout {
-        x: 16px; y: root.status == "loading" ? root.height / 2 - 24px : root.height - 90px;
+        x: 16px; y: root.status == "loading" || root.status == "starting" ? root.height / 2 - 24px : root.height - 90px;
         width: root.width - 32px; height: 42px; spacing: 6px;
         Label { text: root.load-text != "" ? root.load-text : root.preview-state == "decoding" ? "Preparing preview…" : "Loading…"; font-size: 12px; color: #dbdee1; horizontal-alignment: center; overflow: elide; }
         if root.kind != "audio": ProgressIndicator { indeterminate: root.load-progress < 0; progress: max(0,root.load-progress); }

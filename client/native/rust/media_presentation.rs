@@ -963,18 +963,18 @@ async fn run(
                 if let Some(error)=screen_error&&let Some(screen)=state.screen.take(){state.screen_generation.fetch_add(1,Ordering::SeqCst);screen.close().await;let _=weak.upgrade_in_event_loop(move|app|{app.set_sharing_screen(false);app.set_local_video_visible(false);app.set_local_video_image(Default::default());app.set_error(error.into());});}
                 if let Some(test)=&state.mic_test{let level=test.level();let current=api.clone();let epoch=api.epoch();let control=state.mic_control.clone();let generation=state.mic_generation;let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()==epoch&&control.as_ref().is_none_or(|control|control.generation.load(Ordering::SeqCst)==generation){let (fraction, description) = microphone_meter(level); app.set_input_level(fraction); app.set_mic_level_text(description.into());}});}
                 if let Some(player)=&state.player{
-                    let position=player.position() as f32;let duration=player.duration() as f32;
-                    if let Some(error)=player.error(){state.player_error=Some(error);}
+                    let observed=player.snapshot();let position=observed.position as f32;let duration=observed.duration as f32;
+                    if let Some(error)=observed.error{state.player_error=Some(error);}
                     let error=state.player_error.clone();let volume=player.volume_value() as f32;
-                    let phase=if error.is_some(){"error"}else if player.playing(){"playing"}else if player.ready(){"paused"}else{"loading"};
-                    let transitioning=player.transitioning();let transport=state.transport_revision.clone();let applied=state.transport_applied;
+                    let phase=if error.is_some(){"error"}else{observed.phase};
+                    let transport=state.transport_revision.clone();let applied=state.transport_applied;
                     let current=api.clone();let epoch=api.epoch();let generation=state.player_generation.clone();let stamp=generation.load(Ordering::SeqCst);
                     let _=weak.upgrade_in_event_loop(move |app| {
                         if current.epoch()!=epoch || generation.load(Ordering::SeqCst)!=stamp || transport.load(Ordering::SeqCst)!=applied {return;}
                         app.set_media_position(position);app.set_media_duration(duration);app.set_media_volume(volume);
-                        if !transitioning || error.is_some() {
-                            app.set_media_state(phase.into());app.set_media_transport_intent("".into());
-                        }
+                        app.set_media_state(phase.into());
+                        if phase!="starting" {app.set_media_transport_intent("".into());}
+                        else {app.set_media_load_text("Starting playback…".into());app.set_media_load_progress(-1.);}
                         if let Some(error)=error {app.set_media_error(error.into());}
                     });
                 }
@@ -1151,7 +1151,16 @@ fn acknowledge_transport(
             && transport.load(Ordering::SeqCst) == applied
             && app.get_media_open()
         {
-            app.set_media_state(phase.into());
+            app.set_media_state("starting".into());
+            app.set_media_load_text(
+                if phase == "playing" {
+                    "Starting playback…"
+                } else {
+                    "Pausing…"
+                }
+                .into(),
+            );
+            app.set_media_load_progress(-1.);
             app.set_media_transport_intent(phase.into());
         }
     });
@@ -1159,6 +1168,18 @@ fn acknowledge_transport(
 
 #[cfg(test)]
 type MediaTimings = Vec<(&'static str, std::time::Instant)>;
+fn playback_timing(phase: &'static str, started: std::time::Instant) {
+    orbitchat::diagnostics::record(
+        "media_preparation",
+        &[
+            ("phase", orbitchat::diagnostics::Value::Code(phase)),
+            (
+                "elapsed_ms",
+                orbitchat::diagnostics::Value::Count(started.elapsed().as_millis() as u64),
+            ),
+        ],
+    );
+}
 #[cfg(test)]
 static MEDIA_TIMINGS: std::sync::OnceLock<Mutex<MediaTimings>> = std::sync::OnceLock::new();
 #[cfg(test)]
@@ -1811,9 +1832,10 @@ async fn media_action(
             let record = state.finalized.as_ref().ok_or("No finalized recording")?;
             state.player_generation.fetch_add(1, Ordering::SeqCst);
             state.player_error = None;
-            state.player = Some(Playback::open(
+            state.player = Some(Playback::open_with_output(
                 &record.path,
                 state.synthetic_output,
+                state.preferences.output_device.as_deref(),
                 frames(
                     weak.clone(),
                     api.clone(),
@@ -2000,6 +2022,7 @@ async fn media_action(
             });
         }
         value if value.starts_with("attachment:") || value.starts_with("inline-attachment:") => {
+            let started = std::time::Instant::now();
             let inline = value.starts_with("inline-attachment:");
             let mime = value.split_once(':').ok_or("Invalid attachment type")?.1;
             state.player_generation.fetch_add(1, Ordering::SeqCst);
@@ -2061,6 +2084,7 @@ async fn media_action(
             };
             #[cfg(test)]
             timing_phase("verified_body");
+            playback_timing("verified_body", started);
             if !mime.starts_with("image/")
                 && !mime.starts_with("audio/")
                 && !mime.starts_with("video/")
@@ -2099,6 +2123,7 @@ async fn media_action(
                     ".video"
                 };
                 let synthetic_output = state.synthetic_output;
+                let output_device = state.preferences.output_device.clone();
                 let volume = state.playback_volume.unwrap_or(1.);
                 let operation = cancel.clone();
                 let current = api.clone();
@@ -2113,12 +2138,19 @@ async fn media_action(
                     drop(bytes);
                     #[cfg(test)]
                     timing_phase("staged_file");
+                    playback_timing("staged_file", started);
                     if operation.is_cancelled() || current.epoch() != epoch {
                         return Err("The media operation was cancelled".to_owned());
                     }
-                    let player = Playback::open(&file, synthetic_output, callback)?;
+                    let player = Playback::open_with_output(
+                        &file,
+                        synthetic_output,
+                        output_device.as_deref(),
+                        callback,
+                    )?;
                     #[cfg(test)]
                     timing_phase("decoder_open");
+                    playback_timing("decoder_open", started);
                     player.volume(volume);
                     if operation.is_cancelled() || current.epoch() != epoch {
                         return Err("The media operation was cancelled".to_owned());
@@ -2146,13 +2178,15 @@ async fn media_action(
                 app.set_media_state(
                     if preview == Some("image") {
                         "ready"
-                    } else if inline {
-                        "playing"
                     } else {
-                        "loading"
+                        "starting"
                     }
                     .into(),
                 );
+                if preview != Some("image") {
+                    app.set_media_load_text("Starting playback…".into());
+                    app.set_media_load_progress(-1.);
+                }
                 if inline && preview != Some("image") && app.get_media_transport_intent().is_empty()
                 {
                     app.set_media_transport_intent("playing".into());
