@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import AnyHttpUrl, AnyUrl, Field, SecretStr, model_validator
@@ -52,15 +53,24 @@ class Settings(BaseSettings):
     minio_bucket: str = "orbitchat"
     minio_region: str = "us-east-1"
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
-    upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
-    voice_max_bytes: int = Field(default=15 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
+    upload_completion_grace_seconds: int = Field(default=86_400, ge=0)
+    upload_spool_directory: Path | None = None
+    # Zero disables application policy ceilings. Storage/scanner capacity still applies.
+    upload_max_bytes: int = Field(default=0, ge=0)
+    voice_max_bytes: int = Field(default=0, ge=0)
     voice_max_duration_ms: int = Field(default=10 * 60 * 1000, ge=1000, le=3_600_000)
-    user_storage_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1)
-    server_storage_quota_bytes: int = Field(default=10 * 1024 * 1024 * 1024, ge=1)
+    user_storage_quota_bytes: int = Field(default=0, ge=0)
+    server_storage_quota_bytes: int = Field(default=0, ge=0)
     malware_scanner_mode: Literal["development_allow", "clamav"] = "development_allow"
     clamav_host: str = "clamav"
     clamav_port: int = Field(default=3310, ge=1, le=65535)
     clamav_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # Scanner capabilities, not upload ceilings. Keep these aligned with clamd.conf.
+    clamav_stream_max_bytes: int = Field(default=100 * 1024 * 1024, ge=0)
+    clamav_max_file_bytes: int = Field(default=100 * 1024 * 1024, ge=0)
+    clamav_max_scan_bytes: int = Field(default=400 * 1024 * 1024, ge=0)
+    clamav_limits_verified: bool = False
+    allow_unscanned_large_uploads: bool = False
 
     livekit_url: AnyHttpUrl = AnyHttpUrl("http://livekit:7880")
     livekit_public_url: AnyUrl = AnyUrl("ws://localhost:7880")
@@ -116,7 +126,8 @@ class Settings(BaseSettings):
             raise ValueError("production secrets must contain at least 32 characters")
         if not self.minio_secure and self.minio_endpoint != "minio:9000":
             raise ValueError(
-                "production object storage must use TLS unless endpoint is the private minio:9000 service"
+                "production object storage must use TLS unless endpoint is the private "
+                "minio:9000 service"
             )
         if not self.minio_public_secure:
             raise ValueError("production public object storage must use TLS")
@@ -141,9 +152,9 @@ class Settings(BaseSettings):
         ):
             raise ValueError("production metrics require a strong authentication token")
         if self.allowed_hosts != ["ghostdrive.zapto.org"]:
-            raise ValueError("production allowed hosts must be exactly [\"ghostdrive.zapto.org\"]")
+            raise ValueError('production allowed hosts must be exactly ["ghostdrive.zapto.org"]')
         if self.allowed_origins != ["orbitchat://app"]:
-            raise ValueError("production allowed origins must be exactly [\"orbitchat://app\"]")
+            raise ValueError('production allowed origins must be exactly ["orbitchat://app"]')
         return self
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
@@ -12,16 +13,22 @@ from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import StorageObject, UploadPurpose, UploadState
-from orbitchat.uploads.schemas import UploadPrepareRequest
+from orbitchat.uploads.scanner import ClamAVScanner, ScanResult, ScanStatus
+from orbitchat.uploads.schemas import UploadCompleteRequest, UploadPrepareRequest
 from orbitchat.uploads.service import UploadService
+from orbitchat.uploads.spool import UploadSpool, spool_response
 
 
 class RecordingSession:
     def __init__(self) -> None:
         self.commits = 0
+        self.closes = 0
 
     async def commit(self) -> None:
         self.commits += 1
+
+    async def close(self) -> None:
+        self.closes += 1
 
 
 class Response:
@@ -88,7 +95,7 @@ async def test_storage_stat_and_get_failures_have_distinct_safe_errors() -> None
 
     session = RecordingSession()
     with pytest.raises(ApiError) as stat_error:
-        await service(session, StatDenied())._verified_bytes(upload())
+        await service(session, StatDenied())._verified_file(upload())
     assert stat_error.value.status_code == 503
     assert stat_error.value.code == "storage_unavailable"
     assert session.commits == 0
@@ -101,13 +108,13 @@ async def test_storage_stat_and_get_failures_have_distinct_safe_errors() -> None
             raise OSError("deterministic download failure")
 
     with pytest.raises(ApiError) as get_error:
-        await service(session, GetUnavailable())._verified_bytes(upload())
+        await service(session, GetUnavailable())._verified_file(upload())
     assert get_error.value.status_code == 503
     assert get_error.value.code == "storage_unavailable"
     assert session.commits == 0
 
 
-async def test_short_storage_stream_is_rejected_and_physically_deleted() -> None:
+async def test_short_storage_stream_is_rejected_and_physically_deleted(monkeypatch: Any) -> None:
     response = Response([b"ab", b""])
 
     class ShortStorage:
@@ -126,9 +133,19 @@ async def test_short_storage_stream_is_rejected_and_physically_deleted() -> None
     storage = ShortStorage()
     session = RecordingSession()
     row = upload()
+    instance = service(session, storage)
+
+    async def owned(*_args: object) -> StorageObject:
+        return row
+
+    monkeypatch.setattr(instance, "_owned_for_update", owned)
+    context = cast(
+        AuthContext,
+        SimpleNamespace(user=SimpleNamespace(id=row.owner_id), session=SimpleNamespace(id=uuid7())),
+    )
 
     with pytest.raises(ApiError) as captured:
-        await service(session, storage)._verified_bytes(row)
+        await instance.complete(context, row.id, UploadCompleteRequest(), "short-stream")
 
     assert captured.value.status_code == 422
     assert captured.value.code == "size_mismatch"
@@ -137,16 +154,20 @@ async def test_short_storage_stream_is_rejected_and_physically_deleted() -> None
     assert row.actual_size == 2
     assert row.deleted_at is not None
     assert storage.deleted == [row.object_key]
-    assert session.commits == 2
+    assert session.commits == 3
+    assert session.closes == 1
     assert response.closed and response.released
 
 
 async def test_bounded_read_stops_after_overflow_and_always_releases_response() -> None:
     response = Response([b"four", b"must-not-be-read"])
 
-    data = await UploadService._read_bounded(response, expected_size=3)
-
-    assert data == b"four"
+    spool = await spool_response(response, expected_size=3)
+    try:
+        assert spool.file.read() == b"four"
+        assert spool.size == 4
+    finally:
+        spool.file.close()
     assert response.chunks == [b"must-not-be-read"]
     assert response.closed and response.released
 
@@ -187,3 +208,71 @@ async def test_service_rejects_missing_upload_target_even_beyond_schema_boundary
 
     assert captured.value.status_code == 422
     assert captured.value.code == "upload_target_required"
+
+
+@pytest.mark.parametrize("failure", ["capacity", "unverified", "offline", "malware"])
+async def test_avatar_scan_refuses_before_decoder_even_with_size_exception(
+    monkeypatch: Any, failure: str
+) -> None:
+    session = RecordingSession()
+    row = upload()
+    row.purpose = UploadPurpose.AVATAR
+    instance = service(session, object())
+    instance.settings = Settings(environment="test", allow_unscanned_large_uploads=True)
+    output = io.BytesIO(b"an image decoder must not see these bytes")
+
+    class OfflineScanner:
+        async def ping(self) -> None:
+            return None
+
+        async def scan(self, _data: object) -> ScanResult:
+            raise ConnectionError("scanner offline")
+
+    class MalwareScanner(OfflineScanner):
+        async def scan(self, _data: object) -> ScanResult:
+            return ScanResult(ScanStatus.INFECTED, "infected:test")
+
+    instance.scanner = {
+        "capacity": ClamAVScanner(
+            "unreachable.invalid", 3310, 1, capacity_bytes=1, limits_verified=True
+        ),
+        "unverified": ClamAVScanner("unreachable.invalid", 3310, 1),
+        "offline": OfflineScanner(),
+        "malware": MalwareScanner(),
+    }[failure]
+
+    async def owned(*_args: object) -> StorageObject:
+        return row
+
+    async def verified(*_args: object) -> UploadSpool:
+        return UploadSpool(output, len(output.getvalue()), "0" * 64)
+
+    async def reject(upload: StorageObject, reason: str) -> None:
+        upload.state = UploadState.REJECTED
+        upload.scan_result = reason
+
+    def forbidden_decoder(*_args: object) -> None:
+        pytest.fail("avatar decoder ran before scanner refusal")
+
+    monkeypatch.setattr(instance, "_owned_for_update", owned)
+    monkeypatch.setattr(instance, "_verified_file", verified)
+    monkeypatch.setattr(instance, "_reject", reject)
+    monkeypatch.setattr("orbitchat.uploads.service.inspect_upload_file", forbidden_decoder)
+    context = cast(
+        AuthContext,
+        SimpleNamespace(user=SimpleNamespace(id=row.owner_id), session=SimpleNamespace(id=uuid7())),
+    )
+    with pytest.raises(ApiError) as captured:
+        await instance.complete(context, row.id, UploadCompleteRequest(), "avatar-preflight")
+    assert (
+        captured.value.code
+        == {
+            "capacity": "scanner_limit_exceeded",
+            "unverified": "scanner_unavailable",
+            "offline": "scanner_unavailable",
+            "malware": "malware_detected",
+        }[failure]
+    )
+    assert row.state is (UploadState.REJECTED if failure == "malware" else UploadState.QUARANTINED)
+    assert output.closed
+    assert session.closes == 1

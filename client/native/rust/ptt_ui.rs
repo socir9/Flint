@@ -8,6 +8,9 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+#[cfg(target_os = "linux")]
+#[path = "wayland_drop.rs"]
+mod wayland_drop;
 fn physical_name(code: winit::keyboard::KeyCode) -> Option<String> {
     let name = format!("{code:?}").to_ascii_lowercase();
     let key = name
@@ -168,8 +171,12 @@ pub fn bind(app: &OrbitChat) {
     });
     let weak = app.as_weak();
     let modifiers = Cell::new(winit::keyboard::ModifiersState::empty());
+    #[cfg(target_os = "linux")]
+    let wayland_drop = wayland_drop::Binding::new(app);
     app.window().on_winit_window_event(move |_, event| {
         if let Some(app) = weak.upgrade() {
+            #[cfg(target_os = "linux")]
+            wayland_drop.window_event(&app, event);
             if let winit::event::WindowEvent::ModifiersChanged(value) = event {
                 modifiers.set(value.state());
             }
@@ -202,24 +209,22 @@ pub fn bind(app: &OrbitChat) {
         EventResult::Propagate
     });
 }
+pub(super) fn drop_allowed(app: &OrbitChat) -> bool {
+    app.get_authenticated()
+        && !app.get_scope_id().is_empty()
+        && app.get_can_send()
+        && app.get_dialog_title().is_empty()
+        && !app.get_settings_open()
+}
 pub(crate) fn window_event(app: &OrbitChat, event: &winit::event::WindowEvent) {
     match event {
         winit::event::WindowEvent::HoveredFile(_) => {
-            app.set_drop_hover(
-                app.get_authenticated()
-                    && !app.get_scope_id().is_empty()
-                    && app.get_dialog_title().is_empty()
-                    && !app.get_settings_open(),
-            );
+            app.set_drop_hover(drop_allowed(app));
         }
         winit::event::WindowEvent::HoveredFileCancelled => app.set_drop_hover(false),
         winit::event::WindowEvent::DroppedFile(path) => {
             app.set_drop_hover(false);
-            if app.get_authenticated()
-                && !app.get_scope_id().is_empty()
-                && app.get_dialog_title().is_empty()
-                && !app.get_settings_open()
-            {
+            if drop_allowed(app) {
                 if let Some(value) = path.to_str() {
                     app.invoke_dropped_file(value.into());
                 } else {

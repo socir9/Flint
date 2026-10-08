@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import hashlib
 import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,6 +15,7 @@ from orbitchat.adapters.storage import StorageAdapter, StorageResponse
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
+from orbitchat.core.async_io import finish_owned_task
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
@@ -29,18 +29,20 @@ from orbitchat.db.models import (
     UserProfile,
 )
 from orbitchat.messages.service import MessageScope, MessageService
-from orbitchat.uploads.scanner import MalwareScanner, ScanStatus
+from orbitchat.uploads.scanner import MalwareScanner, ScanLimitExceeded, ScanResult, ScanStatus
 from orbitchat.uploads.schemas import (
     UploadCompleteRequest,
     UploadPrepareRequest,
     UploadPrepareResponse,
     UploadResponse,
     VoiceMetadataResponse,
+    upload_scan_status,
 )
+from orbitchat.uploads.spool import UploadSpool, spool_response
 from orbitchat.uploads.validation import (
     UploadInspection,
     UploadValidationError,
-    inspect_upload,
+    inspect_upload_file,
     validate_claim,
 )
 
@@ -78,14 +80,14 @@ class UploadService:
             )
         except UploadValidationError as exc:
             raise ApiError(422, exc.code, exc.message) from exc
+        if payload.size >= 1 << 63:
+            raise ApiError(422, "upload_size_unsupported", "Size exceeds storage metadata capacity")
         maximum_size = (
             self.settings.voice_max_bytes
             if payload.purpose is UploadPurpose.VOICE_MESSAGE
             else self.settings.upload_max_bytes
         )
-        if payload.purpose is UploadPurpose.AVATAR:
-            maximum_size = min(maximum_size, 5 * 1024 * 1024)
-        if payload.size > maximum_size:
+        if maximum_size and payload.size > maximum_size:
             raise ApiError(413, "upload_too_large", "Upload exceeds the allowed size")
         scope = await self._target_scope(context, payload)
         await self._reserve_quota(context.user.id, scope, payload.size)
@@ -162,71 +164,153 @@ class UploadService:
         if upload.state not in {UploadState.PENDING, UploadState.QUARANTINED}:
             raise ApiError(409, "upload_not_completable", "Upload cannot be completed")
         now = datetime.now(UTC)
-        if upload.state is UploadState.PENDING and upload.expires_at <= now:
+        expired_authorization = upload.expires_at <= now
+        cleanup_deadline = upload.expires_at + timedelta(
+            seconds=self.settings.upload_completion_grace_seconds
+        )
+        if cleanup_deadline <= now:
             upload.state = UploadState.EXPIRED
             await self.session.commit()
             await self._delete_physical(upload)
             raise ApiError(410, "upload_expired", "Upload authorization has expired")
         if payload.waveform is not None and upload.purpose is not UploadPurpose.VOICE_MESSAGE:
             raise ApiError(422, "waveform_not_allowed", "Waveform is only valid for voice messages")
-        data = await self._verified_bytes(upload)
-        try:
-            inspection = await asyncio.to_thread(
-                inspect_upload, data, upload.claimed_content_type, upload.purpose
-            )
-        except UploadValidationError as exc:
-            await self._reject(upload, exc.code)
-            raise ApiError(422, exc.code, exc.message) from exc
-        if (
-            inspection.audio_duration_ms is not None
-            and inspection.audio_duration_ms > self.settings.voice_max_duration_ms
-        ):
-            await self._reject(upload, "voice_duration_exceeded")
-            raise ApiError(422, "voice_duration_exceeded", "Voice message is too long")
-        self._record_inspection(upload, inspection, payload)
+        owner_id = context.user.id
+        session_id = context.session.id
+        # Each retry claims its own generation. No DB connection/row lock is held while
+        # a potentially large object is downloaded, parsed or scanned.
+        claim = f"pending:{uuid7().hex}"
         upload.state = UploadState.QUARANTINED
-        upload.scan_result = "pending"
+        upload.scan_result = claim
         upload.expires_at = max(
             upload.expires_at,
             datetime.now(UTC)
             + timedelta(seconds=max(300, int(self.settings.clamav_timeout_seconds * 2))),
         )
         await self.session.commit()
+        await self.session.close()
+        spool: UploadSpool | None = None
+        published_key: str | None = None
         try:
-            verdict = await self.scanner.scan(data)
+            spool = await self._verified_file(upload)
+            # Avatars cannot use the visibly-unscanned attachment exception. Refuse
+            # unsupported scanner sizes/outages before invoking an image decoder.
+            verdict = (
+                await self._scan(spool, upload.purpose)
+                if upload.purpose is UploadPurpose.AVATAR
+                else None
+            )
+            try:
+                inspection_task = asyncio.create_task(
+                    asyncio.to_thread(
+                        inspect_upload_file, spool.file, upload.claimed_content_type, upload.purpose
+                    )
+                )
+                try:
+                    inspection = await asyncio.shield(inspection_task)
+                except asyncio.CancelledError:
+                    with contextlib.suppress(UploadValidationError, OSError, ValueError):
+                        await finish_owned_task(inspection_task)
+                    raise
+            except UploadValidationError as exc:
+                raise ApiError(422, exc.code, exc.message) from exc
+            except OSError as exc:
+                raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+            if (
+                inspection.audio_duration_ms is not None
+                and inspection.audio_duration_ms > self.settings.voice_max_duration_ms
+            ):
+                raise ApiError(422, "voice_duration_exceeded", "Voice message is too long")
+            if verdict is None:
+                verdict = await self._scan(spool, upload.purpose)
+
+            # Publish exactly the scanned spool under a unique key absent from the POST
+            # policy. A replay of the original signed POST can never change READY bytes.
+            source_key = upload.object_key
+            published_key = f"verified/{upload.id.hex}/{uuid7().hex}"
+            try:
+                await self.storage.put_file(
+                    published_key, spool.file, spool.size, inspection.content_type
+                )
+            except (S3Error, OSError, RuntimeError, ValueError) as exc:
+                raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+            upload = await self._owned_for_update(owner_id, upload_id)
+            if upload.state is UploadState.READY:
+                return self._response(upload)
+            if upload.state is not UploadState.QUARANTINED or upload.scan_result != claim:
+                raise ApiError(409, "upload_not_completable", "Upload cannot be completed")
+            self._record_inspection(upload, inspection, payload)
+            upload.actual_size = spool.size
+            upload.actual_checksum_sha256 = spool.checksum
+            upload.object_key = published_key
+            completed_at = datetime.now(UTC)
+            upload.state = UploadState.READY
+            upload.scan_result = verdict.detail[:64]
+            upload.completed_at = completed_at
+            add_audit_event(
+                self.session,
+                action="upload.completed",
+                request_id=request_id,
+                occurred_at=completed_at,
+                actor_id=owner_id,
+                session_id=session_id,
+                target_type="storage_object",
+                target_id=upload.id,
+                metadata_safe={
+                    "content_type": upload.detected_content_type,
+                    "size": upload.actual_size,
+                },
+            )
+            # An interrupted COMMIT can have succeeded remotely. Never delete a candidate
+            # after entering this boundary; recovery may safely retain an orphan, but must
+            # never remove bytes belonging to a committed READY row.
+            published_key = None
+            await self.session.commit()
+            with contextlib.suppress(S3Error, OSError, RuntimeError):
+                await self.storage.delete(source_key)
+            return self._response(upload)
+        except ApiError as exc:
+            if exc.code == "upload_object_missing":
+                current = await self._owned_for_update(owner_id, upload_id)
+                if current.state is UploadState.QUARANTINED and current.scan_result == claim:
+                    current.state = (
+                        UploadState.EXPIRED if expired_authorization else UploadState.PENDING
+                    )
+                    current.scan_result = None
+                    await self.session.commit()
+                    if expired_authorization:
+                        await self._delete_physical(current)
+                        raise ApiError(
+                            410, "upload_expired", "Upload authorization has expired"
+                        ) from exc
+            if exc.status_code == 422:
+                current = await self._owned_for_update(owner_id, upload_id)
+                if current.state is UploadState.QUARANTINED and current.scan_result == claim:
+                    current.actual_size = upload.actual_size
+                    current.actual_checksum_sha256 = upload.actual_checksum_sha256
+                    await self._reject(current, exc.code)
+            raise
+        finally:
+            if spool is not None:
+                spool.file.close()
+            if published_key is not None:
+                with contextlib.suppress(S3Error, OSError, RuntimeError):
+                    await self.storage.delete(published_key)
+
+    async def _scan(self, spool: UploadSpool, purpose: UploadPurpose) -> ScanResult:
+        try:
+            verdict = await self.scanner.scan(spool.file)
+        except ScanLimitExceeded as exc:
+            if not self.settings.allow_unscanned_large_uploads or purpose is UploadPurpose.AVATAR:
+                raise ApiError(
+                    503, "scanner_limit_exceeded", "The scanner cannot fully inspect this file"
+                ) from exc
+            verdict = ScanResult(ScanStatus.NOT_SCANNED_SIZE, "not_scanned_size")
         except (OSError, ConnectionError, TimeoutError) as exc:
             raise ApiError(503, "scanner_unavailable", "Upload scanner is unavailable") from exc
-        upload = await self._owned_for_update(context.user.id, upload_id)
-        if upload.state is UploadState.READY:
-            return self._response(upload)
-        if upload.state is not UploadState.QUARANTINED or upload.scan_result != "pending":
-            raise ApiError(409, "upload_not_completable", "Upload cannot be completed")
         if verdict.status is ScanStatus.INFECTED:
-            upload.state = UploadState.REJECTED
-            upload.scan_result = verdict.detail[:64]
-            await self.session.commit()
-            await self._delete_physical(upload)
             raise ApiError(422, "malware_detected", "Upload was rejected by the safety scanner")
-        completed_at = datetime.now(UTC)
-        upload.state = UploadState.READY
-        upload.scan_result = verdict.detail[:64]
-        upload.completed_at = completed_at
-        add_audit_event(
-            self.session,
-            action="upload.completed",
-            request_id=request_id,
-            occurred_at=completed_at,
-            actor_id=context.user.id,
-            session_id=context.session.id,
-            target_type="storage_object",
-            target_id=upload.id,
-            metadata_safe={
-                "content_type": upload.detected_content_type,
-                "size": upload.actual_size,
-            },
-        )
-        await self.session.commit()
-        return self._response(upload)
+        return verdict
 
     async def get(self, user_id: UUID, upload_id: UUID) -> UploadResponse:
         upload = await self._authorized(user_id, upload_id)
@@ -273,6 +357,7 @@ class UploadService:
 
     async def cleanup_abandoned(self, *, limit: int = 100) -> int:
         now = datetime.now(UTC)
+        abandoned_before = now - timedelta(seconds=self.settings.upload_completion_grace_seconds)
         uploads = list(
             (
                 await self.session.scalars(
@@ -287,7 +372,7 @@ class UploadService:
                                 StorageObject.state.in_(
                                     (UploadState.PENDING, UploadState.QUARANTINED)
                                 )
-                                & (StorageObject.expires_at <= now)
+                                & (StorageObject.expires_at <= abandoned_before)
                             ),
                         ),
                     )
@@ -329,6 +414,11 @@ class UploadService:
         raise ApiError(422, "upload_target_required", "Upload target is required")
 
     async def _reserve_quota(self, user_id: UUID, scope: MessageScope, size: int) -> None:
+        if (
+            not self.settings.user_storage_quota_bytes
+            and not self.settings.server_storage_quota_bytes
+        ):
+            return
         user = await self.session.scalar(select(User).where(User.id == user_id).with_for_update())
         if user is None:  # pragma: no cover - authenticated user invariant
             raise RuntimeError("upload owner is unavailable")
@@ -341,9 +431,12 @@ class UploadService:
             )
             or 0
         )
-        if user_usage + size > self.settings.user_storage_quota_bytes:
+        if (
+            self.settings.user_storage_quota_bytes
+            and user_usage + size > self.settings.user_storage_quota_bytes
+        ):
             raise ApiError(413, "user_storage_quota_exceeded", "User storage quota exceeded")
-        if scope.channel is None:
+        if scope.channel is None or not self.settings.server_storage_quota_bytes:
             return
         server = await self.session.scalar(
             select(CommunityServer)
@@ -402,7 +495,7 @@ class UploadService:
         )
         return upload
 
-    async def _verified_bytes(self, upload: StorageObject) -> bytes:
+    async def _verified_file(self, upload: StorageObject) -> UploadSpool:
         try:
             stat = await self.storage.stat(upload.object_key)
         except S3Error as exc:
@@ -411,47 +504,30 @@ class UploadService:
                     409, "upload_object_missing", "Uploaded object is not available"
                 ) from exc
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+        except (OSError, RuntimeError) as exc:
+            raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
         if stat.size != upload.expected_size:
-            upload.actual_size = stat.size
-            await self._reject(upload, "size_mismatch")
+            upload.actual_size = stat.size or None
             raise ApiError(422, "size_mismatch", "Uploaded size does not match preparation")
         try:
             response = await self.storage.get(upload.object_key)
         except (S3Error, OSError, RuntimeError) as exc:
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
-        data = await self._read_bounded(response, upload.expected_size)
-        checksum = hashlib.sha256(data).hexdigest()
-        upload.actual_size = len(data)
-        upload.actual_checksum_sha256 = checksum
-        if len(data) != upload.expected_size:
-            await self._reject(upload, "size_mismatch")
-            raise ApiError(422, "size_mismatch", "Uploaded size does not match preparation")
-        if not hmac.compare_digest(checksum, upload.expected_checksum_sha256):
-            await self._reject(upload, "checksum_mismatch")
-            raise ApiError(422, "checksum_mismatch", "Uploaded checksum does not match preparation")
-        return data
-
-    @staticmethod
-    async def _read_bounded(response: StorageResponse, expected_size: int) -> bytes:
-        chunks: list[bytes] = []
-        total = 0
         try:
-            while True:
-                chunk = await asyncio.to_thread(
-                    response.read, min(64 * 1024, expected_size + 1 - total)
-                )
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-                if total > expected_size:
-                    break
-        finally:
-            with contextlib.suppress(OSError, RuntimeError):
-                response.close()
-            with contextlib.suppress(OSError, RuntimeError):
-                response.release_conn()
-        return b"".join(chunks)
+            spool = await spool_response(
+                response, upload.expected_size, directory=self.settings.upload_spool_directory
+            )
+        except (S3Error, OSError, RuntimeError) as exc:
+            raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
+        upload.actual_size = spool.size or None
+        upload.actual_checksum_sha256 = spool.checksum
+        if spool.size != upload.expected_size:
+            spool.file.close()
+            raise ApiError(422, "size_mismatch", "Uploaded size does not match preparation")
+        if not hmac.compare_digest(spool.checksum, upload.expected_checksum_sha256):
+            spool.file.close()
+            raise ApiError(422, "checksum_mismatch", "Uploaded checksum does not match preparation")
+        return spool
 
     @staticmethod
     def _record_inspection(
@@ -504,6 +580,7 @@ class UploadService:
             expected_size=upload.expected_size,
             actual_size=upload.actual_size,
             checksum_sha256=upload.actual_checksum_sha256,
+            scan_status=upload_scan_status(upload.state, upload.scan_result),
             created_at=upload.created_at,
             expires_at=upload.expires_at,
             completed_at=upload.completed_at,

@@ -113,7 +113,8 @@ Uploads use a target-bound, direct-to-S3 POST flow. A desktop client must:
    credentials.
 3. Call `POST /api/v1/uploads/{id}/complete`. The API independently stats and reads the object,
    verifies length and checksum with a constant-time comparison, inspects bytes and image/audio
-   metadata, quarantines and scans it, then returns `ready` only after a clean verdict.
+   metadata, quarantines and scans it, then returns `ready` after a clean verdict or the explicit,
+   visibly labeled scanner-size exception described below.
 4. Include up to ten ordered, ready `attachment_ids` in message creation. Every ID must be owned by
    the author, prepared for that exact target, and unused. A recorded voice message is the sole
    attachment on its message.
@@ -129,20 +130,90 @@ not treated as trusted media metadata. Images are dimension- and pixel-bounded. 
 quotas include pending/quarantined reservations, which prevents parallel prepares from bypassing
 the configured limits.
 
+Application byte ceilings are disabled by default: `ORBITCHAT_UPLOAD_MAX_BYTES`,
+`ORBITCHAT_VOICE_MAX_BYTES`, `ORBITCHAT_USER_STORAGE_QUOTA_BYTES`, and
+`ORBITCHAT_SERVER_STORAGE_QUOTA_BYTES` use `0` for disabled. Positive operator values
+remain enforced. Avatars keep their MIME, complete-image and 4096-pixel validation,
+without a separate compressed-file byte cap. Empty files, invalid MIME/extension,
+checksum/length mismatches, image pixel bounds and voice duration bounds still fail.
+Avatar decoding has a separate resource-safety budget: each verify/load pass can read at most
+eight encoded bytes per pixel plus 2 MiB of container overhead, in requests no larger than 1 MiB.
+The decoder's dimensions must match the inspected header; no native file handle/mmap is exposed.
+Unusually metadata-heavy or malformed avatars fail validation without rewriting their bytes.
+These decoder limits do not restrict attachment/voice upload sizes.
+Storage, scanner, disk capacity and signed 64-bit metadata representation are technical
+limits; disabling application policy does not create infinite physical capacity.
+
+The API retains the exact uploaded bytes; it does not gzip, transcode or recompress
+attachments. SHA-256 covers those original bytes. Completion hashes a disk-backed
+temporary file in 64 KiB chunks, validates and scans that snapshot, then publishes
+the same snapshot under a unique server-only `verified/` object key. The original
+signed POST cannot overwrite a READY attachment. Database sessions are released
+while spooling/scanning and before content streaming. Retried completion uses a
+generation claim so a stale scan cannot overwrite a newer terminal state.
+Publication uses the MinIO SDK with one multipart worker; its part buffer is additional
+to the 64 KiB inspection buffer and grows for provider-scale objects to fit the maximum
+part count. Transfer/promotion does not assemble the complete object in API memory; avatar decoding
+uses the separately bounded image/parser allocations described above.
+
+`ORBITCHAT_UPLOAD_COMPLETION_GRACE_SECONDS` defaults to 86400. An object already
+accepted by storage may complete during this retention window after POST expiry;
+the POST authorization itself is not renewed. Abandoned cleanup waits for this grace.
+
 `ORBITCHAT_MINIO_ENDPOINT` is the internal service-DNS endpoint used by the API;
 `ORBITCHAT_MINIO_PUBLIC_ENDPOINT` is the client-reachable signing endpoint. Production validates
 TLS for both. `ORBITCHAT_MALWARE_SCANNER_MODE=clamav` is mandatory in production. The ClamAV adapter
 uses the official NUL-framed `VERSIONCOMMANDS`/`INSTREAM` TCP protocol; port 3310 must remain on an
-internal authenticated network because clamd itself does not authenticate TCP clients. Configure
-ClamAV `StreamMaxLength` above OrbitChat's maximum upload size. Local development may explicitly
-use `development_allow`, whose clean verdict is labeled as such and is rejected by production
+internal authenticated network because clamd itself does not authenticate TCP clients.
+The operator must verify effective `StreamMaxLength`, `MaxFileSize`, `MaxScanSize`
+and `AlertExceedsMax yes`, then mirror their byte values into
+`ORBITCHAT_CLAMAV_STREAM_MAX_BYTES`, `ORBITCHAT_CLAMAV_MAX_FILE_BYTES` and
+`ORBITCHAT_CLAMAV_MAX_SCAN_BYTES`. Their conservative defaults are 100 MiB,
+100 MiB and 400 MiB; zero means the corresponding daemon setting is disabled.
+Only after verifying the daemon configuration set `ORBITCHAT_CLAMAV_LIMITS_VERIFIED=true`.
+Without that attestation ClamAV readiness/scanning fails closed: a daemon may otherwise
+silently skip an oversized file and still return `OK`. ClamAV also cannot fully scan
+files of 2 GiB or larger, regardless of these settings. See the upstream
+[configuration reference](https://github.com/Cisco-Talos/clamav/blob/main/docs/man/clamd.conf.5.in)
+and [INSTREAM protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html).
+
+The explicitly approved large-file exception is opt-in:
+`ORBITCHAT_ALLOW_UNSCANNED_LARGE_UPLOADS=true` permits files beyond a known scanner
+size capability after the same length/hash/type checks, with `scan_status=not_scanned_size`.
+This status accompanies both upload metadata and message attachments, including
+realtime message events, and recipients must see a warning. Connection failures,
+timeouts, unknown scanner errors and non-size scan limits remain quarantined/503;
+malware remains rejected. No file is labeled clean through this exception.
+Avatars require scanning even when the exception is enabled, because profiles do not
+carry the recipient warning; scanner incapacity leaves an avatar quarantined with 503.
+Avatar scanning runs before image decoding, so an unsupported size, unverified scanner limits,
+transport failure or malware verdict never reaches Pillow.
+`clean` means an actual ClamAV clean verdict; development/unknown historical verdicts
+are `not_scanned`, and pending/quarantined uploads are `pending`.
+Local development may explicitly
+use `development_allow`, whose result is exposed as `not_scanned` and is rejected by production
 configuration.
 
 Run `python -m orbitchat.uploads.cleanup --limit 100` as a recurring internal job to expire stale
 pending/quarantined objects and physically remove rejected, expired, message-deleted, or explicitly
-deleted objects. Physical deletion failures remain retryable. The current implementation buffers
-at most one configured upload in API memory during completion/scanning; streaming inspection is a
-future hardening option if limits are raised substantially.
+deleted objects. Physical deletion failures remain retryable. Temporary spool space must accommodate
+concurrent completions; an exhausted disk yields a retryable storage error, not unverified READY
+data. `ORBITCHAT_UPLOAD_SPOOL_DIRECTORY` selects an explicit spool directory; otherwise
+Python uses its normal `TMPDIR` selection. The images configure a UID/GID 10001-owned
+mode-0700 `/var/lib/orbitchat/upload-spool`. Mount a dedicated disk-backed volume there,
+including for a read-only-root container; the historical 16 MiB `/tmp` tmpfs is unsuitable
+for large uploads. Temporary files are closed/unlinked after use, including cancellation.
+Normal losing publication attempts remove their own candidate objects. An interrupted
+database COMMIT retains its candidate because commit success may be ambiguous. A crash between
+publication and commit can leave an unreferenced verified key, and a replayed POST can recreate
+the old unused upload key until authorization expires. These require a reference-aware storage
+janitor; do not apply blanket lifecycle deletion to `verified/` or delete historical user data.
+
+HTTP diagnostics include safe error code, templated route, request ID, phase and elapsed time.
+Media token requests include only the number of requested publish sources; call signaling phases
+identify start/accept/decline/end. SFU tokens, room/user IDs, request bodies and raw media SDK
+exception strings are not added to these records. HTTP latency ends at response headers for
+streamed downloads and must not be reported as full transfer latency.
 
 The locked MinIO SDK is 7.2.20. Its POST-policy signer still calls Python's deprecated
 `datetime.utcnow`; the adapter suppresses only that exact upstream warning around signing so the

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import codecs
 import io
 import math
 import struct
 import unicodedata
+import warnings
 import wave
 from dataclasses import dataclass
 from pathlib import PurePath
-from typing import cast
+from typing import BinaryIO, cast, overload
 
 import filetype
 from PIL import Image, UnidentifiedImageError
@@ -40,6 +42,104 @@ WINDOWS_RESERVED_NAMES = frozenset(
 )
 MAX_IMAGE_DIMENSION = 16_384
 MAX_IMAGE_PIXELS = 100_000_000
+READ_CHUNK = 64 * 1024
+
+
+class FileBytes:
+    """Small random-access reads over a private spool, without mapping/copying its body."""
+
+    def __init__(self, source: BinaryIO) -> None:
+        self.source = source
+        source.seek(0, io.SEEK_END)
+        self.size = source.tell()
+        self.window_start = 0
+        self.window = b""
+
+    def __len__(self) -> int:
+        return self.size
+
+    @overload
+    def __getitem__(self, key: int) -> int: ...
+
+    @overload
+    def __getitem__(self, key: slice) -> bytes: ...
+
+    def __getitem__(self, key: int | slice) -> int | bytes:
+        if isinstance(key, int):
+            position = key if key >= 0 else self.size + key
+            if not 0 <= position < self.size:
+                raise IndexError(position)
+            if not self.window_start <= position < self.window_start + len(self.window):
+                self.source.seek(position)
+                self.window_start = position
+                self.window = self.source.read(READ_CHUNK)
+            return self.window[position - self.window_start]
+        start, stop, step = key.indices(self.size)
+        if step != 1 or stop - start > READ_CHUNK:
+            raise ValueError("metadata read exceeds the bounded parser window")
+        self.source.seek(start)
+        return self.source.read(max(0, stop - start))
+
+    def startswith(self, prefix: bytes) -> bool:
+        return self[: len(prefix)] == prefix
+
+    def find(self, needle: bytes, start: int = 0) -> int:
+        offset = start
+        carry = b""
+        while offset < self.size:
+            chunk = self[offset : min(self.size, offset + READ_CHUNK)]
+            if not chunk:
+                raise OSError("private upload spool was truncated")
+            window = carry + chunk
+            found = window.find(needle)
+            if found >= 0:
+                return offset - len(carry) + found
+            carry = window[-(len(needle) - 1) :] if len(needle) > 1 else b""
+            offset += len(chunk)
+        return -1
+
+
+UploadBytes = bytes | FileBytes
+
+
+def _source(data: UploadBytes) -> BinaryIO:
+    if isinstance(data, bytes):
+        return io.BytesIO(data)
+    data.source.seek(0)
+    return data.source
+
+
+class AvatarDecodeReader(io.BufferedIOBase):
+    """Borrow the spool without exposing unbounded reads or native mmap access.
+
+    Decoder work is bounded independently of upload policy: each verify/load pass
+    may read at most eight encoded bytes per pixel plus 2 MiB of container overhead.
+    The pixel policy already limits avatars to 4096 squared. Seek never replenishes
+    this budget, so repeated metadata/animation structures cannot evade it.
+    """
+
+    def __init__(self, source: BinaryIO, width: int, height: int) -> None:
+        self.source = source
+        self.remaining = width * height * 8 + 2 * 1024 * 1024
+
+    def read(self, size: int | None = -1) -> bytes:
+        if size is None or size < 0 or size > min(self.remaining, 1024 * 1024):
+            raise ValueError("avatar decoder read budget exceeded")
+        data = self.source.read(size)
+        self.remaining -= len(data)
+        return data
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        return self.source.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self.source.tell()
+
+
+def inspect_upload_file(
+    source: BinaryIO, claimed_content_type: str, purpose: UploadPurpose
+) -> UploadInspection:
+    return inspect_upload(FileBytes(source), claimed_content_type, purpose)
 
 
 class UploadValidationError(ValueError):
@@ -104,7 +204,7 @@ def validate_claim(
 
 
 def inspect_upload(
-    data: bytes, claimed_content_type: str, purpose: UploadPurpose
+    data: UploadBytes, claimed_content_type: str, purpose: UploadPurpose
 ) -> UploadInspection:
     detected = _detect_content_type(data, claimed_content_type)
     if detected != claimed_content_type:
@@ -124,18 +224,33 @@ def inspect_upload(
         ):
             raise UploadValidationError("image_dimensions_invalid", "Image dimensions are invalid")
     if purpose is UploadPurpose.AVATAR:
-        if detected not in {"image/png", "image/jpeg"} or len(data) > 5 * 1024 * 1024:
-            raise UploadValidationError("avatar_invalid", "Avatars must be PNG or JPEG up to 5 MiB")
+        if detected not in {"image/png", "image/jpeg"}:
+            raise UploadValidationError("avatar_invalid", "Avatars must be PNG or JPEG")
         if width is None or height is None or max(width, height) > 4096:
             raise UploadValidationError(
                 "avatar_dimensions_invalid", "Avatars must be at most 4096 by 4096 pixels"
             )
         try:
-            with Image.open(io.BytesIO(data)) as image:
-                image.verify()
-            with Image.open(io.BytesIO(data)) as image:
-                image.load()
-        except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                for verify in (True, False):
+                    with (
+                        AvatarDecodeReader(_source(data), width, height) as source,
+                        Image.open(cast(BinaryIO, source), formats=("PNG", "JPEG")) as image,
+                    ):
+                        if image.size != (width, height):
+                            raise ValueError("avatar dimensions changed during decoding")
+                        if verify:
+                            image.verify()
+                        else:
+                            image.load()
+        except (
+            OSError,
+            ValueError,
+            UnidentifiedImageError,
+            Image.DecompressionBombError,
+            Image.DecompressionBombWarning,
+        ) as exc:
             raise UploadValidationError("avatar_invalid", "The avatar image is malformed") from exc
     duration: int | None = None
     codec: str | None = None
@@ -152,16 +267,20 @@ def inspect_upload(
     )
 
 
-def _detect_content_type(data: bytes, claimed_content_type: str) -> str:
+def _detect_content_type(data: UploadBytes, claimed_content_type: str) -> str:
     if claimed_content_type == "text/plain":
-        if b"\x00" in data:
-            return "application/octet-stream"
+        decoder = codecs.getincrementaldecoder("utf-8")()
         try:
-            data.decode("utf-8")
+            for position in range(0, len(data), READ_CHUNK):
+                chunk = data[position : position + READ_CHUNK]
+                if b"\x00" in chunk:
+                    return "application/octet-stream"
+                decoder.decode(chunk)
+            decoder.decode(b"", final=True)
         except UnicodeDecodeError:
             return "application/octet-stream"
         return "text/plain"
-    kind = filetype.guess(data)
+    kind = filetype.guess(data[:261])
     if kind is None:
         return "application/octet-stream"
     detected = normalize_content_type(cast(str, kind.mime))
@@ -170,12 +289,16 @@ def _detect_content_type(data: bytes, claimed_content_type: str) -> str:
         "image/jpg": "image/jpeg",
     }
     detected = aliases.get(detected, detected)
-    if claimed_content_type == "audio/webm" and detected == "video/webm" and b"A_OPUS" in data:
+    if (
+        claimed_content_type == "audio/webm"
+        and detected == "video/webm"
+        and data.find(b"A_OPUS") >= 0
+    ):
         return "audio/webm"
     return detected
 
 
-def _image_dimensions(data: bytes, content_type: str) -> tuple[int, int]:
+def _image_dimensions(data: UploadBytes, content_type: str) -> tuple[int, int]:
     try:
         if content_type == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"):
             return struct.unpack(">II", data[16:24])
@@ -188,15 +311,16 @@ def _image_dimensions(data: bytes, content_type: str) -> tuple[int, int]:
     raise UploadValidationError("image_metadata_invalid", "Image dimensions could not be read")
 
 
-def _jpeg_dimensions(data: bytes) -> tuple[int, int]:
+def _jpeg_dimensions(data: UploadBytes) -> tuple[int, int]:
     if not data.startswith(b"\xff\xd8"):
         raise UploadValidationError("image_metadata_invalid", "JPEG header is invalid")
     position = 2
     start_of_frame = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
     while position + 4 <= len(data):
         if data[position] != 0xFF:
-            position += 1
-            continue
+            position = data.find(b"\xff", position)
+            if position < 0:
+                break
         while position < len(data) and data[position] == 0xFF:
             position += 1
         if position >= len(data):
@@ -218,10 +342,10 @@ def _jpeg_dimensions(data: bytes) -> tuple[int, int]:
     raise UploadValidationError("image_metadata_invalid", "JPEG dimensions could not be read")
 
 
-def _audio_metadata(data: bytes, content_type: str) -> tuple[int, str]:
+def _audio_metadata(data: UploadBytes, content_type: str) -> tuple[int, str]:
     try:
         if content_type == "audio/wav":
-            with wave.open(io.BytesIO(data), "rb") as audio:
+            with wave.open(_source(data), "rb") as audio:
                 frame_rate = audio.getframerate()
                 frame_count = audio.getnframes()
                 sample_bits = audio.getsampwidth() * 8
@@ -237,7 +361,7 @@ def _audio_metadata(data: bytes, content_type: str) -> tuple[int, str]:
     raise UploadValidationError("audio_metadata_invalid", "Audio format is unsupported")
 
 
-def _ogg_opus_metadata(data: bytes) -> tuple[int, str]:
+def _ogg_opus_metadata(data: UploadBytes) -> tuple[int, str]:
     opus_offset = data.find(b"OpusHead")
     if opus_offset < 0 or opus_offset + 12 > len(data):
         raise ValueError("Opus header is missing")
@@ -264,7 +388,7 @@ def _ogg_opus_metadata(data: bytes) -> tuple[int, str]:
     return math.ceil((last_granule - pre_skip) * 1000 / 48_000), "opus"
 
 
-def _read_ebml_size(data: bytes, position: int) -> tuple[int, int]:
+def _read_ebml_size(data: UploadBytes, position: int) -> tuple[int, int]:
     if position >= len(data) or data[position] == 0:
         raise ValueError("EBML size is invalid")
     first = data[position]
@@ -281,7 +405,7 @@ def _read_ebml_size(data: bytes, position: int) -> tuple[int, int]:
     return value, length
 
 
-def _webm_element_payload(data: bytes, identifier: bytes) -> bytes:
+def _webm_element_payload(data: UploadBytes, identifier: bytes) -> bytes:
     position = data.find(identifier)
     if position < 0:
         raise ValueError("WebM element is missing")
@@ -290,11 +414,13 @@ def _webm_element_payload(data: bytes, identifier: bytes) -> bytes:
     end = start + size
     if size <= 0 or end > len(data):
         raise ValueError("WebM element is truncated")
+    if size > 8:
+        raise ValueError("WebM scalar metadata is oversized")
     return data[start:end]
 
 
-def _webm_opus_metadata(data: bytes) -> tuple[int, str]:
-    if b"webm" not in data[:256].lower() or b"A_OPUS" not in data:
+def _webm_opus_metadata(data: UploadBytes) -> tuple[int, str]:
+    if b"webm" not in data[:256].lower() or data.find(b"A_OPUS") < 0:
         raise ValueError("WebM Opus track is missing")
     scale = 1_000_000
     try:

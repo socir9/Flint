@@ -11,6 +11,10 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "ui019_tests.rs"]
+mod ui019_tests;
+
 pub struct Presentation {
     pub application: Application,
     pub runtime: tokio::runtime::Runtime,
@@ -96,7 +100,10 @@ fn start_with_storage(
                     app.set_dialog_title("".into());
                     app.invoke_focus_composer();
                 }
-                Update::Error(error) => app.set_error(error.into()),
+                Update::Error(error) => {
+                    app.set_friend_search_pending(false);
+                    app.set_error(error.into());
+                }
                 Update::Media { action, id, kind } => {
                     app.invoke_media_action(action.into(), id.to_string().into(), kind.into())
                 }
@@ -198,6 +205,16 @@ fn start_with_storage(
         let id = value.parse().ok();
         let _ = sender.try_send(Command::SelectServer(id));
     });
+    let sender = application.commands.clone();
+    app.on_open_call_target(move |resource, direct, server| {
+        if let Ok(resource) = resource.parse() {
+            let _ = sender.try_send(Command::OpenCall {
+                resource,
+                direct,
+                server: server.parse().ok(),
+            });
+        }
+    });
     let weak = app.as_weak();
     let sender = application.commands.clone();
     app.on_select_scope(move |value| {
@@ -261,6 +278,19 @@ fn start_with_storage(
     app.on_action(move |value| {
         if let Some(app) = weak.upgrade() {
             app.invoke_update_action("work-started".into());
+            if matches!(
+                value.as_str(),
+                "leave-call" | "toggle-microphone" | "toggle-camera" | "screen-share"
+            ) {
+                // Local media controls must not queue behind unrelated REST
+                // requests. Leave still reaches the application actor below
+                // for direct-call server signaling; local cleanup is immediate.
+                app.invoke_media_action(value.clone(), "".into(), "".into());
+                if value != "leave-call" {
+                    return;
+                }
+                app.set_direct_call_active(false);
+            }
         }
         if matches!(
             value.as_str(),
@@ -282,6 +312,46 @@ fn start_with_storage(
             }
             let _ = sender.try_send(Command::Action(value.to_string()));
         }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_retry_protected_storage(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let Some((user, epoch)) = app
+            .get_session_key()
+            .split_once(':')
+            .and_then(|(u, e)| Some((u.parse().ok()?, e.parse().ok()?)))
+        else {
+            return;
+        };
+        let _ = sender.try_send(Command::RetryProtectedStorage { user, epoch });
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_friend_search_changed(move |value| {
+        let Some(app) = weak.upgrade() else { return };
+        app.set_dialog_rows(Default::default());
+        app.set_friend_search_term("".into());
+        app.set_friend_search_pending(!value.trim().is_empty());
+        app.set_error("".into());
+        let session = app.get_session_key();
+        let weak = app.as_weak();
+        let sender = sender.clone();
+        slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+            let Some(app) = weak.upgrade() else { return };
+            if app.get_session_key() != session
+                || app.get_dialog_kind() != "user-search"
+                || app.get_dialog_title().is_empty()
+                || app.get_field_value() != value
+            {
+                return;
+            }
+            let _ = sender.try_send(Command::DialogAction {
+                action: "Search".into(),
+                field: value.to_string(),
+                second: String::new(),
+            });
+        });
     });
     let sender = application.commands.clone();
     let weak = app.as_weak();
@@ -394,7 +464,8 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
         .as_ref()
         .map(|user| format!("{}:{}", user.id, state.epoch))
         .unwrap_or_default();
-    let images = if !session.is_empty() && app.get_session_key() == session {
+    let account_changed = app.get_session_key() != session;
+    let images = if !session.is_empty() && !account_changed {
         existing_images(app)
     } else {
         UiImages::default()
@@ -437,6 +508,9 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     }
     app.set_busy(state.busy);
     app.set_error(state.error.clone().into());
+    if !state.error.is_empty() {
+        app.set_friend_search_pending(false);
+    }
     app.set_session_warning(state.session_warning.clone().into());
     app.set_connection(state.connection.clone().into());
     if let Some(user) = &state.user {
@@ -635,6 +709,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                             }
                             .into(),
                             size: format_attachment_size(attachment.size).into(),
+                            scan_notice: attachment_scan_notice(&attachment.scan_status).into(),
                             poster: images
                                 .thumbnails
                                 .get(&attachment.upload_id.to_string())
@@ -715,7 +790,11 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             }
         })
         .collect::<Vec<_>>();
-    app.set_messages(ModelRc::new(VecModel::from(messages)));
+    sync_message_rows(
+        app,
+        messages,
+        account_changed || previous_scope != app.get_scope_id(),
+    );
     app.set_draft(state.draft.clone().into());
     app.set_reply_preview(
         state
@@ -869,6 +948,12 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
             .unwrap_or_default()
             .into(),
     );
+    app.set_direct_call_scope_id(
+        active_call
+            .map(|call| call.conversation_id.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
     if app.get_call_status() == "idle"
         && let Some(call) = active_call
     {
@@ -996,6 +1081,23 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
     }
 }
 pub fn dialog(app: &OrbitChat, value: Dialog) {
+    if value.kind == "user-search" {
+        // Search replies must never overwrite newer input, re-open a dismissed
+        // dialog or expose results for a different query.
+        if value.preserve_fields
+            && (app.get_dialog_title().is_empty()
+                || app.get_dialog_kind() != "user-search"
+                || app.get_field_value() != value.field)
+        {
+            return;
+        }
+        app.set_friend_search_pending(false);
+        app.set_friend_search_term(if value.preserve_fields {
+            value.field.clone().into()
+        } else {
+            "".into()
+        });
+    }
     // A delayed account response must not reopen a dismissed settings route or
     // overwrite a different section's form after the user has navigated away.
     if value.kind == "profile"
@@ -1048,6 +1150,7 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                 Some(NavRow {
                     id: id.into(),
                     title: title.into(),
+                    initials: initials(title).into(),
                     subtitle: row
                         .get("reason")
                         .or_else(|| row.get("state"))
@@ -1078,6 +1181,62 @@ fn scoped_command(app: &OrbitChat, command: Command) -> Option<Command> {
         },
         command: Box::new(command),
     })
+}
+
+fn attachment_scan_notice(status: &str) -> &'static str {
+    match status {
+        "clean" => "",
+        "not_scanned_size" => "Not scanned — file exceeds the scanner's supported size",
+        "not_scanned" => "Not scanned for malware",
+        "pending" => "Malware scan pending",
+        _ => "Scan status unavailable",
+    }
+}
+
+/// Keep Slint's row instances, input selection and scroll geometry alive during
+/// workspace refreshes (typing, call ticks, read receipts and media progress).
+/// Replacing the entire model caused ListView to estimate every row again,
+/// transiently shrink content-height and mark an upward-scrolled view as tail.
+pub(crate) fn sync_message_rows(app: &OrbitChat, rows: Vec<MessageRow>, reset: bool) {
+    let model = app.get_messages();
+    let Some(model) = model
+        .as_any()
+        .downcast_ref::<VecModel<MessageRow>>()
+        .filter(|_| !reset)
+    else {
+        app.set_messages(ModelRc::new(VecModel::from(rows)));
+        return;
+    };
+    let wanted: std::collections::HashSet<_> = rows.iter().map(|row| row.id.clone()).collect();
+    for index in (0..model.row_count()).rev() {
+        if model
+            .row_data(index)
+            .is_some_and(|row| !wanted.contains(&row.id))
+        {
+            model.remove(index);
+        }
+    }
+    for (index, mut row) in rows.into_iter().enumerate() {
+        if model
+            .row_data(index)
+            .is_none_or(|existing| existing.id != row.id)
+        {
+            if let Some(found) = (index..model.row_count())
+                .find(|i| model.row_data(*i).is_some_and(|r| r.id == row.id))
+            {
+                model.remove(found);
+            }
+            model.insert(index, row);
+            continue;
+        }
+        let existing = model.row_data(index).expect("existing message row");
+        if existing.attachments.iter().eq(row.attachments.iter()) {
+            row.attachments = existing.attachments.clone();
+        }
+        if existing != row {
+            model.set_row_data(index, row);
+        }
+    }
 }
 
 fn format_attachment_size(bytes: u64) -> String {

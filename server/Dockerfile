@@ -18,10 +18,15 @@ FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    TMPDIR=/var/lib/orbitchat/upload-spool \
+    ORBITCHAT_UPLOAD_SPOOL_DIRECTORY=/var/lib/orbitchat/upload-spool
 WORKDIR /app
 RUN addgroup --system --gid 10001 app \
-    && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app
+    && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app \
+    && mkdir -p /var/lib/orbitchat/upload-spool \
+    && chown app:app /var/lib/orbitchat/upload-spool \
+    && chmod 0700 /var/lib/orbitchat/upload-spool
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app migrations ./migrations

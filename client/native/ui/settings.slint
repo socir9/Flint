@@ -49,6 +49,7 @@ component AudioBitrateField inherits VerticalLayout {
 
 export component SettingsPage inherits Rectangle {
     in property <string> session-warning;
+    callback retry-protected-storage();
     min-width: 0px; min-height: 0px;
     preferred-width: 900px; preferred-height: 700px;
     max-width: 100000px; max-height: 100000px;
@@ -173,7 +174,8 @@ export component SettingsPage inherits Rectangle {
                             SectionHeading { heading: "My account"; description: "Your identity, profile and sign-in sessions."; }
                             if root.session-warning != "": VerticalLayout { spacing: 6px;
                                 Label { text: "Sign-in is saved for this session only"; color: Theme.warning; font-weight: 600; }
-                                Label { text: "Your system keyring is unavailable or locked. Enable and unlock a Secret Service keyring to stay signed in after closing OrbitChat. Your preferences still save normally."; color: Theme.muted; wrap: word-wrap; }
+                                Label { text: root.session-warning; color: Theme.muted; wrap: word-wrap; }
+                                ActionButton { text: "Retry protected storage"; enabled: !root.busy; interactive: root.interactive; clicked => { root.retry-protected-storage(); } }
                             }
                             HorizontalLayout {
                                 spacing: 14px; height: 64px;

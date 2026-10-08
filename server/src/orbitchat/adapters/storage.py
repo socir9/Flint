@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import warnings
 from datetime import UTC, datetime, timedelta
-from typing import Protocol, cast
+from typing import BinaryIO, Protocol, cast
 
 from minio import Minio
 from minio.datatypes import Object, PostPolicy
 
 from orbitchat.config import Settings
+from orbitchat.core.async_io import finish_owned_task
 
 
 class StorageResponse(Protocol):
@@ -85,8 +87,45 @@ class StorageAdapter:
         return await asyncio.to_thread(self.client.stat_object, self.bucket, object_key)
 
     async def get(self, object_key: str) -> StorageResponse:
-        result = await asyncio.to_thread(self.client.get_object, self.bucket, object_key)
+        task = asyncio.create_task(
+            asyncio.to_thread(self.client.get_object, self.bucket, object_key)
+        )
+        try:
+            result = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # A late response owns a pool connection even when the request went away.
+            with contextlib.suppress(Exception):
+                abandoned = await finish_owned_task(task)
+                try:
+                    abandoned.close()
+                finally:
+                    abandoned.release_conn()
+            raise
         return cast(StorageResponse, result)
 
     async def delete(self, object_key: str) -> None:
         await asyncio.to_thread(self.client.remove_object, self.bucket, object_key)
+
+    async def put_file(
+        self, object_key: str, source: BinaryIO, size: int, content_type: str
+    ) -> None:
+        """Publish a verified private spool; never re-read the mutable upload key."""
+        source.seek(0)
+        task = asyncio.create_task(
+            asyncio.to_thread(
+                self.client.put_object,
+                self.bucket,
+                object_key,
+                source,
+                size,
+                content_type=content_type,
+                num_parallel_uploads=1,
+            )
+        )
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # The worker owns the file until put_object returns, including multipart abort.
+            with contextlib.suppress(Exception):
+                await finish_owned_task(task)
+            raise

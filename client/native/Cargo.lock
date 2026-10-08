@@ -5000,10 +5000,11 @@ dependencies = [
 
 [[package]]
 name = "orbitchat"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "axum",
  "chrono",
+ "dbus-secret-service",
  "directories",
  "futures-util",
  "gstreamer",
@@ -5018,6 +5019,7 @@ dependencies = [
  "percent-encoding",
  "png",
  "pollster",
+ "raw-window-handle",
  "reqwest",
  "rfd",
  "secrecy",
@@ -5032,6 +5034,7 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "wayland-client",
  "wgpu",
  "windows",
  "zbus 5.19.0",
@@ -5062,7 +5065,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-update"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "axum",
  "base64 0.23.1",

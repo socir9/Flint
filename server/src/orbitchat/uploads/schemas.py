@@ -9,6 +9,17 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from orbitchat.db.models import UploadPurpose, UploadState
 
 WaveformSample = Annotated[int, Field(ge=0, le=255)]
+UploadScanStatus = Literal["clean", "not_scanned_size", "not_scanned", "pending"]
+
+
+def upload_scan_status(state: UploadState, result: str | None) -> UploadScanStatus:
+    if state in {UploadState.PENDING, UploadState.QUARANTINED}:
+        return "pending"
+    if state is UploadState.READY and result == "clamav_clean":
+        return "clean"
+    if state is UploadState.READY and result == "not_scanned_size":
+        return "not_scanned_size"
+    return "not_scanned"
 
 
 class UploadPrepareRequest(BaseModel):
@@ -75,6 +86,10 @@ class UploadResponse(BaseModel):
     expected_size: int
     actual_size: int | None
     checksum_sha256: str | None
+    scan_status: UploadScanStatus = Field(
+        default="not_scanned",
+        description="Malware inspection provenance; size-exempt and unknown files are not clean",
+    )
     created_at: datetime
     expires_at: datetime
     completed_at: datetime | None
@@ -102,6 +117,7 @@ class MessageAttachmentResponse(BaseModel):
     content_type: str
     size: int
     checksum_sha256: str
+    scan_status: UploadScanStatus = Field(default="not_scanned")
     image_width: int | None
     image_height: int | None
     voice: VoiceMetadataResponse | None

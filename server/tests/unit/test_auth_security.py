@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -99,6 +102,55 @@ def test_access_token_rejects_wrong_secret_expiry_and_type() -> None:
     wrong_type = jwt.encode(raw, settings.jwt_secret.get_secret_value(), algorithm="HS256")
     with pytest.raises(TokenError):
         decode_access_token(wrong_type, settings)
+
+
+def test_jwt_dependency_keeps_claim_checks_when_options_are_reused() -> None:
+    settings = Settings(environment="test", jwt_secret="regression-secret-at-least-32-bytes")
+    expired = issue_access_token(
+        uuid7(), uuid7(), settings, datetime.now(UTC) - timedelta(days=1)
+    ).token
+    options = {"verify_signature": False}
+    jwt.decode(expired, options=options)
+    # PYSEC-2026-4146: a diagnostic decode must not mutate the caller's policy.
+    assert options == {"verify_signature": False}
+    options["verify_signature"] = True
+    with pytest.raises(jwt.ExpiredSignatureError):
+        jwt.decode(
+            expired,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+            audience=settings.jwt_audience,
+            issuer=settings.jwt_issuer,
+            options=options,
+        )
+    with pytest.raises(TokenError):
+        decode_access_token(expired, settings)
+    fresh = issue_access_token(uuid7(), uuid7(), settings)
+    assert decode_access_token(fresh.token, settings).typ == "access"
+
+
+@pytest.mark.parametrize("segment", ["header", "payload"])
+def test_deeply_nested_jwt_input_is_a_token_error_not_an_unhandled_recursion(segment: str) -> None:
+    settings = Settings(environment="test", jwt_secret="regression-secret-at-least-32-bytes")
+    nested = b"[" * 2500 + b"0" + b"]" * 2500
+    header = nested if segment == "header" else b'{"alg":"HS256","typ":"JWT"}'
+    payload = nested if segment == "payload" else b"{}"
+    signed = b".".join(base64.urlsafe_b64encode(part).rstrip(b"=") for part in (header, payload))
+    signature = hmac.digest(settings.jwt_secret.get_secret_value().encode(), signed, hashlib.sha256)
+    token = (signed + b"." + base64.urlsafe_b64encode(signature).rstrip(b"=")).decode()
+    with pytest.raises(TokenError, match="invalid_access_token"):
+        decode_access_token(token, settings)
+
+
+@pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
+def test_non_numeric_signed_dates_are_safe_token_errors(claim: str) -> None:
+    settings = Settings(environment="test", jwt_secret="regression-secret-at-least-32-bytes")
+    issued = issue_access_token(uuid7(), uuid7(), settings)
+    claims = decode_access_token(issued.token, settings).model_dump(mode="json")
+    claims[claim] = []
+    invalid = jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm="HS256")
+    with pytest.raises(TokenError, match="invalid_access_token"):
+        decode_access_token(invalid, settings)
 
 
 def test_refresh_tokens_are_random_hashable_and_not_stored_as_plaintext() -> None:

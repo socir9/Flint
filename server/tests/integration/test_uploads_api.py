@@ -371,13 +371,20 @@ class _ConcurrentTransitionScanner:
     async def ping(self) -> None:
         return None
 
-    async def scan(self, data: bytes) -> ScanResult:
+    async def scan(self, data: Any) -> ScanResult:
+        digest = hashlib.sha256()
+        if isinstance(data, bytes):
+            digest.update(data)
+        else:
+            data.seek(0)
+            while chunk := data.read(64 * 1024):
+                digest.update(chunk)
         database = Database(self.settings)
         try:
             async with database.sessions() as session:
                 upload = await session.scalar(
                     select(StorageObject).where(
-                        StorageObject.expected_checksum_sha256 == hashlib.sha256(data).hexdigest(),
+                        StorageObject.expected_checksum_sha256 == digest.hexdigest(),
                         StorageObject.state == UploadState.QUARANTINED,
                     )
                 )
@@ -499,9 +506,9 @@ async def test_upload_validation_expiry_quota_and_physical_cleanup(
             b"x",
             filename="large.txt",
             content_type="text/plain",
-            size=integration_settings.upload_max_bytes + 1,
+            size=101 * 1024 * 1024,
         ).status_code
-        == 413
+        == 201
     )
 
     mismatch_data = b"claimed checksum differs"
@@ -559,8 +566,10 @@ async def test_upload_validation_expiry_quota_and_physical_cleanup(
         async with database.sessions() as session:
             upload = await session.get(StorageObject, UUID(missing["id"]))
             assert upload is not None
-            upload.created_at = datetime.now(UTC) - timedelta(seconds=2)
-            upload.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            upload.expires_at = datetime.now(UTC) - timedelta(
+                seconds=integration_settings.upload_completion_grace_seconds + 1
+            )
+            upload.created_at = upload.expires_at - timedelta(seconds=1)
             await session.commit()
     finally:
         await database.close()
@@ -602,8 +611,10 @@ async def test_upload_validation_expiry_quota_and_physical_cleanup(
         async with database.sessions() as session:
             abandoned_row = await session.get(StorageObject, UUID(abandoned["id"]))
             assert abandoned_row is not None
-            abandoned_row.created_at = datetime.now(UTC) - timedelta(seconds=2)
-            abandoned_row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            abandoned_row.expires_at = datetime.now(UTC) - timedelta(
+                seconds=integration_settings.upload_completion_grace_seconds + 1
+            )
+            abandoned_row.created_at = abandoned_row.expires_at - timedelta(seconds=1)
             await session.commit()
     finally:
         await database.close()
@@ -1159,8 +1170,10 @@ async def test_cleanup_records_expiry_but_retries_failed_physical_delete(
         async with database.sessions() as session:
             upload = await session.get(StorageObject, UUID(prepared["id"]))
             assert upload is not None
-            upload.created_at = datetime.now(UTC) - timedelta(seconds=2)
-            upload.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            upload.expires_at = datetime.now(UTC) - timedelta(
+                seconds=integration_settings.upload_completion_grace_seconds + 1
+            )
+            upload.created_at = upload.expires_at - timedelta(seconds=1)
             await session.commit()
 
         async with database.sessions() as session:
@@ -1282,7 +1295,7 @@ def test_avatar_upload_policy(api_client: TestClient) -> None:
         purpose="avatar",
         size=5 * 1024 * 1024 + 1,
     )
-    assert oversized.status_code == 413
+    assert oversized.status_code == 201
     malformed = PNG_1X1[:-12]
     response = _prepare(
         api_client,

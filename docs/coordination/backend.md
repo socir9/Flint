@@ -2,6 +2,53 @@
 
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
 
+## 2026-10-08 — large-file transfer and scan provenance (local validation complete)
+
+- Wire addition: `scan_status` on UploadResponse and MessageAttachmentResponse, also carried by
+  realtime message snapshots: `clean`, `not_scanned_size`, `not_scanned`, `pending`. Omitted/unknown
+  legacy values must never be treated as clean. The client displays an explicit warning for the
+  user-approved known scanner-size exception. No DB migration or HTTP endpoint change.
+- Application upload/voice caps and aggregate quota defaults are zero/disabled; positive operator
+  values still apply. Avatar byte cap removed while pixel/decode/MIME validation remains. Complete
+  uses a disk spool, incremental hash and bounded parser/scanner reads. The same verified spool is
+  published under a new private key immune to replay of the original signed POST. Claim tokens
+  fence concurrent/retried completion; no SQL connection is held during spooling/scanning/download.
+- `ORBITCHAT_ALLOW_UNSCANNED_LARGE_UPLOADS=true` is explicit opt-in. Known ClamAV size incapacity may
+  publish with `not_scanned_size`; malware, transport failures, timeouts and non-size/unknown
+  scanner failures do not use that exception. ClamAV capacity settings and AlertExceedsMax must be
+  verified; `ORBITCHAT_CLAMAV_LIMITS_VERIFIED` defaults false and prevents an unchecked silent OK.
+- Completion retention grace defaults to 86400 seconds without extending signed POST authority.
+  Temporary disk capacity and provider/protocol limits remain real constraints. README records
+  crash-orphan/reference-aware janitor needs; no historical/user data was removed.
+- Media diagnostics add safe error codes, request IDs, fixed operation phases and source counts;
+  raw SDK failure strings are excluded. No RTC protocol or production services changed.
+- Before the final avatar review, local Linux/Docker evidence: 284 full-suite tests PASS,
+  63 focused regressions PASS,
+  97.9747% combined coverage against the unchanged 90% gate; format/lint/strict types/contracts/
+  migration checks PASS. Actual non-root/read-only runtime with a dedicated disk spool passed
+  >101 MiB HTTP upload, completion and recipient streaming SHA verification. Earlier formatting,
+  typing and three fixture-expiry failures remain recorded. Native Windows Python backend NOT RUN;
+  hosted CI NOT USED. [Structured report](../../server/docs/verification/native-file-transfer-019.md).
+- Unscanned-size exception excludes avatars until profile UI can carry a recipient warning.
+  Runtime images use a UID10001-owned `/var/lib/orbitchat/upload-spool`; production needs a dedicated
+  disk volume and verified ClamAV capability settings before setting the verification flag.
+  Production services were not modified by this validation.
+
+- Final avatar review: mandatory scanning now precedes image decoding; bounded decoder reads and
+  header/decoder dimension parity prevent hostile metadata allocation. Originals are preserved.
+  Final rerun: **290 full-suite PASS**, **69 focused PASS**, **97.9838%** combined
+  coverage, Ruff/format/Pyright PASS. Sparse >2 GiB avatar and >5 MiB original-avatar regressions
+  passed. The rebuilt isolated runtime again passed >101 MiB real HTTP recipient hash verification.
+  Earlier a4/a5 evidence and source binding remain in the report; production remains unchanged.
+
+- Final dependency audit found 23 advisories in five prior lock entries. Targeted compatible
+  httpx2/httpcore2 2.12.0, multidict 6.9.1, PyJWT 2.15.1 and urllib3 2.8.0 updates now pass strict
+  unfiltered pip-audit (102 requirements, zero findings/skips/ignores). Security floors are retained.
+  Baked lock hashes match source. Final dependencies: **296 full-suite PASS**, **28 contract/auth PASS**,
+  **97.9838%** combined coverage, static checks and actual runtime large-file/source/version
+  verification PASS. Six JWT regressions cover claim-policy reuse and malformed signed inputs.
+  Prior a8/a9 evidence remains bound to its earlier lock; no production auth implementation changed.
+
 ## 2026-09-29 — Issues #64-#67
 
 - Channel category/order behavior reuses `Channel.type`, `category_id`, and the existing global `position` unique constraint; no migration was needed. Category deletion relies on `ON DELETE SET NULL` and preserves children.

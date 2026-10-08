@@ -29,7 +29,12 @@ fn sdk_error_category(error: &livekit::RoomError) -> &'static str {
     use livekit::{RoomError, rtc_engine::EngineError};
     match error {
         RoomError::Engine(EngineError::Signal(_)) => "signaling",
-        RoomError::Engine(EngineError::Connection(_)) => "connection",
+        RoomError::Engine(EngineError::Connection(reason)) => match reason.as_ref() {
+            "wait_pc_connection timed out"
+            | "could not establish publisher connection: timeout" => "ice_timeout",
+            "closed" => "connection_closed",
+            _ => "connection",
+        },
         RoomError::Engine(EngineError::Rtc(_)) | RoomError::Rtc(_) => "rtc",
         RoomError::Engine(EngineError::Internal(_)) | RoomError::Internal(_) => "internal",
         RoomError::Request { .. } => "request_rejected",
@@ -51,7 +56,12 @@ fn sdk_failure(error: &livekit::RoomError, phase: &'static str) -> String {
     // structural category, never format the original error for UI or logs.
     match category {
         "signaling" => "Call signaling failed. Check your connection and retry the call.",
-        "connection" => "Call media transport could not connect. Check your connection and retry.",
+        "connection" | "ice_timeout" => {
+            "Call media transport could not connect. Check your connection and retry."
+        }
+        "connection_closed" => {
+            "The media connection closed before the call was ready. Retry the call."
+        }
         "rtc" => "The native call engine failed. Leave the call and retry.",
         "request_rejected" if phase == "microphone_publish" => {
             "The call server rejected microphone publication. Leave the call and try again."
@@ -155,10 +165,43 @@ impl Call {
         let mut options = RoomOptions::default();
         options.join_retries = 0;
         options.connect_timeout = std::time::Duration::from_secs(15);
-        let (room, mut events) =
-            Room::connect(&token.server_url, &token.participant_token, options)
-                .await
-                .map_err(|error| sdk_failure(&error, "connect"))?;
+        // Dropping the caller during Leave must not abandon a successfully
+        // connected SDK room. Let the bounded connect finish and close it if
+        // the caller is gone; no microphone is published in that case.
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let started = std::time::Instant::now();
+        diagnostics::record("call_connect", &[("phase", DiagnosticValue::Code("start"))]);
+        tokio::spawn(async move {
+            let result = Room::connect(&token.server_url, &token.participant_token, options).await;
+            diagnostics::record(
+                "call_connect",
+                &[
+                    (
+                        "phase",
+                        DiagnosticValue::Code(if result.is_ok() {
+                            "connected"
+                        } else {
+                            "failed"
+                        }),
+                    ),
+                    (
+                        "elapsed_ms",
+                        DiagnosticValue::Count(started.elapsed().as_millis() as u64),
+                    ),
+                ],
+            );
+            if let Err(Ok((room, _))) = sender.send(result) {
+                let closed = room.close().await.is_ok();
+                diagnostics::record(
+                    "call_connect_cancelled",
+                    &[("cleanup_ok", DiagnosticValue::Bool(closed))],
+                );
+            }
+        });
+        let (room, mut events) = receiver
+            .await
+            .map_err(|_| "Call connection worker stopped")?
+            .map_err(|error| sdk_failure(&error, "connect"))?;
         let room = Arc::new(room);
         let cancel = CancellationToken::new();
         let receiver_cancel = cancel.clone();

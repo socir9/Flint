@@ -55,7 +55,12 @@ from orbitchat.permissions.service import (
     users_with_permission,
 )
 from orbitchat.realtime.outbox import enqueue_events
-from orbitchat.uploads.schemas import MessageAttachmentResponse, VoiceMetadataResponse
+from orbitchat.uploads.schemas import (
+    MessageAttachmentResponse,
+    UploadScanStatus,
+    VoiceMetadataResponse,
+    upload_scan_status,
+)
 from orbitchat.users.schemas import UserResponse
 
 
@@ -231,6 +236,7 @@ class MessageService:
         ids = [message.id for message in messages if message.deleted_at is None]
         reactions: dict[UUID, list[MessageReaction]] = {}
         attachments: dict[UUID, list[MessageAttachment]] = {}
+        attachment_scan_statuses: dict[UUID, UploadScanStatus] = {}
         voices: dict[UUID, VoiceMessageMetadata] = {}
         pinned_ids: set[UUID] = set()
         if ids:
@@ -244,14 +250,16 @@ class MessageService:
                 )
             ).all():
                 reactions.setdefault(reaction.message_id, []).append(reaction)
-            for attachment in (
-                await self.session.scalars(
-                    select(MessageAttachment)
+            for attachment, state, scan_result in (
+                await self.session.execute(
+                    select(MessageAttachment, StorageObject.state, StorageObject.scan_result)
+                    .join(StorageObject, StorageObject.id == MessageAttachment.storage_object_id)
                     .where(MessageAttachment.message_id.in_(ids))
                     .order_by(MessageAttachment.position)
                 )
             ).all():
                 attachments.setdefault(attachment.message_id, []).append(attachment)
+                attachment_scan_statuses[attachment.id] = upload_scan_status(state, scan_result)
             pinned_ids = set(
                 (
                     await self.session.scalars(
@@ -299,7 +307,9 @@ class MessageService:
                         for item in reactions.get(message.id, [])
                     ],
                     attachments=[
-                        self._attachment_response(item, voices.get(item.id))
+                        self._attachment_response(
+                            item, voices.get(item.id), attachment_scan_statuses[item.id]
+                        )
                         for item in attachments.get(message.id, [])
                     ],
                 )
@@ -390,6 +400,7 @@ class MessageService:
     def _attachment_response(
         attachment: MessageAttachment,
         voice: VoiceMessageMetadata | None,
+        scan_status: UploadScanStatus = "not_scanned",
     ) -> MessageAttachmentResponse:
         voice_response = None
         if voice is not None:
@@ -407,6 +418,7 @@ class MessageService:
             content_type=attachment.content_type,
             size=attachment.size,
             checksum_sha256=attachment.checksum_sha256,
+            scan_status=scan_status,
             image_width=attachment.image_width,
             image_height=attachment.image_height,
             voice=voice_response,

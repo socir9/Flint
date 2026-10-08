@@ -15,7 +15,9 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-const FILE_LIMIT: usize = 100 * 1024 * 1024;
+// Per-preview allocation bound, not an upload/download file-size policy.
+const RAM_BODY_LIMIT: usize = 100 * 1024 * 1024;
+const DISK_REQUIRED: &str = "media_disk_required: Open this file using disk-backed playback";
 const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 8;
 const CACHE_TTL: Duration = Duration::from_secs(60);
@@ -314,7 +316,7 @@ impl MediaAssets {
         cancel: CancellationToken,
         progress: Progress,
     ) -> BodyResult {
-        self.load_with_limit(id, priority, FILE_LIMIT, cancel, progress)
+        self.load_with_limit(id, priority, RAM_BODY_LIMIT, cancel, progress)
             .await
     }
 
@@ -333,7 +335,7 @@ impl MediaAssets {
         } else {
             None
         };
-        let limit = limit.min(FILE_LIMIT);
+        let limit = limit.min(RAM_BODY_LIMIT);
         let epoch = self.inner.api.epoch();
         let session = self.inner.api.cancel_token().await;
         let view = self.token();
@@ -732,11 +734,7 @@ fn metadata_identity(id: Uuid, upload: &Upload, limit: usize) -> Result<(usize, 
     if upload.id != id || upload.state != "ready" {
         return Err("Media is no longer ready or its identity changed".into());
     }
-    let size = upload
-        .actual_size
-        .filter(|size| *size <= limit.min(FILE_LIMIT) as u64)
-        .ok_or_else(|| "Media has no valid size or exceeds the size limit".to_string())?
-        as usize;
+    let size = upload.actual_size.ok_or("Media has no valid size")?;
     let checksum = upload
         .checksum_sha256
         .as_ref()
@@ -745,7 +743,14 @@ fn metadata_identity(id: Uuid, upload: &Upload, limit: usize) -> Result<(usize, 
         })
         .ok_or_else(|| "Media has no valid SHA256 checksum".to_string())?
         .to_ascii_lowercase();
-    Ok((size, checksum))
+    if size > limit.min(RAM_BODY_LIMIT) as u64 {
+        return Err(DISK_REQUIRED.into());
+    }
+    Ok((size as usize, checksum))
+}
+
+pub(crate) fn requires_disk(error: &str) -> bool {
+    error == DISK_REQUIRED
 }
 
 fn cancelled() -> String {

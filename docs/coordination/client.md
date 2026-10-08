@@ -734,3 +734,34 @@ over HTTPS. Backend/Caddy/service identity and historical files were preserved.
 Automatic GitHub checks were observed once and not used for validation.
 Exact commands, retained isolation failure, signatures and deployment evidence:
 `client/docs/verification/native-playback-startup-018-release.md` and its JSON.
+
+## 2026-10-08 — Combined 0.1.9 source candidate
+
+Default application file byte ceilings are removed with streaming/disk verification,
+independent upload/download/preview jobs, account/scope-fenced attachment drafts,
+and priority local call leave. Unknown/unscanned provenance is visibly labelled;
+scanner outages remain failures. Backend owns the additive `scan_status` contract,
+immutable verified object promotion, database-session release and decoder bounds.
+
+Selectable read-only message text, stable video/timeline geometry, bounded multiline
+composer, debounced friend search, contextual errors and compact call navigation
+replace the reported awkward flows. Linux uses typed protected-storage diagnostics
+and retry plus a URI-list receiver on the existing Wayland connection. It does not
+read clipboard contents or create plaintext token persistence.
+
+Local Windows/Arch source matrices, actual MP4, two-account HTTP/WebSocket/private
+audio/video, real LiveKit PCM/frames, advisory audit, isolated Wayland protocol and
+Secret Service tests passed. Physical Niri/devices and 0.1.9 release/package lifecycle
+are separate, NOT RUN acceptance. Hosted CI was not used. See
+`client/docs/verification/native-file-and-linux-019.md` and its process/source index;
+backend validation and deployment prerequisites are linked there. Production
+services and the signed update feed remain unchanged by this source validation.
+
+The final code review also fenced queued Join against priority Leave and added a
+bounded per-destination drop FIFO, cancellation and retry regressions. Final native
+matrices passed on both platforms after those fixes. A later strict Python audit
+found 23 dependency advisories; the backend owner refreshed five packages and
+passed 296 tests plus an unfiltered 102-requirement audit with zero advisories/skips.
+Fresh native Windows/Arch service integrations passed against the new backend lock.
+Native source bytes stayed unchanged during that dependency refresh. PR #141 is
+draft; no 0.1.9 package publication or production restart is claimed.
