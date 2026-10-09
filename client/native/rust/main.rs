@@ -9,6 +9,7 @@ mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod desktop_system;
 mod editor;
+mod emoji_catalog;
 mod fonts;
 #[cfg(feature = "gpu")]
 mod gpu_probe;
@@ -29,6 +30,8 @@ mod notifications;
 mod presentation;
 #[cfg(feature = "desktop")]
 mod ptt_ui;
+#[cfg(all(feature = "desktop", feature = "media"))]
+mod ringtone;
 mod settings;
 mod updater;
 mod ux_pixels;

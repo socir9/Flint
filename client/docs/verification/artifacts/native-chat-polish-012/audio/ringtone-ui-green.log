@@ -1,0 +1,74 @@
+   Compiling orbitchat v0.1.11 (/workspace/client/native)
+error[E0433]: cannot find `presentation` in the crate root
+  --> rust/message_actions_ui_tests.rs:64:12
+   |
+64 |     crate::presentation::dialog(
+   |            ^^^^^^^^^^^^ could not find `presentation` in the crate root
+   |
+note: found an item that was configured out
+  --> rust/main.rs:32:5
+   |
+31 | #[cfg(feature = "desktop")]
+   |       ------------------- the item is gated behind the `desktop` feature
+32 | mod presentation;
+   |     ^^^^^^^^^^^^
+
+error[E0425]: cannot find function `test_window` in module `crate::headless`
+  --> rust/message_actions_ui_tests.rs:50:35
+   |
+50 |     let window = crate::headless::test_window().unwrap();
+   |                                   ^^^^^^^^^^^ not found in `crate::headless`
+   |
+note: found an item that was configured out
+  --> rust/headless.rs:12:15
+   |
+11 | #[cfg(feature = "desktop")]
+   |       ------------------- the item is gated behind the `desktop` feature
+12 | pub(crate) fn test_window() -> Result<Rc<MinimalSoftwareWindow>, Box<dyn std::error::Error>> {
+   |               ^^^^^^^^^^^
+
+error[E0425]: cannot find function `test_window` in module `crate::headless`
+   --> rust/message_actions_ui_tests.rs:157:35
+    |
+157 |     let window = crate::headless::test_window().unwrap();
+    |                                   ^^^^^^^^^^^ not found in `crate::headless`
+    |
+note: found an item that was configured out
+   --> rust/headless.rs:12:15
+    |
+ 11 | #[cfg(feature = "desktop")]
+    |       ------------------- the item is gated behind the `desktop` feature
+ 12 | pub(crate) fn test_window() -> Result<Rc<MinimalSoftwareWindow>, Box<dyn std::error::Error>> {
+    |               ^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `load_from_svg_data` found for struct `slint::Image` in the current scope
+   --> rust/editor.rs:22:40
+    |
+ 22 |                 picture: slint::Image::load_from_svg_data(entry.svg).expect("vendored emoji artwork is validated"),
+    |                                        ^^^^^^^^^^^^^^^^^^ associated function or constant not found in `slint::Image`
+    |
+note: if you're trying to build a new `slint::Image` consider using one of the following associated functions:
+      slint::Image::from_rgb8
+      slint::Image::from_rgba8
+      slint::Image::from_rgba8_premultiplied
+      slint::Image::from_borrowed_gl_2d_rgba_texture
+   --> /cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-core-1.18.1/graphics/image.rs:833:5
+    |
+833 |       pub fn from_rgb8(buffer: SharedPixelBuffer<Rgb8Pixel>) -> Self {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+842 |       pub fn from_rgba8(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+854 |       pub fn from_rgba8_premultiplied(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+993 | /     pub unsafe fn from_borrowed_gl_2d_rgba_texture(
+994 | |         texture_id: core::num::NonZeroU32,
+995 | |         size: IntSize,
+996 | |     ) -> Self {
+    | |_____________^
+
+Some errors have detailed explanations: E0425, E0433, E0599.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `orbitchat` (bin "orbitchat" test) due to 4 previous errors

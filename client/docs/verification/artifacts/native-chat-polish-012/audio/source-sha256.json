@@ -1,0 +1,13 @@
+{
+  "client/native/rust/ringtone.rs": "f617ed574ea45b5fbd0ad010297ffa3256f823d2f34e6a922e6609cdf55b8117",
+  "client/native/rust/media/sounds.rs": "f9a5f0e8b37dd2037f0352c426a9474fcd66378a68df4d2602e889906fae8575",
+  "client/native/rust/media/mod.rs": "88d64473c26b606b9a19e223e8b01d3ca18cd9d5a10287fa9bd3a701644f9221",
+  "client/native/rust/media/pipeline.rs": "26af60599900f47fcb3b45563c56d01090e3b6118d478cd44bb540a086cfb012",
+  "client/native/rust/media/playback_tests.rs": "75c697d5b48ed5f220c699d5a6777a5908b8777ec33cbc333b164218aa25eec9",
+  "client/native/rust/media_presentation.rs": "43e0548f62d9bc735ce89d74baabc6fbf3943425c05f077d6c6c06dc727d4fe6",
+  "client/native/assets/sounds/generate_notification.py": "d5f7bfb6146e8f5908afc9f64dcee3b46fd0de0c8bd299d077dd86183997e5e5",
+  "client/native/assets/sounds/notification.wav": "47a7f16af11b2c86b4e29ceb0569513b7d91db860154f54a25b9303076afb818",
+  "client/native/assets/sounds/incoming-call.wav": "643ab585d26a798035359cea30c713c240da943d76ae3dea10c913e8a5ae9321",
+  "client/native/rust/main.rs": "db3d862eed39d772230adc31f384643ee22767ae4dabb6dc0cf44202ec0dc3f1",
+  "client/native/ui/app.slint": "b19707bd9a4a3c9e4042bdc598d2047c14311457a62576d6be9bfdfedfda8c5e"
+}

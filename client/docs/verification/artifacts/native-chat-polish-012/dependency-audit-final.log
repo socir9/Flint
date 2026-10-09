@@ -1,0 +1,4 @@
+rust: exit 0; report /workspace/client/native/artifacts/polish-012/dependency-audit/rust.json
+npm-client: exit 0; report /workspace/client/native/artifacts/polish-012/dependency-audit/npm-client.json
+npm-contracts: exit 0; report /workspace/client/native/artifacts/polish-012/dependency-audit/npm-contracts.json
+PASS: unfiltered RustSec and retained npm tool dependency advisory gates

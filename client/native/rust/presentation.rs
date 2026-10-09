@@ -277,6 +277,12 @@ fn start_with_storage(
     let weak = app.as_weak();
     app.on_action(move |value| {
         if let Some(app) = weak.upgrade() {
+            if matches!(
+                value.as_str(),
+                "accept-call" | "decline-call" | "leave-call"
+            ) {
+                app.set_ringtone_dismissed_call(app.get_incoming_call_id());
+            }
             app.invoke_update_action("work-started".into());
             if matches!(
                 value.as_str(),
@@ -353,6 +359,7 @@ fn start_with_storage(
             });
         });
     });
+    bind_message_search(app, application.commands.clone());
     let sender = application.commands.clone();
     let weak = app.as_weak();
     app.on_settings_profile_action(move |action| {
@@ -407,8 +414,10 @@ fn start_with_storage(
             return;
         }
         if let Some(app) = weak.upgrade() {
-            if matches!(app.get_dialog_kind().as_str(), "pins" | "search") {
-                app.invoke_scroll_to_bottom();
+            if matches!(app.get_dialog_kind().as_str(), "search" | "pins")
+                && app.get_history_focus() == value
+            {
+                app.invoke_reveal_history_target();
             }
             if app.get_dialog_kind() == "screen-picker" {
                 app.invoke_media_action("share-source".into(), value, "screen".into());
@@ -437,6 +446,57 @@ fn start_with_storage(
         runtime,
     })
 }
+fn bind_message_search(app: &OrbitChat, sender: tokio::sync::mpsc::Sender<Command>) {
+    let revision = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let cancelled_revision = revision.clone();
+    let cancel = sender.clone();
+    app.on_message_search_cancelled(move |close| {
+        cancelled_revision.set(cancelled_revision.get().wrapping_add(1));
+        let _ = cancel.try_send(Command::CancelMessageSearch { close });
+    });
+    let weak = app.as_weak();
+    app.on_message_search_changed(move |value| {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_dialog_kind() != "search" || app.get_dialog_title().is_empty() {
+            return;
+        }
+        app.invoke_message_search_cancelled(false);
+        let request_revision = revision.get();
+        app.set_dialog_rows(Default::default());
+        app.set_dialog_actions(Default::default());
+        app.set_message_search_pending(!value.trim().is_empty());
+        app.set_dialog_description(if value.trim().is_empty() {
+            "Type to find messages in this conversation.".into()
+        } else {
+            "".into()
+        });
+        app.set_error("".into());
+        let session = app.get_session_key();
+        let scope = app.get_scope_id();
+        let weak = app.as_weak();
+        let sender = sender.clone();
+        let revision = revision.clone();
+        slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
+            let Some(app) = weak.upgrade() else { return };
+            if revision.get() != request_revision
+                || app.get_session_key() != session
+                || app.get_scope_id() != scope
+                || app.get_dialog_kind() != "search"
+                || app.get_dialog_title().is_empty()
+                || app.get_field_value() != value
+            {
+                return;
+            }
+            if let Some(command) = scoped_command(&app, Command::MessageSearch(value.to_string()))
+                && sender.try_send(command).is_err()
+            {
+                app.set_message_search_pending(false);
+                app.set_dialog_description("Search is busy. Type again to retry.".into());
+            }
+        });
+    });
+}
+
 pub fn media_dialog_action(app: &OrbitChat, action: SharedString) -> bool {
     if matches!(
         app.get_dialog_kind().as_str(),
@@ -458,6 +518,7 @@ pub fn notify(app: &OrbitChat, event_epoch: u64, current_epoch: u64) {
     }
 }
 pub fn workspace(app: &OrbitChat, state: &Workspace) {
+    let previous_focus = app.get_history_focus();
     let previous_scope = app.get_scope_id();
     let session = state
         .user
@@ -667,9 +728,7 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     let focus = state
         .history_focus
         .and_then(|id| state.messages.iter().position(|row| row.id == id));
-    let visible_messages = focus
-        .map(|index| &state.messages[index.saturating_sub(2)..=index])
-        .unwrap_or(&state.messages);
+    let visible_messages = &state.messages;
     app.set_history_focus(
         focus
             .map(|index| state.messages[index].id.to_string())
@@ -795,6 +854,12 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
         messages,
         account_changed || previous_scope != app.get_scope_id(),
     );
+    app.set_history_focus_index(focus.map_or(-1, |index| index as i32));
+    if focus.is_some()
+        && (previous_focus != app.get_history_focus() || previous_scope != app.get_scope_id())
+    {
+        app.invoke_reveal_history_target();
+    }
     app.set_draft(state.draft.clone().into());
     app.set_reply_preview(
         state
@@ -908,6 +973,12 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     let incoming = state.calls.iter().find(|call| {
         call.state == "ringing" && Some(call.caller_id) != state.user.as_ref().map(|u| u.id)
     });
+    app.set_incoming_call_id(
+        incoming
+            .map(|call| call.call_id.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
     app.set_incoming_caller(
         incoming
             .and_then(|call| state.profiles.get(&call.caller_id))
@@ -1081,6 +1152,16 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
     }
 }
 pub fn dialog(app: &OrbitChat, value: Dialog) {
+    if value.kind == "search" {
+        if value.preserve_fields
+            && (app.get_dialog_title().is_empty()
+                || app.get_dialog_kind() != "search"
+                || app.get_field_value() != value.field)
+        {
+            return;
+        }
+        app.set_message_search_pending(false);
+    }
     if value.kind == "user-search" {
         // Search replies must never overwrite newer input, re-open a dismissed
         // dialog or expose results for a different query.
@@ -1158,7 +1239,8 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                     .or_else(|| row.get("user").and_then(|u| u.get("id")))?
                     .as_str()?;
                 let title = row
-                    .get("name")
+                    .get("excerpt")
+                    .or_else(|| row.get("name"))
                     .or_else(|| row.get("display_name"))
                     .or_else(|| row.get("content"))
                     .or_else(|| row.get("action"))
@@ -1169,12 +1251,39 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                     id: id.into(),
                     title: title.into(),
                     initials: initials(title).into(),
-                    subtitle: row
-                        .get("reason")
-                        .or_else(|| row.get("state"))
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default()
-                        .into(),
+                    subtitle: if row.get("excerpt").is_some() {
+                        let when = row["created_at"]
+                            .as_str()
+                            .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                            .map(|time| {
+                                let local = time.with_timezone(&chrono::Local).fixed_offset();
+                                let date = local.format("%d.%m.%Y").to_string();
+                                let preferences = orbitchat::preferences::Preferences {
+                                    clock_24h: app.get_clock_24h(),
+                                    ..Default::default()
+                                };
+                                format!("{date} {}", preferences.format_time(local))
+                            })
+                            .unwrap_or_default();
+                        [
+                            row["author"]["display_name"]
+                                .as_str()
+                                .unwrap_or("Deleted user"),
+                            row["scope_name"].as_str().unwrap_or("Conversation"),
+                            when.as_str(),
+                        ]
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                        .into()
+                    } else {
+                        row.get("reason")
+                            .or_else(|| row.get("state"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or_default()
+                            .into()
+                    },
                     ..Default::default()
                 })
             })

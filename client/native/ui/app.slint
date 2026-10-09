@@ -1,5 +1,5 @@
-import { ListView, ScrollView, LineEdit, TextEdit, Palette, AboutSlint, Slider } from "std-widgets.slint";
-import { Theme, ActionButton, InteractiveRow, Label, Avatar, SelectableMessage } from "widgets.slint";
+import { ListView, ScrollView, LineEdit, TextEdit, Palette, AboutSlint, Slider, ComboBox } from "std-widgets.slint";
+import { Theme, ActionButton, InteractiveRow, Label, Avatar, SelectableMessage, EmojiTile } from "widgets.slint";
 import { SettingsPage, UpdateProgress } from "settings.slint";
 import { ImagePreview } from "image-preview.slint";
 import { MediaPlayer } from "media-player.slint";
@@ -33,7 +33,7 @@ export { CallParticipantRow }
 export { Theme }
 
 export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
-export struct EmojiChoice { glyph: string, label: string }
+export struct EmojiChoice { glyph: string, label: string, category: string, picture: image }
 export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, scan-notice: string, poster: image, preview-state: string, preview-progress: float, preview-text: string }
 export struct MessageRow { grouped: bool, attachments: [AttachmentRow], id: string, author: string, initials: string, time: string, content: string, reply: string, status: string, own: bool, avatar: image, avatar-key: string, thumbnail: image, thumbnail-key: string, thumbnail-state: string }
 
@@ -88,17 +88,22 @@ export component OrbitChat inherits Window {
     in property <string> session-key;
     in-out property <bool> emoji-open: false;
     in property <[EmojiChoice]> emoji-choices;
+    in-out property <string> emoji-query;
+    in-out property <int> emoji-category: 0;
+    callback emoji-filter-changed();
     callback open-emoji();
     callback close-emoji();
     callback pick-emoji(string);
-    open-emoji => { if root.background-interactive && root.can-send { root.ptt-reset(); root.emoji-open = true; } }
+    open-emoji => { if root.background-interactive && root.can-send { root.ptt-reset(); root.emoji-query="";root.emoji-category=0;root.emoji-filter-changed();root.emoji-open = true; } }
     close-emoji => { root.emoji-open = false; root.focus-composer(); }
-    changed session-key => { root.view-state-changed(); root.ptt-reset(); if root.emoji-open { root.close-emoji(); } }
+    changed session-key => { root.view-state-changed(); root.message-search-cancelled(true); root.ptt-reset(); root.ringtone-dismissed-call=""; root.ringtone-state-changed(); if root.emoji-open { root.close-emoji(); } }
     changed emoji-open => { root.view-state-changed(); if root.emoji-open { root.ptt-reset(); } }
-    changed scope-id => { root.view-state-changed(); if root.emoji-open { root.close-emoji(); } }
-    changed dialog-title => { root.view-state-changed(); root.ptt-reset(); if root.dialog-title != "" && root.emoji-open { root.close-emoji(); } }
+    changed scope-id => { root.view-state-changed(); root.message-search-cancelled(true); if root.emoji-open { root.close-emoji(); } }
+    changed dialog-title => { root.view-state-changed(); root.ptt-reset(); if root.dialog-title == "" { root.message-search-cancelled(true); } if root.dialog-title != "" && root.emoji-open { root.close-emoji(); } }
+    changed dialog-kind => { if root.dialog-kind != "search" { root.message-search-cancelled(true); } }
     in-out property <bool> clock-24h: true;
     in-out property <bool> notification-sound: true;
+    changed notification-sound => { root.ringtone-state-changed(); }
     in-out property <bool> do-not-disturb: false;
     in-out property <bool> close-to-tray: false;
     in-out property <bool> desktop-notifications: false;
@@ -113,17 +118,24 @@ export component OrbitChat inherits Window {
     callback preference-quiet-command(string);
     callback desktop-state-changed();
     callback tray-action(string);
-    changed authenticated => { root.view-state-changed(); root.ptt-reset(); root.desktop-state-changed(); root.notifications-state-changed(); }
-    changed do-not-disturb => { root.desktop-state-changed(); root.notifications-state-changed(); }
+    changed authenticated => { root.view-state-changed(); root.ptt-reset(); root.desktop-state-changed(); root.notifications-state-changed(); root.ringtone-state-changed(); }
+    changed do-not-disturb => { root.desktop-state-changed(); root.notifications-state-changed(); root.ringtone-state-changed(); }
     changed call-status => { root.ptt-reset(); root.desktop-state-changed(); }
     changed microphone-on => { root.desktop-state-changed(); }
     in-out property <string> input-device;
     in-out property <string> output-device;
+    changed output-device => { root.ringtone-state-changed(); }
     in-out property <string> camera-device;
     in-out property <bool> settings-open: false;
     in-out property <string> settings-section: "voice";
     in-out property <float> input-volume: 1;
     in-out property <float> output-volume: 1;
+    changed output-volume => { root.ringtone-state-changed(); }
+    in-out property <string> incoming-call-id;
+    in-out property <string> ringtone-dismissed-call;
+    callback ringtone-state-changed();
+    changed incoming-call-id => { root.ringtone-state-changed(); }
+    changed ringtone-dismissed-call => { root.ringtone-state-changed(); }
     in-out property <string> camera-quality: "720p";
     in-out property <string> screen-quality: "1080p";
     in-out property <int> screen-video-bitrate: 0;
@@ -230,6 +242,16 @@ export component OrbitChat inherits Window {
     in property <string> session-warning;
     callback retry-protected-storage();
     callback friend-search-changed(string);
+    callback message-search-changed(string);
+    callback message-search-cancelled(bool);
+    in-out property <bool> message-search-pending;
+    out property <length> search-results-height;
+    in-out property <int> history-focus-index: -1;
+    private property <int> history-reveal-revision;
+    out property <length> history-target-top;
+    out property <length> history-target-height;
+    out property <string> history-target-id;
+    public function reveal-history-target() { root.history-reveal-revision += 1; }
     in-out property <bool> friend-search-pending;
     in-out property <string> friend-search-term;
     in-out property <bool> drop-hover;
@@ -281,7 +303,7 @@ export component OrbitChat inherits Window {
     in property <string> message-delete-label: "Delete";
     private property <bool> background-interactive: !root.update-restarting && root.dialog-title == "" && !(root.media-open && !root.media-inline) && !root.emoji-open && !root.settings-open;
     changed media-open => { root.view-state-changed(); root.ptt-reset();
-        if root.media-open && root.emoji-open { root.close-emoji(); }
+        if root.media-open && !root.media-inline && root.emoji-open { root.close-emoji(); }
         if root.background-interactive { root.focus-composer(); }
     }
     changed media-inline => { root.view-state-changed(); root.ptt-reset(); }
@@ -503,11 +525,39 @@ export component OrbitChat inherits Window {
                             enabled: !root.busy;
                             clicked => { if root.history-focus != "" { root.action("latest-messages"); root.scroll-to-bottom(); } else { root.load-earlier(); } }
                         }
-                        if root.scope-id != "" && root.messages.length > 0: timeline := ListView {
+                        if root.scope-id != "" && root.messages.length > 0: Rectangle {
+                            vertical-stretch:1; min-height:0px;
+                            Timer {
+                                interval:16ms;running:timeline.reveal-pending;
+                                triggered => {
+                                    timeline.reveal-attempts += 1;
+                                    if timeline.reveal-attempts > 80 || root.history-focus-index < 0 { timeline.reveal-pending=false; }
+                                    else {
+                                        let delta = max(timeline.visible-height * 0.6,
+                                            abs(root.history-focus-index - timeline.visible-index) * timeline.content-height / max(1,root.messages.length) * 0.5);
+                                        timeline.content-y=min(0px,max(timeline.visible-height - timeline.content-height,
+                                            timeline.content-y + (root.history-focus-index < timeline.visible-index ? delta : -delta)));
+                                    }
+                                }
+                            }
+                            timeline := ListView {
+                            width:parent.width; height:parent.height;
                             horizontal-scrollbar-policy: always-off;
                             private property <int> revision: root.scroll-revision;
                             private property <string> scope: root.scope-id;
                             private property <bool> follow-tail: true;
+                            private property <int> reveal-revision: root.history-reveal-revision;
+                            private property <bool> reveal-pending;
+                            private property <int> reveal-attempts;
+                            private property <int> visible-index;
+                            changed reveal-revision => {
+                                if root.history-focus-index >= 0 {
+                                    root.history-target-id="";
+                                    self.follow-tail=false;self.reveal-attempts=0;self.reveal-pending=true;
+                                    self.content-y=min(0px,max(self.visible-height - self.content-height,
+                                        -root.history-focus-index * self.content-height / max(1,root.messages.length)));
+                                }
+                            }
                             private property <length> view-height: self.visible-height;
                             private property <{right: length,top: length}> geometry: {right:self.absolute-position.x+self.width,top:self.absolute-position.y};
                             changed geometry => { root.conversation-right=self.geometry.right;root.conversation-top=self.geometry.top; }
@@ -524,8 +574,28 @@ export component OrbitChat inherits Window {
                                 if self.follow-tail {self.content-y=min(0px,self.visible-height - self.content-height);}
                             }
                             scrolled => {self.follow-tail=self.content-height+self.content-y<=self.visible-height+24px;}
-                            for message in root.messages: Rectangle {
-                                height: max(message.grouped ? 28px : 60px, message-body.preferred-height + (message.grouped ? 8px : 24px));
+                            for message[row-index] in root.messages: Rectangle {
+                                height: max(message.grouped ? 44px : 60px, message-body.preferred-height + (message.grouped ? 8px : 24px));
+                                background: message.id == root.history-focus ? Theme.surface : transparent;
+                                border-width: message.id == root.history-focus ? 1px : 0px;
+                                border-color: Theme.accent;
+                                private property <length> top: self.absolute-position.y;
+                                private property <bool> target: timeline.reveal-pending && message.id == root.history-focus;
+                                private property <bool> on-screen: self.top + self.height > timeline.absolute-position.y && self.top < timeline.absolute-position.y + timeline.visible-height;
+                                changed on-screen => { if self.on-screen {timeline.visible-index=row-index;} }
+                                changed top => {
+                                    if self.on-screen { timeline.visible-index=row-index; }
+                                    if message.id == root.history-focus {root.history-target-top=self.top;root.history-target-height=self.height;root.history-target-id=message.id;}
+                                }
+                                changed target => {
+                                    if self.target {
+                                        timeline.follow-tail=false;
+                                        timeline.content-y=min(0px,max(timeline.visible-height - timeline.content-height,
+                                            timeline.content-y + timeline.absolute-position.y + 24px - self.top));
+                                        timeline.reveal-pending=false;
+                                        root.history-target-top=self.absolute-position.y;root.history-target-height=self.height;root.history-target-id=message.id;
+                                    }
+                                }
                                 HorizontalLayout {
                                     padding-top: message.grouped ? 4px : 12px; padding-bottom: message.grouped ? 4px : 12px; padding-left: 20px; padding-right: 20px; spacing: 12px;
                                     Rectangle { width: 32px;
@@ -592,7 +662,7 @@ export component OrbitChat inherits Window {
                                     Rectangle {
                                         width: 36px;
                                         ActionButton {
-                                            width: 36px; height: 28px;
+                                            width: 36px; height: 36px;
                                             interactive: root.background-interactive; quiet: true;
                                             text: "Message actions"; icon: @image-url("../assets/message-actions/more.svg");
                                             clicked => {
@@ -604,6 +674,7 @@ export component OrbitChat inherits Window {
                                     }
                                 }
                             }
+                        }
                         }
                         if root.messages.length == 0 && root.scope-id != "": VerticalLayout {
                             alignment: center;
@@ -846,7 +917,7 @@ export component OrbitChat inherits Window {
             x: max(16px, (root.width - self.width) / 2);
             y: max(16px, (root.height - self.height) / 2);
             width: min(520px, root.width - 32px);
-            height: min(root.dialog-kind == "request-command" ? 280px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
+            height: min(root.dialog-kind == "request-command" ? 280px : root.dialog-kind == "media-upload" ? 300px : root.dialog-kind == "update-confirm" ? 320px : 560px, root.height - 32px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.border;
             TouchArea { }
             popup-input := FocusScope {
@@ -891,26 +962,36 @@ export component OrbitChat inherits Window {
                 if root.field-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.field-label; }
-                    LineEdit { height: 40px; text <=> root.field-value; enabled: !root.update-restarting && !root.dialog-read-only; accessible-label: root.field-label; }
+                    LineEdit { height: 40px; text <=> root.field-value; enabled: !root.update-restarting && !root.dialog-read-only; accessible-label: root.field-label;
+                        init => { if root.dialog-kind == "search" { self.focus(); } }
+                        edited => { if root.dialog-kind == "search" { root.message-search-changed(self.text); } }
+                        accepted => { if root.dialog-kind == "search" { root.message-search-changed(self.text); } }
+                    }
                 }
                 if root.second-label != "": VerticalLayout {
                     spacing: 4px;
                     Label { text: root.second-label; }
                     LineEdit { height: 40px; text <=> root.second-value; enabled: !root.update-restarting && !root.dialog-read-only; accessible-label: root.second-label; }
                 }
-                if root.dialog-rows.length > 0: VerticalLayout {
+                if root.dialog-kind == "search" && root.message-search-pending: Label { text: "Searching…"; color: Theme.muted; }
+                if root.dialog-rows.length > 0: ListView {
+                    horizontal-scrollbar-policy: always-off;
+                    height: min(288px,root.dialog-rows.length * (root.dialog-kind == "search" ? 96px : 64px));
+                    private property <length> result-height:self.height;
+                    init => { if root.dialog-kind == "search" {root.search-results-height=self.height;} }
+                    changed result-height => { if root.dialog-kind == "search" {root.search-results-height=self.height;} }
                     for row in root.dialog-rows: InteractiveRow {
-                        height: 64px;
+                        height: root.dialog-kind == "search" ? 96px : 64px;
                         interactive: !root.update-restarting;
                         accessible-label: row.title;
                         clicked => { root.dialog-row(row.id); }
-                        VerticalLayout { padding: 8px; Label { text: row.title; } Label { text: row.subtitle; color: Theme.secondary; } }
+                        VerticalLayout { padding: 8px; spacing: 6px; Label { text: row.title; wrap: word-wrap; } Label { text: row.subtitle; color: Theme.secondary; font-size: 11px; } }
                     }
                 }
                 Label { text: root.error; color: Theme.error; wrap: word-wrap; }
                 VerticalLayout {
                     spacing: 6px;
-                    for action in root.dialog-actions: ActionButton { preferred-height: 36px; max-height: 36px; text: action; interactive: !root.update-restarting; enabled: !root.dialog-busy && !root.dialog-read-only; clicked => { root.dialog-action(action); } }
+                    for action in root.dialog-actions: ActionButton { preferred-height: 36px; max-height: 36px; text: action; interactive: !root.update-restarting; enabled: !root.dialog-busy && !root.dialog-read-only && !(root.dialog-kind == "search" && root.message-search-pending); clicked => { root.dialog-action(action); } }
                 }
                   }
                 }
@@ -984,14 +1065,14 @@ export component OrbitChat inherits Window {
         background: Theme.overlay;
         TouchArea { clicked => { root.close-emoji(); } }
         Rectangle {
-            width: min(360px, root.width - 32px); height: 220px;
+            width: min(480px, root.width - 32px); height: min(500px,root.height - 112px);
             x: (root.width - self.width) / 2;
             y: max(16px, root.height - self.height - 96px);
             background: Theme.surface; border-radius: 12px;
             accessible-role: groupbox; accessible-label: "Emoji picker";
             TouchArea { }
             FocusScope {
-                init => { self.focus(); }
+                init => { emoji-input.focus(); }
                 focus-on-tab-navigation: false;
                 capture-key-pressed(event) => {
                     if event.text == Key.Escape { root.close-emoji(); return accept; }
@@ -1004,15 +1085,34 @@ export component OrbitChat inherits Window {
                         Label { text: "Emoji"; font-weight: 700; horizontal-stretch: 1; }
                         ActionButton { text: "X"; width: 36px; accessible-label: "Close emoji picker"; clicked => { root.close-emoji(); } }
                     }
-                    for row in 2: HorizontalLayout {
-                        spacing: 8px;
-                        for column in 3: ActionButton {
-                            private property <EmojiChoice> choice: root.emoji-choices[row * 3 + column];
-                            text: self.choice.glyph; font-size: 26px * Theme.scale;
-                            accessible-label: "Insert " + self.choice.label;
-                            clicked => { root.pick-emoji(self.choice.glyph); }
+                    Rectangle {
+                        height: 40px; background: Theme.rail; border-radius: 6px;
+                        border-width: 1px; border-color: emoji-input.has-focus ? Theme.focus : Theme.border;
+                        if root.emoji-query == "": Label { x:10px;width:parent.width - 20px;text:"Search emoji";color:Theme.muted; }
+                        emoji-input := TextInput {
+                            x:10px;width:parent.width - 20px;height:parent.height;single-line:true;
+                            vertical-alignment:center;text <=> root.emoji-query;color:Theme.text;font-size:14px;
+                            selection-background-color:Theme.accent;selection-foreground-color:Theme.on-accent;
+                            accessible-label:"Search emoji";
+                            edited => { root.emoji-filter-changed(); }
+                            accepted => { if root.emoji-choices.length > 0 { root.pick-emoji(root.emoji-choices[0].glyph); } }
                         }
                     }
+                    ComboBox { height:36px;model:["All","Smileys","People","Nature","Food","Travel","Activities","Objects","Symbols"];current-index <=> root.emoji-category;selected => {root.emoji-filter-changed();} }
+                    if root.emoji-choices.length == 0: Label { text:"No matching emoji";color:Theme.muted; }
+                    ListView {
+                        vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                        for row in ceil(root.emoji-choices.length / 8): HorizontalLayout {
+                            height:46px;spacing:4px;
+                            for column in 8: EmojiTile {
+                                private property <EmojiChoice> choice: root.emoji-choices[row * 8 + column];
+                                picture:self.choice.picture;enabled:self.choice.glyph != "";
+                                accessible-label:"Insert " + self.choice.label;
+                                clicked => {root.pick-emoji(self.choice.glyph);}
+                            }
+                        }
+                    }
+                    Label { text:root.emoji-choices.length + " emoji · Enter inserts the first result";color:Theme.muted;font-size:11px; }
                 }
             }
         }
@@ -1023,7 +1123,7 @@ export component OrbitChat inherits Window {
         x: 24px; y: 24px; width: root.width - 48px; height: root.height - 48px;
         VerticalLayout { alignment: center; spacing: 10px;
             Label { text: "Drop files to attach"; font-size: 24px; font-weight: 600; horizontal-alignment: center; }
-            Label { text: "Files are checked by the server before they can be shared."; color: Theme.secondary; horizontal-alignment: center; }
+            Label { text: "Any file type · No application size limit"; color: Theme.secondary; horizontal-alignment: center; }
         }
     }
 

@@ -1,5 +1,33 @@
 # Client coordination
 
+## 2026-10-09 — chat search, emoji, sounds and attachment policy 0.1.12
+
+Grouped message actions now have nonoverlapping hit areas at the supported text
+scales. The picker bundles 601 searchable, categorized color Noto SVG emoji with
+pinned provenance and packaged Apache/Unicode notices. Message search debounces
+typing, shows the server excerpt plus author, conversation and local time, and
+reveals a result within the retained timeline. Search work is cancellable and
+must not block message, realtime or call processing.
+
+The client bundles the operator-supplied incoming-call recording as a mono48kHz
+PCM WAV and a generated, faded notification chime. A separate coalescing worker
+owns playback and stops ringing on dismissal, call end, account change, DND or
+shutdown. All automated audio checks use synthetic outputs.
+
+Ordinary attachments now accept zero bytes and arbitrary file types/sizes under
+the backend owner's updated contract; completion still checks exact length and
+SHA-256. The UI never describes unscanned files as clean. Avatar/voice validation,
+authorization and technical storage/transport capacity remain. Backend rollout
+requires migration20261009_0013 and explicit scanner mode disabled; the previous
+API-only deployment helper cannot perform this migration.
+
+See [the task plan](../../client/docs/plans/2026-10-09-chat-polish-012.md),
+[backend evidence](../../server/docs/verification/upload-policy-012.md) and
+[deployment recipe](../../server/docs/verification/upload-policy-012-deployment.md).
+Final native process evidence and retained failed attempts are recorded in
+`client/docs/verification/native-chat-polish-012.md`. Hosted CI and physical
+peripherals are not part of this task's validation.
+
 ## 2026-10-08 — native calls, message actions and arbitrary attachments
 
 Based on current `integration`, the native UI now distinguishes pointer from

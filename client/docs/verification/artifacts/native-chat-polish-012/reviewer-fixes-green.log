@@ -1,0 +1,12 @@
+   Compiling orbitchat v0.1.12 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.22s
+     Running unittests rust/lib.rs (/build/debug/deps/orbitchat-ea2e0b59d5c3c648)
+
+running 4 tests
+test application::tests::polish012_reveal_keeps_an_unloaded_target_at_history_capacity ... ok
+test application::tests::polish012_search_and_reveal_preserve_scope_draft_and_loaded_history ... ok
+test application::tests::polish012_search_reply_guards_cover_cancel_replacement_scope_user_and_epoch ... ok
+test application::tests::polish012_slow_search_does_not_block_actor_commands_or_newer_queries ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 110 filtered out; finished in 0.66s
+

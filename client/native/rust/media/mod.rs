@@ -3,6 +3,7 @@ pub mod pipeline;
 mod processing;
 pub mod rtc;
 pub mod screen_policy;
+pub mod sounds;
 pub mod video;
 
 #[derive(Clone)]

@@ -630,18 +630,134 @@ fn notification_produces_finite_nonzero_pcm_without_physical_output() {
     );
     super::run_notification(&pipeline).unwrap();
     let samples = observed.lock().unwrap();
-    assert_eq!(samples.len(), 4320, "actual 90 ms PCM signal at 48 kHz");
+    assert_eq!(samples.len(), 23040, "actual 480 ms chime at 48 kHz");
     assert!(
         samples
             .iter()
-            .all(|sample| sample.is_finite() && sample.abs() <= 0.081)
+            .all(|sample| sample.is_finite() && sample.abs() <= 0.101)
     );
     let rms =
         (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt();
     assert!(
-        (0.04..0.07).contains(&rms),
-        "notification PCM must contain a real bounded tone: {rms}"
+        (0.01..0.04).contains(&rms),
+        "notification PCM must contain a gentle bounded chime: {rms}"
     );
+    assert_eq!(samples[0], 0.);
+    assert_eq!(*samples.last().unwrap(), 0.);
+    let window_rms = |window: &[f32]| {
+        (window.iter().map(|sample| sample * sample).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    assert!(window_rms(&samples[..240]) < window_rms(&samples[960..2400]) * 0.3);
+    assert!(window_rms(&samples[samples.len() - 960..]) < rms * 0.05);
+    assert!(
+        samples
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).abs() < 0.02)
+    );
+}
+
+#[test]
+fn user_incoming_call_wav_decodes_every_sample_and_expected_duration() {
+    use gstreamer::prelude::*;
+    initialize().unwrap();
+    let path = super::super::sounds::stage(super::super::sounds::Cue::IncomingCall).unwrap();
+    let sink = gstreamer_app::AppSink::builder()
+        .caps(
+            &gstreamer::Caps::builder("audio/x-raw")
+                .field("format", "F32LE")
+                .field("rate", 48_000i32)
+                .field("channels", 1i32)
+                .build(),
+        )
+        .sync(false)
+        .build();
+    let measured = Arc::new(Mutex::new((0usize, 0f64, 0f32)));
+    let callback = measured.clone();
+    sink.set_callbacks(
+        gstreamer_app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink
+                    .pull_sample()
+                    .map_err(|_| gstreamer::FlowError::Error)?;
+                let map = sample.buffer().unwrap().map_readable().unwrap();
+                let mut measured = callback.lock().unwrap();
+                for bytes in map.as_slice().as_chunks::<4>().0 {
+                    let value = f32::from_le_bytes(*bytes);
+                    assert!(value.is_finite() && value.abs() <= 1.);
+                    measured.0 += 1;
+                    measured.1 += f64::from(value).powi(2);
+                    measured.2 = measured.2.max(value.abs());
+                }
+                Ok(gstreamer::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    let player = Playback::open_with_sink(&path, sink.upcast(), Arc::new(|_| {})).unwrap();
+    player.play().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let snapshot = player.snapshot();
+        assert!(
+            snapshot.error.is_none(),
+            "{}",
+            snapshot.error.unwrap_or_default()
+        );
+        if snapshot.ended {
+            assert_eq!(snapshot.duration, 12_288);
+            break;
+        }
+        assert!(Instant::now() < deadline, "incoming WAV did not reach EOS");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let measured = measured.lock().unwrap();
+    assert_eq!(
+        measured.0, 589_824,
+        "entire 12.288-second supplied audio must decode"
+    );
+    assert!(measured.1 / measured.0 as f64 > 0.0001);
+    assert!(measured.2 > 0.05);
+}
+
+#[test]
+fn incoming_call_replays_after_real_eos_using_only_a_synthetic_sink() {
+    let path = super::super::sounds::stage(super::super::sounds::Cue::IncomingCall).unwrap();
+    let player = Playback::open_with_output(
+        &path,
+        true,
+        Some("must-not-open-a-device"),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !player.ready() || player.duration() == 0 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    player.volume(0.25);
+    player.seek(player.duration() - 80).unwrap();
+    player.play().unwrap();
+    while !player.snapshot().ended {
+        assert!(
+            Instant::now() < deadline,
+            "synthetic incoming-call playback did not end"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    player.play().unwrap();
+    while !(player.playing() && player.position() > 0 && player.position() < 1000) {
+        assert!(
+            Instant::now() < deadline,
+            "same player did not replay from the beginning"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(player.volume_value(), 0.25);
+    assert!(!player.snapshot().ended);
+}
+
+#[test]
+fn notification_synthetic_output_never_resolves_a_physical_device() {
+    super::notification_with_output(true, Some("must-not-open-a-device"), 0.35).unwrap();
 }
 
 #[test]

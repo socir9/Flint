@@ -1,6 +1,7 @@
 //! Local editor actions use Slint input events, preserving the native caret/undo.
 use crate::{EmojiChoice, OrbitChat};
 use slint::{ComponentHandle, ModelRc, VecModel};
+use std::rc::Rc;
 
 pub const EMOJI: [(&str, &str); 6] = [
     ("✨", "sparkles"),
@@ -12,21 +13,57 @@ pub const EMOJI: [(&str, &str); 6] = [
 ];
 
 pub fn bind(app: &OrbitChat) {
-    app.set_emoji_choices(ModelRc::new(VecModel::from(
-        EMOJI
+    let choices = Rc::new(
+        crate::emoji_catalog::RECORDS
             .iter()
-            .map(|(glyph, label)| EmojiChoice {
-                glyph: (*glyph).into(),
-                label: (*label).into(),
+            .map(|entry| EmojiChoice {
+                glyph: entry.glyph.into(),
+                label: entry.label.into(),
+                category: entry.category.into(),
+                picture: slint::Image::load_from_svg_data(entry.svg)
+                    .expect("vendored emoji artwork is validated"),
             })
             .collect::<Vec<_>>(),
-    )));
+    );
+    app.set_emoji_choices(ModelRc::new(VecModel::from(choices.as_ref().clone())));
+    let weak = app.as_weak();
+    app.on_emoji_filter_changed(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let query = app.get_emoji_query().trim().to_lowercase();
+        let category = [
+            "All",
+            "Smileys",
+            "People",
+            "Nature",
+            "Food",
+            "Travel",
+            "Activities",
+            "Objects",
+            "Symbols",
+        ]
+        .get(app.get_emoji_category() as usize)
+        .copied()
+        .unwrap_or("All");
+        let rows = choices
+            .iter()
+            .filter(|row| {
+                (category == "All" || row.category == category)
+                    && (query.is_empty()
+                        || row.label.to_lowercase().contains(query.as_str())
+                        || row.glyph.contains(query.as_str()))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        app.set_emoji_choices(ModelRc::new(VecModel::from(rows)));
+    });
     let weak = app.as_weak();
     app.on_pick_emoji(move |glyph| {
         let Some(app) = weak.upgrade() else { return };
         if !app.get_emoji_open()
             || !app.get_can_send()
-            || !EMOJI.iter().any(|(allowed, _)| *allowed == glyph.as_str())
+            || !crate::emoji_catalog::RECORDS
+                .iter()
+                .any(|entry| entry.glyph == glyph.as_str())
         {
             return;
         }
@@ -48,7 +85,7 @@ pub fn bind(app: &OrbitChat) {
                 || !app.get_can_send()
                 || context != (app.get_session_key(), app.get_scope_id())
                 || !app.get_dialog_title().is_empty()
-                || app.get_media_open()
+                || (app.get_media_open() && !app.get_media_inline())
                 || app.get_settings_open()
                 || app.get_emoji_open()
             {

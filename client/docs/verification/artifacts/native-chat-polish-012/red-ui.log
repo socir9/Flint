@@ -1,0 +1,114 @@
+   Compiling orbitchat-update-core v0.1.0 (/workspace/client/native/update-core)
+   Compiling orbitchat v0.1.11 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 16s
+     Running unittests rust/main.rs (/build/debug/deps/orbitchat-bf22c27032628289)
+
+running 4 tests
+test presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets ... FAILED
+test presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline ... FAILED
+test presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope ... FAILED
+test presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen ... FAILED
+
+failures:
+
+---- presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets stdout ----
+
+thread 'presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets' (132) panicked at rust/ui019_tests.rs:15:5:
+
+running 1 test
+test presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets ... FAILED
+
+failures:
+
+failures:
+    presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.43s
+
+
+
+thread 'presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets' (134) panicked at rust/ui019_tests.rs:417:9:
+Grouped action hit targets overlap at scale0.9: [116, 144, 172, 200, 228]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline stdout ----
+
+thread 'presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline' (135) panicked at rust/ui019_tests.rs:15:5:
+
+running 1 test
+test presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline ... FAILED
+
+failures:
+
+failures:
+    presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.35s
+
+
+
+thread 'presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline' (137) panicked at rust/ui019_tests.rs:299:5:
+assertion `left == right` failed: Revealing a search result hid the rest of the conversation
+  left: 3
+ right: 16
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope stdout ----
+
+thread 'presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope' (138) panicked at rust/ui019_tests.rs:15:5:
+
+running 1 test
+test presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope ... FAILED
+
+failures:
+
+failures:
+    presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.04s
+
+
+
+thread 'presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope' (140) panicked at rust/ui019_tests.rs:333:5:
+assertion `left == right` failed
+  left: "Entry"
+ right: "A matching needle in context"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen stdout ----
+
+thread 'presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen' (141) panicked at rust/ui019_tests.rs:15:5:
+
+running 1 test
+test presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen ... FAILED
+
+failures:
+
+failures:
+    presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.04s
+
+
+
+thread 'presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen' (143) panicked at rust/ui019_tests.rs:359:5:
+assertion `left == right` failed: Stale message search replaced the newer query's results
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets
+    presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline
+    presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope
+    presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 61 filtered out; finished in 0.94s
+
+error: test failed, to rerun pass `--bin orbitchat`

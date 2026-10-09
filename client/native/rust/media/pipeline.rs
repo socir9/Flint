@@ -124,7 +124,7 @@ pub struct PlaybackSnapshot {
     pub position: u64,
     pub duration: u64,
     pub error: Option<String>,
-    ended: bool,
+    pub ended: bool,
 }
 impl Playback {
     pub fn open(
@@ -1209,12 +1209,87 @@ impl Drop for MicTest {
 }
 
 pub fn notification() -> Result<(), String> {
-    run_notification(&notification_pipeline("autoaudiosink")?)
+    notification_with_output(false, None, 1.)
 }
+pub fn notification_with_output(
+    synthetic_output: bool,
+    output_device: Option<&str>,
+    volume: f64,
+) -> Result<(), String> {
+    initialize()?;
+    if !volume.is_finite() || volume <= 0. {
+        return Ok(());
+    }
+    let output = if synthetic_output {
+        element("fakesink")?
+    } else {
+        super::audio::device_element("output", output_device)?
+    };
+    output.set_property("sync", true);
+    run_notification(&notification_with_sink(output, volume)?)
+}
+#[cfg(test)]
 fn notification_pipeline(output: &str) -> Result<gst::Element, String> {
     initialize()?;
-    gst::parse::launch(&format!("audiotestsrc num-buffers=9 samplesperbuffer=480 freq=660 volume=0.08 ! audio/x-raw,format=F32LE,rate=48000,channels=1 ! audioconvert ! audioresample ! {output}"))
-        .map_err(|_| "Notification audio is unavailable".into())
+    let sink = gst::parse::bin_from_description(output, true)
+        .map_err(|_| "Notification output is unavailable")?;
+    notification_with_sink(sink.upcast(), 1.)
+}
+fn notification_with_sink(output: gst::Element, volume: f64) -> Result<gst::Element, String> {
+    use std::sync::atomic::AtomicBool;
+    let pipeline = gst::Pipeline::new();
+    let source = app::AppSrc::builder()
+        .caps(&gst::Caps::builder("audio/x-wav").build())
+        .format(gst::Format::Bytes)
+        .build();
+    let parser = element("wavparse")?;
+    let convert = element("audioconvert")?;
+    let resample = element("audioresample")?;
+    let caps = element("capsfilter")?;
+    caps.set_property(
+        "caps",
+        gst::Caps::builder("audio/x-raw")
+            .field("format", "F32LE")
+            .field("rate", 48_000i32)
+            .field("channels", 1i32)
+            .build(),
+    );
+    let gain = element("volume")?;
+    gain.set_property("volume", volume.clamp(0., 1.));
+    pipeline
+        .add_many([
+            source.upcast_ref(),
+            &parser,
+            &convert,
+            &resample,
+            &caps,
+            &gain,
+            &output,
+        ])
+        .map_err(|_| "Notification audio is unavailable")?;
+    gst::Element::link_many([
+        source.upcast_ref(),
+        &parser,
+        &convert,
+        &resample,
+        &caps,
+        &gain,
+        &output,
+    ])
+    .map_err(|_| "Notification audio is unavailable")?;
+    let sent = AtomicBool::new(false);
+    source.set_callbacks(
+        app::AppSrcCallbacks::builder()
+            .need_data(move |source, _| {
+                if !sent.swap(true, Ordering::SeqCst) {
+                    let _ = source
+                        .push_buffer(gst::Buffer::from_slice(super::sounds::NOTIFICATION_WAV));
+                    let _ = source.end_of_stream();
+                }
+            })
+            .build(),
+    );
+    Ok(pipeline.upcast())
 }
 fn run_notification(pipeline: &gst::Element) -> Result<(), String> {
     let result = (|| {

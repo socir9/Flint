@@ -112,6 +112,24 @@ export component InteractiveRow inherits Rectangle {
     @children
 }
 
+export component EmojiTile inherits Rectangle {
+    in property <image> picture;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-width: 36px; min-height: 40px; horizontal-stretch: 1;
+    visible: root.enabled;
+    background: touch.has-hover || keys.has-focus ? Theme.hover : transparent;
+    border-radius: 6px; border-width: keys.has-focus ? 2px : 0px; border-color: Theme.focus;
+    accessible-role: button; accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    keys := FocusScope {
+        enabled: root.enabled; focus-on-click: false;
+        key-pressed(event) => { if event.text == "\n" || event.text == " " { root.clicked();return accept; } return reject; }
+    }
+    Image { source: root.picture; width:30px; height:30px;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;image-fit:contain; }
+    touch := TouchArea { enabled:root.enabled;clicked => {keys.focus();root.clicked();} }
+}
+
 // A message is selectable text, not a nested editor/scroll container. The
 // measuring Text gives wrapped content its full height, so wheel events can
 // continue to the conversation even while a selection is focused.

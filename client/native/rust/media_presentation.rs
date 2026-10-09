@@ -109,6 +109,7 @@ pub struct MediaPresentation {
     stop: CancellationToken,
     images: tokio::task::JoinHandle<()>,
     mic_control: MicTestControl,
+    ringtone: crate::ringtone::Ringtone,
 }
 #[derive(Default)]
 struct Session {
@@ -124,6 +125,7 @@ struct Session {
     download_cancel: Arc<Mutex<CancellationToken>>,
     assets: Option<crate::media_assets::MediaAssets>,
     synthetic_output: bool,
+    sound_control: Option<crate::ringtone::SoundControl>,
     account_epoch: u64,
     call: Option<Call>,
     join_attempt: Option<Uuid>,
@@ -210,6 +212,8 @@ fn preferences_from_ui(app: &OrbitChat) -> orbitchat::preferences::Preferences {
             .then(|| app.get_camera_device().to_string()),
         input_volume: app.get_input_volume(),
         output_volume: app.get_output_volume(),
+        notification_sound: app.get_notification_sound(),
+        do_not_disturb: app.get_do_not_disturb(),
         camera_quality: app.get_camera_quality().to_string(),
         screen_quality: app.get_screen_quality().to_string(),
         screen_video_bitrate_kbps: app.get_screen_video_bitrate() as u32,
@@ -340,6 +344,9 @@ impl MediaPresentation {
         runtime: &tokio::runtime::Runtime,
         synthetic_output: bool,
     ) -> Self {
+        let ringtone = crate::ringtone::Ringtone::bind(app, api.clone(), runtime, synthetic_output);
+        let sound_control = ringtone.control();
+        let immediate_sound = sound_control.clone();
         let (sender, receiver) = mpsc::channel(32);
         let (image_sender, image_receiver) = mpsc::channel(32);
         let preview_retries = image_sender.clone();
@@ -412,6 +419,13 @@ impl MediaPresentation {
             }
         });
         app.on_media_action(move |action, id, kind| {
+            if action == "notify" {
+                if let Some(app) = weak_ui.upgrade() {
+                    immediate_sound.update_from_ui(&app, &session_api);
+                    immediate_sound.notify();
+                }
+                return;
+            }
             if matches!(
                 action.as_str(),
                 "join" | "leave-call" | "logout" | "logout-all"
@@ -759,6 +773,7 @@ impl MediaPresentation {
                 account_epoch,
                 joining,
                 synthetic_output,
+                sound_control: Some(sound_control),
                 ..Default::default()
             },
         ));
@@ -768,12 +783,14 @@ impl MediaPresentation {
             stop,
             images,
             mic_control,
+            ringtone,
         }
     }
     pub async fn shutdown(self) {
         self.mic_control
             .request(false, self.mic_control.current().epoch);
         self.stop.cancel();
+        self.ringtone.shutdown().await;
         let _ = self.sender.send(MediaCommand::Shutdown).await;
         let _ = self.task.await;
         let _ = self.images.await;
@@ -1528,6 +1545,7 @@ async fn media_action(
             || matches!(
                 action,
                 "record-voice"
+                    | "notify"
                     | "join"
                     | "leave-call"
                     | "logout"
@@ -1587,9 +1605,11 @@ async fn media_action(
             refresh_settings_devices(state, weak, api).await?;
         }
         "notify" => {
-            tokio::task::spawn_blocking(orbitchat::media::pipeline::notification)
-                .await
-                .map_err(|_| "Notification task failed")??;
+            state
+                .sound_control
+                .as_ref()
+                .ok_or("Notification controller unavailable")?
+                .notify();
         }
         "Start local microphone test" => {
             let request = state

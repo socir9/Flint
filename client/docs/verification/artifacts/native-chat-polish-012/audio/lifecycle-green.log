@@ -1,0 +1,23 @@
+   Compiling orbitchat v0.1.11 (/workspace/client/native)
+error: failed to run custom build command for `orbitchat v0.1.11 (/workspace/client/native)`
+
+Caused by:
+  process didn't exit successfully: `/build/debug/build/orbitchat-c2abac41b88685c4/build-script-build` (exit status: 101)
+  --- stdout
+  cargo:rerun-if-changed=build/windows-version-resource.rs
+
+  --- stderr
+  error: A ListView can just have a single 'for' as children. Anything else is not supported
+     --> /workspace/client/native/ui/app.slint:540:29
+      |
+  540 | / ...                   Timer {
+  541 | | ...                       interval:16ms;running:timeline.reveal-pending;
+  542 | | ...                       triggered => {
+  543 | | ...                           timeline.reveal-attempts += 1;
+  ...   |
+  552 | | ...                   }
+      | |_______________________^
+
+  thread 'main' (2695) panicked at build.rs:17:6:
+  compile the supplied OrbitChat Slint UI: CompileError(["/workspace/client/native/ui/app.slint:540: A ListView can just have a single 'for' as children. Anything else is not supported"])
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

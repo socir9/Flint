@@ -1,0 +1,9 @@
+   Compiling orbitchat v0.1.12 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 53s
+     Running unittests rust/main.rs (/build/debug/deps/orbitchat-393463c7664cccfc)
+
+running 1 test
+test presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 2.15s
+

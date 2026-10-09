@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running unittests rust/lib.rs (/build/debug/deps/orbitchat-6308fe9430858eed)
+
+running 2 tests
+test media::pipeline::playback_tests::incoming_call_replays_after_real_eos_using_only_a_synthetic_sink ... ok
+test media::pipeline::playback_tests::user_incoming_call_wav_decodes_every_sample_and_expected_duration ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 108 filtered out; finished in 0.13s
+

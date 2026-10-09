@@ -1,0 +1,93 @@
+   Compiling serde_core v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling uuid v1.27.0
+   Compiling chrono v0.4.45
+   Compiling tracing v0.1.44
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling naga v30.0.1
+   Compiling wgpu-types v30.0.1
+   Compiling wgpu-naga-bridge v30.0.1
+   Compiling wgpu-hal v30.0.1
+   Compiling accesskit v0.24.1
+   Compiling harfrust v0.12.0
+   Compiling png v0.18.1
+   Compiling hyper v1.11.1
+   Compiling wgpu-core-deps-windows-linux-android v30.0.1
+   Compiling raw-cpuid v11.6.0
+   Compiling pulp v0.22.3
+   Compiling usvg v0.48.1
+   Compiling wgpu-core v30.0.1
+   Compiling hyper-util v0.1.21
+   Compiling tiny-skia v0.12.0
+   Compiling tower v0.5.3
+   Compiling pbjson v0.9.0
+   Compiling exr v1.74.2
+   Compiling pbjson-types v0.9.0
+   Compiling tower-http v0.6.11
+   Compiling resvg v0.48.1
+   Compiling hyper-rustls v0.27.10
+   Compiling wgpu v30.0.1
+   Compiling pulldown-cmark v0.13.4
+   Compiling image v0.25.10
+   Compiling parley v0.11.1
+   Compiling i-slint-common v1.18.1
+   Compiling reqwest v0.12.28
+   Compiling livekit-protocol v0.8.0
+   Compiling i-slint-core-macros v1.18.1
+   Compiling i-slint-core v1.18.1
+   Compiling glib v0.22.10
+   Compiling webrtc-sys-build v0.3.19
+   Compiling cookie_store v0.22.1
+   Compiling accesskit_consumer v0.38.0
+   Compiling serde_urlencoded v0.7.1
+   Compiling femtovg v0.27.0
+   Compiling winit v0.30.13
+   Compiling gstreamer v0.25.4
+   Compiling webrtc-sys v0.3.47
+   Compiling accesskit_windows v0.34.0
+   Compiling livekit-common v0.1.4
+   Compiling winx v0.36.4
+   Compiling keyboard-types v0.7.0
+   Compiling gstreamer-base v0.25.4
+   Compiling cap-primitives v4.0.3
+   Compiling muda v0.19.3
+   Compiling accesskit_winit v0.33.2
+   Compiling i-slint-renderer-femtovg v1.18.1
+   Compiling i-slint-renderer-software v1.18.1
+   Compiling softbuffer v0.4.8
+   Compiling semver v1.0.28
+   Compiling i-slint-backend-winit v1.18.1
+   Compiling livekit-net v0.1.3
+   Compiling livekit-data-stream v0.1.7
+   Compiling cap-std v4.0.3
+   Compiling orbitchat-update-core v0.1.0 (I:\orbi chat\.worktrees\chat-polish-012\client\native\update-core)
+   Compiling livekit-region v0.1.1
+   Compiling os_info v3.15.0
+   Compiling libwebrtc v0.3.50
+   Compiling livekit-signaling v0.1.4
+   Compiling cap-fs-ext v4.0.3
+   Compiling i-slint-backend-selector v1.18.1
+   Compiling livekit-rpc v0.1.3
+   Compiling livekit-datatrack v0.2.1
+   Compiling slint v1.18.1
+   Compiling livekit v0.9.3
+   Compiling gstreamer-video v0.25.4
+   Compiling gstreamer-app v0.25.2
+   Compiling gstreamer-audio v0.25.4
+   Compiling secrecy v0.10.3
+   Compiling orbitchat v0.1.12 (I:\orbi chat\.worktrees\chat-polish-012\client\native)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10m 22s
+     Running `I:\OrbitChat-BuildCache\windows-native\debug\orbitchat.exe --verify-ui`
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+PASS: real Slint composer focus, first key, modal isolation, Escape, draft restoration, Enter send, busy guard, themes, preference writer shutdown/restart, image zoom and guarded native file drop

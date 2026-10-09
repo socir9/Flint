@@ -1,0 +1,39 @@
+   Compiling orbitchat v0.1.11 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 14s
+     Running unittests rust/main.rs (/build/debug/deps/orbitchat-8bed8bcb5c5711b1)
+
+running 1 test
+test ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt ... 
+running 1 test
+
+thread 'ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt' (4395) panicked at rust/ringtone.rs:247:13:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt ... FAILED
+
+failures:
+
+failures:
+    ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.37s
+
+FAILED
+
+failures:
+
+---- ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt stdout ----
+
+thread 'ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt' (4393) panicked at rust/ringtone.rs:186:13:
+assertion failed: command.status().unwrap().success()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `--bin orbitchat`
