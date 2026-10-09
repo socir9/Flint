@@ -285,6 +285,73 @@ async fn restored_protected_cookie_refreshes_without_storing_access_token() {
     server.abort();
 }
 #[tokio::test]
+async fn corrupt_protected_session_is_erased_without_a_network_login_attempt() {
+    let (client, state, vault, server) = fixture().await;
+    vault.write("{not valid session data}").unwrap();
+    assert!(client.restore().await.unwrap().is_none());
+    assert!(vault.read().unwrap().is_none());
+    assert!(client.access_token().await.is_err());
+    assert_eq!(state.refreshes.load(Ordering::SeqCst), 0);
+    server.abort();
+}
+#[tokio::test]
+async fn delayed_invalid_restore_cannot_clear_a_newly_authenticated_session() {
+    struct LateRead {
+        inner: Arc<MemoryVault>,
+        first: std::sync::atomic::AtomicBool,
+        started: tokio::sync::Notify,
+        release: (std::sync::Mutex<bool>, std::sync::Condvar),
+    }
+    impl SecretStore for LateRead {
+        fn read(&self) -> Result<Option<String>, String> {
+            let value = self.inner.read()?;
+            if self.first.swap(false, Ordering::SeqCst) {
+                self.started.notify_one();
+                let mut released = self.release.0.lock().unwrap();
+                while !*released {
+                    released = self.release.1.wait(released).unwrap();
+                }
+            }
+            Ok(value)
+        }
+        fn write(&self, value: &str) -> Result<(), String> {
+            self.inner.write(value)
+        }
+        fn clear(&self) -> Result<(), String> {
+            self.inner.clear()
+        }
+    }
+    let (base, _, _, server) = fixture().await;
+    let inner = Arc::new(MemoryVault::default());
+    inner.write("invalid old protected session").unwrap();
+    let vault = Arc::new(LateRead {
+        inner,
+        first: std::sync::atomic::AtomicBool::new(true),
+        started: tokio::sync::Notify::new(),
+        release: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+    });
+    let client = ApiClient::new(base.endpoints, vault.clone()).unwrap();
+    let restoring = client.clone();
+    let restore = tokio::spawn(async move { restoring.restore().await });
+    tokio::time::timeout(std::time::Duration::from_secs(2), vault.started.notified())
+        .await
+        .unwrap();
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let epoch = client.epoch();
+    *vault.release.0.lock().unwrap() = true;
+    vault.release.1.notify_one();
+    let result = restore.await.unwrap();
+    assert!(result.is_err(), "Old restore invalidated the newer sign-in");
+    assert_eq!(result.err().unwrap().code, "cancelled");
+    assert_eq!(client.epoch(), epoch);
+    assert!(client.access_token().await.is_ok());
+    assert!(vault.read().unwrap().is_some());
+    server.abort();
+}
+#[tokio::test]
 async fn logout_invalidates_immediately_even_while_server_ack_is_delayed() {
     let (client, _, vault, server) = fixture().await;
     client

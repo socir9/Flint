@@ -1,6 +1,6 @@
 [package]
 name = "orbitchat"
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
 rust-version = "1.92"
 publish = false
@@ -80,4 +80,8 @@ path = "tests/api-rust.rs"
 
 [[example]]
 name = "rtc-connect-probe"
+required-features = ["media"]
+
+[[example]]
+name = "voice-call-probe"
 required-features = ["media"]

@@ -4,6 +4,8 @@
 mod benchmark;
 #[cfg(all(feature = "desktop", feature = "media"))]
 mod benchmark_rtc;
+#[cfg(all(test, feature = "desktop"))]
+mod composer_ui_tests;
 #[cfg(feature = "desktop")]
 mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]

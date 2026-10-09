@@ -833,3 +833,30 @@ The 0.1.11 release preflight also reproduced a pre-existing --verify-ux traversa
 failure in published0.1.10. The verification-only correction and four normal
 Windows/Arch regressions passed; see
 [follow-up evidence](../../client/docs/verification/native-navigation-ux-011.md).
+
+## 2026-10-09 — Native0.1.13 voice and message stability candidate
+
+Client-only continuation on `fix/native-stability-013` from integration1c25658.
+Published microphone callbacks are owned by Tokio; immediate Slint privacy uses
+native disable plus an independent PCM gate. Latest manual/PTT/call/session intent,
+decided request revisions and SDK receiver/cleanup state fence transmission/UI.
+Capture uses exact10ms PCM and bounded age; legitimate larger device buffers are
+reframed, and muted input stays initialized until Leave/device replacement.
+
+Existing system keyring/refresh sessions remain canonical. Profile-local nonsecret
+logout markers and conditional-epoch cleanup prevent stale protected restores.
+Client-internal `Update::Sent {user,epoch,scope,content}` acknowledges only successful
+HTTP send; Slint preserves newly typed input/focus while matching ACK removes sent
+prefix. Inline edit, confirmed delete, canonical reaction badges and hover/keyboard
+toolbar use existing APIs/permissions. Persistent per-attachment save state uses
+the existing authenticated size/SHA path and atomic verified staging.
+
+The current theme choices are Dark/Light/Navy. Backend-absent thread/forward/share/
+report actions remain disabled; see CR-020. A live integration exposed pin reveal
+after viewport resize; the retained complete timeline now keeps its history anchor
+and the verifier checks actual target geometry. No backend/shared contract change.
+
+User authorized reviewed integration PR/merge and signed client updater files on
+the existing server after final local checks. Source, synthetic/control/device,
+physical hardware and release/publication results are distinct in
+[the evidence](../../client/docs/verification/native-stability-013.md).

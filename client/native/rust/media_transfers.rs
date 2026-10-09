@@ -470,6 +470,41 @@ pub(super) fn finish_preview(
     }
 }
 
+pub(super) enum DownloadOutcome {
+    Saved,
+    Cancelled,
+}
+
+pub(super) async fn save_verified_download(
+    api: &ApiClient,
+    id: Uuid,
+    destination: std::path::PathBuf,
+    epoch: u64,
+    operation: CancellationToken,
+    progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
+) -> Result<DownloadOutcome, String> {
+    if api.epoch() != epoch || operation.is_cancelled() {
+        return Err("Download cancelled".into());
+    }
+    let directory = destination.parent().ok_or("Invalid download destination")?;
+    let file = api
+        .download_verified_file(id, Some(directory), operation.clone(), progress)
+        .await
+        .map_err(|e| e.message)?;
+    let api = api.clone();
+    tokio::task::spawn_blocking(move || {
+        if api.epoch() != epoch || operation.is_cancelled() {
+            return Err("Download cancelled".into());
+        }
+        file.file
+            .persist(destination)
+            .map(|_| DownloadOutcome::Saved)
+            .map_err(|_| "Could not save the verified file".to_string())
+    })
+    .await
+    .map_err(|_| "Could not save the verified file")?
+}
+
 pub(super) fn start_download(
     state: &mut Session,
     weak: &slint::Weak<OrbitChat>,
@@ -486,59 +521,51 @@ pub(super) fn start_download(
     }
     let cancel = token(&state.download_cancel);
     let operation = cancel.clone();
+    let generation = state.download_generation.clone();
+    let stamp = generation.fetch_add(1, Ordering::SeqCst) + 1;
     let api = api.clone();
     let weak = weak.clone();
     let title = title.to_owned();
     let current = api.clone();
     let label = title.clone();
+    let start_generation = generation.clone();
     let _ = weak.upgrade_in_event_loop(move |app| {
-        if current.epoch() == epoch {
+        if current.epoch() == epoch && start_generation.load(Ordering::SeqCst) == stamp {
             app.set_download_active(true);
             app.set_download_label(label.into());
             app.set_download_progress(0.);
+            app.set_download_attachment_id(id.to_string().into());
+            app.set_download_status("Choose where to save".into());
+            app.set_download_error("".into());
         }
     });
     state.download_job = Some(Job {
         epoch,
-        stamp: 0,
+        stamp,
         cancel,
         task: tokio::spawn(async move {
             let target = tokio::select! {_=operation.cancelled()=>return Err("Download cancelled".into()),target=rfd::AsyncFileDialog::new().set_file_name(&title).save_file()=>target};
-            let Some(target) = target else { return Ok(()) };
+            let Some(target) = target else {
+                return Ok(DownloadOutcome::Cancelled);
+            };
             if api.epoch() != epoch {
                 return Err("Download cancelled by account change".into());
             }
             let destination = target.path().to_path_buf();
-            let directory = destination.parent().ok_or("Invalid download destination")?;
             let ui = weak.clone();
             let current = api.clone();
             let progress = Arc::new(move |bytes: u64, total: Option<u64>| {
                 let current = current.clone();
+                let generation = generation.clone();
                 let value = (bytes as f64 / total.unwrap_or(1).max(1) as f64).clamp(0., 1.) as f32;
                 let _ = ui.upgrade_in_event_loop(move |app| {
-                    if current.epoch() == epoch {
+                    if current.epoch() == epoch && generation.load(Ordering::SeqCst) == stamp {
                         app.set_download_progress(value);
+                        app.set_download_status("Downloading and verifying".into());
                     }
                 });
             });
-            let file = api
-                .download_verified_file(id, Some(directory), operation.clone(), progress)
-                .await
-                .map_err(|e| e.message)?;
-            if api.epoch() != epoch || operation.is_cancelled() {
-                return Err("Download cancelled".into());
-            }
-            tokio::task::spawn_blocking(move || {
-                if api.epoch() != epoch || operation.is_cancelled() {
-                    return Err("Download cancelled".into());
-                }
-                file.file
-                    .persist(destination)
-                    .map(|_| ())
-                    .map_err(|_| "Could not save the verified file".to_string())
-            })
-            .await
-            .map_err(|_| "Could not save the verified file")?
+            save_verified_download(&api, id, destination, epoch, operation, progress).await
         }),
     });
     Ok(())
@@ -546,16 +573,34 @@ pub(super) fn start_download(
 pub(super) fn finish_download(
     weak: &slint::Weak<OrbitChat>,
     api: &Arc<ApiClient>,
-    done: Completion<()>,
+    generation: Arc<AtomicU64>,
+    done: Completion<DownloadOutcome>,
 ) {
     let current = api.clone();
     let _ = weak.upgrade_in_event_loop(move |app| {
-        if current.epoch() != done.epoch {
+        if current.epoch() != done.epoch || generation.load(Ordering::SeqCst) != done.stamp {
             return;
         }
         app.set_download_active(false);
-        if let Err(error) = done.result {
-            app.set_error(error.into());
+        match done.result {
+            Ok(DownloadOutcome::Saved) => {
+                app.set_download_status("Saved".into());
+                app.set_download_progress(1.);
+                app.set_download_error("".into());
+            }
+            Ok(DownloadOutcome::Cancelled) => {
+                app.set_download_status("Cancelled".into());
+                app.set_download_error("".into());
+            }
+            Err(_) if done.cancelled => {
+                app.set_download_status("Cancelled".into());
+                app.set_download_error("".into());
+            }
+            Err(error) => {
+                app.set_download_status("Download failed".into());
+                app.set_download_error(error.clone().into());
+                app.set_error(error.into());
+            }
         }
     });
 }

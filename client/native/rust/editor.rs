@@ -26,6 +26,15 @@ pub fn bind(app: &OrbitChat) {
             .collect::<Vec<_>>(),
     );
     app.set_emoji_choices(ModelRc::new(VecModel::from(choices.as_ref().clone())));
+    app.set_reaction_choices(ModelRc::new(VecModel::from(
+        choices
+            .iter()
+            .filter(|choice| {
+                orbitchat::application::SUPPORTED_REACTIONS.contains(&choice.glyph.as_str())
+            })
+            .cloned()
+            .collect::<Vec<_>>(),
+    )));
     let weak = app.as_weak();
     app.on_emoji_filter_changed(move || {
         let Some(app) = weak.upgrade() else { return };

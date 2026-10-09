@@ -257,10 +257,10 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         && !app.get_busy())?;
     capture_window_views(&window, &pin_capture, "after-open-pin")?;
     println!("PIN VIEWS: {}", pin_capture.display());
-    if app
-        .get_messages()
-        .row_data(app.get_messages().row_count() - 1)
-        .is_none_or(|row| row.id != message)
+    if app.get_history_target_id() != message
+        || app.get_history_target_top() < app.get_conversation_top() - 1.
+        || app.get_history_target_top()
+            >= app.get_conversation_top() + app.get_conversation_visible_height()
     {
         return Err(
             "Opening a pin left the target above the visible history instead of revealing it"
