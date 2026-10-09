@@ -113,6 +113,7 @@ fn participant_status(participant: livekit::participant::Participant) -> Partici
 
 pub struct Call {
     pub room: Arc<Room>,
+    runtime: tokio::runtime::Handle,
     cancel: CancellationToken,
     receiver: Option<tokio::task::JoinHandle<()>>,
     audio: Option<CallAudio>,
@@ -157,6 +158,48 @@ impl Call {
         } else {
             None
         };
+        Self::join_with_audio(token, audio, initially_muted, frames, preferences).await
+    }
+    /// Explicit owned diagnostics use the same capture/publication/playback
+    /// lifecycle with audiotestsrc/fakesink, never platform audio devices.
+    pub async fn join_synthetic(
+        token: MediaToken,
+        initially_muted: bool,
+        frames: Arc<dyn Fn(Frame) + Send + Sync>,
+        preferences: &Preferences,
+    ) -> Result<Self, String> {
+        Self::join_with_audio(
+            token,
+            Some(CallAudio::new(preferences, true)?),
+            initially_muted,
+            frames,
+            preferences,
+        )
+        .await
+    }
+    pub async fn join_controlled(
+        token: MediaToken,
+        synthetic: bool,
+        frames: Arc<dyn Fn(Frame) + Send + Sync>,
+        preferences: &Preferences,
+        privacy: Arc<super::audio::TransmissionGate>,
+    ) -> Result<Self, String> {
+        Self::join_with_audio(
+            token,
+            Some(CallAudio::new_controlled(preferences, synthetic, privacy)?),
+            true,
+            frames,
+            preferences,
+        )
+        .await
+    }
+    async fn join_with_audio(
+        token: MediaToken,
+        audio: Option<CallAudio>,
+        initially_muted: bool,
+        frames: Arc<dyn Fn(Frame) + Send + Sync>,
+        preferences: &Preferences,
+    ) -> Result<Self, String> {
         let output = audio.as_ref().map(|audio| audio.remote.clone());
         let receive_quality = Arc::new(AtomicU8::new(receive_level(&preferences.receive_quality)?));
         let receiver_quality = receive_quality.clone();
@@ -325,6 +368,7 @@ impl Call {
         });
         let mut call = Self {
             room,
+            runtime: tokio::runtime::Handle::current(),
             cancel,
             receiver: Some(receiver),
             audio,
@@ -334,7 +378,9 @@ impl Call {
             microphone: None,
             received_audio_samples,
         };
-        if physical_audio && let Err(error) = call.enable_microphone_muted(initially_muted).await {
+        if call.audio.is_some()
+            && let Err(error) = call.enable_microphone_muted(initially_muted).await
+        {
             let _ = call.close().await;
             return Err(error);
         }
@@ -386,6 +432,7 @@ impl Call {
         Ok(())
     }
     pub fn mute(&self, muted: bool) -> Result<(), String> {
+        let _enter = self.runtime.enter();
         if let Some(track) = &self.microphone {
             if muted {
                 track.mute();
@@ -399,12 +446,21 @@ impl Call {
                         .map_err(|_| "Microphone permission or device is unavailable")?;
                 }
                 track.unmute();
+                // Immediate UI privacy disables native delivery without changing
+                // the SDK muted flag. Its unmute can therefore be a no-op.
+                track.enable();
             }
         }
         Ok(())
     }
     pub fn microphone_track(&self) -> Option<LocalAudioTrack> {
         self.microphone.clone()
+    }
+    pub fn microphone_level(&self) -> f32 {
+        self.audio
+            .as_ref()
+            .map(|audio| audio.capture_metrics().level)
+            .unwrap_or(0.)
     }
     pub fn participants(&self) -> Vec<ParticipantStatus> {
         use livekit::participant::Participant;
@@ -422,6 +478,7 @@ impl Call {
         participants
     }
     pub fn select_device(&self, kind: &str, id: &str) -> Result<(), String> {
+        let _enter = self.runtime.enter();
         if let Some(track) = &self.microphone {
             track.mute();
         }
@@ -456,7 +513,18 @@ impl Call {
         }
     }
     pub fn error(&self) -> Option<String> {
-        self.audio.as_ref().and_then(CallAudio::error)
+        if self.is_disconnected() {
+            Some("The voice connection ended. You can join the call again.".into())
+        } else {
+            self.audio.as_ref().and_then(CallAudio::error)
+        }
+    }
+    pub fn is_disconnected(&self) -> bool {
+        self.room.connection_state() == livekit::ConnectionState::Disconnected
+            || self
+                .receiver
+                .as_ref()
+                .is_some_and(tokio::task::JoinHandle::is_finished)
     }
     pub async fn close(mut self) -> Result<(), String> {
         if let Some(track) = &self.microphone {
@@ -467,13 +535,28 @@ impl Call {
             let _ = audio.mute(true);
         }
         self.audio.take();
-        let result = self
-            .room
-            .close()
-            .await
-            .map_err(|_| "Call cleanup failed".into());
-        if let Some(receiver) = self.receiver.take() {
-            let _ = receiver.await;
+        let room = self.room.clone();
+        // The cleanup task retains its room even if the caller cancels Leave.
+        // A signaling/SDK stall must never hold the media controller forever.
+        let mut cleanup = self.runtime.spawn(async move { room.close().await });
+        let result =
+            match tokio::time::timeout(std::time::Duration::from_secs(4), &mut cleanup).await {
+                Ok(Ok(Ok(()))) | Ok(Ok(Err(livekit::RoomError::AlreadyClosed))) => Ok(()),
+                Ok(_) => Err("Call cleanup failed".into()),
+                Err(_) => {
+                    diagnostics::record(
+                        "call_cleanup",
+                        &[("phase", DiagnosticValue::Code("timeout"))],
+                    );
+                    Err("Call cleanup timed out; local transmission has stopped".into())
+                }
+            };
+        if let Some(mut receiver) = self.receiver.take()
+            && tokio::time::timeout(std::time::Duration::from_secs(1), &mut receiver)
+                .await
+                .is_err()
+        {
+            receiver.abort();
         }
         result
     }
@@ -492,6 +575,7 @@ impl Call {
 }
 impl Drop for Call {
     fn drop(&mut self) {
+        let _enter = self.runtime.enter();
         if let Some(track) = &self.microphone {
             track.mute();
         }
@@ -499,11 +583,9 @@ impl Drop for Call {
         if let Some(receiver) = self.receiver.take() {
             receiver.abort();
             let room = self.room.clone();
-            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                runtime.spawn(async move {
-                    let _ = room.close().await;
-                });
-            }
+            self.runtime.spawn(async move {
+                let _ = room.close().await;
+            });
         }
         if let Some(audio) = &self.audio {
             let _ = audio.mute(true);
@@ -602,6 +684,52 @@ mod media_session_tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
+    #[tokio::test]
+    #[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+    async fn owned_coalesced_native_privacy_disable_is_reopened_by_final_unmute() {
+        let call = Call::join_synthetic(
+            owned_token("ORBITCHAT_MEDIA_TEST_TOKEN"),
+            false,
+            Arc::new(|_| {}),
+            &Preferences::default(),
+        )
+        .await
+        .unwrap();
+        let track = call.microphone_track().unwrap();
+        assert!(!track.is_muted());
+        track.disable();
+        call.mute(false).unwrap();
+        assert!(
+            track.is_enabled(),
+            "Coalesced mute/unmute left native transmission disabled"
+        );
+        call.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+    async fn owned_closed_connection_is_reported_and_cleanup_is_idempotent() {
+        let call = Call::join(
+            owned_token("ORBITCHAT_MEDIA_TEST_TOKEN"),
+            false,
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+        call.room.close().await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while call.error().is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("A closed native room still appeared connected to the controller");
+        tokio::time::timeout(std::time::Duration::from_secs(5), call.close())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
     #[tokio::test]
     #[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
     async fn owned_livekit_native_pcm_gate_and_failed_device_switch_stay_closed() {

@@ -838,3 +838,29 @@ Windows/Arch regressions passed; see
 ## 2026-10-09 - Native test suite audit
 
 Current integration base 1c256583f3c42f19f41f18e06b89e10ae3aae307 was audited in an isolated chore/native-test-suite-audit branch. See [complete inventory, performance and structured evidence](../../docs/verification/test-suite-audit.md). Retired metadata/docs were removed after caller inspection; historical evidence remains. Native test dispatch, classified tooling, source-scoped caches, exact package receipts, owned cleanup, source/SHA/image/subnet handling and Windows verification profiles were repaired. Cancelled fixture gates and pin geometry/history oracles have regressions. The canonical schema is unchanged; stale generated OpenAPI client types were refreshed. Backend coverage remains 97.76614756% with the 90% gate. CI/production/hardware/signing acceptance is not inferred from local tests.
+## 2026-10-09 — Native0.1.13 voice and message stability candidate
+
+Client-only continuation on `fix/native-stability-013` from integration1c25658.
+Published microphone callbacks are owned by Tokio; immediate Slint privacy uses
+native disable plus an independent PCM gate. Latest manual/PTT/call/session intent,
+decided request revisions and SDK receiver/cleanup state fence transmission/UI.
+Capture uses exact10ms PCM and bounded age; legitimate larger device buffers are
+reframed, and muted input stays initialized until Leave/device replacement.
+
+Existing system keyring/refresh sessions remain canonical. Profile-local nonsecret
+logout markers and conditional-epoch cleanup prevent stale protected restores.
+Client-internal `Update::Sent {user,epoch,scope,content}` acknowledges only successful
+HTTP send; Slint preserves newly typed input/focus while matching ACK removes sent
+prefix. Inline edit, confirmed delete, canonical reaction badges and hover/keyboard
+toolbar use existing APIs/permissions. Persistent per-attachment save state uses
+the existing authenticated size/SHA path and atomic verified staging.
+
+The current theme choices are Dark/Light/Navy. Backend-absent thread/forward/share/
+report actions remain disabled; see CR-020. A live integration exposed pin reveal
+after viewport resize; the retained complete timeline now keeps its history anchor
+and the verifier checks actual target geometry. No backend/shared contract change.
+
+User authorized reviewed integration PR/merge and signed client updater files on
+the existing server after final local checks. Source, synthetic/control/device,
+physical hardware and release/publication results are distinct in
+[the evidence](../../client/docs/verification/native-stability-013.md).

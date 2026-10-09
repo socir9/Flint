@@ -445,3 +445,14 @@ Local backend evidence and the deployment boundary are recorded in
 updater cannot apply this schema change. After real empty-file data exists, an
 old-schema rollback is not automatic; the migration refuses incompatible data
 without deleting it. Bootstrap reconciled the root security policy in this task.
+
+## CR-020 — Message dropdown actions without backend operations (2026-10-09)
+
+The requested native toolbar/menu includes Thread, Forward, Share and Report.
+The current server exposes reply, pin/unpin, supported reactions, edit and delete;
+no implemented contract for the four additional operations was found. Native UI
+renders those actions disabled and labelled unavailable, with no fake success.
+Any future backend work needs scoped authorization, durable results and events
+before client activation. View source is a local read-only representation of an
+already-authorized message. Client0.1.13 changes no shared schema or upload scanner
+policy. Source/local/release evidence is in client/docs/verification/native-stability-013.md.

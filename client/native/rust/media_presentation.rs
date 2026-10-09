@@ -44,6 +44,13 @@ struct PreferenceUpdate {
     epoch: u64,
 }
 #[derive(Clone)]
+struct MicrophoneRequest {
+    muted: bool,
+    revision: u64,
+    epoch: u64,
+    call_intent: u64,
+}
+#[derive(Clone)]
 struct MicTestRequest {
     generation: u64,
     epoch: u64,
@@ -110,6 +117,8 @@ pub struct MediaPresentation {
     images: tokio::task::JoinHandle<()>,
     mic_control: MicTestControl,
     ringtone: crate::ringtone::Ringtone,
+    transmit_track: Arc<Mutex<Option<livekit::track::LocalAudioTrack>>>,
+    transmission_gate: Arc<orbitchat::media::audio::TransmissionGate>,
 }
 #[derive(Default)]
 struct Session {
@@ -119,7 +128,8 @@ struct Session {
     upload_job: Option<transfers::Job<()>>,
     pending_uploads: std::collections::VecDeque<SelectedUpload>,
     preview_job: Option<transfers::Job<transfers::PreparedPreview>>,
-    download_job: Option<transfers::Job<()>>,
+    download_job: Option<transfers::Job<transfers::DownloadOutcome>>,
+    download_generation: Arc<AtomicU64>,
     upload_cancel: Arc<Mutex<CancellationToken>>,
     preview_cancel: Arc<Mutex<CancellationToken>>,
     download_cancel: Arc<Mutex<CancellationToken>>,
@@ -146,6 +156,12 @@ struct Session {
     sources: Vec<String>,
     preferences: orbitchat::preferences::Preferences,
     preference_updates: Option<watch::Receiver<PreferenceUpdate>>,
+    microphone_updates: Option<watch::Receiver<MicrophoneRequest>>,
+    microphone_revision: Arc<AtomicU64>,
+    microphone_decided_revision: u64,
+    transmission_gate: Arc<orbitchat::media::audio::TransmissionGate>,
+    established_call_intent: u64,
+    call_session_cancel: CancellationToken,
     mic_updates: Option<watch::Receiver<MicTestRequest>>,
     mic_control: Option<MicTestControl>,
     mic_generation: u64,
@@ -162,6 +178,51 @@ struct Session {
     mic_test: Option<MicTest>,
 }
 impl Session {
+    fn apply_microphone_request(&mut self, request: &MicrophoneRequest) -> Result<bool, String> {
+        let previous = self.muted;
+        match self.reassert_audio_gate(request.muted) {
+            Ok(effective) => {
+                self.muted = request.muted;
+                self.microphone_decided_revision =
+                    self.microphone_decided_revision.max(request.revision);
+                Ok(effective)
+            }
+            Err(error) => {
+                self.microphone_decided_revision =
+                    self.microphone_decided_revision.max(request.revision);
+                self.muted = previous;
+                if self.reassert_audio_gate(previous).is_err() {
+                    self.muted = true;
+                    self.transmission_gate.close();
+                }
+                Err(error)
+            }
+        }
+    }
+    fn latest_audio_gate(&self, fallback: bool) -> bool {
+        if self.call_session_cancel.is_cancelled()
+            || self.established_call_intent != self.call_intent_generation.load(Ordering::SeqCst)
+        {
+            return true;
+        }
+        let manual = self
+            .microphone_updates
+            .as_ref()
+            .map(|rx| rx.borrow().clone())
+            .filter(|request| {
+                request.epoch == self.account_epoch
+                    && request.call_intent == self.established_call_intent
+                    && request.revision > self.microphone_decided_revision
+            })
+            .map(|request| request.muted)
+            .unwrap_or(fallback);
+        let (enabled, held) = self
+            .transmit_state
+            .as_ref()
+            .map(|rx| *rx.borrow())
+            .unwrap_or((self.ptt_enabled, self.ptt_held));
+        manual || (enabled && !held)
+    }
     fn reassert_audio_gate(&self, manual_mute: bool) -> Result<bool, String> {
         // Share the immediate key-release lock, and read the latest watch value.
         // A slow device switch must not reopen a gate using an earlier held key.
@@ -169,18 +230,26 @@ impl Session {
             .transmit_track
             .lock()
             .map_err(|_| "Microphone gate unavailable")?;
-        let (enabled, held) = self
-            .transmit_state
-            .as_ref()
-            .map(|value| *value.borrow())
-            .unwrap_or((self.ptt_enabled, self.ptt_held));
-        let muted = manual_mute || (enabled && !held);
+        let muted = self.latest_audio_gate(manual_mute);
         if let Some(call) = &self.call {
             call.mute(muted)?;
         } else if let Some(track) = track.as_ref() {
             track.mute();
         }
-        Ok(muted)
+        let latest = self
+            .transmission_gate
+            .refresh(|| self.latest_audio_gate(manual_mute));
+        if latest != muted {
+            self.transmission_gate.close();
+            if let Some(call) = &self.call {
+                call.mute(true)?;
+            }
+            return Ok(true);
+        }
+        if !latest && let Some(track) = track.as_ref() {
+            track.enable();
+        }
+        Ok(latest)
     }
 }
 #[derive(Clone)]
@@ -357,6 +426,14 @@ impl MediaPresentation {
         let (leave_intent, leave_requests) = watch::channel(None::<(u64, u64)>);
         let call_intent_generation = Arc::new(AtomicU64::new(0));
         let call_intent = call_intent_generation.clone();
+        let microphone_revision = Arc::new(AtomicU64::new(0));
+        let mic_revision = microphone_revision.clone();
+        let (microphone_intent, microphone_updates) = watch::channel(MicrophoneRequest {
+            muted: false,
+            revision: 0,
+            epoch: api.epoch(),
+            call_intent: 0,
+        });
         let upload_intent_generation = Arc::new(AtomicU64::new(0));
         let upload_intent = upload_intent_generation.clone();
         let upload_cancel = Arc::new(Mutex::new(CancellationToken::new()));
@@ -374,6 +451,9 @@ impl MediaPresentation {
         let mic_intent = mic_control.clone();
         let (transmit, transmit_rx) = tokio::sync::watch::channel((app.get_ptt_enabled(), false));
         let transmit_track = Arc::new(Mutex::new(None::<livekit::track::LocalAudioTrack>));
+        let transmission_gate = orbitchat::media::audio::TransmissionGate::new(true);
+        let ptt_privacy = transmission_gate.clone();
+        let immediate_privacy = transmission_gate.clone();
         let immediate = transmit_track.clone();
         let weak = app.as_weak();
         app.on_ptt_state_changed(move || {
@@ -381,12 +461,18 @@ impl MediaPresentation {
                 // Publish release before acquiring the shared gate lock. If the
                 // worker holds it, this callback mutes after its last reassertion.
                 transmit.send_replace((app.get_ptt_enabled(), app.get_ptt_held()));
+                if app.get_ptt_enabled() && !app.get_ptt_held() {
+                    ptt_privacy.close();
+                }
                 if app.get_ptt_enabled()
                     && !app.get_ptt_held()
-                    && let Ok(track) = immediate.lock()
+                    && let Ok(track) = immediate.try_lock()
                     && let Some(track) = track.as_ref()
                 {
-                    track.mute();
+                    // Only the native transmission gate belongs on the UI
+                    // thread. SDK mute emits publication callbacks which spawn
+                    // Tokio tasks; the media actor applies that state next.
+                    track.disable();
                 }
             }
         });
@@ -419,6 +505,34 @@ impl MediaPresentation {
             }
         });
         app.on_media_action(move |action, id, kind| {
+            if action == "toggle-microphone" {
+                let Some(app) = weak_ui.upgrade() else {
+                    return;
+                };
+                if app.get_call_status() != "connected" {
+                    return;
+                }
+                let muted = !app.get_microphone_muted();
+                app.set_microphone_muted(muted);
+                app.set_microphone_on(!muted && (!app.get_ptt_enabled() || app.get_ptt_held()));
+                let revision = mic_revision.fetch_add(1, Ordering::SeqCst) + 1;
+                microphone_intent.send_replace(MicrophoneRequest {
+                    muted,
+                    revision,
+                    epoch: session_api.epoch(),
+                    call_intent: call_intent.load(Ordering::SeqCst),
+                });
+                if muted {
+                    immediate_privacy.close();
+                }
+                if muted
+                    && let Ok(track) = manual_track.try_lock()
+                    && let Some(track) = track.as_ref()
+                {
+                    track.disable();
+                }
+                return;
+            }
             if action == "notify" {
                 if let Some(app) = weak_ui.upgrade() {
                     immediate_sound.update_from_ui(&app, &session_api);
@@ -431,6 +545,7 @@ impl MediaPresentation {
                 "join" | "leave-call" | "logout" | "logout-all"
             ) {
                 call_intent.fetch_add(1, Ordering::SeqCst);
+                immediate_privacy.close();
             }
             if matches!(
                 action.as_str(),
@@ -571,17 +686,14 @@ impl MediaPresentation {
                     token.cancel();
                 }
             }
-            if action == "leave-call"
-                || (action == "toggle-microphone"
-                    && weak_ui.upgrade().is_some_and(|app| app.get_microphone_on()))
-            {
+            if action == "leave-call" {
                 // Privacy intent does not wait for an in-flight device/join
                 // operation; the actor performs the full cleanup immediately
                 // after cancellation. Unmute still follows the normal gate.
-                if let Ok(track) = manual_track.lock()
+                if let Ok(track) = manual_track.try_lock()
                     && let Some(track) = track.as_ref()
                 {
-                    track.mute();
+                    track.disable();
                 }
             }
             if action == "leave-call" {
@@ -591,7 +703,7 @@ impl MediaPresentation {
                     call_intent.load(Ordering::SeqCst),
                 )));
                 if let Some(app) = weak_ui.upgrade() {
-                    app.set_call_status("idle".into());
+                    app.set_call_status("disconnecting".into());
                     app.set_native_call_scope_id("".into());
                     app.set_native_call_server_id("".into());
                     app.set_call_participants(Default::default());
@@ -765,9 +877,12 @@ impl MediaPresentation {
                 transport_revision,
                 preferences,
                 preference_updates: Some(preference_updates),
+                microphone_updates: Some(microphone_updates),
+                microphone_revision,
+                transmission_gate: transmission_gate.clone(),
                 mic_updates: Some(mic_updates),
                 mic_control: Some(mic_control.clone()),
-                transmit_track,
+                transmit_track: transmit_track.clone(),
                 transmit_state,
                 ptt_enabled,
                 account_epoch,
@@ -784,12 +899,20 @@ impl MediaPresentation {
             images,
             mic_control,
             ringtone,
+            transmit_track,
+            transmission_gate,
         }
     }
     pub async fn shutdown(self) {
+        self.transmission_gate.close();
         self.mic_control
             .request(false, self.mic_control.current().epoch);
         self.stop.cancel();
+        if let Ok(track) = self.transmit_track.lock()
+            && let Some(track) = track.as_ref()
+        {
+            track.mute();
+        }
         self.ringtone.shutdown().await;
         let _ = self.sender.send(MediaCommand::Shutdown).await;
         let _ = self.task.await;
@@ -863,7 +986,16 @@ fn frames(
         });
     })
 }
+fn clear_download_view(app: &OrbitChat) {
+    app.set_download_active(false);
+    app.set_download_label("".into());
+    app.set_download_attachment_id("".into());
+    app.set_download_status("".into());
+    app.set_download_error("".into());
+    app.set_download_progress(0.);
+}
 async fn leave(state: &mut Session) {
+    state.transmission_gate.close();
     if let Some(control) = &state.mic_control {
         control.request(false, state.account_epoch);
     }
@@ -878,10 +1010,10 @@ async fn leave(state: &mut Session) {
     state.camera_generation.fetch_add(1, Ordering::SeqCst);
     state.screen_generation.fetch_add(1, Ordering::SeqCst);
     if let Some(publisher) = state.camera.take() {
-        publisher.close().await
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(4), publisher.close()).await;
     }
     if let Some(publisher) = state.screen.take() {
-        publisher.close().await
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(4), publisher.close()).await;
     }
     if let Some(call) = state.call.take() {
         let _ = call.close().await;
@@ -913,6 +1045,7 @@ async fn join(
         && state.muted;
     let refs = sources.iter().map(String::as_str).collect::<Vec<_>>();
     let epoch = api.epoch();
+    let joining_intent = state.call_intent_generation.load(Ordering::SeqCst);
     let token = api
         .media_token(id, kind, &refs)
         .await
@@ -929,15 +1062,19 @@ async fn join(
         state.call_generation.clone(),
         FrameTarget::Remote,
     );
-    let call = Call::join_with_preferences(
+    let call = Call::join_controlled(
         token,
-        !state.synthetic_output,
-        state.muted || state.ptt_enabled,
+        state.synthetic_output,
         callback,
         &state.preferences,
+        state.transmission_gate.clone(),
     )
     .await?;
-    if api.epoch() != epoch {
+    let call_session_cancel = api.cancel_token().await;
+    if api.epoch() != epoch
+        || call_session_cancel.is_cancelled()
+        || state.call_intent_generation.load(Ordering::SeqCst) != joining_intent
+    {
         let _ = call.close().await;
         return Err("Call cancelled by account change".into());
     }
@@ -945,9 +1082,12 @@ async fn join(
         *track = call.microphone_track();
     }
     state.call = Some(call);
+    state.established_call_intent = joining_intent;
+    state.call_session_cancel = call_session_cancel;
     state.resource = Some((id, kind.into()));
     state.sources = sources;
-    let transmitting = !state.muted && !state.ptt_enabled;
+    let transmitting = !state.reassert_audio_gate(state.muted)?;
+    let manually_muted = state.muted;
     let current = api.clone();
     let generation = state.call_generation.clone();
     let stamp = generation.load(Ordering::SeqCst);
@@ -959,6 +1099,7 @@ async fn join(
         app.set_mic_test_active(false);
         app.set_input_level(0.0);
         app.set_microphone_on(transmitting);
+        app.set_microphone_muted(manually_muted);
         app.invoke_ptt_reset();
         app.set_camera_on(false);
         app.set_sharing_screen(false);
@@ -1025,7 +1166,7 @@ async fn run(
                 clear_player_view(&app);
                 app.set_recording(false);
                 app.set_uploading(false);
-                app.set_download_active(false);
+                clear_download_view(&app);
                 app.set_microphone_on(false);
                 app.set_camera_on(false);
                 app.set_sharing_screen(false);
@@ -1038,8 +1179,22 @@ async fn run(
             changed=watch_changed(&mut state.leave_requests)=>{
                 if changed.is_err(){state.leave_requests=None;continue;}
                 let epoch=state.leave_requests.as_mut().and_then(|rx|*rx.borrow_and_update());
-                if epoch!=Some((api.epoch(),state.call_intent_generation.load(Ordering::SeqCst))){continue;}
-                Some(MediaCommand::Action("leave-call".into(),String::new(),String::new(),api.epoch(),None,IntentStamp::default()))
+                let Some((epoch,intent))=epoch else {continue};
+                if epoch!=api.epoch(){continue;}
+                Some(MediaCommand::Action("leave-call".into(),String::new(),String::new(),epoch,None,IntentStamp{call:intent,..Default::default()}))
+            },
+            changed=watch_changed(&mut state.microphone_updates)=>{
+                if changed.is_err(){state.microphone_updates=None;continue;}
+                let request=state.microphone_updates.as_mut().map(|rx|rx.borrow_and_update().clone());
+                let Some(request)=request else {continue};
+                if request.epoch!=api.epoch()||request.call_intent!=state.call_intent_generation.load(Ordering::SeqCst){continue;}
+                let (effective,error)=match state.apply_microphone_request(&request){
+                    Ok(effective)=>(effective,None),
+                    Err(error)=>(state.transmission_gate.is_closed(),Some(error)),
+                };
+                let muted=state.muted;let active=state.call.is_some()&&!effective;let revision=state.microphone_revision.clone();let current=api.clone();let intent=state.call_intent_generation.clone();
+                let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=request.epoch||revision.load(Ordering::SeqCst)!=request.revision||intent.load(Ordering::SeqCst)!=request.call_intent{return;}app.set_microphone_muted(muted);app.set_microphone_on(active);if let Some(error)=error{app.set_call_error(error.clone().into());app.set_error(error.into());}});
+                continue;
             },
             outcome=transfers::finish(&mut state.upload_job)=>{
                 state.upload_job.take();
@@ -1053,20 +1208,22 @@ async fn run(
             },
             outcome=transfers::finish(&mut state.download_job)=>{
                 state.download_job.take();
-                transfers::finish_download(&weak,&api,outcome);
+                transfers::finish_download(&weak,&api,state.download_generation.clone(),outcome);
                 continue;
             },
             changed=transmit.changed()=>{
                 if changed.is_err(){break;}
                 (state.ptt_enabled,state.ptt_held) = *transmit.borrow_and_update();
                 let gate=state.reassert_audio_gate(state.muted);
+                let current=api.clone();let epoch=api.epoch();let intent=state.call_intent_generation.clone();let call_stamp=intent.load(Ordering::SeqCst);let revision=state.microphone_revision.clone();let mic_stamp=revision.load(Ordering::SeqCst);let privacy=state.transmission_gate.clone();let generation=state.call_generation.clone();let stamp=generation.load(Ordering::SeqCst);
                 if let Err(error)=gate{
+                    state.transmission_gate.close();
                     state.muted=true;
                     state.ptt_held=false; if let Some(call)=&state.call{let _=call.mute(true);}
-                    let _=weak.upgrade_in_event_loop(move|app|{app.set_microphone_on(false);app.set_error(error.into());});
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||intent.load(Ordering::SeqCst)!=call_stamp||revision.load(Ordering::SeqCst)!=mic_stamp||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_microphone_on(false);app.set_microphone_muted(true);app.set_error(error.into());});
                 } else {
                     let active=state.call.is_some()&&!gate.unwrap_or(true);
-                    let _=weak.upgrade_in_event_loop(move|app|app.set_microphone_on(active));
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||intent.load(Ordering::SeqCst)!=call_stamp||revision.load(Ordering::SeqCst)!=mic_stamp||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_microphone_on(active&&!privacy.is_closed()&&(!app.get_ptt_enabled()||app.get_ptt_held())&&app.get_call_status()=="connected");});
                 }
                 continue;
             },
@@ -1096,14 +1253,24 @@ async fn run(
             },
             _=account_cancel.cancelled()=>{
                 state.upload_job.take();state.pending_uploads.clear();state.preview_job.take();state.download_job.take();leave(&mut state).await;state.player_generation.fetch_add(1,Ordering::SeqCst);state.player.take();state.file.take();state.recording.take();state.record_file.take();state.finalized.take();state.retry.take();state.mic_test.take();
-                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_native_call_scope_id("".into());app.set_native_call_server_id("".into());app.set_call_participants(Default::default());app.set_call_error("".into());app.set_call_attempt_id("".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);app.set_download_active(false);});continue
+                let _=weak.upgrade_in_event_loop(|app|{app.invoke_ptt_reset();app.set_device_selection_pending(false);app.set_call_status("idle".into());app.set_native_call_scope_id("".into());app.set_native_call_server_id("".into());app.set_call_participants(Default::default());app.set_call_error("".into());app.set_call_attempt_id("".into());app.set_call_quality("Not in a call".into());app.set_mic_test_active(false);app.set_call_video_visible(false);app.set_call_video_image(Default::default());clear_player_view(&app);app.set_local_video_image(Default::default());app.set_local_video_visible(false);app.set_input_level(0.);app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_recording(false);app.set_uploading(false);clear_download_view(&app);});continue
             },
             _=tick.tick(),if state.call.is_some()||state.player.is_some()||state.mic_test.is_some()||state.camera.is_some()||state.screen.is_some()=>{
+                if state.call.as_ref().is_some_and(Call::is_disconnected) {
+                    let resource=state.resource.clone();let attempt=state.join_attempt.take();let epoch=api.epoch();
+                    leave(&mut state).await;
+                    state.joining.store(false,Ordering::SeqCst);
+                    if let (Some((resource,_)),Some(call))=(resource,attempt){let _=commands.try_send(Command::MediaJoinFailed{resource,call,epoch});}
+                    let current=api.clone();let generation=state.call_generation.clone();let stamp=generation.load(Ordering::SeqCst);
+                    let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_call_status("idle".into());app.set_native_call_scope_id("".into());app.set_native_call_server_id("".into());app.set_call_participants(Default::default());app.set_microphone_on(false);app.set_camera_on(false);app.set_sharing_screen(false);app.set_call_video_visible(false);app.set_local_video_visible(false);app.set_call_quality("Not in a call".into());app.set_call_error("The voice connection ended. You can join again.".into());});
+                    continue;
+                }
                 if let Some(call)=&state.call {
-                    let quality=call.connection_quality();let error=call.error();let participants=call.participants();
+                    let quality=call.connection_quality();let error=call.error();let participants=call.participants();let level=call.microphone_level();
                     if error.is_some(){state.muted=true;let _=call.mute(true);}
                     let current=api.clone();let epoch=api.epoch();let generation=state.call_generation.clone();let stamp=generation.load(Ordering::SeqCst);
                     let _=weak.upgrade_in_event_loop(move|app|{if current.epoch()!=epoch||generation.load(Ordering::SeqCst)!=stamp{return;}app.set_call_quality(quality.into());
+                        let (fraction,description)=microphone_meter(level);app.set_input_level(fraction);app.set_mic_level_text(description.into());
                         let people=participants.into_iter().map(|person| {
                             let avatar=if person.local {app.get_user_avatar()} else {
                                 [app.get_navigation(),app.get_members(),app.get_friends()].into_iter()
@@ -1172,7 +1339,7 @@ async fn run(
             _=cancel.cancelled()=>Err("Transfer cancelled; retry is available".into()),
             value=media_action(&mut state,&weak,&api,&commands,(&action,&id,&kind,epoch,intent),cancel.clone())=>value
         };
-        if action == "join" {
+        if action == "join" && intent.call == state.call_intent_generation.load(Ordering::SeqCst) {
             state.joining.store(false, Ordering::SeqCst);
         }
         if action == "Start local microphone test"
@@ -1867,7 +2034,15 @@ async fn media_action(
             }
             let signing_out = action.starts_with("logout");
             let uploading = state.upload_job.is_some();
+            let current = api.clone();
+            let call_intent = state.call_intent_generation.clone();
+            let call_stamp = intent.call;
             let _ = weak.upgrade_in_event_loop(move |app| {
+                if current.epoch() != epoch
+                    || (!signing_out && call_intent.load(Ordering::SeqCst) != call_stamp)
+                {
+                    return;
+                }
                 app.set_call_status("idle".into());
                 app.set_native_call_scope_id("".into());
                 app.set_native_call_server_id("".into());
@@ -1884,7 +2059,7 @@ async fn media_action(
                     clear_player_view(&app);
                     app.set_recording(false);
                     app.set_uploading(false);
-                    app.set_download_active(false);
+                    clear_download_view(&app);
                 } else {
                     app.set_uploading(uploading);
                 }
@@ -1895,7 +2070,10 @@ async fn media_action(
             let effective_mute = state.reassert_audio_gate(muted)?;
             state.muted = muted;
             let active = state.call.is_some() && !effective_mute;
-            let _ = weak.upgrade_in_event_loop(move |app| app.set_microphone_on(active));
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                app.set_microphone_on(active);
+                app.set_microphone_muted(muted);
+            });
         }
         "toggle-camera" => {
             state.camera_generation.fetch_add(1, Ordering::SeqCst);
@@ -2246,14 +2424,16 @@ async fn media_action(
                 app.set_dialog_title("".into());
             });
         }
-        "save-attachment" => transfers::start_download(
-            state,
-            weak,
-            api,
-            id.parse::<Uuid>().map_err(|_| "Invalid attachment")?,
-            kind,
-            epoch,
-        )?,
+        value if value == "save-attachment" || value.starts_with("download-attachment:") => {
+            transfers::start_download(
+                state,
+                weak,
+                api,
+                id.parse::<Uuid>().map_err(|_| "Invalid attachment")?,
+                kind,
+                epoch,
+            )?
+        }
         value if value.starts_with("attachment:") || value.starts_with("inline-attachment:") => {
             transfers::start_preview(state, weak, api, value, id, kind, epoch)?;
         }

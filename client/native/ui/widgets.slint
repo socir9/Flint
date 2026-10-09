@@ -37,6 +37,7 @@ export component ActionButton inherits Rectangle {
     in property <bool> left-aligned: false;
     in property <length> font-size: 14px * Theme.scale;
     callback clicked();
+    out property <bool> has-keyboard-focus: focus.has-focus && !root.pointer-focus;
     min-width: 36px;
     min-height: 36px;
     preferred-width: max(36px, caption.preferred-width + 24px);
