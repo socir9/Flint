@@ -1,0 +1,17 @@
+{
+  "source": "local-process",
+  "host_platform": "nt",
+  "execution_platform": "Linux/Docker",
+  "command": [
+    "docker",
+    "exec",
+    "orbitchat-upload012-api",
+    "python",
+    "-c",
+    "import asyncio,json,os\nfrom orbitchat.config import Settings\nfrom orbitchat.db.session import Database\nasync def main():\n    settings=Settings()\n    database=Database(settings)\n    try:\n        print(json.dumps({'scanner_mode':settings.malware_scanner_mode,'revision':await database.migration_revision(),'uid':os.getuid(),'spool':str(settings.upload_spool_directory)}))\n    finally:\n        await database.close()\nasyncio.run(main())"
+  ],
+  "started_at": "2026-10-09T10:11:46.289098+00:00",
+  "completed_at": "2026-10-09T10:11:47.576856+00:00",
+  "exit_code": 0,
+  "log": "runtime-readback.log"
+}

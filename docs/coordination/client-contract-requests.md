@@ -422,3 +422,26 @@ never treat the extension as permission to execute or preview them. Existing
 scan-status warnings remain applicable. No endpoint, DTO shape or migration is
 requested. Local implementation/testing and deployment are reported separately in
 the call/message-actions evidence report.
+
+## CR-019 — Unscanned, unrestricted ordinary attachments (2026-10-09)
+
+The operator explicitly supersedes CR-018's scanner and quota requirements for
+ordinary attachments: accept arbitrary bytes/types, zero-byte files and any size
+within physical storage/protocol capacity; do not scan them for malware. Keep
+authorization, ownership, exact declared length/SHA-256, streaming/cancellation,
+immutable promotion and safe opaque downloads. Avatar and recorded-voice parsing
+remain separate. New files must report `not_scanned`, never an inferred clean verdict.
+
+Implemented by the backend owner and reflected in OpenAPI and backend coordination:
+`disabled` is a valid production/default scanner policy, readiness omits its
+scanner dependency, and ordinary files bypass application byte/aggregate quotas.
+Migration `20261009_0013` changes positive-size constraints to nonnegative sizes
+without changing existing rows. The client now accepts/downloads empty ordinary
+attachments and labels the policy as having no application size limit.
+
+Local backend evidence and the deployment boundary are recorded in
+`server/docs/verification/upload-policy-012.md` and
+`server/docs/verification/upload-policy-012-deployment.md`. The prior API-only
+updater cannot apply this schema change. After real empty-file data exists, an
+old-schema rollback is not automatic; the migration refuses incompatible data
+without deleting it. Bootstrap reconciled the root security policy in this task.

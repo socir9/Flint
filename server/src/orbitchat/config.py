@@ -55,13 +55,13 @@ class Settings(BaseSettings):
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     upload_completion_grace_seconds: int = Field(default=86_400, ge=0)
     upload_spool_directory: Path | None = None
-    # Zero disables application policy ceilings. Storage/scanner capacity still applies.
+    # Legacy limits apply only to avatar/voice purposes, never ordinary attachments.
     upload_max_bytes: int = Field(default=0, ge=0)
     voice_max_bytes: int = Field(default=0, ge=0)
     voice_max_duration_ms: int = Field(default=10 * 60 * 1000, ge=1000, le=3_600_000)
     user_storage_quota_bytes: int = Field(default=0, ge=0)
     server_storage_quota_bytes: int = Field(default=0, ge=0)
-    malware_scanner_mode: Literal["development_allow", "clamav"] = "development_allow"
+    malware_scanner_mode: Literal["disabled", "development_allow", "clamav"] = "disabled"
     clamav_host: str = "clamav"
     clamav_port: int = Field(default=3310, ge=1, le=65535)
     clamav_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
@@ -131,8 +131,8 @@ class Settings(BaseSettings):
             )
         if not self.minio_public_secure:
             raise ValueError("production public object storage must use TLS")
-        if self.malware_scanner_mode != "clamav":
-            raise ValueError("production uploads require the ClamAV scanner")
+        if self.malware_scanner_mode == "development_allow":
+            raise ValueError("production uploads require disabled or ClamAV scanner policy")
         private_livekit_http = (
             self.livekit_url.scheme == "http"
             and self.livekit_url.host == "livekit"

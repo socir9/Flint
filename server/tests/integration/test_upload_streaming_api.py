@@ -171,8 +171,16 @@ async def test_completion_grace_does_not_renew_post_authorization(
         await database.close()
 
 
-def test_configured_per_file_policy_still_applies(integration_settings: Settings) -> None:
-    settings = integration_settings.model_copy(update={"upload_max_bytes": 4})
+def test_attachments_ignore_legacy_per_file_and_aggregate_caps(
+    integration_settings: Settings,
+) -> None:
+    settings = integration_settings.model_copy(
+        update={
+            "upload_max_bytes": 4,
+            "user_storage_quota_bytes": 4,
+            "server_storage_quota_bytes": 4,
+        }
+    )
     with TestClient(create_app(settings)) as client:
         token, _ = _account(client, "policy.owner")
         member, _ = _account(client, "policy.member")
@@ -180,8 +188,8 @@ def test_configured_per_file_policy_still_applies(integration_settings: Settings
         result = _prepare(
             client, token, channel, b"12345", filename="policy.txt", content_type="text/plain"
         )
-        assert result.status_code == 413
-        assert result.json()["error"]["code"] == "upload_too_large"
+        assert result.status_code == 201
+        assert result.json()["expected_size"] == 5
 
 
 async def test_approved_size_exception_is_visible_to_sender_recipient_and_realtime(

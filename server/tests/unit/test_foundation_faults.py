@@ -121,7 +121,11 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
             app=SimpleNamespace(
                 state=SimpleNamespace(
                     resources=resources,
-                    settings=Settings(environment="test", dependency_timeout_seconds=0.1),
+                    settings=Settings(
+                        environment="test",
+                        dependency_timeout_seconds=0.1,
+                        malware_scanner_mode="development_allow",
+                    ),
                 )
             )
         ),
@@ -134,7 +138,7 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
     assert result.components is not None
     assert result.components["database"].model_dump() == {
         "status": "migration_required",
-        "detail": "expected 20260928_0012, found outdated-revision",
+        "detail": "expected 20261009_0013, found outdated-revision",
     }
     assert result.components["redis"].model_dump() == {
         "status": "unavailable",

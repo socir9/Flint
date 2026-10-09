@@ -496,7 +496,7 @@ async def test_upload_validation_expiry_quota_and_physical_cleanup(
             filename="payload.exe",
             content_type="application/x-msdownload",
         ).status_code
-        == 422
+        == 201
     )
     assert (
         _prepare(
@@ -594,8 +594,7 @@ async def test_upload_validation_expiry_quota_and_physical_cleanup(
             filename="quota.txt",
             content_type="text/plain",
         )
-        assert quota.status_code == 413
-        assert quota.json()["error"]["code"] == "user_storage_quota_exceeded"
+        assert quota.status_code == 201
 
     abandoned_data = b"abandoned"
     abandoned = _prepare(
@@ -682,8 +681,8 @@ async def test_upload_policy_server_verification_and_server_quota(
         headers=authorization(owner_token),
         json={},
     )
-    assert type_response.status_code == 422
-    assert type_response.json()["error"]["code"] == "content_type_mismatch"
+    assert type_response.status_code == 200
+    assert type_response.json()["detected_content_type"] == "application/octet-stream"
 
     no_waveform = _prepare(
         api_client,
@@ -729,8 +728,7 @@ async def test_upload_policy_server_verification_and_server_quota(
             filename="second.txt",
             content_type="text/plain",
         )
-        assert second.status_code == 413
-        assert second.json()["error"]["code"] == "server_storage_quota_exceeded"
+        assert second.status_code == 201
 
     duration_settings = integration_settings.model_copy(update={"voice_max_duration_ms": 1_000})
     with TestClient(create_app(duration_settings)) as duration_client:

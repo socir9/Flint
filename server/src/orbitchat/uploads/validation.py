@@ -139,7 +139,14 @@ class AvatarDecodeReader(io.BufferedIOBase):
 def inspect_upload_file(
     source: BinaryIO, claimed_content_type: str, purpose: UploadPurpose
 ) -> UploadInspection:
-    return inspect_upload(FileBytes(source), claimed_content_type, purpose)
+    try:
+        return inspect_upload(FileBytes(source), claimed_content_type, purpose)
+    except UploadValidationError:
+        if purpose is not UploadPurpose.ATTACHMENT:
+            raise
+        # Invalid media is still a file. Keep its original bytes as download-only,
+        # without exposing unverified dimensions, audio metadata or an inline MIME.
+        return UploadInspection(content_type="application/octet-stream")
 
 
 class UploadValidationError(ValueError):
@@ -187,8 +194,12 @@ def validate_claim(
 ) -> tuple[str, str]:
     safe_filename = sanitize_filename(filename)
     normalized_type = normalize_content_type(content_type)
-    if normalized_type == "application/octet-stream" and purpose is UploadPurpose.ATTACHMENT:
-        return safe_filename, normalized_type
+    suffix = PurePath(safe_filename).suffix.casefold()
+    if purpose is UploadPurpose.ATTACHMENT and (
+        normalized_type not in MIME_EXTENSIONS
+        or (suffix and suffix not in MIME_EXTENSIONS[normalized_type])
+    ):
+        return safe_filename, "application/octet-stream"
     if normalized_type not in MIME_EXTENSIONS:
         raise UploadValidationError("mime_not_allowed", "This file type is not allowed")
     if purpose is UploadPurpose.VOICE_MESSAGE and normalized_type not in VOICE_MIME_TYPES:
@@ -197,7 +208,6 @@ def validate_claim(
         )
     if purpose is UploadPurpose.AVATAR and normalized_type not in {"image/png", "image/jpeg"}:
         raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG or JPEG")
-    suffix = PurePath(safe_filename).suffix.casefold()
     if suffix and suffix not in MIME_EXTENSIONS[normalized_type]:
         raise UploadValidationError(
             "extension_mismatch", "Filename extension does not match the claimed file type"
@@ -214,7 +224,7 @@ def inspect_upload(
                 "mime_not_allowed", "Opaque files are only supported as attachments"
             )
         # Opaque downloads keep their original bytes and never become inline media.
-        # Completion still verifies size/hash and runs the same quarantine scanner.
+        # Completion still verifies size/hash and applies the configured scan policy.
         return UploadInspection(content_type="application/octet-stream")
     detected = _detect_content_type(data, claimed_content_type)
     if detected != claimed_content_type:

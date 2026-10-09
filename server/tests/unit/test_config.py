@@ -93,8 +93,10 @@ def test_production_requires_secure_public_storage_and_scanner() -> None:
     }
     with pytest.raises(ValidationError, match="public object storage must use TLS"):
         Settings(**credentials)  # type: ignore[arg-type]
-    with pytest.raises(ValidationError, match="ClamAV scanner"):
-        Settings(**credentials, minio_public_secure=True)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="disabled or ClamAV"):
+        Settings(  # type: ignore[arg-type]
+            **credentials, minio_public_secure=True, malware_scanner_mode="development_allow"
+        )
 
 
 def test_production_metrics_require_a_distinct_strong_token() -> None:

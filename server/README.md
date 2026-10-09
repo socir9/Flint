@@ -10,7 +10,7 @@ LiveKit token/webhook integration. LiveKit remains the only media/SFU plane.
 ## Reproducible environment
 
 Python 3.12 dependencies are resolved in `uv.lock`. Images use the verified official
-`python:3.12.13-slim-bookworm` tag and run as numeric UID/GID `10001:10001`. The production image
+digest-pinned `python:3.12.13-alpine3.23` image and run as numeric UID/GID `10001:10001`. The production image
 contains only the locked default dependency group; `Dockerfile.test` contains the development and
 audit tools. Both images set no reload flag.
 
@@ -26,8 +26,9 @@ pip-audit
 ```
 
 Production startup never calls `metadata.create_all`; migrations are an explicit deployment job.
-`GET /api/v1/health/ready` reports degraded until PostgreSQL is on revision `20260713_0002`, Redis
-responds, the configured object-storage bucket exists, and the malware scanner responds.
+`GET /api/v1/health/ready` reports degraded until PostgreSQL is on revision `20261009_0013`, Redis
+and LiveKit respond and the configured object-storage bucket exists. A scanner is checked only when an
+operator explicitly selects a scanning policy; the default `disabled` policy has no scanner dependency.
 Unversioned health aliases exist only to preserve the bootstrap Compose probe and are excluded from
 OpenAPI.
 
@@ -112,9 +113,10 @@ Uploads use a target-bound, direct-to-S3 POST flow. A desktop client must:
    prepared byte length. It contains short-lived signing material, never permanent MinIO
    credentials.
 3. Call `POST /api/v1/uploads/{id}/complete`. The API independently stats and reads the object,
-   verifies length and checksum with a constant-time comparison, inspects bytes and image/audio
-   metadata, quarantines and scans it, then returns `ready` after a clean verdict or the explicit,
-   visibly labeled scanner-size exception described below.
+   verifies length and checksum with a constant-time comparison and records usable media metadata.
+   It publishes the verified disk snapshot as `ready`, with `scan_status=not_scanned` under the
+   default `disabled` policy. `quarantined` is the private completion-in-progress state, not a
+   promise that a malware scanner will run.
 4. Include up to ten ordered, ready `attachment_ids` in message creation. Every ID must be owned by
    the author, prepared for that exact target, and unused. A recorded voice message is the sole
    attachment on its message.
@@ -122,39 +124,41 @@ Uploads use a target-bound, direct-to-S3 POST flow. A desktop client must:
    returns attachment disposition, `nosniff`, sandbox CSP, and private/no-store headers. Object
    storage is never a permanent public-read origin.
 
-Typed media claims support PDF, MP3, Ogg, WAV, WebM audio/video, MP4, GIF, JPEG, PNG, and UTF-8
-plain text; their filename extensions and bytes must match. Attachments of any filename type,
-including archives, SVG, HTML, executables and extensionless files, may instead claim
-`application/octet-stream`. This fallback preserves the sanitized filename and exact opaque bytes
-for authenticated download, without media parsing, inline preview or type promotion. The same
-size/hash, quarantine and scanner policy applies. Other unsupported MIME claims still fail closed.
+Attachments accept every filename/type, including archives, SVG, HTML, executables and
+extensionless files. Supported matching media can retain inspected metadata; unsupported MIME
+claims, mismatched filename extensions and invalid media bytes fall back to
+`application/octet-stream`. That fallback preserves the sanitized filename and exact opaque bytes
+for authenticated download, without inline preview or type promotion. Clients send the returned
+POST fields unchanged, including the normalized `Content-Type` field.
 Voice messages are restricted to verified PCM WAV, Ogg Opus, or WebM Opus. Duration and
 codec come from the file; the optional 0–255 waveform is client-provided visualization data and is
-not treated as trusted media metadata. Images are dimension- and pixel-bounded. User and community
-quotas include pending/quarantined reservations, which prevents parallel prepares from bypassing
-the configured limits.
+not treated as trusted media metadata. Images used as media are dimension- and pixel-bounded;
+ordinary files that cannot be safely represented as media remain downloadable attachments.
 
-Application byte ceilings are disabled by default: `ORBITCHAT_UPLOAD_MAX_BYTES`,
+Ordinary attachments have no application byte ceiling or aggregate quota, including when legacy
+positive limit settings remain in the environment. Empty attachments are accepted with the SHA-256
+of the empty byte sequence. `ORBITCHAT_UPLOAD_MAX_BYTES`,
 `ORBITCHAT_VOICE_MAX_BYTES`, `ORBITCHAT_USER_STORAGE_QUOTA_BYTES`, and
-`ORBITCHAT_SERVER_STORAGE_QUOTA_BYTES` use `0` for disabled. Positive operator values
-remain enforced. Avatars keep their MIME, complete-image and 4096-pixel validation,
-without a separate compressed-file byte cap. Empty files, invalid typed media claims,
-checksum/length mismatches, image pixel bounds and voice duration bounds still fail.
+`ORBITCHAT_SERVER_STORAGE_QUOTA_BYTES` use `0` for disabled and apply only to avatar/voice purposes.
+These purposes remain nonempty and retain MIME, complete-image/4096-pixel avatar validation and
+voice duration bounds. Checksum/length mismatches still reject every purpose.
 Avatar decoding has a separate resource-safety budget: each verify/load pass can read at most
 eight encoded bytes per pixel plus 2 MiB of container overhead, in requests no larger than 1 MiB.
 The decoder's dimensions must match the inspected header; no native file handle/mmap is exposed.
 Unusually metadata-heavy or malformed avatars fail validation without rewriting their bytes.
 These decoder limits do not restrict attachment/voice upload sizes.
-Storage, scanner, disk capacity and signed 64-bit metadata representation are technical
+Storage protocol, network, disk capacity and signed 64-bit metadata representation are technical
 limits; disabling application policy does not create infinite physical capacity.
 
 The API retains the exact uploaded bytes; it does not gzip, transcode or recompress
 attachments. SHA-256 covers those original bytes. Completion hashes a disk-backed
-temporary file in 64 KiB chunks, validates and scans that snapshot, then publishes
+temporary file in 64 KiB chunks, validates that snapshot, then publishes
 the same snapshot under a unique server-only `verified/` object key. The original
 signed POST cannot overwrite a READY attachment. Database sessions are released
-while spooling/scanning and before content streaming. Retried completion uses a
-generation claim so a stale scan cannot overwrite a newer terminal state.
+while spooling/inspection and before content streaming. Retried completion uses a
+generation claim so stale work cannot overwrite a newer terminal state. Previously scanner-blocked
+pending/quarantined uploads can retry under the disabled policy during their retention window;
+historical rejected/expired objects are not revived.
 Publication uses the MinIO SDK with one multipart worker; its part buffer is additional
 to the 64 KiB inspection buffer and grows for provider-scale objects to fit the maximum
 part count. Transfer/promotion does not assemble the complete object in API memory; avatar decoding
@@ -166,7 +170,9 @@ the POST authorization itself is not renewed. Abandoned cleanup waits for this g
 
 `ORBITCHAT_MINIO_ENDPOINT` is the internal service-DNS endpoint used by the API;
 `ORBITCHAT_MINIO_PUBLIC_ENDPOINT` is the client-reachable signing endpoint. Production validates
-TLS for both. `ORBITCHAT_MALWARE_SCANNER_MODE=clamav` is mandatory in production. The ClamAV adapter
+TLS for both. `ORBITCHAT_MALWARE_SCANNER_MODE=disabled` is the default and is valid in production.
+This policy does not call a scanner, send it bytes, or include it in readiness; all new completions
+report `not_scanned`. Explicit `clamav` is retained as an optional operator policy. The ClamAV adapter
 uses the official NUL-framed `VERSIONCOMMANDS`/`INSTREAM` TCP protocol; port 3310 must remain on an
 internal authenticated network because clamd itself does not authenticate TCP clients.
 The operator must verify effective `StreamMaxLength`, `MaxFileSize`, `MaxScanSize`
@@ -181,14 +187,14 @@ files of 2 GiB or larger, regardless of these settings. See the upstream
 [configuration reference](https://github.com/Cisco-Talos/clamav/blob/main/docs/man/clamd.conf.5.in)
 and [INSTREAM protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html).
 
-The explicitly approved large-file exception is opt-in:
+When the optional ClamAV policy is selected, the large-file exception is opt-in:
 `ORBITCHAT_ALLOW_UNSCANNED_LARGE_UPLOADS=true` permits files beyond a known scanner
 size capability after the same length/hash/type checks, with `scan_status=not_scanned_size`.
 This status accompanies both upload metadata and message attachments, including
 realtime message events, and recipients must see a warning. Connection failures,
 timeouts, unknown scanner errors and non-size scan limits remain quarantined/503;
 malware remains rejected. No file is labeled clean through this exception.
-Avatars require scanning even when the exception is enabled, because profiles do not
+Under ClamAV policy, avatars require scanning even when the exception is enabled, because profiles do not
 carry the recipient warning; scanner incapacity leaves an avatar quarantined with 503.
 Avatar scanning runs before image decoding, so an unsupported size, unverified scanner limits,
 transport failure or malware verdict never reaches Pillow.
@@ -323,7 +329,7 @@ refresh REST state.
 
 ## Deployment boundaries
 
-Local MinIO may use the explicitly labeled development scanner; production configuration requires
-ClamAV before startup. LiveKit production requires HTTPS/WSS, DNS, a routable public address, UDP
+Local MinIO may use the explicitly labeled development scanner; production supports the default
+disabled policy or explicit ClamAV. LiveKit production requires HTTPS/WSS, DNS, a routable public address, UDP
 firewall rules, and TURN where direct UDP is unavailable. Client screen/system audio capture
 remains platform capability, not a backend guarantee.

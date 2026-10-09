@@ -7827,7 +7827,7 @@ paths:
             example:
               filename: orbit.png
               content_type: image/png
-              size: 1
+              size: 0
               checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
               purpose: attachment
         required: true
@@ -11001,14 +11001,15 @@ components:
           maxLength: 127
           minLength: 1
           title: Content Type
-          description: Claimed media MIME type with inspected bytes, or application/octet-stream for opaque
-            attachments of any filename type; all uploads retain size, checksum and malware inspection.
-            Avatars and voice messages require their supported media types.
+          description: Claimed MIME type; unsupported or invalid attachment media is stored as an opaque
+            application/octet-stream download. Attachments have no application byte/type caps. Exact size
+            and checksum are verified; malware scanning is disabled by default. Avatars and voice messages
+            require their supported media types.
         size:
           type: integer
-          exclusiveMinimum: 0.0
+          minimum: 0.0
           title: Size
-          description: Exact byte length enforced by upload policy and completion
+          description: Exact byte length; empty attachments are allowed; checked on completion
         checksum_sha256:
           type: string
           pattern: ^[0-9A-Fa-f]{64}$

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from orbitchat.config import Settings
 from orbitchat.resources import ApplicationResources
 
-EXPECTED_MIGRATION_REVISION = "20260928_0012"
+EXPECTED_MIGRATION_REVISION = "20261009_0013"
 
 
 class ComponentHealth(BaseModel):
@@ -89,14 +89,17 @@ async def _bounded_check(
 )
 async def ready(request: Request, response: Response) -> HealthResponse:
     resources = _resources(request)
-    timeout_seconds = _settings(request).dependency_timeout_seconds
-    checks = await asyncio.gather(
+    settings = _settings(request)
+    timeout_seconds = settings.dependency_timeout_seconds
+    dependencies = [
         _bounded_check("database", _check_database(resources), timeout_seconds),
         _bounded_check("redis", _check_redis(resources), timeout_seconds),
         _bounded_check("storage", _check_storage(resources), timeout_seconds),
-        _bounded_check("scanner", _check_scanner(resources), timeout_seconds),
         _bounded_check("livekit", _check_livekit(resources), timeout_seconds),
-    )
+    ]
+    if settings.malware_scanner_mode != "disabled":
+        dependencies.append(_bounded_check("scanner", _check_scanner(resources), timeout_seconds))
+    checks = await asyncio.gather(*dependencies)
     components = dict(checks)
     overall: Literal["ready", "degraded"] = (
         "ready" if all(item.status == "ready" for item in components.values()) else "degraded"
