@@ -1556,7 +1556,22 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     app.on_select_scope(move |_| observed.set(observed.get() + 1));
     for _ in 0..80 {
         key(Key::Tab.into());
-        key("\n".into());
+        slint::platform::update_timers_and_animations();
+        let pixels = window.take_snapshot()?;
+        // Tab through the real controls without activating unrelated popups.
+        // Enter on the emoji button returns focus to the composer and prevents
+        // this traversal from ever reaching the seeded conversation rows.
+        let row_focus_pixels = (112..225)
+            .flat_map(|y| (76..291).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let pixel = pixels.as_slice()[(y * pixels.width() + x) as usize];
+                pixel.r.abs_diff(131) < 3 && pixel.g.abs_diff(239) < 3 && pixel.b.abs_diff(207) < 3
+            })
+            .count();
+        if row_focus_pixels > 20 {
+            key("\n".into());
+            break;
+        }
     }
     if selected.get() == 0 {
         failures.push("conversation rows cannot be selected with Tab and Enter");

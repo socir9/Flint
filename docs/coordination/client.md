@@ -800,3 +800,8 @@ version checks passed locally. Earlier test-harness and parallel media failures
 are retained in [the evidence](../../client/docs/verification/native-navigation-layout-011.md).
 Hosted CI is not used. Requested integration merge and signed client-feed delivery
 are handled separately; this source record does not claim live publication.
+
+The 0.1.11 release preflight also reproduced a pre-existing --verify-ux traversal
+failure in published0.1.10. The verification-only correction and four normal
+Windows/Arch regressions passed; see
+[follow-up evidence](../../client/docs/verification/native-navigation-ux-011.md).

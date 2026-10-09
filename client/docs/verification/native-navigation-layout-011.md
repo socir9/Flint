@@ -196,3 +196,8 @@ camera, microphone, audio, notifications, display socket or real profile is used
   ]
 }
 ```
+
+Feature source tested above is commit `c4148a493a0d397835be4ee7fc4349e9528a17ef`,
+merged as `4190026`. A later release check exposed a pre-existing keyboard-test
+issue; its correction and additional verification are in the
+[follow-up report](native-navigation-ux-011.md). Product UI is unchanged by that follow-up.
