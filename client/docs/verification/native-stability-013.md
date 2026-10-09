@@ -1,8 +1,10 @@
-# OrbitChat0.1.13 native stability and message UX — candidate evidence
+# OrbitChat0.1.13 native stability and message UX — source acceptance
 
 The client stays Rust/Slint/GStreamer/LiveKit. This report records implemented
-client changes and actual local verification, with final clean-source repetitions,
-integration/packaging/signing/publication to be appended before delivery.
+client changes and actual local verification. Two clean Windows and two clean Arch
+matrices, each with its own complete controlled service integration, passed on
+67e8ecef843fd125884580f30e90add2ecd06f70. Signed packages and publication
+are verified separately after integration; physical acceptance is not claimed.
 
 ## Causes and corrections
 
@@ -112,6 +114,15 @@ themes are Dark/Light/Navy; Lagoon/Midnight/Pearl/Orchid/Forest references were 
 
 ## Modified files
 
+- `client/docs/verification/artifacts/native-stability-013/attachment-hidden-preview-error.png`
+- `client/docs/verification/artifacts/native-stability-013/attachment-preview.png`
+- `client/docs/verification/artifacts/native-stability-013/hover-toolbar-navy.png`
+- `client/docs/verification/artifacts/native-stability-013/inline-edit-error.png`
+- `client/docs/verification/artifacts/native-stability-013/message-actions-1280x800.png`
+- `client/docs/verification/artifacts/native-stability-013/message-actions-640x480-text125.png`
+- `client/docs/verification/artifacts/native-stability-013/message-actions-dark.png`
+- `client/docs/verification/artifacts/native-stability-013/message-actions-light.png`
+- `client/docs/verification/artifacts/native-stability-013/reaction-counts.png`
 - `client/docs/verification/native-message-013-notes.md`
 - `client/docs/verification/native-stability-013-evidence.zip`
 - `client/docs/verification/native-stability-013-results.json`
@@ -149,6 +160,35 @@ themes are Dark/Light/Navy; Lagoon/Midnight/Pearl/Orchid/Forest references were 
 - `client/native/ui/settings.slint`
 - `client/native/ui/widgets.slint`
 - `client/native/update-helper/Cargo.toml`
+- `docs/coordination/client-contract-requests.md`
+- `docs/coordination/client.md`
+
+## Final clean source verification
+
+Windows builds use CARGO_BUILD_JOBS=1, CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=0/CARGO_PROFILE_TEST_DEBUG=0 after retaining an
+allocator failure with debug information enabled. Debug assertions, features and
+test coverage were retained. A separate missing-api-executable failure is retained;
+the operator confirmed concurrent cleanup of that exact cache, and source rebuild
+restored the test. Release artifacts use a separate dedicated cache. No antivirus
+exclusion or unrelated process termination was used.
+
+| Platform | Repeat | Whole workspace passed | Failed | Opt-ins ignored in ordinary suite | Integration |
+| --- | --- | --- | --- | --- | --- |
+| windows | 1 | 318 | 0 | 14 | PASS |
+| windows | 2 | 318 | 0 | 14 | PASS |
+| arch | 1 | 303 | 0 | 15 | PASS |
+| arch | 2 | 303 | 0 | 15 | PASS |
+
+Each matrix also passed cargo fmt, strict Clippy over all targets/features,
+workspace build, actual build-info and headless UI/UX/media checks. The ignored
+owned RTC/provider cases have separate opt-in receipts; private MP4 and physical
+conditions remain explicitly NOT RUN. Counts exclude filtered child summaries.
+
+The latency repeat49.9371/79.9843ms was an actual successful measurement
+subtest inside a broader command that ultimately failed on missing private MP4/
+codec fixture inputs; it is not an overall PASS. The dedicated after-optimization
+invocation passed with median50.0266/max79.9260ms.
 
 ## Test Evidence
 
@@ -177,6 +217,204 @@ themes are Dark/Light/Navy; Lagoon/Midnight/Pearl/Orchid/Forest references were 
       "source": "self-reported",
       "artifact": "artifacts/native-stability-013/arch-audio-and-close-green.json",
       "reason": "Actual process exit 101; retained attempt arch-audio-and-close-green; candidate source before clean committed repetitions"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--build-info\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-build-info.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-build-info; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"build\",\"--workspace\",\"--locked\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-build.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-build; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"clippy\",\"--workspace\",\"--all-targets\",\"--all-features\",\"--locked\",\"--\",\"-D\",\"warnings\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-clippy.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-clippy; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"fmt\",\"--all\",\"--\",\"--check\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-fmt.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-fmt; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"python\",\"I:\\\\orbi chat\\\\.worktrees\\\\native-stability-013\\\\.tmp\\\\linux-subnet-integration.py\",\"--profile\",\"debug\",\"--image\",\"orbitchat-slint-arch:latest\"]",
+      "environment": "Owned Arch/Docker native guest; Windows process receipt wraps Docker execution",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-integration.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-integration; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--verify-media\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-verify-media.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-verify-media; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--verify-ui\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-verify-ui.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-verify-ui; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--verify-ux\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-verify-ux.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-verify-ux; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"test\",\"--workspace\",\"--locked\",\"--all-features\",\"--\",\"--test-threads=1\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-1-workspace.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-1-workspace; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--build-info\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-build-info.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-build-info; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"build\",\"--workspace\",\"--locked\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-build.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-build; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"clippy\",\"--workspace\",\"--all-targets\",\"--all-features\",\"--locked\",\"--\",\"-D\",\"warnings\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-clippy.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-clippy; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"fmt\",\"--all\",\"--\",\"--check\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-fmt.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-fmt; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"python\",\"I:\\\\orbi chat\\\\.worktrees\\\\native-stability-013\\\\.tmp\\\\linux-subnet-integration.py\",\"--profile\",\"debug\",\"--image\",\"orbitchat-slint-arch:latest\"]",
+      "environment": "Owned Arch/Docker native guest; Windows process receipt wraps Docker execution",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-integration.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-integration; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--verify-media\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-verify-media.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-verify-media; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--verify-ui\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-verify-ui.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-verify-ui; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/build/debug/orbitchat\",\"--verify-ux\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-verify-ux.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-verify-ux; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\",\"test\",\"--workspace\",\"--locked\",\"--all-features\",\"--\",\"--test-threads=1\"]",
+      "environment": "Owned Arch/Docker native guest",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/arch-clean-2-workspace.json",
+      "reason": "Actual process exit 0; retained attempt arch-clean-2-workspace; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
     },
     {
       "platform": "Linux",
@@ -897,6 +1135,248 @@ themes are Dark/Light/Navy; Lagoon/Midnight/Pearl/Orchid/Forest references were 
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('fmt','--all','--','--check')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-fmt.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-fmt; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('node','scripts/verify-windows-api.mjs')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-integration.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-integration; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--build-info')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-build-info.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-build-info; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('build','--workspace','--locked')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-build.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-build; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('clippy','--workspace','--all-targets','--all-features','--locked','--','-D','warnings')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-clippy.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-clippy; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('fmt','--all','--','--check')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-fmt.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-fmt; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--verify-media')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-verify-media.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-verify-media; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--verify-ui')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-verify-ui.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-verify-ui; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--verify-ux')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-verify-ux.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-verify-ux; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('test','--workspace','--locked','--all-features','--','--test-threads=1')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-retry1-workspace.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-1-retry1-workspace; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('test','--workspace','--locked','--all-features','--','--test-threads=1')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-1-workspace.json",
+      "reason": "Actual process exit 1; retained attempt windows-clean-1-workspace; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--build-info')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-build-info.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-build-info; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('build','--workspace','--locked')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-build.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-build; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('clippy','--workspace','--all-targets','--all-features','--locked','--','-D','warnings')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-clippy.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-clippy; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('fmt','--all','--','--check')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-fmt.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-fmt; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('node','scripts/verify-windows-api.mjs')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-integration.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-integration; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--verify-media')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-verify-media.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-verify-media; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--verify-ui')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-verify-ui.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-verify-ui; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CommandArguments @('I:/OrbitChat-BuildCache/windows-native/debug/orbitchat.exe','--verify-ux')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-verify-ux.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-verify-ux; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('test','--workspace','--locked','--all-features','--','--test-threads=1')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-2-workspace.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-2-workspace; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('test','--test','api-rust','--all-features','--locked','--','--test-threads=1')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-api-executable-recovery.json",
+      "reason": "Actual process exit 0; retained attempt windows-clean-api-executable-recovery; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"pwsh\",\"-NoProfile\",\"-NonInteractive\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('test','--workspace','--all-features','--locked','--no-run')\"]",
+      "environment": "Windows x64 native/PowerShell headless fixtures",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "artifacts/native-stability-013/windows-clean-test-executables-recovery.json",
+      "reason": "Actual process exit 1; retained attempt windows-clean-test-executables-recovery; clean source 67e8ecef843fd125884580f30e90add2ecd06f70"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
       "command": "[\"pwsh\",\"-NoProfile\",\"-Command\",\"& ./client/native/scripts/native-cargo.ps1 -CargoArguments @('test','--locked','--test','api-rust','delayed_invalid_restore_cannot_clear_a_newly_authenticated_session','--','--nocapture')\"]",
       "environment": "Windows x64 native/PowerShell headless fixtures",
       "result": "FAIL",
@@ -1143,8 +1623,8 @@ themes are Dark/Light/Navy; Lagoon/Midnight/Pearl/Orchid/Forest references were 
     "Forward/share/report/thread have no backend contract and remain disabled; no backend/security policy change.",
     "Twelve server-supported reaction emoji are available, including complete multicodepoint heart; unsupported Unicode is not offered as an active API action.",
     "Physical end-to-end latency and separate ADC/encoding/network/NetEq/DAC latency are not measured. Controlled synthetic warm burst timing includes Opus/SFU to playback submission.",
-    "Source candidate results precede final clean-commit/platform repetitions and signed package/publication receipts; these follow before delivery.",
-    "Failed RED, fixture setup, dependency setup, OOM and interrupted shared-cache attempts are retained and distinguished from final runs."
+    "Failed RED, fixture setup, dependency setup, OOM and interrupted shared-cache attempts are retained and distinguished from final runs.",
+    "Source acceptance is bound to clean67e8ece. Signed integration packages, installer/update/rollback and public delivery have separate later receipts; physical acceptance remains NOT RUN."
   ]
 }
 ```
