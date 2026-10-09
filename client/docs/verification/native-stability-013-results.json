@@ -1,7 +1,7 @@
 {
   "source": "collected-local-process",
   "base": "1c256583f3c42f19f41f18e06b89e10ae3aae307",
-  "collection_head": "67e8ecef843fd125884580f30e90add2ecd06f70",
+  "collection_head": "9be4c4e2980007a3589de3f1ae809626e76a6182",
   "clean_tested_commits": [
     "67e8ecef843fd125884580f30e90add2ecd06f70"
   ],
