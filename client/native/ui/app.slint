@@ -469,7 +469,7 @@ export component OrbitChat inherits Window {
                     if root.server-id == "" && root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Call"; quiet: true; width: 64px; enabled: root.call-status == "idle" && !root.direct-call-active; clicked => { root.action("start-direct-call"); } }
                     if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Search"; quiet: true; width: 64px; clicked => { root.action("search"); } }
                     if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Pins"; quiet: true; width: 64px; clicked => { root.action("pins"); } }
-                    if root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Members"; quiet: true; width: 72px; clicked => { root.members-open = !root.members-open; } }
+                    if root.server-id != "" && root.scope-id != "": ActionButton { interactive: root.background-interactive; text: "Members"; quiet: true; width: 72px; clicked => { root.members-open = !root.members-open; } }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
                 if root.incoming-caller != "": HorizontalLayout {
@@ -628,16 +628,13 @@ export component OrbitChat inherits Window {
                                 }
                             }
                             if root.friends.length > 0: ListView {
-                                for friend in root.friends: InteractiveRow {
-                                    interactive: root.background-interactive;
-                                    accessible-label: friend.title;
-                                    clicked => { root.home-action(friend.id); }
+                                for friend in root.friends: Rectangle {
                                     height: 64px; border-radius: 8px;
                                     HorizontalLayout {
                                         padding-top: 12px; padding-bottom: 12px; padding-left: 10px; padding-right: 10px; spacing: 12px;
                                         Avatar { picture: friend.avatar; initials: friend.initials; width: 40px; height: 40px; border-radius: 20px; }
                                         VerticalLayout { spacing: 4px; horizontal-stretch: 1; Label { text: friend.title; font-weight: 600; } Label { text: friend.subtitle; color: Theme.secondary; font-size: 11px; } }
-                                        ActionButton { interactive: root.background-interactive; text: "Open"; width: 64px; height: 32px; clicked => { root.home-action(friend.id); } }
+                                        ActionButton { interactive: root.background-interactive; text: "Open"; accessible-label: "Open chat with " + friend.title; width: 64px; height: 32px; clicked => { root.home-action(friend.id); } }
                                     }
                                     Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
                                 }
@@ -691,7 +688,7 @@ export component OrbitChat inherits Window {
                             Label { text: root.can-send ? "Enter to send · Shift+Enter for a new line" : "You cannot send messages in this channel."; color: Theme.muted; font-size: 10px; }
                         }
                     }
-                    if root.members-open && root.width > 1050px && root.scope-id != "": Rectangle {
+                    if root.members-open && root.width > 1050px && root.server-id != "" && root.scope-id != "": Rectangle {
                         width: 232px; background: Theme.sidebar;
                         VerticalLayout {
                             padding: 12px; spacing: 12px;

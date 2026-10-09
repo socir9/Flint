@@ -156,7 +156,7 @@ export component SettingsPage inherits Rectangle {
             }
         }
         Rectangle {
-            width: min(940px, root.width - (root.width > 850px ? 236px : 190px));
+            width: root.width - (root.width > 850px ? 236px : 190px);
             VerticalLayout {
                 padding-top: 24px; padding-bottom: 24px; padding-left: root.width > 1050px ? 48px : 24px; padding-right: 24px; spacing: 12px;
                 HorizontalLayout {
@@ -324,7 +324,6 @@ export component SettingsPage inherits Rectangle {
                 }
             }
         }
-        Rectangle { horizontal-stretch: 1; }
     }
     }
 }
