@@ -1,0 +1,161 @@
+{
+  "source": "local-process",
+  "platform": "linux",
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 1.569
+    },
+    {
+      "command": [
+        "/usr/sbin/python",
+        "scripts/run-rust-tests.py"
+      ],
+      "exit_code": 0,
+      "seconds": 152.62
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 40.769
+    },
+    {
+      "command": [
+        "node",
+        "--test",
+        "tests/theme-contract.test.mjs",
+        "tests/workflow-contract.test.mjs",
+        "scripts/windows-signing-contract.test.mjs",
+        "../scripts/windows-services.test.mjs",
+        "../../.github/scripts/test-evidence.test.mjs",
+        "../../.github/scripts/verify-machine-evidence.test.mjs"
+      ],
+      "exit_code": 0,
+      "seconds": 0.54
+    },
+    {
+      "command": [
+        "/usr/sbin/python",
+        "scripts/run-tooling-tests.py"
+      ],
+      "exit_code": 0,
+      "seconds": 40.13
+    },
+    {
+      "command": [
+        "/usr/sbin/python",
+        "../../scripts/tests/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.372
+    },
+    {
+      "command": [
+        "python",
+        "../scripts/sanitize-artifacts.test.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.122
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--release",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 489.767
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-ui"
+      ],
+      "exit_code": 0,
+      "seconds": 0.458
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-ux"
+      ],
+      "exit_code": 0,
+      "seconds": 0.409
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-ptt"
+      ],
+      "exit_code": 0,
+      "seconds": 0.123
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-fonts"
+      ],
+      "exit_code": 0,
+      "seconds": 0.04
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-tray"
+      ],
+      "exit_code": 0,
+      "seconds": 0.107
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-notifications"
+      ],
+      "exit_code": 0,
+      "seconds": 0.155
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-updater"
+      ],
+      "exit_code": 0,
+      "seconds": 2.05
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--build-info"
+      ],
+      "exit_code": 0,
+      "seconds": 0.007
+    },
+    {
+      "command": [
+        "/build/release/orbitchat",
+        "--verify-media"
+      ],
+      "exit_code": 0,
+      "seconds": 1.094
+    }
+  ]
+}

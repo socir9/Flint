@@ -1,0 +1,100 @@
+{
+  "source": "local-process",
+  "platform": "win32",
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--release",
+        "--locked"
+      ],
+      "exit_code": 0,
+      "seconds": 874.406
+    },
+    {
+      "command": [
+        "C:\\Python312\\python.exe",
+        "scripts/verify-windows-subsystem.py",
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat-update.exe"
+      ],
+      "exit_code": 0,
+      "seconds": 0.141
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-ui"
+      ],
+      "exit_code": 0,
+      "seconds": 1.156
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-ux"
+      ],
+      "exit_code": 0,
+      "seconds": 0.422
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-ptt"
+      ],
+      "exit_code": 0,
+      "seconds": 0.187
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-fonts"
+      ],
+      "exit_code": 0,
+      "seconds": 0.125
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-tray"
+      ],
+      "exit_code": 0,
+      "seconds": 0.203
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-notifications"
+      ],
+      "exit_code": 0,
+      "seconds": 0.235
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-updater"
+      ],
+      "exit_code": 0,
+      "seconds": 3.015
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--build-info"
+      ],
+      "exit_code": 0,
+      "seconds": 0.11
+    },
+    {
+      "command": [
+        "I:\\orbi chat\\.worktrees\\test-suite-audit\\.tmp\\windows-target\\release\\orbitchat.exe",
+        "--verify-media"
+      ],
+      "exit_code": 0,
+      "seconds": 1.078
+    }
+  ],
+  "exit_code": 0
+}
