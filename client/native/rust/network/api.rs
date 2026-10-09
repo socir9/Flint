@@ -355,22 +355,34 @@ impl ApiClient {
             .ok_or_else(|| ApiError::local("unauthenticated", "Sign in first"))
     }
     pub async fn invalidate(&self) {
-        self.epoch.fetch_add(1, Ordering::SeqCst);
+        let _ = self.invalidate_epoch(None).await;
+    }
+    async fn invalidate_epoch(&self, expected: Option<u64>) -> Result<u64, ApiError> {
         let mut state = self.state.lock().await;
+        if expected.is_some_and(|epoch| epoch != self.epoch()) {
+            return Err(ApiError::cancelled());
+        }
+        let epoch = self.epoch.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
         state.cancel.cancel();
         *state = AuthState::default();
         drop(state);
         let _serial = self.persist_gate.lock().await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
         let vault = self.vault.clone();
-        if tokio::task::spawn_blocking(move || vault.clear())
+        let cleared = tokio::task::spawn_blocking(move || vault.clear())
             .await
             .ok()
-            .and_then(Result::ok)
-            .is_none()
-        {
+            .and_then(Result::ok);
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        if cleared.is_none() {
             *self.persistence_error.lock().await =
                 Some("Protected session could not be cleared".into());
         }
+        Ok(epoch)
     }
     async fn persist(&self, epoch: u64) -> Result<(), ApiError> {
         let _serial = self.persist_gate.lock().await;
@@ -416,7 +428,11 @@ impl ApiClient {
     pub async fn restore(&self) -> Result<Option<User>, ApiError> {
         let epoch = self.epoch();
         let vault = self.vault.clone();
-        let encoded = match tokio::task::spawn_blocking(move || vault.read()).await {
+        let read = tokio::task::spawn_blocking(move || vault.read()).await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let encoded = match read {
             Ok(Ok(value)) => value,
             failed => {
                 *self.persistence_error.lock().await = Some(match failed {
@@ -429,10 +445,22 @@ impl ApiClient {
         let Some(encoded) = encoded else {
             return Ok(None);
         };
-        let saved: SavedSession = serde_json::from_str(&encoded)
-            .map_err(|_| ApiError::local("storage", "Protected session is invalid"))?;
+        let saved: SavedSession = match serde_json::from_str(&encoded) {
+            Ok(saved) => saved,
+            Err(_) => {
+                let cleared_epoch = self.invalidate_epoch(Some(epoch)).await?;
+                if cleared_epoch != self.epoch() {
+                    return Err(ApiError::cancelled());
+                }
+                *self.persistence_error.lock().await = Some(
+                    "The saved protected session was invalid and has been cleared. Sign in again."
+                        .into(),
+                );
+                return Ok(None);
+            }
+        };
         if saved.expires <= chrono::Utc::now() {
-            self.invalidate().await;
+            self.invalidate_epoch(Some(epoch)).await?;
             return Ok(None);
         }
         if epoch != self.epoch() {
@@ -440,6 +468,9 @@ impl ApiClient {
         }
         let mut state = self.state.lock().await;
         let auth_url = self.endpoints.api.join("auth/refresh").unwrap();
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
         for (name, cookie) in &saved.cookies {
             if !["orbitchat_refresh", "__Host-orbitchat_refresh"].contains(&name.as_str()) {
                 return Err(ApiError::local(
@@ -454,10 +485,7 @@ impl ApiClient {
         drop(state);
         match self.refresh(epoch, None).await {
             Ok(()) => self.get("users/me").await.map(Some),
-            Err(error) if error.status == 401 => {
-                self.invalidate().await;
-                Ok(None)
-            }
+            Err(error) if error.status == 401 => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -470,8 +498,7 @@ impl ApiClient {
         if let Some(name) = display_name {
             validate_registration_input(username, password, name)?;
         }
-        self.invalidate().await;
-        let epoch = self.epoch();
+        let epoch = self.invalidate_epoch(None).await?;
         let mut body =
             json!({"username":username,"password":password,"device_name":"OrbitChat Rust"});
         let endpoint = if let Some(name) = display_name {
@@ -526,7 +553,7 @@ impl ApiClient {
             Ok(response) => response,
             Err(error) => {
                 if error.status == 401 {
-                    self.invalidate().await;
+                    self.invalidate_epoch(Some(epoch)).await?;
                 }
                 return Err(error);
             }

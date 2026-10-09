@@ -214,7 +214,8 @@ export component SettingsPage inherits Rectangle {
                             }
                             FieldHeading { heading: "Microphone check"; description: "Hear yourself locally before joining a call. Your test audio is never published."; }
                             Rectangle { height: 8px; border-radius: 4px; background: Theme.control; Rectangle { width: parent.width * min(1, max(0, root.input-level)); height: parent.height; border-radius: 4px; background: Theme.accent; } }
-                            Label { text: root.device-selection-pending ? "Applying device selection…" : root.mic-test-active ? root.mic-level-text : "Start the test, then speak into your microphone."; color: Theme.muted; }
+                            Label { text: root.device-selection-pending ? "Applying device selection…" : root.mic-test-active || root.call-status == "connected" ? root.mic-level-text : "Start the test, then speak into your microphone."; color: Theme.muted; }
+                            if root.input-volume == 0: Label { text: "Input volume is muted. Raise it to send your voice."; color: Theme.warning; wrap: word-wrap; }
                             if root.mic-test-active && root.output-volume == 0: Label { text: "Output volume is muted. Raise it to hear the monitor."; color: Theme.warning; wrap: word-wrap; }
                             HorizontalLayout { spacing: 10px;
                                 ActionButton { text: root.mic-test-active ? "Stop microphone test" : "Test microphone"; enabled: root.mic-test-active || (!root.device-selection-pending && root.call-status == "idle"); interactive: root.interactive; clicked => { root.media(root.mic-test-active ? "Stop local microphone test" : "Start local microphone test"); } }

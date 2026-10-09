@@ -16,6 +16,14 @@ mod administration;
 #[path = "unread.rs"]
 mod unread;
 pub use admin_verification::verify_admin;
+// This is the server's existing Unicode reaction palette, including the full
+// two-codepoint heart. Composer emoji choices are deliberately independent.
+pub const SUPPORTED_REACTIONS: [&str; 12] = [
+    "✨", "🌿", "💫", "👍", "❤️", "🎉", "😺", "🚀", "👋", "🔥", "😂", "👎",
+];
+#[cfg(test)]
+#[path = "message013_tests.rs"]
+mod message013_tests;
 
 #[derive(Clone, Default)]
 pub struct Workspace {
@@ -68,6 +76,12 @@ pub enum Update {
     Workspace(Box<Workspace>),
     Dialog(Dialog),
     CloseDialog,
+    Sent {
+        user: Uuid,
+        epoch: u64,
+        scope: Scope,
+        content: String,
+    },
     Error(String),
     Media {
         action: String,
@@ -133,6 +147,10 @@ pub enum Command {
     MessageAction {
         message: Uuid,
         action: String,
+    },
+    EditMessage {
+        message: Uuid,
+        content: String,
     },
     DialogAction {
         action: String,
@@ -433,6 +451,7 @@ impl Worker {
                 | Command::Refresh
                 | Command::Action(_)
                 | Command::MessageAction { .. }
+                | Command::EditMessage { .. }
                 | Command::DialogAction { .. }
                 | Command::DialogRow(_)
                 | Command::RevealMessage { .. }
@@ -678,6 +697,14 @@ impl Worker {
                 self.state.uploads.clear();
                 self.save_draft();
                 self.stop_typing();
+                if let Some(user) = self.state.user.as_ref() {
+                    (self.notify)(Update::Sent {
+                        user: user.id,
+                        epoch: self.state.epoch,
+                        scope,
+                        content,
+                    });
+                }
             }
             Command::Draft(value) => {
                 self.state.draft = value.chars().take(4000).collect();
@@ -712,6 +739,9 @@ impl Worker {
             Command::Action(action) => self.action(&action).await?,
             Command::MessageAction { message, action } => {
                 self.message_action(message, &action).await?
+            }
+            Command::EditMessage { message, content } => {
+                self.edit_message(message, &content).await?
             }
             Command::DialogAction {
                 action,
@@ -1598,41 +1628,161 @@ impl Worker {
         Ok(())
     }
     async fn message_action(&mut self, id: Uuid, action: &str) -> Result<(), ApiError> {
+        let message = self
+            .state
+            .messages
+            .iter()
+            .find(|m| m.id == id)
+            .cloned()
+            .ok_or_else(|| {
+                ApiError::local("message_not_found", "This message is no longer available")
+            })?;
+        if self.state.user.is_none()
+            || self.state.scope.is_none()
+            || message
+                .channel_id
+                .map(Scope::Channel)
+                .or_else(|| message.direct_conversation_id.map(Scope::Conversation))
+                .is_some_and(|scope| Some(scope) != self.state.scope)
+        {
+            return Err(ApiError::cancelled());
+        }
         self.selected_message = Some(id);
-        if action == "menu" {
-            let Some(message) = self.state.messages.iter().find(|m| m.id == id) else {
-                return Ok(());
-            };
-            let mut actions = vec![
-                "Reply".into(),
-                if message.is_pinned { "Unpin" } else { "Pin" }.into(),
-                "React".into(),
-            ];
+        if let Some(emoji) = action.strip_prefix("reaction:") {
+            if message.is_deleted
+                || message.deleted_at.is_some()
+                || !SUPPORTED_REACTIONS.contains(&emoji)
+            {
+                return Err(ApiError::local(
+                    "reaction",
+                    "Choose an available Unicode reaction",
+                ));
+            }
+            let mine = message.reactions.iter().any(|reaction| {
+                reaction["emoji"].as_str() == Some(emoji)
+                    && reaction["user_id"]
+                        .as_str()
+                        .and_then(|id| id.parse::<Uuid>().ok())
+                        == self.state.user.as_ref().map(|user| user.id)
+            });
+            if mine {
+                let encoded = percent_encoding::utf8_percent_encode(
+                    emoji,
+                    percent_encoding::NON_ALPHANUMERIC,
+                );
+                let _: Value = self
+                    .api
+                    .mutate(
+                        reqwest::Method::DELETE,
+                        &format!("messages/{id}/reactions/{encoded}"),
+                        None,
+                    )
+                    .await?;
+            } else {
+                let _: Value = self
+                    .api
+                    .mutate(
+                        reqwest::Method::POST,
+                        &format!("messages/{id}/reactions"),
+                        Some(json!({"emoji":emoji})),
+                    )
+                    .await?;
+            }
+            let canonical: Message = self.api.get(&format!("messages/{id}")).await?;
+            self.merge(canonical).await?;
+            if self.dialog.kind == "react-message" {
+                (self.notify)(Update::CloseDialog);
+            }
+            return Ok(());
+        }
+        let mut actions = vec!["View source".into()];
+        if !message.is_deleted && message.deleted_at.is_none() {
+            actions.extend(["Reply".into(), "React".into()]);
+            let manage = self.state.capabilities["manage_messages_channel_ids"]
+                .as_array()
+                .is_some_and(|ids| {
+                    self.state.scope.is_some_and(|scope| {
+                        ids.iter()
+                            .any(|id| id.as_str() == Some(scope.id().to_string().as_str()))
+                    })
+                });
+            if matches!(self.state.scope, Some(Scope::Conversation(_))) || manage {
+                actions.push(if message.is_pinned { "Unpin" } else { "Pin" }.into());
+            }
             if message.author_id == self.state.user.as_ref().map(|u| u.id) {
                 actions.extend(["Edit".into(), "Delete".into()]);
             }
-            if let Some(Scope::Channel(channel)) = self.state.scope
-                && self.state.capabilities["manage_messages_channel_ids"]
-                    .as_array()
-                    .is_some_and(|ids| {
-                        ids.iter()
-                            .any(|id| id.as_str() == Some(channel.to_string().as_str()))
-                    })
-                && message.author_id != self.state.user.as_ref().map(|u| u.id)
-            {
+            if manage && message.author_id != self.state.user.as_ref().map(|u| u.id) {
                 actions.push("Delete as moderator".into());
             }
-            for attachment in &message.attachments {
-                actions.push(format!("Open {}", attachment.filename));
-            }
+        }
+        self.dialog = Dialog {
+            title: "Message actions".into(),
+            kind: "message".into(),
+            actions,
+            ..Default::default()
+        };
+        if action == "menu" {
             self.dialog(Dialog {
-                title: "Message actions".into(),
-                kind: "message".into(),
-                actions,
-                ..Default::default()
+                ..self.dialog.clone()
             });
+        } else {
+            self.dialog_action(action, "", "").await?;
         }
         Ok(())
+    }
+    fn inline_edit_notice(&self, id: Uuid, kind: &str, content: &str, error: &str) {
+        (self.notify)(Update::Dialog(Dialog {
+            kind: kind.into(),
+            field: content.into(),
+            description: error.into(),
+            rows: vec![
+                json!({"id":id,"user":self.state.user.as_ref().map(|u|u.id),"epoch":self.state.epoch,"scope":self.state.scope.map(|s|s.id())}),
+            ],
+            ..Default::default()
+        }));
+    }
+    async fn edit_message(&mut self, id: Uuid, content: &str) -> Result<(), ApiError> {
+        let allowed = self.state.messages.iter().any(|m| {
+            m.id == id
+                && !m.is_deleted
+                && m.deleted_at.is_none()
+                && self
+                    .state
+                    .user
+                    .as_ref()
+                    .is_some_and(|u| m.author_id == Some(u.id))
+        });
+        let result = if !allowed {
+            Err(ApiError::local(
+                "permission",
+                "Only your available messages can be edited",
+            ))
+        } else if content.trim().is_empty() || content.chars().count() > 4000 {
+            Err(ApiError::local(
+                "message_content",
+                "Use a message of 1–4000 characters",
+            ))
+        } else {
+            self.api
+                .mutate::<Message>(
+                    reqwest::Method::PATCH,
+                    &format!("messages/{id}"),
+                    Some(json!({"content":content})),
+                )
+                .await
+        };
+        match result {
+            Ok(message) => {
+                self.merge(message).await?;
+                self.inline_edit_notice(id, "inline-edit-result", content, "");
+                Ok(())
+            }
+            Err(error) => {
+                self.inline_edit_notice(id, "inline-edit-result", content, &error.message);
+                Err(error)
+            }
+        }
     }
     async fn dialog_action(
         &mut self,
@@ -1640,6 +1790,24 @@ impl Worker {
         field: &str,
         second: &str,
     ) -> Result<(), ApiError> {
+        if matches!(action, "Forward" | "Share" | "Report" | "Thread") {
+            return Err(ApiError::local(
+                "unavailable",
+                "This action is not available",
+            ));
+        }
+        if action == "Cancel" {
+            (self.notify)(Update::CloseDialog);
+            return Ok(());
+        }
+        if self.dialog.kind == "message"
+            && !self.dialog.actions.iter().any(|allowed| allowed == action)
+        {
+            return Err(ApiError::local(
+                "permission",
+                "This message action is unavailable",
+            ));
+        }
         if self.dialog.read_only {
             return Err(ApiError::local("permission", "This editor is read-only"));
         }
@@ -1998,7 +2166,37 @@ impl Worker {
                     return Ok(());
                 }
             }
-            ("message", "Edit" | "React") => {
+            ("message", "View source") => {
+                let message = self
+                    .state
+                    .messages
+                    .iter()
+                    .find(|m| Some(m.id) == self.selected_message)
+                    .ok_or_else(ApiError::cancelled)?;
+                self.dialog(Dialog {
+                    title: "Message source".into(),
+                    kind: "message-source".into(),
+                    read_only: true,
+                    field: message.content.clone().unwrap_or_default(),
+                    description: "Original message text".into(),
+                    ..Default::default()
+                });
+                return Ok(());
+            }
+            ("message", "Edit") => {
+                if let Some(id) = self.selected_message {
+                    let content = self
+                        .state
+                        .messages
+                        .iter()
+                        .find(|m| m.id == id)
+                        .and_then(|m| m.content.as_deref())
+                        .unwrap_or_default();
+                    self.inline_edit_notice(id, "inline-edit", content, "");
+                    return Ok(());
+                }
+            }
+            ("message", "React") => {
                 if let Some(id) = self.selected_message {
                     let content = self
                         .state
@@ -2008,27 +2206,40 @@ impl Worker {
                         .and_then(|m| m.content.clone())
                         .unwrap_or_default();
                     self.dialog(Dialog {
-                        title: action.into(),
-                        kind: if action == "Edit" {
-                            "edit-message"
-                        } else {
-                            "react-message"
-                        }
-                        .into(),
-                        field_label: if action == "Edit" { "Message" } else { "Emoji" }.into(),
-                        field: if action == "Edit" {
-                            content
-                        } else {
-                            String::new()
-                        },
-                        actions: vec!["Save".into()],
+                        title: "Add reaction".into(),
+                        kind: "react-message".into(),
+                        field: content,
+                        rows: vec![json!({"id":id})],
                         ..Default::default()
                     });
                     return Ok(());
                 }
             }
             ("message", "Delete") => {
+                self.dialog(Dialog {
+                    title: "Delete message?".into(),
+                    kind: "delete-message".into(),
+                    description: "This permanently removes the message and its attachments.".into(),
+                    actions: vec!["Cancel".into(), "Delete message".into()],
+                    ..Default::default()
+                });
+                return Ok(());
+            }
+            ("delete-message", "Delete message") => {
                 if let Some(id) = self.selected_message {
+                    if !self.state.messages.iter().any(|m| {
+                        m.id == id
+                            && self
+                                .state
+                                .user
+                                .as_ref()
+                                .is_some_and(|user| m.author_id == Some(user.id))
+                    }) {
+                        return Err(ApiError::local(
+                            "permission",
+                            "Only your messages can be deleted here",
+                        ));
+                    }
                     let _: Value = self
                         .api
                         .mutate(reqwest::Method::DELETE, &format!("messages/{id}"), None)

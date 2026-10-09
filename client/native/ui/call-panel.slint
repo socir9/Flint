@@ -14,6 +14,7 @@ export component CallPanel inherits Rectangle {
     in property <bool> remote-video;
     in property <bool> local-video;
     in property <bool> microphone-on;
+    in property <bool> microphone-muted;
     in property <bool> camera-on;
     in property <bool> sharing;
     in property <bool> direct;
@@ -27,7 +28,7 @@ export component CallPanel inherits Rectangle {
         padding: 16px; spacing: 12px;
         HorizontalLayout { height: 26px; spacing: 10px;
             Label { text: root.title; font-weight: 600; horizontal-stretch: 1; }
-            Label { text: root.status == "connected" ? root.quality : root.status == "ringing" ? "Ringing…" : root.status == "idle" ? "Not connected" : "Connecting…"; color: root.status == "connected" ? Theme.accent : Theme.muted; font-size: 12px; }
+            Label { text: root.status == "connected" ? root.quality : root.status == "ringing" ? "Ringing…" : root.status == "idle" ? "Not connected" : root.status == "disconnecting" ? "Disconnecting…" : "Connecting…"; color: root.status == "connected" ? Theme.accent : Theme.muted; font-size: 12px; }
             ActionButton { text: root.expanded ? "Compact" : "Expand"; quiet: true; height: 28px; width: 78px; interactive: root.interactive; clicked => { root.expanded = !root.expanded; } }
         }
         if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
@@ -72,7 +73,7 @@ export component CallPanel inherits Rectangle {
         ScrollView { height: 44px; vertical-scrollbar-policy: always-off;
           HorizontalLayout { height: 38px; alignment: center; spacing: 8px;
             if root.status == "idle": ActionButton { text: root.error == "" ? "Join call" : "Retry connection"; primary: true; interactive: root.interactive; clicked => { root.action(root.direct ? "retry-direct-call" : "join-voice"); } }
-            if root.status == "connected": ActionButton { text: root.microphone-on ? "Mute" : "Unmute"; selected: !root.microphone-on; interactive: root.interactive; clicked => { root.action("toggle-microphone"); } }
+            if root.status == "connected": ActionButton { text: root.microphone-muted ? "Unmute" : "Mute"; selected: root.microphone-muted; interactive: root.interactive; clicked => { root.action("toggle-microphone"); } }
             if root.status == "connected": ActionButton { text: root.camera-on ? "Stop camera" : "Camera"; interactive: root.interactive; clicked => { root.action("toggle-camera"); } }
             if root.status == "connected": ActionButton { text: "Cameras"; quiet: true; interactive: root.interactive; clicked => { root.action("camera-devices"); } }
             if root.status == "connected": ActionButton { text: root.sharing ? "Stop sharing" : "Share screen"; interactive: root.interactive; clicked => { root.action("screen-share"); } }

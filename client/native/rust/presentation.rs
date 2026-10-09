@@ -1,4 +1,4 @@
-use crate::{AttachmentRow, MessageRow, NavRow, OrbitChat};
+use crate::{AttachmentRow, MessageRow, NavRow, OrbitChat, ReactionRow};
 use orbitchat::{
     application::{Application, Command, Dialog, Update, Workspace},
     network::{
@@ -30,7 +30,7 @@ pub fn start(app: &OrbitChat) -> Result<Presentation, Box<dyn std::error::Error>
     } else {
         format!("{}|{}", endpoints.api, root.display())
     };
-    let vault = orbitchat::network::vault::SystemVault::new(namespace);
+    let vault = orbitchat::network::vault::SystemVault::for_profile(namespace, root.clone());
     let api = Arc::new(ApiClient::new(endpoints, vault)?);
     start_with_storage(app, api, Some(root.join("drafts.json")))
 }
@@ -96,9 +96,19 @@ fn start_with_storage(
                     }
                 }
                 Update::Dialog(value) => dialog(&app, value),
+                Update::Sent {
+                    user,
+                    epoch,
+                    scope,
+                    content,
+                } => sent(&app, user, epoch, scope, &content),
                 Update::CloseDialog => {
-                    app.set_dialog_title("".into());
-                    app.invoke_focus_composer();
+                    // An already dismissed popup (or a later inline editor)
+                    // must not lose focus when an old action finishes.
+                    if !app.get_dialog_title().is_empty() {
+                        app.set_dialog_title("".into());
+                        app.invoke_focus_composer();
+                    }
                 }
                 Update::Error(error) => {
                     app.set_friend_search_pending(false);
@@ -236,14 +246,15 @@ fn start_with_storage(
     let sender = application.commands.clone();
     let weak = app.as_weak();
     app.on_send(move |content| {
-        if let Some(app) = weak.upgrade() {
-            app.invoke_update_action("work-started".into());
-            app.set_busy(true);
-        }
-        if let Some(app) = weak.upgrade()
-            && let Some(command) = scoped_command(&app, Command::Send(content.to_string()))
-        {
-            let _ = sender.try_send(command);
+        let Some(app) = weak.upgrade() else { return };
+        let Some(command) = scoped_command(&app, Command::Send(content.to_string())) else {
+            return;
+        };
+        app.invoke_update_action("work-started".into());
+        app.set_busy(true);
+        if sender.try_send(command).is_err() {
+            app.set_busy(false);
+            app.set_error("Message could not be queued. Your draft was preserved.".into());
         }
     });
     let sender = application.draft_changes.clone();
@@ -265,12 +276,46 @@ fn start_with_storage(
         let _ = sender.try_send(Command::Earlier);
     });
     let sender = application.commands.clone();
+    let weak = app.as_weak();
     app.on_message_action(move |id, action| {
-        if let Ok(message) = id.parse() {
-            let _ = sender.try_send(Command::MessageAction {
-                message,
-                action: action.to_string(),
-            });
+        if let Some(app) = weak.upgrade()
+            && let Ok(message) = id.parse()
+            && let Some(command) = scoped_command(
+                &app,
+                Command::MessageAction {
+                    message,
+                    action: action.to_string(),
+                },
+            )
+            && sender.try_send(command).is_err()
+        {
+            app.set_error("Message action could not be queued. Try again.".into());
+        }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_save_message_edit(move |id, content| {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_message_edit_busy() || app.get_message_edit_id() != id {
+            return;
+        }
+        if let Ok(message) = id.parse()
+            && let Some(command) = scoped_command(
+                &app,
+                Command::EditMessage {
+                    message,
+                    content: content.to_string(),
+                },
+            )
+        {
+            app.set_message_edit_busy(true);
+            app.set_message_edit_error("".into());
+            if sender.try_send(command).is_err() {
+                app.set_message_edit_busy(false);
+                app.set_message_edit_error(
+                    "Edit could not be queued. Your changes were preserved.".into(),
+                );
+            }
         }
     });
     let sender = application.commands.clone();
@@ -396,11 +441,30 @@ fn start_with_storage(
             } else if app.get_dialog_kind() == "audio-devices" {
                 app.invoke_media_action(action, "".into(), "".into());
             } else {
-                let _ = sender.try_send(Command::DialogAction {
+                let command = Command::DialogAction {
                     action: action.to_string(),
                     field: app.get_field_value().to_string(),
                     second: app.get_second_value().to_string(),
-                });
+                };
+                let command = if matches!(
+                    app.get_dialog_kind().as_str(),
+                    "message"
+                        | "delete-message"
+                        | "moderator-delete"
+                        | "react-message"
+                        | "message-source"
+                ) {
+                    scoped_command(&app, command)
+                } else {
+                    Some(command)
+                };
+                if let Some(command) = command
+                    && sender.try_send(command).is_err()
+                {
+                    app.set_error(
+                        "Action could not be queued. Your changes were preserved.".into(),
+                    );
+                }
             }
         }
     });
@@ -517,6 +581,27 @@ pub fn notify(app: &OrbitChat, event_epoch: u64, current_epoch: u64) {
         app.invoke_media_action("notify".into(), "".into(), "".into());
     }
 }
+pub(crate) fn sent(app: &OrbitChat, user: Uuid, epoch: u64, scope: Scope, submitted: &str) {
+    if app.get_session_key() != format!("{user}:{epoch}")
+        || app.get_scope_id() != scope.id().to_string()
+        || app.get_server_id().is_empty() != matches!(scope, Scope::Conversation(_))
+    {
+        return;
+    }
+    let current = app.get_draft();
+    let next = if submitted.is_empty() {
+        current.as_str()
+    } else {
+        current.strip_prefix(submitted).unwrap_or(current.as_str())
+    };
+    if next != current.as_str() {
+        app.set_draft(next.into());
+        // The actor's successful send cleared its durable draft. Save the
+        // exact new tail with the existing account/destination watch fence.
+        app.invoke_draft_changed(next.into());
+    }
+}
+
 pub fn workspace(app: &OrbitChat, state: &Workspace) {
     let previous_focus = app.get_history_focus();
     let previous_scope = app.get_scope_id();
@@ -526,6 +611,15 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
         .map(|user| format!("{}:{}", user.id, state.epoch))
         .unwrap_or_default();
     let account_changed = app.get_session_key() != session;
+    if account_changed
+        || previous_scope
+            != state
+                .scope
+                .map(|scope| scope.id().to_string())
+                .unwrap_or_default()
+    {
+        app.invoke_cancel_message_edit();
+    }
     let images = if !session.is_empty() && !account_changed {
         existing_images(app)
     } else {
@@ -749,6 +843,21 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
                 .unwrap_or_default();
             MessageRow {
                 grouped: groups[index],
+                reactions: reaction_rows(
+                    message,
+                    state.user.as_ref().map(|u| u.id),
+                    &app.get_reaction_choices(),
+                ),
+                can_pin: state.scope.is_some_and(|scope| {
+                    matches!(scope, Scope::Conversation(_))
+                        || state.capabilities["manage_messages_channel_ids"]
+                            .as_array()
+                            .is_some_and(|ids| {
+                                ids.iter()
+                                    .any(|id| id.as_str() == Some(scope.id().to_string().as_str()))
+                            })
+                }),
+                deleted: message.is_deleted || message.deleted_at.is_some(),
                 attachments: ModelRc::new(VecModel::from(
                     message
                         .attachments
@@ -860,7 +969,17 @@ pub fn workspace(app: &OrbitChat, state: &Workspace) {
     {
         app.invoke_reveal_history_target();
     }
-    app.set_draft(state.draft.clone().into());
+    // A send/refresh response can precede the watched Draft command. Never
+    // replace unacknowledged keystrokes in the same account and destination.
+    // Scope changes restore only the new destination's durable draft.
+    if account_changed
+        || previous_scope != app.get_scope_id()
+        || app.get_draft() == app.get_acknowledged_draft()
+        || app.get_draft().as_str() == state.draft
+    {
+        app.set_draft(state.draft.clone().into());
+    }
+    app.set_acknowledged_draft(state.draft.clone().into());
     app.set_reply_preview(
         state
             .reply
@@ -1152,6 +1271,47 @@ pub fn request_images(app: &OrbitChat, state: &Workspace) {
     }
 }
 pub fn dialog(app: &OrbitChat, value: Dialog) {
+    if matches!(value.kind.as_str(), "inline-edit" | "inline-edit-result") {
+        let Some(tag) = value.rows.first() else {
+            return;
+        };
+        let session = format!(
+            "{}:{}",
+            tag["user"].as_str().unwrap_or_default(),
+            tag["epoch"].as_u64().unwrap_or_default()
+        );
+        if app.get_session_key() != session
+            || app.get_scope_id() != tag["scope"].as_str().unwrap_or_default()
+        {
+            return;
+        }
+        let id = tag["id"].as_str().unwrap_or_default();
+        if value.kind == "inline-edit" {
+            app.set_message_edit_scope(app.get_scope_id());
+            app.set_message_edit_session(app.get_session_key());
+            app.set_message_edit_id(id.into());
+            app.set_message_edit_draft(value.field.into());
+            app.set_message_edit_busy(false);
+            app.set_message_edit_error("".into());
+        } else if app.get_message_edit_id() == id {
+            app.set_message_edit_busy(false);
+            app.set_message_edit_error(value.description.clone().into());
+            if value.description.is_empty() && app.get_message_edit_draft() == value.field {
+                app.invoke_cancel_message_edit();
+            }
+        }
+        return;
+    }
+    if value.kind == "react-message" {
+        app.set_reaction_message_id(
+            value
+                .rows
+                .first()
+                .and_then(|row| row["id"].as_str())
+                .unwrap_or_default()
+                .into(),
+        );
+    }
     if value.kind == "search" {
         if value.preserve_fields
             && (app.get_dialog_title().is_empty()
@@ -1207,6 +1367,7 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
     app.set_message_can_react(allowed("React"));
     app.set_message_can_edit(allowed("Edit"));
     app.set_message_can_delete(allowed(delete_action));
+    app.set_message_can_source(allowed("View source"));
     app.set_message_pin_label(pin_action.into());
     app.set_message_delete_label(delete_action.into());
     app.set_dialog_read_only(value.read_only);
@@ -1294,6 +1455,38 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
     }
 }
 
+fn reaction_rows(
+    message: &orbitchat::network::models::Message,
+    user: Option<Uuid>,
+    choices: &ModelRc<crate::EmojiChoice>,
+) -> ModelRc<ReactionRow> {
+    let rows = orbitchat::application::SUPPORTED_REACTIONS
+        .into_iter()
+        .filter_map(|emoji| {
+            let users = message
+                .reactions
+                .iter()
+                .filter(|reaction| reaction["emoji"].as_str() == Some(emoji))
+                .filter_map(|reaction| reaction["user_id"].as_str()?.parse::<Uuid>().ok())
+                .collect::<std::collections::HashSet<_>>();
+            if users.is_empty() {
+                return None;
+            }
+            Some(ReactionRow {
+                emoji: emoji.into(),
+                count: users.len().min(i32::MAX as usize) as i32,
+                mine: user.is_some_and(|id| users.contains(&id)),
+                picture: choices
+                    .iter()
+                    .find(|choice| choice.glyph == emoji)
+                    .map(|choice| choice.picture)
+                    .unwrap_or_default(),
+            })
+        })
+        .collect::<Vec<_>>();
+    ModelRc::new(VecModel::from(rows))
+}
+
 fn scoped_command(app: &OrbitChat, command: Command) -> Option<Command> {
     let session = app.get_session_key();
     let (user, epoch) = session.split_once(':')?;
@@ -1359,6 +1552,9 @@ pub(crate) fn sync_message_rows(app: &OrbitChat, rows: Vec<MessageRow>, reset: b
         let existing = model.row_data(index).expect("existing message row");
         if existing.attachments.iter().eq(row.attachments.iter()) {
             row.attachments = existing.attachments.clone();
+        }
+        if existing.reactions.iter().eq(row.reactions.iter()) {
+            row.reactions = existing.reactions.clone();
         }
         if existing != row {
             model.set_row_data(index, row);

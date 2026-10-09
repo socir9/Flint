@@ -293,6 +293,279 @@ fn malware_scan_labels_never_promote_unknown_or_unscanned_files_to_clean() {
 }
 
 #[test]
+fn revealed_first_grouped_message_stays_visible_across_viewport_resize() {
+    const NAME: &str = "presentation::ui019_tests::revealed_first_grouped_message_stays_visible_across_viewport_resize";
+    if child(NAME) {
+        return;
+    }
+    let window = crate::headless::test_window().unwrap();
+    let app = OrbitChat::new().unwrap();
+    let scope = Uuid::from_u128(90);
+    let author = Uuid::from_u128(1);
+    let target = Uuid::from_u128(100);
+    let mut state = Workspace {
+        epoch: 1,
+        user: Some(
+            serde_json::from_value(
+                serde_json::json!({"id":author,"username":"fixture","display_name":"Fixture"}),
+            )
+            .unwrap(),
+        ),
+        scope: Some(Scope::Conversation(scope)),
+        history_focus: Some(target),
+        ..Default::default()
+    };
+    state.messages=(0..13).map(|i|serde_json::from_value(serde_json::json!({"id":Uuid::from_u128(100+i),"author_id":author,"direct_conversation_id":scope,"content":format!("Grouped history {i}"),"created_at":format!("2026-10-09T08:00:{i:02}Z")})).unwrap()).collect();
+    workspace(&app, &state);
+    app.show().unwrap();
+    app.invoke_reveal_history_target();
+    for (width, height) in [(1920, 1080), (800, 600), (1280, 800)] {
+        window.set_size(slint::PhysicalSize::new(width, height));
+        for _ in 0..10 {
+            render(&window);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(app.get_messages().row_count(), 13);
+        assert_eq!(app.get_history_target_id(), target.to_string());
+        assert!(
+            app.get_history_target_top() >= app.get_conversation_top() - 1.
+                && app.get_history_target_top()
+                    < app.get_conversation_top() + app.get_conversation_visible_height(),
+            "Revealed first grouped row was lost after resize to {width}x{height}: target {}, viewport {}+{}",
+            app.get_history_target_top(),
+            app.get_conversation_top(),
+            app.get_conversation_visible_height()
+        );
+    }
+}
+
+#[test]
+fn pin013_back_to_latest_follows_new_message_after_delayed_ack() {
+    const NAME: &str =
+        "presentation::ui019_tests::pin013_back_to_latest_follows_new_message_after_delayed_ack";
+    if child(NAME) {
+        return;
+    }
+    let window = crate::headless::test_window().unwrap();
+    let app = OrbitChat::new().unwrap();
+    let scope = Uuid::from_u128(90);
+    let author = Uuid::from_u128(1);
+    let target = Uuid::from_u128(100);
+    let mut state = Workspace {
+        epoch: 1,
+        user: Some(
+            serde_json::from_value(serde_json::json!({
+                "id":author,"username":"fixture","display_name":"Fixture"
+            }))
+            .unwrap(),
+        ),
+        scope: Some(Scope::Conversation(scope)),
+        ..Default::default()
+    };
+    state.messages = (0..32)
+        .map(|i| {
+            serde_json::from_value(serde_json::json!({
+        "id":Uuid::from_u128(100+i),"author_id":author,"direct_conversation_id":scope,
+        "content":format!("Pin history {i}"),"created_at":format!("2026-10-09T08:00:{i:02}Z")
+    })).unwrap()
+        })
+        .collect();
+    workspace(&app, &state);
+    app.show().unwrap();
+    window.set_size(slint::PhysicalSize::new(1280, 800));
+    for _ in 0..4 {
+        render(&window);
+    }
+    state.history_focus = Some(target);
+    workspace(&app, &state);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        render(&window);
+        if app.get_history_target_id() == target.to_string()
+            && app.get_history_target_top() >= app.get_conversation_top() - 1.
+            && app.get_history_target_top()
+                < app.get_conversation_top() + app.get_conversation_visible_height() - 20.
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "Fixture pin did not become visible"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let requested = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = requested.clone();
+    app.on_action(move |action| {
+        if action == "latest-messages" {
+            seen.set(true);
+        }
+    });
+    // Click the real Back to latest button; its controller ACK is held until
+    // the UI has processed its immediate scroll-to-bottom and geometry changes.
+    click(
+        &window,
+        app.get_composer_x() + 30.,
+        app.get_conversation_top() - 24.,
+    );
+    assert!(
+        requested.get(),
+        "Back to latest pointer missed its real control"
+    );
+    for _ in 0..10 {
+        render(&window);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    state.history_focus = None;
+    workspace(&app, &state);
+    for _ in 0..4 {
+        render(&window);
+    }
+    let previous_bottom = app.get_conversation_scroll_y();
+    state.messages.push(
+        serde_json::from_value(serde_json::json!({
+            "id":Uuid::from_u128(132),"author_id":author,"direct_conversation_id":scope,
+            "content":"New message after delayed latest ACK","created_at":"2026-10-09T08:00:32Z"
+        }))
+        .unwrap(),
+    );
+    workspace(&app, &state);
+    for _ in 0..8 {
+        render(&window);
+    }
+    let gap = app.get_conversation_content_height() + app.get_conversation_scroll_y()
+        - app.get_conversation_visible_height();
+    assert!(
+        app.get_conversation_scroll_y() < previous_bottom - 20. && gap <= 24.,
+        "Delayed latest ACK left the new message below the viewport: scroll {}, old {}, gap {}",
+        app.get_conversation_scroll_y(),
+        previous_bottom,
+        gap
+    );
+    assert!(app.get_conversation_follows_tail());
+}
+
+#[test]
+fn pin013_manual_scroll_survives_composer_and_window_resize() {
+    const NAME: &str =
+        "presentation::ui019_tests::pin013_manual_scroll_survives_composer_and_window_resize";
+    if child(NAME) {
+        return;
+    }
+    let window = crate::headless::test_window().unwrap();
+    let app = OrbitChat::new().unwrap();
+    let scope = Uuid::from_u128(90);
+    let author = Uuid::from_u128(1);
+    let target = Uuid::from_u128(100);
+    let mut state = Workspace {
+        epoch: 1,
+        user: Some(
+            serde_json::from_value(serde_json::json!({
+                "id":author,"username":"fixture","display_name":"Fixture"
+            }))
+            .unwrap(),
+        ),
+        scope: Some(Scope::Conversation(scope)),
+        ..Default::default()
+    };
+    state.messages = (0..40)
+        .map(|i| {
+            serde_json::from_value(serde_json::json!({
+        "id":Uuid::from_u128(100+i),"author_id":author,"direct_conversation_id":scope,
+        "content":format!("Manual pin history {i}"),"created_at":format!("2026-10-09T08:00:{i:02}Z")
+    })).unwrap()
+        })
+        .collect();
+    workspace(&app, &state);
+    app.show().unwrap();
+    window.set_size(slint::PhysicalSize::new(1280, 800));
+    for _ in 0..4 {
+        render(&window);
+    }
+    state.history_focus = Some(target);
+    workspace(&app, &state);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        render(&window);
+        if app.get_history_target_id() == target.to_string()
+            && app.get_history_target_top() >= app.get_conversation_top() - 1.
+            && app.get_history_target_top()
+                < app.get_conversation_top() + app.get_conversation_visible_height() - 20.
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "Fixture pin did not become visible"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(
+            app.get_conversation_right() - 80.,
+            app.get_conversation_top() + 60.,
+        ),
+        delta_x: 0.,
+        delta_y: -420.,
+    });
+    // Fluent's actual wheel animation lasts180ms; settle its user input before
+    // changing unrelated viewport geometry.
+    for _ in 0..12 {
+        render(&window);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let reading = app.get_conversation_scroll_y();
+    assert!(
+        reading < -100.,
+        "Real wheel input did not leave the revealed pin"
+    );
+    assert!(!app.get_conversation_follows_tail());
+    let composer_height = app.get_composer_height();
+    click(
+        &window,
+        app.get_composer_x() + 24.,
+        app.get_composer_y() + 20.,
+    );
+    key(&window, "Draft line 0");
+    for line in 1..8 {
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::Shift.into(),
+        });
+        key(&window, "\n");
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: slint::platform::Key::Shift.into(),
+        });
+        key(&window, format!("Draft line {line}"));
+    }
+    for _ in 0..10 {
+        render(&window);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        app.get_composer_height() > composer_height + 30.,
+        "Real multiline input did not resize the composer"
+    );
+    assert!(
+        (app.get_conversation_scroll_y() - reading).abs() < 3.,
+        "Composer growth re-revealed an old pin after explicit wheel input: {} vs {}",
+        app.get_conversation_scroll_y(),
+        reading
+    );
+    window.set_size(slint::PhysicalSize::new(1280, 740));
+    for _ in 0..10 {
+        render(&window);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        (app.get_conversation_scroll_y() - reading).abs() < 3.,
+        "Window resize undid explicit wheel input: {} vs {}",
+        app.get_conversation_scroll_y(),
+        reading
+    );
+    assert!(!app.get_conversation_follows_tail());
+}
+
+#[test]
 fn polish012_reveal_preserves_the_complete_loaded_timeline() {
     if child("presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline") {
         return;
@@ -533,40 +806,52 @@ fn polish012_grouped_message_actions_have_separate_hit_targets() {
             })
             .collect::<Vec<_>>(),
     )));
+    let hits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let pointer_y = std::rc::Rc::new(std::cell::Cell::new(0f32));
+    let seen = hits.clone();
+    let clicked_y = pointer_y.clone();
+    app.on_message_action(move |id, action| {
+        if action == "menu" {
+            seen.borrow_mut().push((id.to_string(), clicked_y.get()));
+        }
+    });
     app.show().unwrap();
     window.set_size(slint::PhysicalSize::new(1280, 800));
     for scale in [0.9, 1., 1.35] {
         app.global::<crate::Theme>().set_scale(scale);
-        render(&window);
-        let pixels = window.take_snapshot().unwrap();
-        let right = app.get_conversation_right() as u32;
-        let ys = (app.get_conversation_top() as u32
-            ..(app.get_conversation_top() as u32 + 320).min(pixels.height()))
-            .filter(|y| {
-                (right - 48..right - 28).any(|x| {
-                    let p = pixels.as_slice()[(y * pixels.width() + x) as usize];
-                    p.r > 230 && p.g > 230 && p.b > 230
-                })
-            })
-            .collect::<Vec<_>>();
-        let mut centers = Vec::new();
-        for y in ys {
-            if centers.last().is_none_or(|last| y > last + 6) {
-                centers.push(y);
-            }
+        for _ in 0..3 {
+            render(&window);
         }
-        assert_eq!(
-            centers.len(),
-            5,
-            "Expected five action icons at scale{scale}: {centers:?}"
-        );
+        hits.borrow_mut().clear();
+        let x = app.get_conversation_right() - 39.;
+        let top = app.get_conversation_top();
+        for offset in (4..370).step_by(4) {
+            let y = top + offset as f32;
+            pointer_y.set(y);
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            });
+            click(&window, x, y);
+        }
+        let observed = hits.borrow();
+        let mut centers = Vec::new();
+        for i in 0..5 {
+            let expected = format!("row-{i}");
+            let y = observed
+                .iter()
+                .find(|(id, _)| id == &expected)
+                .map(|(_, y)| *y)
+                .unwrap_or_else(|| {
+                    panic!("Grouped row {i} has no menu hit target at scale {scale}")
+                });
+            centers.push(y);
+        }
         assert!(
-            centers.windows(2).all(|pair| pair[1] - pair[0] >= 40),
-            "Grouped action hit targets overlap at scale{scale}: {centers:?}"
+            centers.windows(2).all(|pair| pair[1] - pair[0] >= 40.),
+            "Grouped toolbar targets overlap at scale {scale}: {centers:?}"
         );
     }
 }
-
 #[test]
 fn polish012_emoji_picker_offers_a_real_catalog() {
     if child("presentation::ui019_tests::polish012_emoji_picker_offers_a_real_catalog") {

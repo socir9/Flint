@@ -1,13 +1,365 @@
 //! Controller regressions with offscreen Slint and owned synthetic sources only.
 use super::*;
 
+#[tokio::test]
+#[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+async fn rejected_unmute_cannot_reopen_after_a_successful_device_gate_recovery() {
+    let server = std::env::var("ORBITCHAT_MEDIA_TEST_SERVER").unwrap();
+    assert!(server.starts_with("ws://127.0.0.1:"));
+    let token=serde_json::from_value(serde_json::json!({"server_url":server,"participant_token":std::env::var("ORBITCHAT_MEDIA_TEST_TOKEN").unwrap(),"room_name":std::env::var("ORBITCHAT_MEDIA_TEST_ROOM").unwrap(),"resource_id":Uuid::from_u128(91),"resource_type":"direct_call","publish_sources":["microphone"]})).unwrap();
+    let call = Call::join_synthetic(token, true, Arc::new(|_| {}), &Default::default())
+        .await
+        .unwrap();
+    let track = call.microphone_track().unwrap();
+    let request = MicrophoneRequest {
+        muted: false,
+        revision: 1,
+        epoch: 0,
+        call_intent: 0,
+    };
+    let (_, updates) = watch::channel(request.clone());
+    let mut state = Session {
+        call: Some(call),
+        muted: true,
+        microphone_updates: Some(updates),
+        ..Default::default()
+    };
+    *state.transmit_track.lock().unwrap() = Some(track.clone());
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _fault = state.transmit_track.lock().unwrap();
+        panic!("owned gate fault");
+    }));
+    assert!(state.apply_microphone_request(&request).is_err());
+    assert!(state.muted);
+    state.transmit_track = Arc::new(Mutex::new(Some(track.clone())));
+    assert!(
+        state.reassert_audio_gate(state.muted).unwrap(),
+        "Rejected Unmute reopened after gate recovery"
+    );
+    assert!(track.is_muted());
+    leave(&mut state).await;
+}
+
+#[tokio::test]
+#[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+async fn latest_manual_mute_and_leave_override_stale_device_reassertion() {
+    let server = std::env::var("ORBITCHAT_MEDIA_TEST_SERVER").unwrap();
+    assert!(server.starts_with("ws://127.0.0.1:"));
+    let token=serde_json::from_value(serde_json::json!({"server_url":server,"participant_token":std::env::var("ORBITCHAT_MEDIA_TEST_TOKEN").unwrap(),"room_name":std::env::var("ORBITCHAT_MEDIA_TEST_ROOM").unwrap(),"resource_id":Uuid::from_u128(91),"resource_type":"direct_call","publish_sources":["microphone"]})).unwrap();
+    let call = Call::join_synthetic(token, false, Arc::new(|_| {}), &Default::default())
+        .await
+        .unwrap();
+    let track = call.microphone_track().unwrap();
+    let (intent, updates) = watch::channel(MicrophoneRequest {
+        muted: true,
+        revision: 1,
+        epoch: 0,
+        call_intent: 0,
+    });
+    let mut state = Session {
+        call: Some(call),
+        microphone_updates: Some(updates),
+        ..Default::default()
+    };
+    *state.transmit_track.lock().unwrap() = Some(track.clone());
+    track.disable(); // User's new Mute while the old device operation is pending.
+    let closed = state.reassert_audio_gate(false).unwrap();
+    assert!(
+        closed && track.is_muted(),
+        "An old device snapshot reopened after new Mute"
+    );
+    intent.send_replace(MicrophoneRequest {
+        muted: false,
+        revision: 2,
+        epoch: 0,
+        call_intent: 0,
+    });
+    state.call_intent_generation.fetch_add(1, Ordering::SeqCst); // New Leave.
+    assert!(
+        state.reassert_audio_gate(false).unwrap(),
+        "An old call reopened after Leave"
+    );
+    assert!(track.is_muted());
+    leave(&mut state).await;
+}
+
+#[tokio::test]
+async fn verified_download_saves_exact_bytes_and_preserves_destination_on_tamper_denial_or_cancel()
+{
+    use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::get};
+    use sha2::{Digest, Sha256};
+    let id = Uuid::from_u128(13);
+    let bytes = b"owned attachment\n";
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    let mode = Arc::new(std::sync::atomic::AtomicU8::new(0));
+    let metadata_mode = mode.clone();
+    let body_mode = mode.clone();
+    let requests = Arc::new(AtomicU64::new(0));
+    let seen = requests.clone();
+    let router = Router::new().route("/api/v1/uploads/{id}", get(move || {
+        let mode = metadata_mode.clone();let hash = hash.clone();
+        async move {
+            if mode.load(Ordering::SeqCst) == 2 { return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":{"code":"forbidden"}}))).into_response(); }
+            Json(serde_json::json!({"id":id,"state":"ready","filename":"Załącznik.bin","actual_size":17,"checksum_sha256":hash,"scan_status":"clean"})).into_response()
+        }
+    })).route("/api/v1/uploads/{id}/content", get(move || {
+        let mode=body_mode.clone();let seen=seen.clone();
+        async move { seen.fetch_add(1,Ordering::SeqCst);if mode.load(Ordering::SeqCst)==1 { b"evil! attachment\n".as_slice() } else { bytes.as_slice() } }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = api(
+        &format!("http://{}/api/v1/", listener.local_addr().unwrap()),
+        None,
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("Załącznik 📎.bin");
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let seen_progress = progress.clone();
+    let result = transfers::save_verified_download(
+        &api,
+        id,
+        destination.clone(),
+        api.epoch(),
+        CancellationToken::new(),
+        Arc::new(move |n, total| seen_progress.lock().unwrap().push((n, total))),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(result, transfers::DownloadOutcome::Saved));
+    assert_eq!(std::fs::read(&destination).unwrap(), bytes);
+    assert_eq!(
+        progress.lock().unwrap().last().copied(),
+        Some((17, Some(17)))
+    );
+    mode.store(1, Ordering::SeqCst);
+    assert!(
+        transfers::save_verified_download(
+            &api,
+            id,
+            destination.clone(),
+            api.epoch(),
+            CancellationToken::new(),
+            Arc::new(|_, _| {})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), bytes);
+    mode.store(2, Ordering::SeqCst);
+    assert!(
+        transfers::save_verified_download(
+            &api,
+            id,
+            destination.clone(),
+            api.epoch(),
+            CancellationToken::new(),
+            Arc::new(|_, _| {})
+        )
+        .await
+        .is_err()
+    );
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(
+        transfers::save_verified_download(
+            &api,
+            id,
+            destination.clone(),
+            api.epoch(),
+            cancel,
+            Arc::new(|_, _| {})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        2,
+        "Denied/cancelled content bypassed the guard"
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), bytes);
+    assert_eq!(
+        std::fs::read_dir(root.path()).unwrap().count(),
+        1,
+        "Private partial staging file leaked"
+    );
+    server.abort();
+}
+
+#[test]
+fn rapid_microphone_clicks_keep_latest_intent_without_using_the_full_action_queue() {
+    const NAME: &str = "media_presentation::media_session_tests::rapid_microphone_clicks_keep_latest_intent_without_using_the_full_action_queue";
+    if isolated_review_test(NAME) {
+        return;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (app, events) = offscreen();
+    let api = api("http://127.0.0.1:1/api/v1/", None);
+    let (commands, _) = mpsc::channel(1);
+    let bound = MediaPresentation::bind_synthetic(&app, api, commands, &runtime);
+    for _ in 0..32 {
+        bound
+            .sender
+            .try_send(MediaCommand::Action(
+                "pause".into(),
+                String::new(),
+                String::new(),
+                0,
+                None,
+                IntentStamp::default(),
+            ))
+            .unwrap();
+    }
+    app.set_call_status("connected".into());
+    app.set_microphone_on(true);
+    app.set_microphone_muted(false);
+    for _ in 0..129 {
+        app.invoke_media_action("toggle-microphone".into(), "".into(), "".into());
+    }
+    assert!(app.get_microphone_muted());
+    assert!(!app.get_microphone_on());
+    assert_eq!(
+        bound.sender.capacity(),
+        0,
+        "Mute queued behind unrelated file/control work"
+    );
+    runtime.block_on(async {
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    });
+    pump(&events, || false, Duration::from_millis(20));
+    assert!(app.get_microphone_muted());
+    app.invoke_media_action("leave-call".into(), "".into(), "".into());
+    assert_eq!(app.get_call_status(), "disconnecting");
+    app.invoke_media_action("toggle-microphone".into(), "".into(), "".into());
+    runtime.block_on(bound.shutdown());
+}
+
+#[test]
+fn persistent_download_button_starts_a_real_transfer_without_opening_a_test_dialog() {
+    const NAME: &str = "media_presentation::media_session_tests::persistent_download_button_starts_a_real_transfer_without_opening_a_test_dialog";
+    if isolated_review_test(NAME) {
+        return;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (app, events) = offscreen();
+    let api = api("http://127.0.0.1:1/api/v1/", None);
+    let (commands, _) = mpsc::channel(1);
+    let mut state = Session::default();
+    let id = Uuid::from_u128(13);
+    // Poll only the synchronous dispatch, with no executor turn for its newly
+    // spawned task. Abort it before a file dialog future can ever be polled.
+    let result = runtime.block_on(media_action(
+        &mut state,
+        &app.as_weak(),
+        &api,
+        &commands,
+        (
+            "download-attachment:application/octet-stream",
+            &id.to_string(),
+            "owned-file.bin",
+            api.epoch(),
+            IntentStamp::default(),
+        ),
+        CancellationToken::new(),
+    ));
+    let had_transfer = state.download_job.is_some();
+    state.download_job.take();
+    assert!(
+        result.is_ok(),
+        "Visible Download action is not wired to saving"
+    );
+    assert!(had_transfer);
+    pump(&events, || false, Duration::from_millis(10));
+    assert_eq!(app.get_download_attachment_id().as_str(), id.to_string());
+    assert!(app.get_download_active());
+    assert!(!app.get_download_status().is_empty());
+}
+
+#[test]
+#[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+fn published_microphone_mute_leave_and_ptt_callbacks_work_outside_tokio() {
+    const NAME: &str = "media_presentation::media_session_tests::published_microphone_mute_leave_and_ptt_callbacks_work_outside_tokio";
+    if isolated_review_test(NAME) {
+        return;
+    }
+    use livekit::{
+        options::TrackPublishOptions,
+        track::{LocalTrack, TrackSource},
+    };
+    let runtime = runtime();
+    let (app, events) = offscreen();
+    let server = std::env::var("ORBITCHAT_MEDIA_TEST_SERVER").unwrap();
+    assert!(server.starts_with("ws://127.0.0.1:"));
+    let token = serde_json::from_value(serde_json::json!({
+        "server_url":server, "participant_token":std::env::var("ORBITCHAT_MEDIA_TEST_TOKEN").unwrap(),
+        "room_name":std::env::var("ORBITCHAT_MEDIA_TEST_ROOM").unwrap(),
+        "resource_id":Uuid::from_u128(91), "resource_type":"direct_call", "publish_sources":["microphone"]
+    })).unwrap();
+    let call = runtime
+        .block_on(Call::join(token, false, Arc::new(|_| {})))
+        .unwrap();
+    let track = {
+        let _enter = runtime.enter();
+        native_track()
+    };
+    runtime
+        .block_on(call.room.local_participant().publish_track(
+            LocalTrack::Audio(track.clone()),
+            TrackPublishOptions {
+                source: TrackSource::Microphone,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let api = api("http://127.0.0.1:1/api/v1/", None);
+    let (commands, _) = mpsc::channel(4);
+    let bound = MediaPresentation::bind_synthetic(&app, api, commands, &runtime);
+    *bound.transmit_track.lock().unwrap() = Some(track.clone());
+    assert!(
+        tokio::runtime::Handle::try_current().is_err(),
+        "Must test the real UI thread context"
+    );
+    for action in ["toggle-microphone", "leave-call"] {
+        runtime.block_on(async {
+            track.unmute();
+        });
+        app.set_microphone_on(true);
+        app.set_call_status("connected".into());
+        app.invoke_media_action(action.into(), "".into(), "".into());
+        assert!(
+            !track.is_enabled(),
+            "Immediate privacy gate did not stop native transmission"
+        );
+        pump(&events, || false, Duration::from_millis(30));
+    }
+    runtime.block_on(async {
+        track.unmute();
+    });
+    *bound.transmit_track.lock().unwrap() = Some(track.clone());
+    app.set_ptt_enabled(true);
+    app.set_ptt_held(false);
+    app.invoke_ptt_state_changed();
+    assert!(!track.is_enabled());
+    runtime.block_on(bound.shutdown());
+    runtime.block_on(call.close()).unwrap();
+}
+
 fn isolated_review_test(name: &str) -> bool {
     if std::env::var("ORBITCHAT_MEDIA_SESSION_CHILD").as_deref() == Ok(name) {
         return false;
     }
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", name, "--nocapture"])
+        .args(["--exact", name, "--nocapture", "--include-ignored"])
         .env("ORBITCHAT_MEDIA_SESSION_CHILD", name);
     #[cfg(windows)]
     {
@@ -1091,7 +1443,10 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
         .unwrap()
         .room
         .local_participant()
-        .track_publications();
+        .track_publications()
+        .into_iter()
+        .filter(|(_, publication)| publication.kind() == livekit::track::TrackKind::Video)
+        .collect::<std::collections::HashMap<_, _>>();
     assert_eq!(publications.len(), 1);
     let previous_sid = publications.keys().next().unwrap().clone();
     state.preferences.camera_quality = "720p".into();
@@ -1130,7 +1485,10 @@ fn owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_fr
         .unwrap()
         .room
         .local_participant()
-        .track_publications();
+        .track_publications()
+        .into_iter()
+        .filter(|(_, publication)| publication.kind() == livekit::track::TrackKind::Video)
+        .collect::<std::collections::HashMap<_, _>>();
     assert_eq!(
         publications.len(),
         1,
