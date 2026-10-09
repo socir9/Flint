@@ -198,3 +198,11 @@ fn dm_reclaims_members_space_and_community_toggle_still_works() {
         "DM header must not toggle community members preference"
     );
 }
+
+#[test]
+fn keyboard_navigation_and_overlay_verification() {
+    if child("navigation_layout_ui_tests::keyboard_navigation_and_overlay_verification") {
+        return;
+    }
+    crate::headless::verify_ux().unwrap();
+}

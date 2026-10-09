@@ -1,0 +1,118 @@
+{
+  "source": "local-process",
+  "source_sha256": {
+    "client/native/rust/headless.rs": "d59a4f021197581acec628ea6555c9ad2b60225be1542d61df7d4f0fbe5766ed",
+    "client/native/rust/navigation_layout_ui_tests.rs": "e66ad1b5ebbdcad6c6ec72cafcea8807eeb6899c4fba2c471e055b02d05cae7e"
+  },
+  "independent_review": "No actionable findings; real selection callback is still required",
+  "test_evidence": {
+    "version": 1,
+    "tests": [
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo test --locked --bin orbitchat navigation_layout_ui_tests -- --test-threads=1",
+        "environment": "Local native Windows/MSVC/GStreamer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": ".tmp/friends-settings-011/ux-followup-windows.log",
+        "exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+        "environment": "Local native Windows/MSVC/GStreamer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": ".tmp/friends-settings-011/ux-followup-clippy-windows.log",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo test --locked --bin orbitchat navigation_layout_ui_tests -- --test-threads=1",
+        "environment": "Owned orbitchat-layout-011 Arch container; no host display/devices",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": ".tmp/friends-settings-011/ux-followup-linux.log",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+        "environment": "Owned orbitchat-layout-011 Arch container; no host display/devices",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": ".tmp/friends-settings-011/ux-followup-clippy-linux.log",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "visual",
+        "command": "cargo run --locked --bin orbitchat -- --verify-ux",
+        "environment": "Owned Arch offscreen Slint",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": ".tmp/friends-settings-011/ux-fixed-linux.log",
+        "exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo fmt --manifest-path client/native/Cargo.toml --all -- --check",
+        "environment": "Local PowerShell",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "Local process exit 0",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "visual",
+        "command": "/tmp/orbitchat-layout-baseline-010/orbitchat-rust --verify-ux",
+        "environment": "Fresh extraction of genuine published 0.1.10 Arch package in owned container",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "Local process output; baseline_exit_code=1",
+        "reason": "Baseline reproduces the same keyboard-traversal harness failure as initial 0.1.11."
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "visual",
+        "command": "orbitchat --verify-ux",
+        "environment": "Initial optimized private 0.1.11 build at source 4190026",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.11/initial-build-4190026/windows-build-03.log",
+        "reason": "Old harness activated the composer emoji popup while searching for conversation rows. The corrected test traverses Tab focus and activates only a real focused row."
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "visual",
+        "command": "orbitchat --verify-ux",
+        "environment": "Initial optimized private 0.1.11 build at source 4190026",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "client/native/artifacts/release-0.1.11/initial-build-4190026/arch-build-03.log",
+        "reason": "Old harness activated the composer emoji popup while searching for conversation rows. The corrected test traverses Tab focus and activates only a real focused row."
+      }
+    ],
+    "limitations": [
+      "Hosted CI NOT USED, per user request.",
+      "No physical display, keyboard, media device or user profile accessed.",
+      "Full Windows/Arch workspace suites for the unchanged product UI are recorded in native-navigation-layout-011.md; this follow-up changes verification code only.",
+      "Final optimized builds, signed packages and actual updater/publication acceptance are separate delivery evidence."
+    ]
+  }
+}
