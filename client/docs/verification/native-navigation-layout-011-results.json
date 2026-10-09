@@ -1,0 +1,300 @@
+{
+  "source": "local-process",
+  "matrices": {
+    "windows": {
+      "source": "local-process",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "native_source_sha256": {
+        "Cargo.toml": "f04854d4d8c42d4647b7d304f0cc63d2180fe8e59e3824ad13e0c7970b87ec5c",
+        "Cargo.lock": "ecc58f5d93ab737be2533ecf3a1cc6fe7ae6698859f22496953c73c5e1fe84d2",
+        "update-helper\\Cargo.toml": "823ef0818edc0f4a31ca2f533ff7bea2111543e53d84153a19b0d6d1d821f56a",
+        "rust\\main.rs": "e75d6c2953caf2bddcbd86429000663a5c2053aaa708a5ea6975738c6518ed39",
+        "rust\\navigation_layout_ui_tests.rs": "d0386cbf140c286e44400c8f6626858316107d4cde744ecd240c8894d38fff85",
+        "ui\\app.slint": "75cfc1da5ddf62d00750f69dd1d13b9a0fbd247908153397c99a9c18aba24479",
+        "ui\\settings.slint": "f76c344d95a5b42fadbda23973d8eb50c1ef05ed15ddefbc6a09bd8febb6591e"
+      },
+      "checks": [
+        {
+          "command": [
+            "cargo",
+            "fmt",
+            "--all",
+            "--",
+            "--check"
+          ],
+          "exit_code": 0,
+          "seconds": 0.98,
+          "log": "artifacts\\layout-011\\windows\\source-00.log"
+        },
+        {
+          "command": [
+            "cargo",
+            "test",
+            "--workspace",
+            "--locked"
+          ],
+          "exit_code": 0,
+          "seconds": 261.49,
+          "log": "artifacts\\layout-011\\windows\\source-01.log"
+        },
+        {
+          "command": [
+            "cargo",
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+            "--locked",
+            "--",
+            "-D",
+            "warnings"
+          ],
+          "exit_code": 0,
+          "seconds": 142.51,
+          "log": "artifacts\\layout-011\\windows\\source-02.log"
+        },
+        {
+          "command": [
+            "C:\\Users\\scr\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+            "scripts/test_package_version.py"
+          ],
+          "exit_code": 0,
+          "seconds": 0.22,
+          "log": "artifacts\\layout-011\\windows\\source-03.log"
+        }
+      ]
+    },
+    "linux": {
+      "source": "local-process",
+      "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.44",
+      "native_source_sha256": {
+        "Cargo.toml": "f04854d4d8c42d4647b7d304f0cc63d2180fe8e59e3824ad13e0c7970b87ec5c",
+        "Cargo.lock": "ecc58f5d93ab737be2533ecf3a1cc6fe7ae6698859f22496953c73c5e1fe84d2",
+        "update-helper/Cargo.toml": "823ef0818edc0f4a31ca2f533ff7bea2111543e53d84153a19b0d6d1d821f56a",
+        "rust/main.rs": "e75d6c2953caf2bddcbd86429000663a5c2053aaa708a5ea6975738c6518ed39",
+        "rust/navigation_layout_ui_tests.rs": "d0386cbf140c286e44400c8f6626858316107d4cde744ecd240c8894d38fff85",
+        "ui/app.slint": "75cfc1da5ddf62d00750f69dd1d13b9a0fbd247908153397c99a9c18aba24479",
+        "ui/settings.slint": "f76c344d95a5b42fadbda23973d8eb50c1ef05ed15ddefbc6a09bd8febb6591e"
+      },
+      "checks": [
+        {
+          "command": [
+            "cargo",
+            "fmt",
+            "--all",
+            "--",
+            "--check"
+          ],
+          "exit_code": 0,
+          "seconds": 1.52,
+          "log": "artifacts/layout-011/linux/source-00.log"
+        },
+        {
+          "command": [
+            "cargo",
+            "test",
+            "--workspace",
+            "--locked"
+          ],
+          "exit_code": 0,
+          "seconds": 123.64,
+          "log": "artifacts/layout-011/linux/source-01.log"
+        },
+        {
+          "command": [
+            "cargo",
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+            "--locked",
+            "--",
+            "-D",
+            "warnings"
+          ],
+          "exit_code": 0,
+          "seconds": 30.04,
+          "log": "artifacts/layout-011/linux/source-02.log"
+        },
+        {
+          "command": [
+            "/usr/sbin/python",
+            "scripts/test_package_version.py"
+          ],
+          "exit_code": 0,
+          "seconds": 0.63,
+          "log": "artifacts/layout-011/linux/source-03.log"
+        }
+      ]
+    }
+  },
+  "review": {
+    "verdict": "No Critical or Important findings",
+    "scope": "UI behavior, accessibility, regression tests and four version replacements"
+  },
+  "test_evidence": {
+    "version": 1,
+    "tests": [
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo fmt --all -- --check",
+        "environment": "Windows-10-10.0.26300-SP0; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo test --workspace --locked",
+        "environment": "Windows-10-10.0.26300-SP0; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+        "environment": "Windows-10-10.0.26300-SP0; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "C:\\Users\\scr\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/test_package_version.py",
+        "environment": "Windows-10-10.0.26300-SP0; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "visual",
+        "command": "cargo test --workspace --locked (navigation_layout_ui_tests; actual offscreen pointer/keyboard/layout checks)",
+        "environment": "Synthetic Slint fixtures; settings sizes 1920x1080,1280x800,800x600; no host GUI or devices",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011/windows-settings-1920.png; windows-dm-1280.png; windows-friends-1280.png",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo fmt --all -- --check",
+        "environment": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.44; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo test --workspace --locked",
+        "environment": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.44; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+        "environment": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.44; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "/usr/sbin/python scripts/test_package_version.py",
+        "environment": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.44; native source; RUST_TEST_THREADS=1; DISABLE_TELEMETRY=1; offscreen software renderer",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011-results.json",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "visual",
+        "command": "cargo test --workspace --locked (navigation_layout_ui_tests; actual offscreen pointer/keyboard/layout checks)",
+        "environment": "Synthetic Slint fixtures; settings sizes 1920x1080,1280x800,800x600; no host GUI or devices",
+        "result": "PASS",
+        "source": "self-reported",
+        "artifact": "native-navigation-layout-011/linux-settings-1920.png; linux-dm-1280.png; linux-friends-1280.png",
+        "exit_code": 0
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "visual",
+        "command": "cargo test --locked --bin orbitchat navigation_layout_ui_tests -- --test-threads=1",
+        "environment": "Owned Arch container; pre-fix source 0.1.10 plus regression definitions",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "Local .tmp/friends-settings-011/red-linux.json",
+        "reason": "Expected RED: all three regressions failed for the reported row-click, DM width and settings width defects; final tests pass."
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "visual",
+        "command": "cargo test --locked --bin orbitchat navigation_layout_ui_tests -- --test-threads=1",
+        "environment": "First corrected UI run with PNG evidence enabled",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "Local .tmp/friends-settings-011/green-linux.json and green-linux.log",
+        "reason": "Test-only PNG writer declared RGB for RGBA pixels; corrected to RGBA before final Windows/Linux suites."
+      },
+      {
+        "platform": "Windows",
+        "kind": "automated",
+        "area": "client",
+        "command": "pwsh -NoProfile -File client/native/scripts/native-cargo.ps1 test --locked --bin orbitchat navigation_layout_ui_tests -- --test-threads=1",
+        "environment": "Initial wrapper invocation",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "Local .tmp/friends-settings-011/windows-tests-baseline.json",
+        "reason": "PowerShell parameter binding rejected bare -- before tests started; corrected by passing CommandArguments as an array."
+      },
+      {
+        "platform": "Linux",
+        "kind": "automated",
+        "area": "client",
+        "command": "cargo test --workspace --locked",
+        "environment": "First full run; default parallel test execution",
+        "result": "FAIL",
+        "source": "self-reported",
+        "artifact": "Local client/native/artifacts/layout-011/linux/source-results-first.json and source-01-first.log",
+        "reason": "Existing preview_reports_loading_cancels_promptly_and_keeps_errors_visible timed out waiting for native inline playback. It passed standalone, then the entire unchanged source suite passed with RUST_TEST_THREADS=1. No media code or timeout changed."
+      }
+    ],
+    "limitations": [
+      "Hosted GitHub CI NOT USED, per user instruction; no dispatch, rerun, polling or reliance on automatic jobs.",
+      "Physical displays, audio/GPU/devices and interactive desktop accessibility NOT RUN; all UI evidence is synthetic and offscreen.",
+      "Existing opt-in RTC, platform integration and actual-file media tests remain ignored by the default cargo suite; no backend/service change is part of this task.",
+      "This report qualifies source 0.1.11. Signed packages, actual update acceptance and server publication are recorded separately in the release delivery evidence."
+    ]
+  }
+}

@@ -21,6 +21,8 @@ mod media_presentation;
 mod media_ui_tests;
 #[cfg(test)]
 mod message_actions_ui_tests;
+#[cfg(all(test, feature = "desktop"))]
+mod navigation_layout_ui_tests;
 #[cfg(feature = "desktop")]
 mod notifications;
 #[cfg(feature = "desktop")]
