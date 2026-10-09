@@ -40,6 +40,16 @@ jobs:
           npm ci --prefix client --ignore-scripts --no-audit --no-fund
           npm ci --prefix client/scripts/contract-generator --ignore-scripts --no-audit --no-fund
           node client/scripts/generate-contracts.mjs --check
+      - name: Restore source-validated native compilation intermediates
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .tmp/native-ci/cargo
+            .tmp/native-ci/target
+          key: native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}-${{ github.event.pull_request.head.sha || github.sha }}
+          restore-keys: |
+            native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}-
+            native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}
       - name: Prepare controlled native Arch environment
         run: |-
           docker build -t orbitchat-slint-arch -f client/native/packaging/Dockerfile.arch client/native/packaging

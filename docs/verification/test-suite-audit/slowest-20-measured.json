@@ -1,0 +1,122 @@
+[
+  {
+    "test": "tests.contract.test_contracts::test_source_openapi_is_valid_and_matches_implemented_routes",
+    "seconds": 24.844,
+    "status": "PASS",
+    "before_seconds": 31.452
+  },
+  {
+    "test": "tests.integration.test_upload_streaming_api::test_large_upload_above_previous_caps_streams_end_to_end",
+    "seconds": 12.997,
+    "status": "PASS",
+    "before_seconds": 7.813
+  },
+  {
+    "test": "tests.integration.test_empty_attachment_migration::test_size_migration_preserves_objects_and_refuses_destructive_downgrade[preserved existing object]",
+    "seconds": 10.748,
+    "status": "PASS",
+    "before_seconds": 11.138
+  },
+  {
+    "test": "tests.integration.test_empty_attachment_migration::test_size_migration_preserves_objects_and_refuses_destructive_downgrade[]",
+    "seconds": 9.329,
+    "status": "PASS",
+    "before_seconds": 9.226
+  },
+  {
+    "test": "tests.integration.test_realtime::test_typing_authorization_throttle_timeout_presence_and_heartbeat",
+    "seconds": 7.322,
+    "status": "PASS",
+    "before_seconds": 7.542
+  },
+  {
+    "test": "tests.integration.test_uploads_api::test_upload_policy_server_verification_and_server_quota",
+    "seconds": 7.283,
+    "status": "PASS",
+    "before_seconds": 12.353
+  },
+  {
+    "test": "tests.integration.test_moderation_api::test_timeout_restricts_actions_until_server_time_expiry",
+    "seconds": 6.401,
+    "status": "PASS",
+    "before_seconds": 5.653
+  },
+  {
+    "test": "tests.contract.test_contracts::test_operation_ids_are_unique_and_secrets_are_not_response_fields",
+    "seconds": 6.26,
+    "status": "PASS",
+    "before_seconds": 7.26
+  },
+  {
+    "test": "tests.integration.test_moderation_api::test_moderation_permission_and_hierarchy_matrix[delete]",
+    "seconds": 5.7,
+    "status": "PASS",
+    "before_seconds": 9.412
+  },
+  {
+    "test": "tests.integration.test_moderation_api::test_moderator_message_deletion_is_realtime_scoped_and_audit_safe",
+    "seconds": 5.422,
+    "status": "PASS",
+    "before_seconds": 5.142
+  },
+  {
+    "test": "tests.contract.test_contracts::test_json_requests_and_responses_have_examples_and_security_schemes",
+    "seconds": 5.294,
+    "status": "PASS",
+    "before_seconds": 9.722
+  },
+  {
+    "test": "tests.integration.test_message_interactions::test_reaction_concurrency_pagination_permissions_and_deleted_message",
+    "seconds": 5.206,
+    "status": "PASS",
+    "before_seconds": 4.988
+  },
+  {
+    "test": "tests.integration.test_uploads_api::test_upload_validation_expiry_quota_and_physical_cleanup",
+    "seconds": 5.038,
+    "status": "PASS",
+    "before_seconds": 8.615
+  },
+  {
+    "test": "tests.integration.test_messages_api::test_channel_slowmode_bypass_requires_manage_messages_and_survives_reconnect",
+    "seconds": 4.859,
+    "status": "PASS",
+    "before_seconds": 11.146
+  },
+  {
+    "test": "tests.integration.test_moderation_api::test_moderation_permission_and_hierarchy_matrix[ban]",
+    "seconds": 4.444,
+    "status": "PASS",
+    "before_seconds": 5.461
+  },
+  {
+    "test": "tests.integration.test_realtime::test_multidevice_presence_direct_typing_disconnect_and_idle_timeout",
+    "seconds": 4.332,
+    "status": "PASS",
+    "before_seconds": 4.21
+  },
+  {
+    "test": "tests.integration.test_moderation_api::test_moderation_permission_and_hierarchy_matrix[kick]",
+    "seconds": 4.242,
+    "status": "PASS",
+    "before_seconds": 5.29
+  },
+  {
+    "test": "tests.integration.test_message_search::test_attachment_only_search_combines_filters_and_preserves_privacy",
+    "seconds": 4.024,
+    "status": "PASS",
+    "before_seconds": 7.227
+  },
+  {
+    "test": "tests.integration.test_message_search::test_text_search_is_permission_scoped_and_describes_results",
+    "seconds": 3.979,
+    "status": "PASS",
+    "before_seconds": 16.056
+  },
+  {
+    "test": "tests.integration.test_message_pins::test_channel_pins_enforce_permissions_page_safely_and_publish_realtime",
+    "seconds": 3.864,
+    "status": "PASS",
+    "before_seconds": 4.91
+  }
+]

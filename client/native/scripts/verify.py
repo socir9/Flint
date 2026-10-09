@@ -23,20 +23,13 @@ if os.environ.get("CARGO_TARGET_DIR"):
     binary = Path(os.environ["CARGO_TARGET_DIR"]) / "release" / binary.name
 commands = [
     ["cargo", "fmt", "--all", "--", "--check"],
-    ["cargo", "check", "--workspace", "--locked"],
-    ["cargo", "test", "--workspace", "--locked"],
+    [sys.executable, "scripts/run-rust-tests.py"],
     ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
     ["node", "--test", "tests/theme-contract.test.mjs", "tests/workflow-contract.test.mjs",
      "scripts/windows-signing-contract.test.mjs", "../scripts/windows-services.test.mjs",
      "../../.github/scripts/test-evidence.test.mjs", "../../.github/scripts/verify-machine-evidence.test.mjs"],
-    ["python", "scripts/test_fixture_networks.py"],
-    ["python", "scripts/test_runtime_package.py"],
-    ["python", "scripts/test_package_version.py"],
-    ["python", "scripts/test_windows_version_resource.py"],
-    ["python", "scripts/test_dependency_audit.py"],
-    ["python", "scripts/test_private_updater_guard.py"],
-    ["python", "scripts/test_signed_repack.py"],
-    ["python", "scripts/test_actual_update_rejection.py"],
+    [sys.executable, "scripts/run-tooling-tests.py"],
+    [sys.executable, "../../scripts/tests/test_test_all.py"],
     ["python", "../scripts/sanitize-artifacts.test.py"],
     ["cargo", "build", "--workspace", "--release", "--locked"],
     [str(binary), "--verify-ui"],
@@ -54,13 +47,8 @@ if sys.platform == "win32":
         "python", "scripts/verify-windows-subsystem.py", str(binary),
         str(binary.with_name("orbitchat-update.exe")),
     ])
-    commands.insert(10, ["python", "scripts/test_live_update_inputs.py"])
-    commands.insert(10, ["python", "scripts/test_windows_update_workdir.py"])
-    commands.insert(10, ["python", "scripts/test_windows_signing.py"])
-    commands.insert(11, ["python", "scripts/test_private_release_key.py"])
-    commands.insert(12, ["python", "scripts/test_private_release_source.py"])
 if args.feature_matrix:
-    commands[4:4] = [
+    commands[3:3] = [
         ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--locked", "--", "-D", "warnings"],
         ["cargo", "clippy", "--workspace", "--all-targets", "--no-default-features", "--features", "desktop", "--locked", "--", "-D", "warnings"],
     ]
@@ -74,9 +62,9 @@ report = Path(args.output)
 report.parent.mkdir(parents=True, exist_ok=True)
 for command in commands:
     print("RUN:", " ".join(command), flush=True)
-    started = time.time()
+    started = time.monotonic()
     result = subprocess.run(command, check=False)
-    entries.append({"command": command, "exit_code": result.returncode, "seconds": round(time.time()-started, 3)})
+    entries.append({"command": command, "exit_code": result.returncode, "seconds": round(time.monotonic()-started, 3)})
     report.write_text(json.dumps({"source":"local-process", "platform":sys.platform, "checks":entries}, indent=2), encoding="utf-8")
     if result.returncode:
         sys.exit(result.returncode)

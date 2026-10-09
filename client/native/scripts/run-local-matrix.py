@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+from package_receipt import current_package
 
 native = Path(__file__).resolve().parents[1]
 repository = native.parent.parent
@@ -22,15 +23,18 @@ if not series.is_relative_to((native / 'artifacts').resolve()):
 if subprocess.check_output(['git', 'status', '--porcelain'], cwd=repository, text=True).strip():
     raise SystemExit('Final validation requires a clean committed source tree')
 head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repository, text=True).strip()
-image_id = subprocess.check_output(['docker','image','inspect','orbitchat-slint-arch','--format','{{.Id}}'], text=True).strip() if args.platform in {'arch','integration'} else None
+arch_image = os.environ.get('ORBITCHAT_NATIVE_ARCH_IMAGE', 'orbitchat-slint-arch')
+image_id = subprocess.check_output(['docker','image','inspect',arch_image,'--format','{{.Id}}'], text=True).strip() if args.platform in {'arch','integration'} else None
 report = series / f'{args.platform}-{args.run}'
 report.mkdir(parents=True, exist_ok=False)
 env = os.environ.copy()
 env.update(DISABLE_TELEMETRY='1', CARGO_INCREMENTAL='0', CARGO_PROFILE_DEV_DEBUG='0',
            CARGO_PROFILE_TEST_DEBUG='0', CARGO_BUILD_JOBS='1', ORBITCHAT_SOURCE_SHA=head,
-           ORBITCHAT_NATIVE_PROFILE='release', ORBITCHAT_NATIVE_VERIFY='all',
-           ORBITCHAT_NATIVE_TARGET_VOLUME='orbitchat-rust-ci-target-pr121-20261004',
-           ORBITCHAT_NATIVE_CARGO_VOLUME='orbitchat-rust-ci-cargo-pr121-20261004')
+           ORBITCHAT_NATIVE_PROFILE='release', ORBITCHAT_NATIVE_VERIFY='all')
+# Respect explicitly owned caller caches. Defaults never mutate a prior task's
+# historical target, and candidates from different source commits stay separate.
+env.setdefault('ORBITCHAT_NATIVE_TARGET_VOLUME', 'orbitchat-rust-ci-target-' + head[:12])
+env.setdefault('ORBITCHAT_NATIVE_CARGO_VOLUME', 'orbitchat-rust-ci-cargo-v1')
 for name in list(env):
     if name.startswith('ORBITCHAT_BENCHMARK_'):
         del env[name]
@@ -76,7 +80,7 @@ if args.platform == 'windows':
         ('windows-rust-portable.json', 'native-installed-start', ['python', 'scripts/verify-windows-package.py']),
         ('windows-rust-api.json', 'native-api-rtc', ['pwsh', '-NoProfile', '-File', 'scripts/verify-windows-api.ps1'])]:
         run(['node', evidence, 'run', 'artifacts/evidence/' + name, '--', *command], native, suite)
-    package = distribution / 'windows/OrbitChat-Rust-0.1.1-native-runtime-windows-x86_64.zip'
+    package = current_package(distribution / 'windows', 'windows')
     run(['python', 'scripts/audit-runtime-package.py', str(package), '--output', str(report / 'runtime-audit.json')], native)
     run(['python', 'scripts/prepare-ci-artifact.py', 'windows'], native)
 elif args.platform == 'arch':

@@ -1,0 +1,89 @@
+{
+  "source": "local-process",
+  "platform": "win32",
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 1.547
+    },
+    {
+      "command": [
+        "C:\\Python312\\python.exe",
+        "scripts/run-rust-tests.py"
+      ],
+      "exit_code": 0,
+      "seconds": 321.735
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "seconds": 49.797
+    },
+    {
+      "command": [
+        "node",
+        "--test",
+        "tests/theme-contract.test.mjs",
+        "tests/workflow-contract.test.mjs",
+        "scripts/windows-signing-contract.test.mjs",
+        "../scripts/windows-services.test.mjs",
+        "../../.github/scripts/test-evidence.test.mjs",
+        "../../.github/scripts/verify-machine-evidence.test.mjs"
+      ],
+      "exit_code": 0,
+      "seconds": 10.796
+    },
+    {
+      "command": [
+        "C:\\Python312\\python.exe",
+        "scripts/run-tooling-tests.py"
+      ],
+      "exit_code": 0,
+      "seconds": 12.204
+    },
+    {
+      "command": [
+        "C:\\Python312\\python.exe",
+        "../../scripts/tests/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "seconds": 2.718
+    },
+    {
+      "command": [
+        "python",
+        "../scripts/sanitize-artifacts.test.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.11
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--workspace",
+        "--release",
+        "--locked"
+      ],
+      "exit_code": 101,
+      "seconds": 362.172
+    }
+  ]
+}

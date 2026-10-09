@@ -1,25 +1,23 @@
 # OrbitChat
 
 OrbitChat is an original Discord-like desktop MVP with a FastAPI/PostgreSQL backend and an
-Electron/React client. This repository is the single source of truth: it builds and runs without
+Rust/Slint client. This repository is the single source of truth: it builds and runs without
 `I:\OrbitChat-backend` or `I:\OrbitChat-client`. Android remains deferred.
 
 ## Release status
 
-Release candidate `0.1.0-rc.0` is integrated and functionally validated, but is **not releasable**.
-The real production-mode renderer passed HTTP, realtime v1 messaging, upload, refresh persistence,
-restart recovery, and logout against the isolated server. The remaining blockers are recorded in
-[the release report](docs/RELEASE_REPORT.md), notably unresolved critical/high container findings,
-unresolved MinIO/Redis third-party licensing review, unsigned Windows code, absent remote CI, and
-unperformed real-device media/manual accessibility tests. Do not merge to `main` or distribute the
-artifacts yet.
+Native verification and release boundaries are in
+[release operations](client/docs/verification/rust-production-release.md) and
+[platform testing](client/PLATFORM_TESTING.md). Older Electron release reports are
+historical evidence. Source tests do not establish signing, hardware or deployment
+acceptance. `main` remains release-only; this audit does not change release policy.
 
 ## Repository layout
 
 - `server/`: FastAPI source, migrations `0001`-`0003`, locked Python dependencies, tests, and
   production/test Dockerfiles.
-- `client/`: Electron main/preload, React renderer, generated OpenAPI/realtime types, tests, icons,
-  and Windows/Linux packaging configuration.
+- `client/native/`: Rust workspace, Slint UI, media, updater, tests and Windows/Arch packaging.
+- `client/scripts/` and `client/contracts/`: shared service/development tools and generated schemas.
 - `contracts/`: canonical OpenAPI 0.7.0 and realtime v1 JSON Schemas.
 - `deploy/`: deployment examples and the isolated real-stack test override.
 - `docs/`: architecture, development, installation, security, performance, and release evidence.
@@ -50,28 +48,22 @@ Set-Location "I:\orbi chat\client"
 npm ci --no-audit --no-fund
 npm run contracts:generate
 npm run contracts:check
-npm run dev
 ```
 
-Production builds default to real services. Mocks are available only in test mode or an explicit
-non-production `VITE_SERVICE_MODE=mock`; a production build configured for mocks fails.
+The application uses native Rust services. Development tooling is not packaged into the client.
 
 ## Validation and packaging
 
 ```powershell
-Set-Location "I:\orbi chat\client"
-npm run test:release
-npm run test:e2e:renderer
-$env:CI='1'; $env:ELECTRON_TEST_MODE='1'; $env:PLAYWRIGHT_HTML_OPEN='never'
-npm run test:e2e:electron
-npm run dist:win
+Set-Location "I:\orbi chat"
+pwsh -NoProfile -File scripts/test-all.ps1
 ```
 
 The complete backend test command and isolated Compose procedure are in
-[development instructions](docs/DEVELOPMENT.md). Linux packaging must run in Linux/WSL/Docker;
-see [building](docs/BUILDING.md). Artifacts are placed at
-`dist/windows/OrbitChat-Setup-0.1.0-rc.0.exe` and
-`dist/linux/orbitchat_0.1.0-rc.0_amd64.deb`.
+[development instructions](docs/DEVELOPMENT.md). This runs backend and native source quality;
+installed-platform/API acceptance is separate. See [building](docs/BUILDING.md) and
+[the audit](docs/verification/test-suite-audit.md). Native packages are produced under
+`client/native/artifacts/distribution`; historical evidence is preserved.
 
 ## Documentation
 

@@ -1,0 +1,27 @@
+{
+  "method": "Python AST direct assertions/raises and normalized bodies; test names and parametrization are not duplicates",
+  "assertion_candidates": [
+    {
+      "test": "client/native/scripts/test_runtime_package.py::test_native_libraries_and_dependency_notices_are_allowed",
+      "finding": "No direct assertion/raises call found; inspect delegated oracle, not automatic always-pass verdict"
+    },
+    {
+      "test": "client/native/scripts/test_windows_update_workdir.py::test_inherited_runtime_working_directory_blocks_replacement",
+      "finding": "No direct assertion/raises call found; inspect delegated oracle, not automatic always-pass verdict"
+    },
+    {
+      "test": "client/native/scripts/test_windows_update_workdir.py::test_sibling_working_directory_allows_replacement",
+      "finding": "No direct assertion/raises call found; inspect delegated oracle, not automatic always-pass verdict"
+    },
+    {
+      "test": "infra/network/tests/test_inventory.py::test_selected_static_ports_are_unreserved",
+      "finding": "No direct assertion/raises call found; inspect delegated oracle, not automatic always-pass verdict"
+    },
+    {
+      "test": "server/tests/unit/test_permissions.py::test_valid_permission_bits_are_accepted",
+      "finding": "No direct assertion/raises call found; inspect delegated oracle, not automatic always-pass verdict"
+    }
+  ],
+  "identical_body_candidates": [],
+  "confirmed_duplicate_implementations_removed": 0
+}

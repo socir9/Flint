@@ -9,6 +9,35 @@ use crate::{MessageRow, NavRow, OrbitChat, Theme};
 struct OffscreenPlatform(Rc<MinimalSoftwareWindow>);
 
 #[cfg(feature = "desktop")]
+fn pin_target_visible(
+    expected: &str,
+    actual: &str,
+    row_top: f32,
+    row_height: f32,
+    viewport_top: f32,
+    viewport_height: f32,
+) -> bool {
+    expected == actual
+        && row_height > 0.
+        && viewport_height > 0.
+        && row_top >= viewport_top - 1.
+        && row_top < viewport_top + viewport_height - 1.
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod pin_reveal_tests {
+    #[test]
+    fn visibility_oracle_rejects_above_below_wrong_and_empty_targets() {
+        use super::pin_target_visible;
+        assert!(pin_target_visible("pin", "pin", 24., 60., 10., 200.));
+        assert!(!pin_target_visible("pin", "pin", -50., 60., 10., 200.));
+        assert!(!pin_target_visible("pin", "pin", 220., 60., 10., 200.));
+        assert!(!pin_target_visible("pin", "other", 24., 60., 10., 200.));
+        assert!(!pin_target_visible("pin", "pin", 24., 0., 10., 200.));
+    }
+}
+
+#[cfg(feature = "desktop")]
 pub(crate) fn test_window() -> Result<Rc<MinimalSoftwareWindow>, Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(OffscreenPlatform(window.clone())))?;
@@ -246,6 +275,7 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
         window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
     }
     capture_window_views(&window, &pin_capture, "before-open-pin")?;
+    let retained_ids: Vec<_> = app.get_messages().iter().map(|row| row.id).collect();
     app.invoke_action("pins".into());
     live_pump!(pump, || {
         app.get_dialog_kind() == "pins"
@@ -255,18 +285,26 @@ pub fn verify_live(config: &std::path::Path) -> Result<(), Box<dyn std::error::E
     app.invoke_dialog_row(app.get_dialog_rows().row_data(0).unwrap().id);
     live_pump!(pump, || app.get_dialog_title().is_empty()
         && !app.get_busy())?;
+    // Opening an older pin scrolls to its actual visible row and keeps newer
+    // messages. The retired last-row check incorrectly required losing history.
+    live_pump!(pump, || pin_target_visible(
+        &message,
+        &app.get_history_target_id(),
+        app.get_history_target_top(),
+        app.get_history_target_height(),
+        app.get_conversation_top(),
+        app.get_conversation_visible_height(),
+    ))?;
+    assert_eq!(
+        app.get_messages()
+            .iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>(),
+        retained_ids,
+        "Opening a pin must preserve the complete loaded timeline"
+    );
     capture_window_views(&window, &pin_capture, "after-open-pin")?;
     println!("PIN VIEWS: {}", pin_capture.display());
-    if app.get_history_target_id() != message
-        || app.get_history_target_top() < app.get_conversation_top() - 1.
-        || app.get_history_target_top()
-            >= app.get_conversation_top() + app.get_conversation_visible_height()
-    {
-        return Err(
-            "Opening a pin left the target above the visible history instead of revealing it"
-                .into(),
-        );
-    }
     assert_eq!(
         app.get_draft(),
         "Unsent pin draft",

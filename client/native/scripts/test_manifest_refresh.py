@@ -16,9 +16,13 @@ class RefreshTests(unittest.TestCase):
    current=root/'native-update-manifest.json';current.write_bytes(old);artifact=root/'owned.zip';artifact.write_bytes(b'untouched')
    for expected,code in [('0'*64,1),(hashlib.sha256(old).hexdigest(),0)]:
     program=refresh.publication_program(expected,data).replace("Path('/var/www/html/orbitchat-native')",'Path('+repr(str(root))+')')
-    # fcntl is Linux-only; execute the actual writer in a private local Linux container.
+    # Already inside the owned Linux guest: exercise actual flock/CAS directly.
+    # Windows retains its explicit private Linux fixture, never a host writer.
     script=root/'writer.py';script.write_text(program,encoding='utf-8')
-    result=subprocess.run(['docker','run','--rm','--network','none','--mount',f'type=bind,source={root},target={root.as_posix() if sys.platform!="win32" else "/owned"}','orbitchat-slint-arch','python','-c',program.replace(repr(str(root)),repr('/owned')) if sys.platform=='win32' else program],capture_output=True,text=True)
+    command=([sys.executable,'-c',program] if sys.platform.startswith('linux') else
+             ['docker','run','--rm','--network','none','--mount',f'type=bind,source={root},target=/owned',
+              'orbitchat-slint-arch','python','-c',program.replace(repr(str(root)),repr('/owned'))])
+    result=subprocess.run(command,capture_output=True,text=True)
     self.assertEqual(result.returncode,code,result.stderr)
     self.assertEqual(current.read_bytes(),old if code else data)
     self.assertEqual(artifact.read_bytes(),b'untouched')

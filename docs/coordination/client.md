@@ -834,6 +834,10 @@ failure in published0.1.10. The verification-only correction and four normal
 Windows/Arch regressions passed; see
 [follow-up evidence](../../client/docs/verification/native-navigation-ux-011.md).
 
+
+## 2026-10-09 - Native test suite audit
+
+Current integration base 1c256583f3c42f19f41f18e06b89e10ae3aae307 was audited in an isolated chore/native-test-suite-audit branch. See [complete inventory, performance and structured evidence](../../docs/verification/test-suite-audit.md). Retired metadata/docs were removed after caller inspection; historical evidence remains. Native test dispatch, classified tooling, source-scoped caches, exact package receipts, owned cleanup, source/SHA/image/subnet handling and Windows verification profiles were repaired. Cancelled fixture gates and pin geometry/history oracles have regressions. The canonical schema is unchanged; stale generated OpenAPI client types were refreshed. Backend coverage remains 97.76614756% with the 90% gate. CI/production/hardware/signing acceptance is not inferred from local tests.
 ## 2026-10-09 — Native0.1.13 voice and message stability candidate
 
 Client-only continuation on `fix/native-stability-013` from integration1c25658.

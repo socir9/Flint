@@ -3,6 +3,16 @@
 The runtime is Rust/Slint. Windows uses local Rust/MSVC and verified private
 GStreamer DLLs; Linux uses the controlled Arch image and owned fixtures.
 
+The [test-suite audit](../docs/verification/test-suite-audit.md) records the full
+inventory, invocation graph, benchmarks, retained failures and platform limits.
+Native binaries run UI tests serially; libraries/integration use two workers.
+Local SDK commands share the CI nodebug profile unless explicitly overridden.
+`ORBITCHAT_NATIVE_ARCH_IMAGE` selects a separately owned local image without
+retagging another task's image. `ORBITCHAT_NATIVE_FIXTURE_SUBNET` selects an
+explicitly checked unused private subnet when default Docker pools are full.
+RTC repair preserves its recorded network. Test data/evidence remain isolated;
+Cargo caches never establish fresh-source evidence without validation.
+
 Windows: from `client/native`, run `scripts/verify-windows.ps1`,
 `python scripts/package.py windows`, `python scripts/verify-windows-package.py`
 and `scripts/verify-windows-api.ps1`. They validate native quality/UI, ZIP

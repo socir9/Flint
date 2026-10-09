@@ -370,6 +370,47 @@ fn isolated_review_test(name: &str) -> bool {
     true
 }
 
+async fn hold_fixture_request(waiting: &tokio::sync::Notify, gate: &tokio::sync::Notify) {
+    let released = gate.notified();
+    tokio::pin!(released);
+    released.as_mut().enable();
+    waiting.notify_one();
+    released.await;
+}
+
+fn release_fixture_request(gate: &tokio::sync::Notify) {
+    // A cancelled handler must not leave a stored permit for the next request.
+    gate.notify_waiters();
+}
+
+#[tokio::test]
+async fn cancelled_fixture_release_cannot_unlock_the_next_account_request() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let waiting = Arc::new(tokio::sync::Notify::new());
+    let first = {
+        let gate = gate.clone();
+        let waiting = waiting.clone();
+        tokio::spawn(async move { hold_fixture_request(&waiting, &gate).await })
+    };
+    waiting.notified().await;
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    release_fixture_request(&gate);
+    let mut next = {
+        let gate = gate.clone();
+        let waiting = waiting.clone();
+        tokio::spawn(async move { hold_fixture_request(&waiting, &gate).await })
+    };
+    waiting.notified().await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut next)
+            .await
+            .is_err()
+    );
+    release_fixture_request(&gate);
+    next.await.unwrap();
+}
+
 #[test]
 fn review_priority_leave_invalidates_join_queued_by_the_actual_ui_callback() {
     const NAME: &str = "media_presentation::media_session_tests::review_priority_leave_invalidates_join_queued_by_the_actual_ui_callback";
@@ -487,7 +528,7 @@ fn review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_rema
             async move {
                 assert!(body.windows(b"owned synthetic file".len()).any(|part| part == b"owned synthetic file"));
                 received.lock().unwrap().push(id);
-                if hold_next.swap(false, Ordering::SeqCst) { waiting.notify_one(); gate.notified().await; }
+                if hold_next.swap(false, Ordering::SeqCst) { hold_fixture_request(&waiting, &gate).await; }
                 if fail_next.swap(false, Ordering::SeqCst) { return axum::http::StatusCode::SERVICE_UNAVAILABLE; }
                 axum::http::StatusCode::NO_CONTENT
             }
@@ -516,7 +557,7 @@ fn review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_rema
         1,
         "Queued file started concurrently"
     );
-    release.notify_one();
+    release_fixture_request(&release);
     for expected in 1..=2 {
         let completion = runtime
             .block_on(async { tokio::time::timeout(Duration::from_secs(3), ready.recv()).await })
@@ -555,7 +596,7 @@ fn review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_rema
         || !app.get_uploading(),
         Duration::from_secs(2)
     ));
-    release.notify_one();
+    release_fixture_request(&release);
     pump(&events, || false, Duration::from_millis(100));
     assert_eq!(prepared.lock().unwrap().len(), 3);
     assert!(ready.try_recv().is_err());
@@ -599,7 +640,7 @@ fn review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_rema
         .block_on(async { tokio::time::timeout(Duration::from_secs(3), held.notified()).await })
         .unwrap();
     runtime.block_on(api.invalidate());
-    release.notify_one();
+    release_fixture_request(&release);
     pump(&events, || false, Duration::from_millis(150));
     assert_eq!(prepared.lock().unwrap().len(), 6);
     assert!(ready.try_recv().is_err());

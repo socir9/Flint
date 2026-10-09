@@ -1,6 +1,17 @@
 param([Parameter(ValueFromRemainingArguments=$true)][string[]]$CargoArguments,[string[]]$CommandArguments)
 $ErrorActionPreference='Stop'
 $env:DISABLE_TELEMETRY='1'
+# Local quality/API entry points use the same profile as CI. Respect explicit
+# developer overrides; a missing environment must not rebuild the whole SDK
+# with default debuginfo and an unbounded native compiler fanout.
+foreach($nativeSetting in @{
+    CARGO_BUILD_JOBS='2'; CARGO_INCREMENTAL='0';
+    CARGO_PROFILE_DEV_DEBUG='0'; CARGO_PROFILE_TEST_DEBUG='0'
+}.GetEnumerator()) {
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($nativeSetting.Key,'Process'))) {
+        [Environment]::SetEnvironmentVariable($nativeSetting.Key,$nativeSetting.Value,'Process')
+    }
+}
 $nativeRoot=Split-Path -Parent $PSScriptRoot
 $repoRoot=Split-Path -Parent (Split-Path -Parent $nativeRoot)
 $gstRoot=if([string]::IsNullOrWhiteSpace($env:ORBITCHAT_GSTREAMER_SDK)){Join-Path $repoRoot '.tmp/native-deps/gstreamer'}else{[IO.Path]::GetFullPath($env:ORBITCHAT_GSTREAMER_SDK)}

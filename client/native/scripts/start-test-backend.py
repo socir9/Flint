@@ -2,6 +2,7 @@
 import argparse,ipaddress,json,os,secrets,socket,subprocess
 from urllib.parse import urlparse
 from pathlib import Path
+from fixture_networks import repair_subnet
 root=Path(__file__).resolve().parents[3]
 def port(udp=False):
     with socket.socket(type=socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as listener:
@@ -12,6 +13,7 @@ environment=os.environ.copy();environment.update(DISABLE_TELEMETRY='1',POSTGRES_
 environment.update({name:str(value) for name,value in ports.items()})
 arguments=argparse.ArgumentParser();arguments.add_argument('--repair-owned-rtc',action='store_true');arguments.add_argument('--rtc-bind-ip',default='127.0.0.1');arguments.add_argument('--rtc-internal',action='store_true');arguments.add_argument('--network-subnet',help='Explicit unused private IPv4 subnet when Docker default pools are exhausted');arguments.add_argument('--output',default=str(root/'client/native/artifacts/backend-test'));arguments.add_argument('--wait',action='store_true');args=arguments.parse_args()
 output=Path(args.output).resolve();output.relative_to(root/'client/native/artifacts');output.mkdir(parents=True,exist_ok=True)
+args.network_subnet=repair_subnet(output,args.network_subnet,args.repair_owned_rtc)
 rtc_address=ipaddress.ip_address(args.rtc_bind_ip)
 if not (rtc_address.is_loopback or rtc_address.is_private):raise SystemExit('Fixture RTC binding must remain on a local or private test interface')
 if args.repair_owned_rtc:

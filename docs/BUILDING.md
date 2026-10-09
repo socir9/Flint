@@ -1,41 +1,39 @@
 # Building OrbitChat
 
-## Contracts and server image
+The shipped desktop application is Rust/Slint. Node/Python are development tools,
+not runtime dependencies. Electron/NSIS/AppImage/deb commands are retired.
 
-```powershell
-Set-Location "I:\orbi chat\client"
-npm ci --no-audit --no-fund
-npm run contracts:generate
-npm run contracts:check
-Set-Location "I:\orbi chat"
-docker build --pull --no-cache -f server/Dockerfile -t orbitchat-api:0.1.0-rc.0 server
+## Backend and contracts
+
+```sh
+npm ci --prefix client --ignore-scripts --no-audit --no-fund
+npm run contracts:install --prefix client
+node client/scripts/generate-contracts.mjs --check
+docker build -f server/Dockerfile -t orbitchat-api:local server
 ```
 
-Run generation twice; the second run and `contracts:check` must leave no Git diff.
+Use pinned locks and Docker layer caching. A deliberately clean image rebuild is
+separate release/security validation, not a prerequisite for every test run.
 
-## Windows NSIS
+## Native builds and package acceptance
 
-```powershell
-Set-Location "I:\orbi chat\client"
-npm run icons
-npm run build
-npx electron-builder --win nsis --x64 --publish never
-```
+The workspace is `client/native`. Windows requires Rust/MSVC and the verified
+GStreamer SDK prepared by `scripts/prepare-gstreamer-windows.py`;
+`scripts/native-cargo.ps1` supplies native library paths. The controlled Linux
+environment is `client/native/packaging/Dockerfile.arch`.
 
-Output: `I:\orbi chat\dist\windows\OrbitChat-Setup-0.1.0-rc.0.exe`. Signing is not configured.
+`cargo build --workspace --release --locked` builds the application, independent
+updater and release authority. `python scripts/package.py windows|arch` packages
+the actual built binaries and dependency notices. Use
+`scripts/verify-windows-package.py` or the owned `run-arch-ci.py` matrix for
+extracted/installed acceptance. See [platform testing](../client/PLATFORM_TESTING.md).
 
-## Linux deb
+The current producer's `SHA256SUMS.txt` selects the package. Verification rejects
+tampered/ambiguous/missing/wrong-platform entries and preserves historical packages.
+It does not select a fixed application version or Arch pkgrel. Receipt hashing
+streams data rather than loading the entire package into memory.
 
-Run on Ubuntu/WSL/Docker with the locked `package-lock.json`:
-
-```bash
-cd /path/to/orbi\ chat/client
-npm ci --no-audit --no-fund
-npm run icons
-npm run build
-npx electron-builder --linux deb --x64 --publish never
-```
-
-Output: `dist/linux/orbitchat_0.1.0-rc.0_amd64.deb` relative to the repository root. Do not rename an
-archive to `.deb`; verify with `dpkg-deb -f` and `dpkg-deb -c`. Publishing and image pushes are not
-part of these commands.
+Signing, real update/rollback and publication remain separately controlled by
+[native release operations](../client/docs/verification/rust-production-release.md).
+Compilation and synthetic fixtures do not establish signing, hardware acceptance
+or production deployment.

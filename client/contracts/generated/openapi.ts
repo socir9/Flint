@@ -1694,6 +1694,12 @@ export interface components {
             readonly image_width: number | null;
             /** Position */
             readonly position: number;
+            /**
+             * Scan Status
+             * @default not_scanned
+             * @enum {string}
+             */
+            readonly scan_status: "clean" | "not_scanned_size" | "not_scanned" | "pending";
             /** Size */
             readonly size: number;
             /**
@@ -2400,7 +2406,7 @@ export interface components {
             readonly checksum_sha256: string;
             /**
              * Content Type
-             * @description Claimed MIME type from the allowlist; bytes are inspected on completion
+             * @description Claimed MIME type; unsupported or invalid attachment media is stored as an opaque application/octet-stream download. Attachments have no application byte/type caps. Exact size and checksum are verified; malware scanning is disabled by default. Avatars and voice messages require their supported media types.
              */
             readonly content_type: string;
             /**
@@ -2420,7 +2426,7 @@ export interface components {
             readonly purpose: "attachment" | "voice_message" | "avatar";
             /**
              * Size
-             * @description Exact byte length enforced by upload policy and completion
+             * @description Exact byte length; empty attachments are allowed; checked on completion
              */
             readonly size: number;
         };
@@ -2465,6 +2471,13 @@ export interface components {
             /** Image Width */
             readonly image_width: number | null;
             readonly purpose: components["schemas"]["UploadPurpose"];
+            /**
+             * Scan Status
+             * @description Malware inspection provenance; size-exempt and unknown files are not clean
+             * @default not_scanned
+             * @enum {string}
+             */
+            readonly scan_status: "clean" | "not_scanned_size" | "not_scanned" | "pending";
             readonly state: components["schemas"]["UploadState"];
             /**
              * Upload Fields
@@ -2529,6 +2542,13 @@ export interface components {
             /** Image Width */
             readonly image_width: number | null;
             readonly purpose: components["schemas"]["UploadPurpose"];
+            /**
+             * Scan Status
+             * @description Malware inspection provenance; size-exempt and unknown files are not clean
+             * @default not_scanned
+             * @enum {string}
+             */
+            readonly scan_status: "clean" | "not_scanned_size" | "not_scanned" | "pending";
             readonly state: components["schemas"]["UploadState"];
             readonly voice: components["schemas"]["VoiceMetadataResponse"] | null;
         };
@@ -4336,6 +4356,7 @@ export interface operations {
                      *               "content_type": "image/png",
                      *               "size": 1,
                      *               "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *               "scan_status": "not_scanned",
                      *               "image_width": null,
                      *               "image_height": null,
                      *               "voice": null
@@ -4515,6 +4536,7 @@ export interface operations {
                      *           "content_type": "image/png",
                      *           "size": 1,
                      *           "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *           "scan_status": "not_scanned",
                      *           "image_width": 1,
                      *           "image_height": 1,
                      *           "voice": {
@@ -4567,6 +4589,7 @@ export interface operations {
                      *           "content_type": "image/png",
                      *           "size": 1,
                      *           "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *           "scan_status": "not_scanned",
                      *           "image_width": 1,
                      *           "image_height": 1,
                      *           "voice": {
@@ -5918,6 +5941,7 @@ export interface operations {
                      *               "content_type": "image/png",
                      *               "size": 1,
                      *               "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *               "scan_status": "not_scanned",
                      *               "image_width": null,
                      *               "image_height": null,
                      *               "voice": null
@@ -6097,6 +6121,7 @@ export interface operations {
                      *           "content_type": "image/png",
                      *           "size": 1,
                      *           "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *           "scan_status": "not_scanned",
                      *           "image_width": 1,
                      *           "image_height": 1,
                      *           "voice": {
@@ -6149,6 +6174,7 @@ export interface operations {
                      *           "content_type": "image/png",
                      *           "size": 1,
                      *           "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *           "scan_status": "not_scanned",
                      *           "image_width": 1,
                      *           "image_height": 1,
                      *           "voice": {
@@ -8750,6 +8776,7 @@ export interface operations {
                      *           "content_type": "image/png",
                      *           "size": 1,
                      *           "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *           "scan_status": "not_scanned",
                      *           "image_width": 1,
                      *           "image_height": 1,
                      *           "voice": {
@@ -9060,6 +9087,7 @@ export interface operations {
                      *           "content_type": "image/png",
                      *           "size": 1,
                      *           "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *           "scan_status": "not_scanned",
                      *           "image_width": 1,
                      *           "image_height": 1,
                      *           "voice": {
@@ -13839,6 +13867,7 @@ export interface operations {
                      *       "expected_size": 1,
                      *       "actual_size": 1,
                      *       "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *       "scan_status": "not_scanned",
                      *       "created_at": "2026-07-13T10:00:00Z",
                      *       "expires_at": "2026-07-13T10:00:00Z",
                      *       "completed_at": "2026-07-13T10:00:00Z",
@@ -14201,6 +14230,7 @@ export interface operations {
                      *       "expected_size": 1,
                      *       "actual_size": 1,
                      *       "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *       "scan_status": "not_scanned",
                      *       "created_at": "2026-07-13T10:00:00Z",
                      *       "expires_at": "2026-07-13T10:00:00Z",
                      *       "completed_at": "2026-07-13T10:00:00Z",
@@ -14548,7 +14578,7 @@ export interface operations {
                  * @example {
                  *       "filename": "orbit.png",
                  *       "content_type": "image/png",
-                 *       "size": 1,
+                 *       "size": 0,
                  *       "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
                  *       "purpose": "attachment"
                  *     }
@@ -14574,6 +14604,7 @@ export interface operations {
                      *       "expected_size": 1,
                      *       "actual_size": 1,
                      *       "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                     *       "scan_status": "not_scanned",
                      *       "created_at": "2026-07-13T10:00:00Z",
                      *       "expires_at": "2026-07-13T10:00:00Z",
                      *       "completed_at": "2026-07-13T10:00:00Z",
