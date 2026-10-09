@@ -1,0 +1,361 @@
+FFFFFFFF                                                                 [100%]
+=================================== FAILURES ===================================
+__________ test_default_policy_starts_in_production_without_a_scanner __________
+
+    def test_default_policy_starts_in_production_without_a_scanner() -> None:
+>       assert Settings().malware_scanner_mode == "disabled"
+E       AssertionError: assert 'development_allow' == 'disabled'
+E         
+E         - disabled
+E         + development_allow
+
+tests/unit/test_upload_no_scanner.py:34: AssertionError
+___________ test_disabled_policy_readiness_has_no_scanner_dependency ___________
+
+    async def test_disabled_policy_readiness_has_no_scanner_dependency() -> None:
+        class Dependency:
+            async def ping(self) -> None:
+                return None
+    
+            async def migration_revision(self) -> str:
+                return "20260928_0012"
+    
+        resources = SimpleNamespace(
+            database=Dependency(), redis=Dependency(), storage=Dependency(), livekit=Dependency(),
+            scanner=UnavailableScanner(),
+        )
+        request = cast(Request, SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+            resources=resources, settings=Settings(environment="test")
+        ))))
+        response = Response()
+>       result = await ready(request, response)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_upload_no_scanner.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/api/health.py:93: in ready
+    checks = await asyncio.gather(
+src/orbitchat/api/health.py:78: in _bounded_check
+    result = await check
+             ^^^^^^^^^^^
+src/orbitchat/api/health.py:64: in _check_scanner
+    await resources.scanner.ping()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_upload_no_scanner.UnavailableScanner object at 0x76dad4dff260>
+
+    async def ping(self) -> None:
+>       pytest.fail("disabled policy must not contact a scanner during readiness")
+E       Failed: disabled policy must not contact a scanner during readiness
+
+tests/unit/test_upload_no_scanner.py:27: Failed
+_____ test_unknown_attachment_mime_is_an_opaque_download[application/zip] ______
+
+content_type = 'application/zip'
+
+    @pytest.mark.parametrize("content_type", ["application/zip", "text/html", "application/x-custom"])
+    def test_unknown_attachment_mime_is_an_opaque_download(content_type: str) -> None:
+>       assert validate_claim("arbitrary.ext", content_type, UploadPurpose.ATTACHMENT) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "arbitrary.ext", "application/octet-stream"
+        )
+
+tests/unit/test_upload_no_scanner.py:63: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+filename = 'arbitrary.ext', content_type = 'application/zip'
+purpose = <UploadPurpose.ATTACHMENT: 'attachment'>
+
+    def validate_claim(
+        filename: str,
+        content_type: str,
+        purpose: UploadPurpose,
+    ) -> tuple[str, str]:
+        safe_filename = sanitize_filename(filename)
+        normalized_type = normalize_content_type(content_type)
+        if normalized_type == "application/octet-stream" and purpose is UploadPurpose.ATTACHMENT:
+            return safe_filename, normalized_type
+        if normalized_type not in MIME_EXTENSIONS:
+>           raise UploadValidationError("mime_not_allowed", "This file type is not allowed")
+E           orbitchat.uploads.validation.UploadValidationError: This file type is not allowed
+
+src/orbitchat/uploads/validation.py:193: UploadValidationError
+________ test_unknown_attachment_mime_is_an_opaque_download[text/html] _________
+
+content_type = 'text/html'
+
+    @pytest.mark.parametrize("content_type", ["application/zip", "text/html", "application/x-custom"])
+    def test_unknown_attachment_mime_is_an_opaque_download(content_type: str) -> None:
+>       assert validate_claim("arbitrary.ext", content_type, UploadPurpose.ATTACHMENT) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "arbitrary.ext", "application/octet-stream"
+        )
+
+tests/unit/test_upload_no_scanner.py:63: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+filename = 'arbitrary.ext', content_type = 'text/html'
+purpose = <UploadPurpose.ATTACHMENT: 'attachment'>
+
+    def validate_claim(
+        filename: str,
+        content_type: str,
+        purpose: UploadPurpose,
+    ) -> tuple[str, str]:
+        safe_filename = sanitize_filename(filename)
+        normalized_type = normalize_content_type(content_type)
+        if normalized_type == "application/octet-stream" and purpose is UploadPurpose.ATTACHMENT:
+            return safe_filename, normalized_type
+        if normalized_type not in MIME_EXTENSIONS:
+>           raise UploadValidationError("mime_not_allowed", "This file type is not allowed")
+E           orbitchat.uploads.validation.UploadValidationError: This file type is not allowed
+
+src/orbitchat/uploads/validation.py:193: UploadValidationError
+___ test_unknown_attachment_mime_is_an_opaque_download[application/x-custom] ___
+
+content_type = 'application/x-custom'
+
+    @pytest.mark.parametrize("content_type", ["application/zip", "text/html", "application/x-custom"])
+    def test_unknown_attachment_mime_is_an_opaque_download(content_type: str) -> None:
+>       assert validate_claim("arbitrary.ext", content_type, UploadPurpose.ATTACHMENT) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "arbitrary.ext", "application/octet-stream"
+        )
+
+tests/unit/test_upload_no_scanner.py:63: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+filename = 'arbitrary.ext', content_type = 'application/x-custom'
+purpose = <UploadPurpose.ATTACHMENT: 'attachment'>
+
+    def validate_claim(
+        filename: str,
+        content_type: str,
+        purpose: UploadPurpose,
+    ) -> tuple[str, str]:
+        safe_filename = sanitize_filename(filename)
+        normalized_type = normalize_content_type(content_type)
+        if normalized_type == "application/octet-stream" and purpose is UploadPurpose.ATTACHMENT:
+            return safe_filename, normalized_type
+        if normalized_type not in MIME_EXTENSIONS:
+>           raise UploadValidationError("mime_not_allowed", "This file type is not allowed")
+E           orbitchat.uploads.validation.UploadValidationError: This file type is not allowed
+
+src/orbitchat/uploads/validation.py:193: UploadValidationError
+______ test_mislabelled_attachment_media_is_downloadable_without_decoding ______
+
+    def test_mislabelled_attachment_media_is_downloadable_without_decoding() -> None:
+>       assert validate_claim("app.exe", "image/png", UploadPurpose.ATTACHMENT) == (
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "app.exe", "application/octet-stream"
+        )
+
+tests/unit/test_upload_no_scanner.py:69: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+filename = 'app.exe', content_type = 'image/png'
+purpose = <UploadPurpose.ATTACHMENT: 'attachment'>
+
+    def validate_claim(
+        filename: str,
+        content_type: str,
+        purpose: UploadPurpose,
+    ) -> tuple[str, str]:
+        safe_filename = sanitize_filename(filename)
+        normalized_type = normalize_content_type(content_type)
+        if normalized_type == "application/octet-stream" and purpose is UploadPurpose.ATTACHMENT:
+            return safe_filename, normalized_type
+        if normalized_type not in MIME_EXTENSIONS:
+            raise UploadValidationError("mime_not_allowed", "This file type is not allowed")
+        if purpose is UploadPurpose.VOICE_MESSAGE and normalized_type not in VOICE_MIME_TYPES:
+            raise UploadValidationError(
+                "voice_mime_not_allowed", "Voice messages must use WAV, Ogg Opus, or WebM Opus"
+            )
+        if purpose is UploadPurpose.AVATAR and normalized_type not in {"image/png", "image/jpeg"}:
+            raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG or JPEG")
+        suffix = PurePath(safe_filename).suffix.casefold()
+        if suffix and suffix not in MIME_EXTENSIONS[normalized_type]:
+>           raise UploadValidationError(
+                "extension_mismatch", "Filename extension does not match the claimed file type"
+            )
+E           orbitchat.uploads.validation.UploadValidationError: Filename extension does not match the claimed file type
+
+src/orbitchat/uploads/validation.py:202: UploadValidationError
+_ test_large_completion_and_scanner_blocked_retry_use_disk_and_report_not_scanned[pending] _
+
+initial_state = <UploadState.PENDING: 'pending'>
+
+    @pytest.mark.parametrize("initial_state", [UploadState.PENDING, UploadState.QUARANTINED])
+    async def test_large_completion_and_scanner_blocked_retry_use_disk_and_report_not_scanned(
+        initial_state: UploadState,
+    ) -> None:
+        size = 101 * 1024 * 1024 + 17
+        row = upload(expected_size=size)
+        row.claimed_content_type = "application/octet-stream"
+        row.state = initial_state
+        row.scan_result = "pending:old-scanner-attempt" if initial_state is UploadState.QUARANTINED else None
+        digest = hashlib.sha256()
+        remaining = size
+        while remaining:
+            chunk = b"a" * min(64 * 1024, remaining)
+            digest.update(chunk)
+            remaining -= len(chunk)
+        row.expected_checksum_sha256 = digest.hexdigest()
+        response = GeneratedResponse(size)
+    
+        class Session(RecordingSession):
+            async def scalar(self, _query: object) -> object:
+                return row
+    
+            def add(self, _item: object) -> None:
+                return None
+    
+        class Storage:
+            published_hash = ""
+            published_size = 0
+            published_key = ""
+    
+            async def stat(self, _key: str) -> object:
+                return SimpleNamespace(size=size)
+    
+            async def get(self, _key: str) -> GeneratedResponse:
+                return response
+    
+            async def put_file(self, key: str, source: BinaryIO, length: int, mime: str) -> None:
+                assert not isinstance(source, io.BytesIO)
+                assert source.fileno() >= 0
+                assert length == size and mime == "application/octet-stream"
+                source.seek(0)
+                actual = hashlib.sha256()
+                while part := source.read(64 * 1024):
+                    actual.update(part)
+                    self.published_size += len(part)
+                self.published_hash = actual.hexdigest()
+                self.published_key = key
+    
+            async def delete(self, _key: str) -> None:
+                return None
+    
+        storage = Storage()
+        session = Session()
+        instance = UploadService(cast(Any, session), cast(Any, storage), cast(Any, UnavailableScanner()),
+                                 Settings(environment="test"))
+        context = cast(AuthContext, SimpleNamespace(user=SimpleNamespace(id=row.owner_id),
+                                                    session=SimpleNamespace(id=uuid7())))
+        tracemalloc.start()
+        try:
+>           completed = await instance.complete(context, row.id, UploadCompleteRequest(), "no-scanner")
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_upload_no_scanner.py:136: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/uploads/service.py:225: in complete
+    verdict = await self._scan(spool, upload.purpose)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/orbitchat/uploads/service.py:302: in _scan
+    verdict = await self.scanner.scan(spool.file)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_upload_no_scanner.UnavailableScanner object at 0x76dad539ab10>
+_source = <_io.BufferedRandom name=14>
+
+    async def scan(self, _source: object) -> None:
+>       pytest.fail("disabled policy must not send file bytes to a scanner")
+E       Failed: disabled policy must not send file bytes to a scanner
+
+tests/unit/test_upload_no_scanner.py:30: Failed
+_ test_large_completion_and_scanner_blocked_retry_use_disk_and_report_not_scanned[quarantined] _
+
+initial_state = <UploadState.QUARANTINED: 'quarantined'>
+
+    @pytest.mark.parametrize("initial_state", [UploadState.PENDING, UploadState.QUARANTINED])
+    async def test_large_completion_and_scanner_blocked_retry_use_disk_and_report_not_scanned(
+        initial_state: UploadState,
+    ) -> None:
+        size = 101 * 1024 * 1024 + 17
+        row = upload(expected_size=size)
+        row.claimed_content_type = "application/octet-stream"
+        row.state = initial_state
+        row.scan_result = "pending:old-scanner-attempt" if initial_state is UploadState.QUARANTINED else None
+        digest = hashlib.sha256()
+        remaining = size
+        while remaining:
+            chunk = b"a" * min(64 * 1024, remaining)
+            digest.update(chunk)
+            remaining -= len(chunk)
+        row.expected_checksum_sha256 = digest.hexdigest()
+        response = GeneratedResponse(size)
+    
+        class Session(RecordingSession):
+            async def scalar(self, _query: object) -> object:
+                return row
+    
+            def add(self, _item: object) -> None:
+                return None
+    
+        class Storage:
+            published_hash = ""
+            published_size = 0
+            published_key = ""
+    
+            async def stat(self, _key: str) -> object:
+                return SimpleNamespace(size=size)
+    
+            async def get(self, _key: str) -> GeneratedResponse:
+                return response
+    
+            async def put_file(self, key: str, source: BinaryIO, length: int, mime: str) -> None:
+                assert not isinstance(source, io.BytesIO)
+                assert source.fileno() >= 0
+                assert length == size and mime == "application/octet-stream"
+                source.seek(0)
+                actual = hashlib.sha256()
+                while part := source.read(64 * 1024):
+                    actual.update(part)
+                    self.published_size += len(part)
+                self.published_hash = actual.hexdigest()
+                self.published_key = key
+    
+            async def delete(self, _key: str) -> None:
+                return None
+    
+        storage = Storage()
+        session = Session()
+        instance = UploadService(cast(Any, session), cast(Any, storage), cast(Any, UnavailableScanner()),
+                                 Settings(environment="test"))
+        context = cast(AuthContext, SimpleNamespace(user=SimpleNamespace(id=row.owner_id),
+                                                    session=SimpleNamespace(id=uuid7())))
+        tracemalloc.start()
+        try:
+>           completed = await instance.complete(context, row.id, UploadCompleteRequest(), "no-scanner")
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_upload_no_scanner.py:136: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/uploads/service.py:225: in complete
+    verdict = await self._scan(spool, upload.purpose)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/orbitchat/uploads/service.py:302: in _scan
+    verdict = await self.scanner.scan(spool.file)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_upload_no_scanner.UnavailableScanner object at 0x76dad4dfea20>
+_source = <_io.BufferedRandom name=14>
+
+    async def scan(self, _source: object) -> None:
+>       pytest.fail("disabled policy must not send file bytes to a scanner")
+E       Failed: disabled policy must not send file bytes to a scanner
+
+tests/unit/test_upload_no_scanner.py:30: Failed
+=========================== short test summary info ============================
+FAILED tests/unit/test_upload_no_scanner.py::test_default_policy_starts_in_production_without_a_scanner
+FAILED tests/unit/test_upload_no_scanner.py::test_disabled_policy_readiness_has_no_scanner_dependency
+FAILED tests/unit/test_upload_no_scanner.py::test_unknown_attachment_mime_is_an_opaque_download[application/zip]
+FAILED tests/unit/test_upload_no_scanner.py::test_unknown_attachment_mime_is_an_opaque_download[text/html]
+FAILED tests/unit/test_upload_no_scanner.py::test_unknown_attachment_mime_is_an_opaque_download[application/x-custom]
+FAILED tests/unit/test_upload_no_scanner.py::test_mislabelled_attachment_media_is_downloadable_without_decoding
+FAILED tests/unit/test_upload_no_scanner.py::test_large_completion_and_scanner_blocked_retry_use_disk_and_report_not_scanned[pending]
+FAILED tests/unit/test_upload_no_scanner.py::test_large_completion_and_scanner_blocked_retry_use_disk_and_report_not_scanned[quarantined]
+8 failed in 2.09s
