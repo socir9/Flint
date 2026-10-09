@@ -1,0 +1,17 @@
+   Compiling orbitchat v0.1.12 (/workspace/client/native)
+error: couldn't read `rust/../assets/fonts/NotoSansJP.ttf`: Cannot allocate memory (os error 12)
+  --> rust/fonts.rs:17:9
+   |
+17 |         include_bytes!("../assets/fonts/NotoSansJP.ttf"),
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: `orbitchat::network::models::Scope` doesn't implement `Debug`
+   --> rust/ui019_tests.rs:455:5
+    |
+455 |     assert_eq!(scope, Scope::Conversation(Uuid::from_u128(90)));
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Debug` is not implemented for `orbitchat::network::models::Scope`
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `orbitchat` (bin "orbitchat") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `orbitchat` (bin "orbitchat" test) due to 2 previous errors

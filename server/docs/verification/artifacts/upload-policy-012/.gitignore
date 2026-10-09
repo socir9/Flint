@@ -1,0 +1,2 @@
+# Preserve the local coverage database; publish the sanitized JSON/JUnit evidence.
+/backend.coverage

@@ -1,0 +1,13 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.48s
+     Running `I:\OrbitChat-BuildCache\windows-native\debug\orbitchat.exe --verify-ux`
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+PASS: modal/media isolation, keyboard navigation, native-caret emoji, Escape/outside close, context/limit guards, circular avatar pixels, Unicode/focus at 100/150/200% DPI and mute/DND/epoch/logout gates

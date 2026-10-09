@@ -87,10 +87,15 @@ class UploadService:
             if payload.purpose is UploadPurpose.VOICE_MESSAGE
             else self.settings.upload_max_bytes
         )
-        if maximum_size and payload.size > maximum_size:
+        if (
+            payload.purpose is not UploadPurpose.ATTACHMENT
+            and maximum_size
+            and payload.size > maximum_size
+        ):
             raise ApiError(413, "upload_too_large", "Upload exceeds the allowed size")
         scope = await self._target_scope(context, payload)
-        await self._reserve_quota(context.user.id, scope, payload.size)
+        if payload.purpose is not UploadPurpose.ATTACHMENT:
+            await self._reserve_quota(context.user.id, scope, payload.size)
         now = datetime.now(UTC)
         upload_id = uuid7()
         upload = StorageObject(
@@ -224,7 +229,7 @@ class UploadService:
             if verdict is None:
                 verdict = await self._scan(spool, upload.purpose)
 
-            # Publish exactly the scanned spool under a unique key absent from the POST
+            # Publish exactly the verified spool under a unique key absent from the POST
             # policy. A replay of the original signed POST can never change READY bytes.
             source_key = upload.object_key
             published_key = f"verified/{upload.id.hex}/{uuid7().hex}"
@@ -298,6 +303,8 @@ class UploadService:
                     await self.storage.delete(published_key)
 
     async def _scan(self, spool: UploadSpool, purpose: UploadPurpose) -> ScanResult:
+        if self.settings.malware_scanner_mode == "disabled":
+            return ScanResult(ScanStatus.NOT_SCANNED, "not_scanned")
         try:
             verdict = await self.scanner.scan(spool.file)
         except ScanLimitExceeded as exc:
@@ -507,7 +514,7 @@ class UploadService:
         except (OSError, RuntimeError) as exc:
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
         if stat.size != upload.expected_size:
-            upload.actual_size = stat.size or None
+            upload.actual_size = stat.size
             raise ApiError(422, "size_mismatch", "Uploaded size does not match preparation")
         try:
             response = await self.storage.get(upload.object_key)
@@ -519,7 +526,7 @@ class UploadService:
             )
         except (S3Error, OSError, RuntimeError) as exc:
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
-        upload.actual_size = spool.size or None
+        upload.actual_size = spool.size
         upload.actual_checksum_sha256 = spool.checksum
         if spool.size != upload.expected_size:
             spool.file.close()

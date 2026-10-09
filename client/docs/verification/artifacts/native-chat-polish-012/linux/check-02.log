@@ -1,0 +1,5 @@
+   Compiling orbitchat-update-core v0.1.0 (/workspace/client/native/update-core)
+   Compiling orbitchat v0.1.12 (/workspace/client/native)
+   Compiling orbitchat-update v0.1.12 (/workspace/client/native/update-helper)
+    Checking orbitchat-release v0.1.0 (/workspace/client/native/release-tool)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 38s

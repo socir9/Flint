@@ -1585,9 +1585,8 @@ pub fn verify_ux() -> Result<(), Box<dyn std::error::Error>> {
     if !app.get_emoji_open() {
         failures.push("emoji picker did not open");
     }
-    // Focus the close button, then the first actual emoji button.
-    key(Key::Tab.into());
-    key(Key::Tab.into());
+    // The picker focuses its search field; Enter inserts the first match.
+    key("sparkles".into());
     key("\n".into());
     slint::platform::update_timers_and_animations();
     if app.get_draft() != "a✨b" || app.get_emoji_open() {

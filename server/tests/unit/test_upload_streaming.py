@@ -125,8 +125,9 @@ def test_text_validation_handles_split_utf8_and_invalid_tail_without_full_read()
         )
         source.seek(0, io.SEEK_END)
         source.write(b"\xff")
-        with pytest.raises(UploadValidationError, match="do not match"):
-            inspect_upload_file(source, "text/plain", UploadPurpose.ATTACHMENT)
+        assert inspect_upload_file(source, "text/plain", UploadPurpose.ATTACHMENT).content_type == (
+            "application/octet-stream"
+        )
         view = FileBytes(source)
         with pytest.raises(ValueError, match="bounded"):
             _ = view[:]

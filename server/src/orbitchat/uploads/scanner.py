@@ -16,6 +16,7 @@ class ScanStatus(StrEnum):
     CLEAN = "clean"
     INFECTED = "infected"
     NOT_SCANNED_SIZE = "not_scanned_size"
+    NOT_SCANNED = "not_scanned"
 
 
 class ScanLimitExceeded(ConnectionError):
@@ -41,6 +42,15 @@ class DevelopmentAllowScanner:
     async def scan(self, data: bytes | BinaryIO) -> ScanResult:
         del data
         return ScanResult(ScanStatus.CLEAN, "development_allow")
+
+
+class DisabledScanner:
+    async def ping(self) -> None:
+        return None
+
+    async def scan(self, data: bytes | BinaryIO) -> ScanResult:
+        del data
+        return ScanResult(ScanStatus.NOT_SCANNED, "not_scanned")
 
 
 class ClamAVScanner:
@@ -148,6 +158,8 @@ class ClamAVScanner:
 
 
 def create_scanner(settings: Settings) -> MalwareScanner:
+    if settings.malware_scanner_mode == "disabled":
+        return DisabledScanner()
     if settings.malware_scanner_mode == "clamav":
         return ClamAVScanner(
             settings.clamav_host,

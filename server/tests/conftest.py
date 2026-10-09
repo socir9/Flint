@@ -22,6 +22,8 @@ def integration_settings() -> Settings:
         pytest.skip("set ORBITCHAT_RUN_INTEGRATION=1 inside the backend test container")
     return Settings(
         environment="test",
+        # Existing scanner fault/concurrency tests intentionally exercise the opt-in policy.
+        malware_scanner_mode="development_allow",
         auth_rate_limit_attempts=50,
         realtime_publisher_enabled=False,
         voice_eviction_worker_enabled=False,

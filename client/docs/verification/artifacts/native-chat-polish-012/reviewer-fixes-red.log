@@ -1,0 +1,25 @@
+   Compiling orbitchat v0.1.12 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.84s
+     Running unittests rust/lib.rs (/build/debug/deps/orbitchat-ea2e0b59d5c3c648)
+
+running 3 tests
+
+thread 'application::tests::polish012_reveal_keeps_an_unloaded_target_at_history_capacity' (5970) panicked at rust/application.rs:2415:9:
+The bounded merge evicted the older search result before it could be revealed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test application::tests::polish012_reveal_keeps_an_unloaded_target_at_history_capacity ... FAILED
+test application::tests::polish012_search_and_reveal_preserve_scope_draft_and_loaded_history ... ok
+
+thread 'application::tests::polish012_slow_search_does_not_block_actor_commands_or_newer_queries' (5972) panicked at rust/application.rs:2469:18:
+The slow HTTP search blocked the application's command loop: Elapsed(())
+test application::tests::polish012_slow_search_does_not_block_actor_commands_or_newer_queries ... FAILED
+
+failures:
+
+failures:
+    application::tests::polish012_reveal_keeps_an_unloaded_target_at_history_capacity
+    application::tests::polish012_slow_search_does_not_block_actor_commands_or_newer_queries
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 110 filtered out; finished in 1.26s
+
+error: test failed, to rerun pass `--lib`

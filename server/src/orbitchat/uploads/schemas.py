@@ -34,13 +34,14 @@ class UploadPrepareRequest(BaseModel):
         min_length=1,
         max_length=127,
         description=(
-            "Claimed media MIME type with inspected bytes, or application/octet-stream for "
-            "opaque attachments of any filename type; all uploads retain size, checksum and "
-            "malware inspection. Avatars and voice messages require their supported media types."
+            "Claimed MIME type; unsupported or invalid attachment media is stored as an opaque "
+            "application/octet-stream download. Attachments have no application byte/type caps. "
+            "Exact size and checksum are verified; malware scanning is disabled by default. "
+            "Avatars and voice messages require their supported media types."
         ),
     )
     size: int = Field(
-        gt=0, description="Exact byte length enforced by upload policy and completion"
+        ge=0, description="Exact byte length; empty attachments are allowed; checked on completion"
     )
     checksum_sha256: str = Field(
         pattern=r"^[0-9A-Fa-f]{64}$",
@@ -54,6 +55,8 @@ class UploadPrepareRequest(BaseModel):
 
     @model_validator(mode="after")
     def exactly_one_target(self) -> Self:
+        if self.purpose is not UploadPurpose.ATTACHMENT and self.size == 0:
+            raise ValueError("avatar and voice uploads must not be empty")
         if self.purpose is UploadPurpose.AVATAR:
             if self.channel_id is not None or self.conversation_id is not None:
                 raise ValueError("avatars cannot have a message target")

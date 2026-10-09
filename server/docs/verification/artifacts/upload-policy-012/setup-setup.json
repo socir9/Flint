@@ -1,0 +1,27 @@
+{
+  "source": "local-process",
+  "host_platform": "nt",
+  "execution_platform": "Linux/Docker",
+  "command": [
+    "docker",
+    "compose",
+    "-p",
+    "orbitchat-upload012",
+    "-f",
+    "compose.test.yaml",
+    "-f",
+    "server/scripts/upload-policy-test-network.yaml",
+    "up",
+    "-d",
+    "--wait",
+    "postgres-test",
+    "redis-test",
+    "minio-test",
+    "minio-init-test",
+    "livekit-test"
+  ],
+  "started_at": "2026-10-09T09:58:58.646755+00:00",
+  "completed_at": "2026-10-09T09:59:04.244661+00:00",
+  "exit_code": 1,
+  "log": "setup-setup.log"
+}

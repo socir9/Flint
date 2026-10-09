@@ -52,7 +52,7 @@ impl ApiClient {
                 "The file is no longer ready or its identity changed",
             ));
         }
-        let expected = upload.actual_size.filter(|size| *size > 0).ok_or_else(|| {
+        let expected = upload.actual_size.ok_or_else(|| {
             ApiError::local("media_size", "The server returned an invalid file size")
         })?;
         let checksum = upload

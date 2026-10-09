@@ -254,6 +254,62 @@ async fn corrupt_or_cancelled_download_never_exposes_a_partial_file() {
 }
 
 #[tokio::test]
+async fn empty_attachment_upload_and_verified_download_are_valid_files() {
+    let h = Harness::new(0).await;
+    let source = tempfile::NamedTempFile::new().unwrap();
+    let upload = h
+        .api
+        .upload_file(
+            source.path(),
+            "application/octet-stream",
+            "attachment",
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(upload.actual_size, Some(0));
+    assert_eq!(h.state.prepares.load(Ordering::SeqCst), 1);
+    assert_eq!(h.state.uploaded.load(Ordering::SeqCst), 0);
+    let destination = tempfile::tempdir().unwrap();
+    let download = h
+        .api
+        .download_verified_file(
+            Uuid::from_u128(1),
+            Some(destination.path()),
+            CancellationToken::new(),
+            Arc::new(|bytes, total| {
+                assert_eq!(bytes, 0);
+                assert_eq!(total, Some(0));
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(download.bytes, 0);
+    assert_eq!(download.file.as_file().metadata().unwrap().len(), 0);
+    assert_eq!(
+        h.api
+            .upload_file(
+                source.path(),
+                "image/png",
+                "avatar",
+                None,
+                CancellationToken::new()
+            )
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "size"
+    );
+    assert_eq!(
+        h.state.prepares.load(Ordering::SeqCst),
+        1,
+        "Empty avatars must not reach preparation"
+    );
+}
+
+#[tokio::test]
 async fn account_change_and_pre_cancel_do_not_finish_old_downloads() {
     let h = Harness::new(3 * 65536).await;
     let directory = tempfile::tempdir().unwrap();

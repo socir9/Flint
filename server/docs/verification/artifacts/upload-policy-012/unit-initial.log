@@ -1,0 +1,663 @@
+FFFFFF................................................F........F........ [ 37%]
+..............................................F......................... [ 74%]
+.....................FFFF...F.......F....F........                       [100%]
+=================================== FAILURES ===================================
+_________ test_source_openapi_is_valid_and_matches_implemented_routes __________
+
+    def test_source_openapi_is_valid_and_matches_implemented_routes() -> None:
+>       source = OPENAPI_PATH.read_text(encoding="utf-8")
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/contract/test_contracts.py:31: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/workspace/contracts/openapi.yaml'), mode = 'r'
+buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/workspace/contracts/openapi.yaml'
+
+/usr/local/lib/python3.12/pathlib.py:1013: FileNotFoundError
+______ test_operation_ids_are_unique_and_secrets_are_not_response_fields _______
+
+    def test_operation_ids_are_unique_and_secrets_are_not_response_fields() -> None:
+>       contract = _source_contract()
+                   ^^^^^^^^^^^^^^^^^^
+
+tests/contract/test_contracts.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/contract/test_contracts.py:27: in _source_contract
+    return cast(dict[str, Any], yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8")))
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/workspace/contracts/openapi.yaml'), mode = 'r'
+buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/workspace/contracts/openapi.yaml'
+
+/usr/local/lib/python3.12/pathlib.py:1013: FileNotFoundError
+__________ test_shared_role_permission_contract_matches_backend_bits ___________
+
+    def test_shared_role_permission_contract_matches_backend_bits() -> None:
+        from orbitchat.db.models import ALL_PERMISSIONS, Permission
+    
+>       registry = json.loads(PERMISSIONS_PATH.read_text(encoding="utf-8"))["permissions"]
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/contract/test_contracts.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/workspace/contracts/permissions.json'), mode = 'r'
+buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/workspace/contracts/permissions.json'
+
+/usr/local/lib/python3.12/pathlib.py:1013: FileNotFoundError
+_____ test_json_requests_and_responses_have_examples_and_security_schemes ______
+
+    def test_json_requests_and_responses_have_examples_and_security_schemes() -> None:
+>       contract = _source_contract()
+                   ^^^^^^^^^^^^^^^^^^
+
+tests/contract/test_contracts.py:79: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/contract/test_contracts.py:27: in _source_contract
+    return cast(dict[str, Any], yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8")))
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/workspace/contracts/openapi.yaml'), mode = 'r'
+buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/workspace/contracts/openapi.yaml'
+
+/usr/local/lib/python3.12/pathlib.py:1013: FileNotFoundError
+_ test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields _
+
+    def test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields() -> None:
+>       schema = json.loads(EVENT_SCHEMA_PATH.read_text(encoding="utf-8"))
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/contract/test_contracts.py:105: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/workspace/contracts/realtime/event-envelope.schema.json')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/workspace/contracts/realtime/event-envelope.schema.json'
+
+/usr/local/lib/python3.12/pathlib.py:1013: FileNotFoundError
+_______ test_realtime_command_and_error_schemas_enforce_protocol_shapes ________
+
+    def test_realtime_command_and_error_schemas_enforce_protocol_shapes() -> None:
+>       command_schema = json.loads(COMMAND_SCHEMA_PATH.read_text(encoding="utf-8"))
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/contract/test_contracts.py:122: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/workspace/contracts/realtime/client-command.schema.json')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/workspace/contracts/realtime/client-command.schema.json'
+
+/usr/local/lib/python3.12/pathlib.py:1013: FileNotFoundError
+__________ test_production_requires_secure_public_storage_and_scanner __________
+
+    def test_production_requires_secure_public_storage_and_scanner() -> None:
+        credentials = {
+            "environment": "production",
+            "jwt_secret": "secure-jwt-value-with-at-least-32-characters",
+            "privacy_hmac_secret": "secure-privacy-value-with-at-least-32-characters",
+            "minio_secret_key": "secure-minio-value-with-at-least-32-characters",
+            "minio_secure": True,
+            "livekit_api_secret": "secure-livekit-value-with-at-least-32-characters",
+        }
+        with pytest.raises(ValidationError, match="public object storage must use TLS"):
+            Settings(**credentials)  # type: ignore[arg-type]
+>       with pytest.raises(ValidationError, match="ClamAV scanner"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'ClamAV scanner'
+E         Actual message: "1 validation error for Settings\n  Value error, production public LiveKit URL must use TLS [type=value_error, input_value={'upload_spool_directory'...at-least-32-characters'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+
+tests/unit/test_config.py:96: AssertionError
+_ test_readiness_reports_migration_and_dependency_failures_without_leaking_details _
+
+    async def test_readiness_reports_migration_and_dependency_failures_without_leaking_details() -> (
+        None
+    ):
+        resources = cast(
+            ApplicationResources,
+            SimpleNamespace(
+                database=ReadyDatabase(),
+                redis=FailingRedis(),
+                storage=ReadyDependency(),
+                scanner=ReadyDependency(),
+                livekit=ReadyDependency(),
+            ),
+        )
+        request = cast(
+            Request,
+            SimpleNamespace(
+                app=SimpleNamespace(
+                    state=SimpleNamespace(
+                        resources=resources,
+                        settings=Settings(environment="test", dependency_timeout_seconds=0.1),
+                    )
+                )
+            ),
+        )
+        response = Response()
+        result = await ready(request, response)
+    
+        assert response.status_code == 503
+        assert result.status == "degraded"
+        assert result.components is not None
+        assert result.components["database"].model_dump() == {
+            "status": "migration_required",
+            "detail": "expected 20260928_0012, found outdated-revision",
+        }
+        assert result.components["redis"].model_dump() == {
+            "status": "unavailable",
+            "detail": "ConnectionError",
+        }
+>       assert all(
+            result.components[name].status == "ready" for name in ("storage", "scanner", "livekit")
+        )
+
+tests/unit/test_foundation_faults.py:143: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <tuple_iterator object at 0x73402b67dfc0>
+
+    assert all(
+>       result.components[name].status == "ready" for name in ("storage", "scanner", "livekit")
+        ^^^^^^^^^^^^^^^^^^^^^^^
+    )
+E   KeyError: 'scanner'
+
+tests/unit/test_foundation_faults.py:144: KeyError
+_ test_known_media_claims_still_require_their_existing_extension_and_byte_validation _
+
+    def test_known_media_claims_still_require_their_existing_extension_and_byte_validation() -> None:
+>       with pytest.raises(UploadValidationError, match="extension"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE UploadValidationError
+
+tests/unit/test_opaque_attachments.py:80: Failed
+__ test_avatar_scan_refuses_before_decoder_even_with_size_exception[capacity] __
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x73402b61e240>
+failure = 'capacity'
+
+    @pytest.mark.parametrize("failure", ["capacity", "unverified", "offline", "malware"])
+    async def test_avatar_scan_refuses_before_decoder_even_with_size_exception(
+        monkeypatch: Any, failure: str
+    ) -> None:
+        session = RecordingSession()
+        row = upload()
+        row.purpose = UploadPurpose.AVATAR
+        instance = service(session, object())
+        instance.settings = Settings(environment="test", allow_unscanned_large_uploads=True)
+        output = io.BytesIO(b"an image decoder must not see these bytes")
+    
+        class OfflineScanner:
+            async def ping(self) -> None:
+                return None
+    
+            async def scan(self, _data: object) -> ScanResult:
+                raise ConnectionError("scanner offline")
+    
+        class MalwareScanner(OfflineScanner):
+            async def scan(self, _data: object) -> ScanResult:
+                return ScanResult(ScanStatus.INFECTED, "infected:test")
+    
+        instance.scanner = {
+            "capacity": ClamAVScanner(
+                "unreachable.invalid", 3310, 1, capacity_bytes=1, limits_verified=True
+            ),
+            "unverified": ClamAVScanner("unreachable.invalid", 3310, 1),
+            "offline": OfflineScanner(),
+            "malware": MalwareScanner(),
+        }[failure]
+    
+        async def owned(*_args: object) -> StorageObject:
+            return row
+    
+        async def verified(*_args: object) -> UploadSpool:
+            return UploadSpool(output, len(output.getvalue()), "0" * 64)
+    
+        async def reject(upload: StorageObject, reason: str) -> None:
+            upload.state = UploadState.REJECTED
+            upload.scan_result = reason
+    
+        def forbidden_decoder(*_args: object) -> None:
+            pytest.fail("avatar decoder ran before scanner refusal")
+    
+        monkeypatch.setattr(instance, "_owned_for_update", owned)
+        monkeypatch.setattr(instance, "_verified_file", verified)
+        monkeypatch.setattr(instance, "_reject", reject)
+        monkeypatch.setattr("orbitchat.uploads.service.inspect_upload_file", forbidden_decoder)
+        context = cast(
+            AuthContext,
+            SimpleNamespace(user=SimpleNamespace(id=row.owner_id), session=SimpleNamespace(id=uuid7())),
+        )
+        with pytest.raises(ApiError) as captured:
+>           await instance.complete(context, row.id, UploadCompleteRequest(), "avatar-preflight")
+
+tests/unit/test_upload_service_faults.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/uploads/service.py:215: in complete
+    inspection = await asyncio.shield(inspection_task)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+_args = (<_io.BytesIO object at 0x73402b6a2610>, 'text/plain', <UploadPurpose.AVATAR: 'avatar'>)
+
+    def forbidden_decoder(*_args: object) -> None:
+>       pytest.fail("avatar decoder ran before scanner refusal")
+E       Failed: avatar decoder ran before scanner refusal
+
+tests/unit/test_upload_service_faults.py:255: Failed
+_ test_avatar_scan_refuses_before_decoder_even_with_size_exception[unverified] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x73402b61d5e0>
+failure = 'unverified'
+
+    @pytest.mark.parametrize("failure", ["capacity", "unverified", "offline", "malware"])
+    async def test_avatar_scan_refuses_before_decoder_even_with_size_exception(
+        monkeypatch: Any, failure: str
+    ) -> None:
+        session = RecordingSession()
+        row = upload()
+        row.purpose = UploadPurpose.AVATAR
+        instance = service(session, object())
+        instance.settings = Settings(environment="test", allow_unscanned_large_uploads=True)
+        output = io.BytesIO(b"an image decoder must not see these bytes")
+    
+        class OfflineScanner:
+            async def ping(self) -> None:
+                return None
+    
+            async def scan(self, _data: object) -> ScanResult:
+                raise ConnectionError("scanner offline")
+    
+        class MalwareScanner(OfflineScanner):
+            async def scan(self, _data: object) -> ScanResult:
+                return ScanResult(ScanStatus.INFECTED, "infected:test")
+    
+        instance.scanner = {
+            "capacity": ClamAVScanner(
+                "unreachable.invalid", 3310, 1, capacity_bytes=1, limits_verified=True
+            ),
+            "unverified": ClamAVScanner("unreachable.invalid", 3310, 1),
+            "offline": OfflineScanner(),
+            "malware": MalwareScanner(),
+        }[failure]
+    
+        async def owned(*_args: object) -> StorageObject:
+            return row
+    
+        async def verified(*_args: object) -> UploadSpool:
+            return UploadSpool(output, len(output.getvalue()), "0" * 64)
+    
+        async def reject(upload: StorageObject, reason: str) -> None:
+            upload.state = UploadState.REJECTED
+            upload.scan_result = reason
+    
+        def forbidden_decoder(*_args: object) -> None:
+            pytest.fail("avatar decoder ran before scanner refusal")
+    
+        monkeypatch.setattr(instance, "_owned_for_update", owned)
+        monkeypatch.setattr(instance, "_verified_file", verified)
+        monkeypatch.setattr(instance, "_reject", reject)
+        monkeypatch.setattr("orbitchat.uploads.service.inspect_upload_file", forbidden_decoder)
+        context = cast(
+            AuthContext,
+            SimpleNamespace(user=SimpleNamespace(id=row.owner_id), session=SimpleNamespace(id=uuid7())),
+        )
+        with pytest.raises(ApiError) as captured:
+>           await instance.complete(context, row.id, UploadCompleteRequest(), "avatar-preflight")
+
+tests/unit/test_upload_service_faults.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/uploads/service.py:215: in complete
+    inspection = await asyncio.shield(inspection_task)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+_args = (<_io.BytesIO object at 0x73402b64fe70>, 'text/plain', <UploadPurpose.AVATAR: 'avatar'>)
+
+    def forbidden_decoder(*_args: object) -> None:
+>       pytest.fail("avatar decoder ran before scanner refusal")
+E       Failed: avatar decoder ran before scanner refusal
+
+tests/unit/test_upload_service_faults.py:255: Failed
+__ test_avatar_scan_refuses_before_decoder_even_with_size_exception[offline] ___
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x73402b577a40>
+failure = 'offline'
+
+    @pytest.mark.parametrize("failure", ["capacity", "unverified", "offline", "malware"])
+    async def test_avatar_scan_refuses_before_decoder_even_with_size_exception(
+        monkeypatch: Any, failure: str
+    ) -> None:
+        session = RecordingSession()
+        row = upload()
+        row.purpose = UploadPurpose.AVATAR
+        instance = service(session, object())
+        instance.settings = Settings(environment="test", allow_unscanned_large_uploads=True)
+        output = io.BytesIO(b"an image decoder must not see these bytes")
+    
+        class OfflineScanner:
+            async def ping(self) -> None:
+                return None
+    
+            async def scan(self, _data: object) -> ScanResult:
+                raise ConnectionError("scanner offline")
+    
+        class MalwareScanner(OfflineScanner):
+            async def scan(self, _data: object) -> ScanResult:
+                return ScanResult(ScanStatus.INFECTED, "infected:test")
+    
+        instance.scanner = {
+            "capacity": ClamAVScanner(
+                "unreachable.invalid", 3310, 1, capacity_bytes=1, limits_verified=True
+            ),
+            "unverified": ClamAVScanner("unreachable.invalid", 3310, 1),
+            "offline": OfflineScanner(),
+            "malware": MalwareScanner(),
+        }[failure]
+    
+        async def owned(*_args: object) -> StorageObject:
+            return row
+    
+        async def verified(*_args: object) -> UploadSpool:
+            return UploadSpool(output, len(output.getvalue()), "0" * 64)
+    
+        async def reject(upload: StorageObject, reason: str) -> None:
+            upload.state = UploadState.REJECTED
+            upload.scan_result = reason
+    
+        def forbidden_decoder(*_args: object) -> None:
+            pytest.fail("avatar decoder ran before scanner refusal")
+    
+        monkeypatch.setattr(instance, "_owned_for_update", owned)
+        monkeypatch.setattr(instance, "_verified_file", verified)
+        monkeypatch.setattr(instance, "_reject", reject)
+        monkeypatch.setattr("orbitchat.uploads.service.inspect_upload_file", forbidden_decoder)
+        context = cast(
+            AuthContext,
+            SimpleNamespace(user=SimpleNamespace(id=row.owner_id), session=SimpleNamespace(id=uuid7())),
+        )
+        with pytest.raises(ApiError) as captured:
+>           await instance.complete(context, row.id, UploadCompleteRequest(), "avatar-preflight")
+
+tests/unit/test_upload_service_faults.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/uploads/service.py:215: in complete
+    inspection = await asyncio.shield(inspection_task)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+_args = (<_io.BytesIO object at 0x73402b588720>, 'text/plain', <UploadPurpose.AVATAR: 'avatar'>)
+
+    def forbidden_decoder(*_args: object) -> None:
+>       pytest.fail("avatar decoder ran before scanner refusal")
+E       Failed: avatar decoder ran before scanner refusal
+
+tests/unit/test_upload_service_faults.py:255: Failed
+__ test_avatar_scan_refuses_before_decoder_even_with_size_exception[malware] ___
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x73402b575910>
+failure = 'malware'
+
+    @pytest.mark.parametrize("failure", ["capacity", "unverified", "offline", "malware"])
+    async def test_avatar_scan_refuses_before_decoder_even_with_size_exception(
+        monkeypatch: Any, failure: str
+    ) -> None:
+        session = RecordingSession()
+        row = upload()
+        row.purpose = UploadPurpose.AVATAR
+        instance = service(session, object())
+        instance.settings = Settings(environment="test", allow_unscanned_large_uploads=True)
+        output = io.BytesIO(b"an image decoder must not see these bytes")
+    
+        class OfflineScanner:
+            async def ping(self) -> None:
+                return None
+    
+            async def scan(self, _data: object) -> ScanResult:
+                raise ConnectionError("scanner offline")
+    
+        class MalwareScanner(OfflineScanner):
+            async def scan(self, _data: object) -> ScanResult:
+                return ScanResult(ScanStatus.INFECTED, "infected:test")
+    
+        instance.scanner = {
+            "capacity": ClamAVScanner(
+                "unreachable.invalid", 3310, 1, capacity_bytes=1, limits_verified=True
+            ),
+            "unverified": ClamAVScanner("unreachable.invalid", 3310, 1),
+            "offline": OfflineScanner(),
+            "malware": MalwareScanner(),
+        }[failure]
+    
+        async def owned(*_args: object) -> StorageObject:
+            return row
+    
+        async def verified(*_args: object) -> UploadSpool:
+            return UploadSpool(output, len(output.getvalue()), "0" * 64)
+    
+        async def reject(upload: StorageObject, reason: str) -> None:
+            upload.state = UploadState.REJECTED
+            upload.scan_result = reason
+    
+        def forbidden_decoder(*_args: object) -> None:
+            pytest.fail("avatar decoder ran before scanner refusal")
+    
+        monkeypatch.setattr(instance, "_owned_for_update", owned)
+        monkeypatch.setattr(instance, "_verified_file", verified)
+        monkeypatch.setattr(instance, "_reject", reject)
+        monkeypatch.setattr("orbitchat.uploads.service.inspect_upload_file", forbidden_decoder)
+        context = cast(
+            AuthContext,
+            SimpleNamespace(user=SimpleNamespace(id=row.owner_id), session=SimpleNamespace(id=uuid7())),
+        )
+        with pytest.raises(ApiError) as captured:
+>           await instance.complete(context, row.id, UploadCompleteRequest(), "avatar-preflight")
+
+tests/unit/test_upload_service_faults.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/orbitchat/uploads/service.py:215: in complete
+    inspection = await asyncio.shield(inspection_task)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+_args = (<_io.BytesIO object at 0x73402b589a80>, 'text/plain', <UploadPurpose.AVATAR: 'avatar'>)
+
+    def forbidden_decoder(*_args: object) -> None:
+>       pytest.fail("avatar decoder ran before scanner refusal")
+E       Failed: avatar decoder ran before scanner refusal
+
+tests/unit/test_upload_service_faults.py:255: Failed
+__ test_text_validation_handles_split_utf8_and_invalid_tail_without_full_read __
+
+    def test_text_validation_handles_split_utf8_and_invalid_tail_without_full_read() -> None:
+        with tempfile.TemporaryFile("w+b") as source:
+            source.write(b"a" * (64 * 1024 - 1) + "ą".encode() + b"z")
+            assert (
+                inspect_upload_file(source, "text/plain", UploadPurpose.ATTACHMENT).content_type
+                == "text/plain"
+            )
+            source.seek(0, io.SEEK_END)
+            source.write(b"\xff")
+>           with pytest.raises(UploadValidationError, match="do not match"):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE UploadValidationError
+
+tests/unit/test_upload_streaming.py:128: Failed
+__________________ test_filename_claim_and_content_validation __________________
+
+    def test_filename_claim_and_content_validation() -> None:
+        assert sanitize_filename("../../CON?.png") == "_.._CON_.png"
+        assert sanitize_filename("CON.txt") == "_CON.txt"
+        assert sanitize_filename("\x00  ") == "upload.bin"
+        assert validate_claim("photo.PNG", "IMAGE/PNG; charset=binary", UploadPurpose.ATTACHMENT) == (
+            "photo.PNG",
+            "image/png",
+        )
+>       with pytest.raises(UploadValidationError, match="not allowed"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE UploadValidationError
+
+tests/unit/test_upload_validation.py:113: Failed
+______________ test_clamav_transport_failures_and_scanner_factory ______________
+
+    async def test_clamav_transport_failures_and_scanner_factory() -> None:
+        async def disconnect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            await reader.read(64)
+            writer.close()
+            await writer.wait_closed()
+    
+        server = await asyncio.start_server(disconnect, "127.0.0.1", 0)
+        port = int(server.sockets[0].getsockname()[1])
+        async with server:
+            scanner = ClamAVScanner("127.0.0.1", port, 1, limits_verified=True)
+            with pytest.raises(ConnectionError, match="compatibility"):
+                await scanner.ping()
+            with pytest.raises(ConnectionError, match="scan failed"):
+                await scanner.scan(b"sample")
+    
+>       assert isinstance(create_scanner(Settings(environment="test")), DevelopmentAllowScanner)
+E       AssertionError: assert False
+E        +  where False = isinstance(<orbitchat.uploads.scanner.DisabledScanner object at 0x73402b55e8d0>, DevelopmentAllowScanner)
+E        +    where <orbitchat.uploads.scanner.DisabledScanner object at 0x73402b55e8d0> = create_scanner(Settings(app_name='OrbitChat API', environment='test', log_format='human', log_level='INFO', max_request_body_bytes=10...seconds=3, typing_timeout_seconds=8, allowed_origins=[], allowed_hosts=['localhost', '127.0.0.1', 'testserver', 'api']))
+E        +      where Settings(app_name='OrbitChat API', environment='test', log_format='human', log_level='INFO', max_request_body_bytes=10...seconds=3, typing_timeout_seconds=8, allowed_origins=[], allowed_hosts=['localhost', '127.0.0.1', 'testserver', 'api']) = Settings(environment='test')
+
+tests/unit/test_upload_validation.py:313: AssertionError
+=========================== short test summary info ============================
+FAILED tests/contract/test_contracts.py::test_source_openapi_is_valid_and_matches_implemented_routes
+FAILED tests/contract/test_contracts.py::test_operation_ids_are_unique_and_secrets_are_not_response_fields
+FAILED tests/contract/test_contracts.py::test_shared_role_permission_contract_matches_backend_bits
+FAILED tests/contract/test_contracts.py::test_json_requests_and_responses_have_examples_and_security_schemes
+FAILED tests/contract/test_contracts.py::test_realtime_envelope_schema_accepts_valid_event_and_rejects_unknown_fields
+FAILED tests/contract/test_contracts.py::test_realtime_command_and_error_schemas_enforce_protocol_shapes
+FAILED tests/unit/test_config.py::test_production_requires_secure_public_storage_and_scanner
+FAILED tests/unit/test_foundation_faults.py::test_readiness_reports_migration_and_dependency_failures_without_leaking_details
+FAILED tests/unit/test_opaque_attachments.py::test_known_media_claims_still_require_their_existing_extension_and_byte_validation
+FAILED tests/unit/test_upload_service_faults.py::test_avatar_scan_refuses_before_decoder_even_with_size_exception[capacity]
+FAILED tests/unit/test_upload_service_faults.py::test_avatar_scan_refuses_before_decoder_even_with_size_exception[unverified]
+FAILED tests/unit/test_upload_service_faults.py::test_avatar_scan_refuses_before_decoder_even_with_size_exception[offline]
+FAILED tests/unit/test_upload_service_faults.py::test_avatar_scan_refuses_before_decoder_even_with_size_exception[malware]
+FAILED tests/unit/test_upload_streaming.py::test_text_validation_handles_split_utf8_and_invalid_tail_without_full_read
+FAILED tests/unit/test_upload_validation.py::test_filename_claim_and_content_validation
+FAILED tests/unit/test_upload_validation.py::test_clamav_transport_failures_and_scanner_factory
+16 failed, 178 passed, 132 deselected in 9.02s

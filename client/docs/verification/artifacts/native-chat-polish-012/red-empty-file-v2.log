@@ -1,0 +1,22 @@
+   Compiling orbitchat v0.1.11 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 26s
+     Running tests/large-file-transfer.rs (/build/debug/deps/large_file_transfer-a313e497c0ad3cb2)
+
+running 1 test
+test empty_attachment_upload_and_verified_download_are_valid_files ... FAILED
+
+failures:
+
+---- empty_attachment_upload_and_verified_download_are_valid_files stdout ----
+
+thread 'empty_attachment_upload_and_verified_download_are_valid_files' (4325) panicked at tests/large-file-transfer.rs:260:125:
+called `Result::unwrap()` on an `Err` value: ApiError { status: 0, code: "size", message: "The selected file is empty", retry_after_seconds: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    empty_attachment_upload_and_verified_download_are_valid_files
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.22s
+
+error: test failed, to rerun pass `--test large-file-transfer`

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"python\",\"I:\\\\orbi chat\\\\.tmp\\\\chat-polish-012\\\\verify-assets.py\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-09T11:40:48.244Z",
+  "finished": "2026-10-09T11:40:48.557Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

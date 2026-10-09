@@ -79,6 +79,15 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         source = json.loads((font_license / "source.json").read_text())
         inventory.append({"name": font, "version": "git-" + source["upstream_commit"],
                           "license": "OFL-1.1", "files": ["OFL.txt", "source.json"]})
+    emoji_license=license_root/'NotoEmojiArtwork';emoji_license.mkdir()
+    for name in ['NOTICE','LICENSE-APACHE-2.0.txt','LICENSE-UNICODE.txt','catalog.json']:
+        shutil.copy2(root/'assets/emoji'/name,emoji_license/name)
+    emoji_source=json.loads((emoji_license/'catalog.json').read_text(encoding='utf-8'))
+    inventory.append({'name':'NotoEmojiArtwork','version':'git-'+emoji_source['noto_revision'],
+                      'license':'Apache-2.0 AND Unicode-3.0','files':sorted(p.name for p in emoji_license.iterdir())})
+    sounds=license_root/'OrbitChatSounds';sounds.mkdir()
+    for file in sorted((root/'assets/sounds').iterdir()):
+        if file.suffix in {'.json','.md','.txt'}:shutil.copy2(file,sounds/file.name)
     (license_root / "inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
     webrtc_notices=list(binary.parents[1].glob('**/out/livekit_webrtc/**/LICENSE.md'))
     if not webrtc_notices:raise SystemExit('Resolved libwebrtc third-party license bundle is required')

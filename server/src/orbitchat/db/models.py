@@ -689,8 +689,8 @@ class StorageObject(UUIDPrimaryKeyMixin, Base):
     waveform: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
 
     __table_args__ = (
-        CheckConstraint("expected_size > 0", name="positive_expected_size"),
-        CheckConstraint("actual_size IS NULL OR actual_size > 0", name="positive_actual_size"),
+        CheckConstraint("expected_size >= 0", name="nonnegative_expected_size"),
+        CheckConstraint("actual_size IS NULL OR actual_size >= 0", name="nonnegative_actual_size"),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
         CheckConstraint(
             "(image_width IS NULL AND image_height IS NULL) OR "
@@ -730,7 +730,7 @@ class MessageAttachment(UUIDPrimaryKeyMixin, Base):
     image_height: Mapped[int | None] = mapped_column(Integer)
 
     __table_args__ = (
-        CheckConstraint("size > 0", name="positive_size"),
+        CheckConstraint("size >= 0", name="nonnegative_size"),
         CheckConstraint("position >= 0", name="nonnegative_position"),
         UniqueConstraint("message_id", "position", name="uq_message_attachments_message_position"),
         CheckConstraint(

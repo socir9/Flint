@@ -140,6 +140,10 @@ pub enum Command {
         second: String,
     },
     DialogRow(Uuid),
+    MessageSearch(String),
+    CancelMessageSearch {
+        close: bool,
+    },
     CancelReply,
     Shutdown,
     AttachmentReady {
@@ -165,6 +169,31 @@ pub struct Application {
     pub view_visible: Arc<std::sync::atomic::AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
+
+#[derive(Clone, PartialEq, Eq)]
+struct MessageSearchTag {
+    generation: u64,
+    user: Uuid,
+    epoch: u64,
+    scope: Scope,
+    query: String,
+}
+struct MessageSearchReply {
+    tag: MessageSearchTag,
+    result: Result<Page<Value>, ApiError>,
+}
+struct MessageSearchJob {
+    tag: MessageSearchTag,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Drop for MessageSearchJob {
+    fn drop(&mut self) {
+        // Dropping a JoinHandle alone detaches its task. Search must also stop
+        // when its actor is dropped before the normal shutdown path completes.
+        self.task.abort();
+    }
+}
+
 impl Application {
     pub fn start(api: Arc<ApiClient>, notify: impl Fn(Update) + Send + Sync + 'static) -> Self {
         Self::start_with_drafts(api, crate::drafts::DraftStore::default(), None, notify)
@@ -205,6 +234,10 @@ struct Worker {
     draft_dirty: bool,
     pending: HashMap<Scope, (String, Uuid)>,
     dialog: Dialog,
+    message_search_generation: u64,
+    message_search: Option<MessageSearchJob>,
+    message_search_sender: mpsc::Sender<MessageSearchReply>,
+    message_search_receiver: mpsc::Receiver<MessageSearchReply>,
     selected_message: Option<Uuid>,
     selected_request: Option<(Uuid, bool)>,
     rtc_cancel: CancellationToken,
@@ -229,6 +262,7 @@ impl Worker {
         self.notification_order.clear();
     }
     fn new(api: Arc<ApiClient>, notify: Arc<dyn Fn(Update) + Send + Sync>) -> Self {
+        let (message_search_sender, message_search_receiver) = mpsc::channel(1);
         Self {
             api,
             state: Workspace::default(),
@@ -238,6 +272,10 @@ impl Worker {
             draft_dirty: false,
             pending: HashMap::new(),
             dialog: Dialog::default(),
+            message_search_generation: 0,
+            message_search: None,
+            message_search_sender,
+            message_search_receiver,
             selected_message: None,
             selected_request: None,
             rtc_cancel: CancellationToken::new(),
@@ -274,8 +312,26 @@ impl Worker {
         }
     }
     fn dialog(&mut self, dialog: Dialog) {
+        self.cancel_message_search(false);
         self.dialog = dialog.clone();
         (self.notify)(Update::Dialog(dialog))
+    }
+    fn command_blocks_ui(&self, command: &Command) -> bool {
+        match command {
+            Command::Scoped { command, .. } => self.command_blocks_ui(command),
+            Command::Draft(_)
+            | Command::CancelReply
+            | Command::AttachmentReady { .. }
+            | Command::MessageSearch(_)
+            | Command::CancelMessageSearch { .. } => false,
+            Command::DialogAction { action, .. }
+                if self.dialog.kind == "search"
+                    && matches!(action.as_str(), "Search" | "More results") =>
+            {
+                false
+            }
+            _ => true,
+        }
     }
     async fn run(
         mut self,
@@ -294,11 +350,12 @@ impl Worker {
                     if let Some(command)=command{if let Err(e)=self.command(command,events.clone()).await{self.error(e);}self.sync_session();self.publish();}
                 },
                 command=commands.recv()=>{let Some(command)=command else{break};if matches!(command,Command::Shutdown){break}
-                    let block_ui=!matches!(command,Command::Draft(_)|Command::CancelReply|Command::AttachmentReady{..});
+                    let block_ui=self.command_blocks_ui(&command);
                     self.state.busy=block_ui;if block_ui{self.publish();}let result=self.command(command,events.clone()).await;self.state.busy=false;
                     if let Err(error)=result{self.error(error)}self.sync_session();self.refresh_restrictions();self.publish();
                 },
                 event=receiver.recv()=>{if let Some(event)=event{self.event(event).await;self.sync_session();self.refresh_restrictions();self.publish()}},
+                reply=self.message_search_receiver.recv()=>{if let Some(reply)=reply{self.complete_message_search(reply);self.sync_session();self.publish()}},
                 _=expiry.tick(),if !self.state.typing.is_empty()||self.last_typing.is_some()||self.draft_dirty||!self.send_cooldowns.is_empty()||self.timeout_refresh.is_some()=>{
                     self.flush_drafts().await;
                     if self.timeout_refresh.is_some_and(|t|std::time::Instant::now()>=t){self.timeout_refresh=None;if let Err(e)=self.bootstrap().await{self.error(e);}}
@@ -309,6 +366,7 @@ impl Worker {
                 },
             }
         }
+        self.cancel_message_search(true);
         self.flush_drafts().await;
         self.rtc_cancel.cancel();
         if let Some(task) = self.ws_task.take() {
@@ -316,6 +374,13 @@ impl Worker {
         }
     }
     fn sync_session(&mut self) {
+        if self
+            .message_search
+            .as_ref()
+            .is_some_and(|job| !self.message_search_current(&job.tag))
+        {
+            self.cancel_message_search(true);
+        }
         if self.state.user.is_some() && self.state.epoch != self.api.epoch() {
             self.reset_notifications();
             self.rtc_cancel.cancel();
@@ -378,6 +443,7 @@ impl Worker {
                 direct,
                 server,
             } => {
+                self.cancel_message_search(true);
                 if direct {
                     if self.state.calls.iter().any(|call| {
                         call.conversation_id == resource
@@ -456,6 +522,7 @@ impl Worker {
                 self.session(user, events).await?
             }
             Command::Logout(all) => {
+                self.cancel_message_search(true);
                 self.flush_drafts().await;
                 self.reset_notifications();
                 self.rtc_cancel.cancel();
@@ -472,6 +539,7 @@ impl Worker {
                 if epoch != self.api.epoch() {
                     return Ok(());
                 }
+                self.cancel_message_search(true);
                 self.flush_drafts().await;
                 self.reset_notifications();
                 self.rtc_cancel.cancel();
@@ -512,6 +580,7 @@ impl Worker {
                 }
             }
             Command::SelectServer(server) => {
+                self.cancel_message_search(true);
                 self.state.history_focus = None;
                 self.state.next_cursor = None;
                 self.save_draft();
@@ -650,6 +719,12 @@ impl Worker {
                 second,
             } => self.dialog_action(&action, &field, &second).await?,
             Command::DialogRow(id) => self.dialog_row(id).await?,
+            Command::MessageSearch(query) => {
+                if self.dialog.kind == "search" {
+                    self.search_messages(&query, false)?;
+                }
+            }
+            Command::CancelMessageSearch { close } => self.cancel_message_search(close),
             Command::CancelReply => self.state.reply = None,
             Command::Shutdown => {}
             Command::AttachmentReady {
@@ -701,6 +776,7 @@ impl Worker {
         user: User,
         events: mpsc::Sender<realtime::Event>,
     ) -> Result<(), ApiError> {
+        self.cancel_message_search(true);
         self.rtc_cancel.cancel();
         if let Some(task) = self.ws_task.take() {
             task.abort();
@@ -764,6 +840,7 @@ impl Worker {
             .server
             .is_some_and(|id| !self.state.servers.iter().any(|s| s.id == id))
         {
+            self.cancel_message_search(true);
             self.save_draft();
             self.state.server = None;
             self.state.scope = None;
@@ -891,6 +968,7 @@ impl Worker {
         {
             return Ok(());
         }
+        self.cancel_message_search(true);
         self.stop_typing();
         self.save_draft();
         if matches!(scope, Scope::Conversation(_)) {
@@ -1193,6 +1271,7 @@ impl Worker {
                 self.messages(false).await?;
             }
             "friends" => {
+                self.cancel_message_search(true);
                 self.save_draft();
                 self.stop_typing();
                 self.state.server = None;
@@ -1270,8 +1349,8 @@ impl Worker {
                     self.dialog(Dialog {
                         title: "Search messages".into(),
                         kind: "search".into(),
-                        field_label: "Text or attachment filename".into(),
-                        actions: vec!["Search".into()],
+                        field_label: "Message text".into(),
+                        description: "Type to find messages in this conversation.".into(),
                         ..Default::default()
                     })
                 }
@@ -1794,26 +1873,11 @@ impl Worker {
                 return Ok(());
             }
             ("search", "Search") => {
-                let scope = self
-                    .state
-                    .scope
-                    .ok_or_else(|| ApiError::local("scope", "Select a conversation first"))?;
-                let path = format!(
-                    "messages/search?q={}&{}={}",
-                    percent_encoding::utf8_percent_encode(
-                        field,
-                        percent_encoding::NON_ALPHANUMERIC
-                    ),
-                    if matches!(scope, Scope::Channel(_)) {
-                        "channel_id"
-                    } else {
-                        "conversation_id"
-                    },
-                    scope.id()
-                );
-                let page: Page<Value> = self.api.get(&path).await?;
-                self.dialog.rows = page.items;
-                (self.notify)(Update::Dialog(self.dialog.clone()));
+                self.search_messages(field, false)?;
+                return Ok(());
+            }
+            ("search", "More results") => {
+                self.search_messages(field, true)?;
                 return Ok(());
             }
             ("person", "Message") => {
@@ -2245,7 +2309,144 @@ impl Worker {
         self.bootstrap().await
     }
 
+    fn cancel_message_search(&mut self, close: bool) {
+        self.message_search_generation = self.message_search_generation.wrapping_add(1);
+        self.message_search = None;
+        while self.message_search_receiver.try_recv().is_ok() {}
+        if close && self.dialog.kind == "search" {
+            self.dialog = Dialog::default();
+        }
+    }
+
+    fn message_search_current(&self, tag: &MessageSearchTag) -> bool {
+        tag.generation == self.message_search_generation
+            && tag.epoch == self.api.epoch()
+            && tag.epoch == self.state.epoch
+            && self.state.user.as_ref().map(|user| user.id) == Some(tag.user)
+            && self.state.scope == Some(tag.scope)
+            && self.dialog.kind == "search"
+            && self.dialog.field == tag.query
+    }
+
+    fn complete_message_search(&mut self, reply: MessageSearchReply) {
+        if !self.message_search_current(&reply.tag)
+            || self
+                .message_search
+                .as_ref()
+                .is_none_or(|job| job.tag != reply.tag)
+        {
+            return;
+        }
+        self.message_search = None;
+        match reply.result {
+            Ok(page) => {
+                for row in page.items {
+                    if !self
+                        .dialog
+                        .rows
+                        .iter()
+                        .any(|old| old["message_id"] == row["message_id"])
+                    {
+                        self.dialog.rows.push(row);
+                    }
+                }
+                self.dialog.next_cursor = page.next_cursor;
+                self.dialog.description = if self.dialog.rows.is_empty() {
+                    "No matching messages.".into()
+                } else {
+                    format!(
+                        "{} matching {}",
+                        self.dialog.rows.len(),
+                        if self.dialog.rows.len() == 1 {
+                            "message"
+                        } else {
+                            "messages"
+                        }
+                    )
+                };
+                if self.dialog.next_cursor.is_some() {
+                    self.dialog.actions.push("More results".into());
+                }
+            }
+            Err(error) => self.dialog.description = error.message,
+        }
+        (self.notify)(Update::Dialog(self.dialog.clone()));
+    }
+
+    fn search_messages(&mut self, field: &str, append: bool) -> Result<(), ApiError> {
+        if self.dialog.kind != "search"
+            || (append && (self.dialog.field != field || self.dialog.next_cursor.is_none()))
+        {
+            return Ok(());
+        }
+        let scope = self
+            .state
+            .scope
+            .ok_or_else(|| ApiError::local("scope", "Select a conversation first"))?;
+        let user = self
+            .state
+            .user
+            .as_ref()
+            .map(|user| user.id)
+            .ok_or_else(ApiError::cancelled)?;
+        if self.state.epoch != self.api.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let mut path = format!(
+            "messages/search?q={}&{}={}",
+            percent_encoding::utf8_percent_encode(field.trim(), percent_encoding::NON_ALPHANUMERIC),
+            if matches!(scope, Scope::Channel(_)) {
+                "channel_id"
+            } else {
+                "conversation_id"
+            },
+            scope.id()
+        );
+        if append && let Some(cursor) = self.dialog.next_cursor.as_deref() {
+            path.push_str("&cursor=");
+            path.push_str(
+                &percent_encoding::utf8_percent_encode(cursor, percent_encoding::NON_ALPHANUMERIC)
+                    .to_string(),
+            );
+        }
+        self.cancel_message_search(false);
+        if !append {
+            self.dialog.rows.clear();
+            self.dialog.next_cursor = None;
+        }
+        self.dialog.field = field.into();
+        self.dialog.preserve_fields = true;
+        self.dialog.actions.clear();
+        if field.trim().is_empty() {
+            self.dialog.description = "Type to find messages in this conversation.".into();
+            (self.notify)(Update::Dialog(self.dialog.clone()));
+        } else {
+            let tag = MessageSearchTag {
+                generation: self.message_search_generation,
+                user,
+                epoch: self.state.epoch,
+                scope,
+                query: field.into(),
+            };
+            let api = self.api.clone();
+            let sender = self.message_search_sender.clone();
+            let reply_tag = tag.clone();
+            let task = tokio::spawn(async move {
+                let result = api.get::<Page<Value>>(&path).await;
+                let _ = sender
+                    .send(MessageSearchReply {
+                        tag: reply_tag,
+                        result,
+                    })
+                    .await;
+            });
+            self.message_search = Some(MessageSearchJob { tag, task });
+        }
+        Ok(())
+    }
+
     async fn reveal_message(&mut self, id: Uuid) -> Result<(), ApiError> {
+        self.cancel_message_search(true);
         let message: Message = self.api.get(&format!("messages/{id}")).await?;
         let scope = message
             .channel_id
@@ -2306,12 +2507,13 @@ impl Worker {
                 .unwrap_or_default();
             self.bootstrap().await?;
         }
-        if !self.state.messages.iter().any(|row| row.id == id) {
-            self.state.messages.clear();
-            self.state.next_cursor = None;
+        // Revealing an older search/pin/notification target must retain the
+        // currently loaded conversation and its pagination cursor.
+        let previous_focus = self.state.history_focus.replace(id);
+        if let Err(error) = self.merge(message).await {
+            self.state.history_focus = previous_focus;
+            return Err(error);
         }
-        self.merge(message).await?;
-        self.state.history_focus = Some(id);
         Ok(())
     }
 }
@@ -2320,6 +2522,434 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::network::{endpoints::Endpoints, vault::MemoryVault};
+
+    #[tokio::test]
+    async fn polish012_reveal_keeps_an_unloaded_target_at_history_capacity() {
+        let scope = Scope::Conversation(Uuid::from_u128(90));
+        let target = Uuid::from_u128(95);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new().fallback(axum::routing::get(move || async move {
+            axum::Json(json!({"id":target,"direct_conversation_id":scope.id(),"content":"Older result","created_at":"2026-10-09T08:00:00Z"}))
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        worker.state.scope = Some(scope);
+        worker.state.messages = (100..612)
+            .map(|id| {
+                serde_json::from_value(json!({
+                    "id":Uuid::from_u128(id),"direct_conversation_id":scope.id(),
+                    "content":"Loaded message","created_at":"2026-10-09T09:00:00Z"
+                }))
+                .unwrap()
+            })
+            .collect();
+        worker.state.next_cursor = Some("keep-pagination".into());
+        worker.state.draft = "Unsent text".into();
+        worker.state.uploads = vec![Uuid::from_u128(800)];
+        worker.reveal_message(target).await.unwrap();
+        assert!(
+            worker.state.messages.iter().any(|row| row.id == target),
+            "The bounded merge evicted the older search result before it could be revealed"
+        );
+        assert_eq!(worker.state.messages.len(), 512);
+        assert_eq!(worker.state.history_focus, Some(target));
+        assert_eq!(worker.state.next_cursor.as_deref(), Some("keep-pagination"));
+        assert_eq!(worker.state.draft, "Unsent text");
+        assert_eq!(worker.state.uploads, vec![Uuid::from_u128(800)]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn polish012_slow_search_does_not_block_actor_commands_or_newer_queries() {
+        use std::time::Duration;
+        let delayed = Arc::new(tokio::sync::Notify::new());
+        let gate = delayed.clone();
+        let (requested, mut requests) = mpsc::unbounded_channel();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new().fallback(axum::routing::get(
+            move |axum::extract::Query(query): axum::extract::Query<HashMap<String, String>>| {
+                let gate = gate.clone();
+                let requested = requested.clone();
+                async move {
+                    let query = query.get("q").cloned().unwrap_or_default();
+                    requested.send(query.clone()).unwrap();
+                    if matches!(query.as_str(), "slow" | "closed") { gate.notified().await; }
+                    axum::Json(json!({"items":[{"message_id":Uuid::from_u128(95),"excerpt":query}],"next_cursor":null}))
+                }
+            },
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let (notify, mut updates) = mpsc::unbounded_channel();
+        let mut worker = Worker::new(
+            api,
+            Arc::new(move |update| {
+                let _ = notify.send(update);
+            }),
+        );
+        worker.state.user = Some(User {
+            id: Uuid::from_u128(1),
+            ..Default::default()
+        });
+        worker.state.scope = Some(Scope::Conversation(Uuid::from_u128(90)));
+        worker.dialog = Dialog {
+            title: "Search messages".into(),
+            kind: "search".into(),
+            ..Default::default()
+        };
+        let (commands, receiver) = mpsc::channel(8);
+        let (_drafts, draft_receiver) = tokio::sync::watch::channel(None);
+        let actor = tokio::spawn(worker.run(receiver, draft_receiver));
+        commands
+            .send(Command::MessageSearch("slow".into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), requests.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            "slow"
+        );
+        commands
+            .send(Command::Draft("Typing while search is pending".into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if let Update::Workspace(state) = updates.recv().await.unwrap() {
+                    assert!(!state.busy, "A live search disabled the composer");
+                    if state.draft == "Typing while search is pending" {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("The slow HTTP search blocked the application's command loop");
+        commands
+            .send(Command::MessageSearch("newer".into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), requests.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            "newer"
+        );
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if let Update::Dialog(dialog) = updates.recv().await.unwrap()
+                    && !dialog.rows.is_empty()
+                {
+                    assert_eq!(dialog.field, "newer");
+                    assert_eq!(dialog.rows[0]["excerpt"], "newer");
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        commands
+            .send(Command::MessageSearch("closed".into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), requests.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            "closed"
+        );
+        commands
+            .send(Command::CancelMessageSearch { close: true })
+            .await
+            .unwrap();
+        commands
+            .send(Command::Draft("Search closed".into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if let Update::Workspace(state) = updates.recv().await.unwrap() {
+                    assert!(!state.busy, "Search cancellation disabled the composer");
+                    if state.draft == "Search closed" {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        delayed.notify_waiters();
+        commands
+            .send(Command::MessageSearch("queued-after-close".into()))
+            .await
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), requests.recv())
+                .await
+                .is_err(),
+            "A queued query issued HTTP after the search dialog was closed"
+        );
+        while let Ok(update) = updates.try_recv() {
+            if let Update::Dialog(dialog) = update {
+                assert!(
+                    !matches!(dialog.field.as_str(), "slow" | "closed"),
+                    "A cancelled HTTP response was published"
+                );
+            }
+        }
+        commands.send(Command::Shutdown).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), actor)
+            .await
+            .unwrap()
+            .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn polish012_search_reply_guards_cover_cancel_replacement_scope_user_and_epoch() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new().fallback(axum::routing::get(|| async {
+            axum::Json(json!({"items":[{"message_id":Uuid::from_u128(95),"excerpt":"Old reply"}],"next_cursor":null}))
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let (events, _) = mpsc::channel(2);
+        for change in 0..7 {
+            let (notify, mut updates) = mpsc::unbounded_channel();
+            let mut worker = Worker::new(
+                api.clone(),
+                Arc::new(move |update| {
+                    let _ = notify.send(update);
+                }),
+            );
+            worker.state.user = Some(User {
+                id: Uuid::from_u128(1),
+                ..Default::default()
+            });
+            worker.state.epoch = api.epoch();
+            worker.state.scope = Some(Scope::Conversation(Uuid::from_u128(90)));
+            worker.dialog(Dialog {
+                title: "Search messages".into(),
+                kind: "search".into(),
+                ..Default::default()
+            });
+            worker.search_messages("old", false).unwrap();
+            let reply = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                worker.message_search_receiver.recv(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            match change {
+                0 => worker.search_messages("newer", false).unwrap(),
+                1 => {
+                    worker
+                        .command(
+                            Command::CancelMessageSearch { close: false },
+                            events.clone(),
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(
+                        worker.dialog.kind, "search",
+                        "Editing must retain the search dialog"
+                    );
+                }
+                2 => worker
+                    .command(Command::CancelMessageSearch { close: true }, events.clone())
+                    .await
+                    .unwrap(),
+                3 => worker.dialog(Dialog {
+                    title: "Pins".into(),
+                    kind: "pins".into(),
+                    ..Default::default()
+                }),
+                4 => worker.state.scope = Some(Scope::Conversation(Uuid::from_u128(91))),
+                5 => worker.state.user.as_mut().unwrap().id = Uuid::from_u128(2),
+                _ => api.invalidate().await,
+            }
+            while updates.try_recv().is_ok() {}
+            worker.complete_message_search(reply);
+            assert!(
+                worker.dialog.rows.is_empty(),
+                "Stale result survived context change {change}"
+            );
+            assert!(
+                updates.try_recv().is_err(),
+                "Stale result was published for context change {change}"
+            );
+            worker.sync_session();
+            if change == 0 {
+                assert!(
+                    worker.message_search.is_some(),
+                    "Old completion cancelled the newer query"
+                );
+            } else {
+                assert!(
+                    worker.message_search.is_none(),
+                    "Obsolete task survived context change {change}"
+                );
+            }
+            worker.cancel_message_search(true);
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn polish012_search_and_reveal_preserve_scope_draft_and_loaded_history() {
+        let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let observed = requests.clone();
+        let scope_id = Uuid::from_u128(90);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router=axum::Router::new().fallback(axum::routing::get(move|uri:axum::http::Uri|{
+            let observed=observed.clone();
+            async move {
+                observed.lock().unwrap().push(uri.to_string());
+                axum::Json(if uri.path().ends_with("/messages/search") {
+                    json!({"items":[{"message_id":Uuid::from_u128(95),"excerpt":"Found needle in context","scope_name":"Synthetic chat"}],"next_cursor":"page-two"})
+                } else {
+                    json!({"id":Uuid::from_u128(95),"direct_conversation_id":scope_id,"content":"Found needle in context","created_at":"2026-10-09T08:00:00Z"})
+                })
+            }
+        }));
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let api = Arc::new(
+            ApiClient::new(
+                Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+                Arc::new(MemoryVault::default()),
+            )
+            .unwrap(),
+        );
+        let mut worker = Worker::new(api, Arc::new(|_| {}));
+        worker.state.user = Some(User {
+            id: Uuid::from_u128(1),
+            ..Default::default()
+        });
+        worker.state.scope = Some(Scope::Conversation(scope_id));
+        worker.state.draft = "Unsent draft".into();
+        worker.state.uploads = vec![Uuid::from_u128(777)];
+        worker.state.next_cursor = Some("keep-older-cursor".into());
+        worker.state.messages=(100..104).map(|id|serde_json::from_value(json!({"id":Uuid::from_u128(id),"direct_conversation_id":scope_id,"content":"Existing message","created_at":"2026-10-09T08:10:00Z"})).unwrap()).collect();
+        worker.dialog = Dialog {
+            kind: "search".into(),
+            title: "Search messages".into(),
+            ..Default::default()
+        };
+        let (events, _) = mpsc::channel(2);
+        worker
+            .command(
+                Command::DialogAction {
+                    action: "Search".into(),
+                    field: "needle".into(),
+                    second: String::new(),
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            worker.message_search_receiver.recv(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        worker.complete_message_search(reply);
+        assert_eq!(worker.dialog.field, "needle");
+        assert!(worker.dialog.preserve_fields);
+        assert_eq!(worker.dialog.rows[0]["excerpt"], "Found needle in context");
+        assert_eq!(worker.dialog.actions, vec!["More results"]);
+        assert!(requests.lock().unwrap()[0].contains(&format!("conversation_id={scope_id}")));
+        worker
+            .command(
+                Command::DialogAction {
+                    action: "More results".into(),
+                    field: "needle".into(),
+                    second: String::new(),
+                },
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            worker.message_search_receiver.recv(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        worker.complete_message_search(reply);
+        assert_eq!(
+            worker.dialog.rows.len(),
+            1,
+            "Pagination must deduplicate a repeated hit"
+        );
+        assert!(requests.lock().unwrap()[1].contains("cursor=page%2Dtwo"));
+        worker.reveal_message(Uuid::from_u128(95)).await.unwrap();
+        assert_eq!(worker.state.messages.len(), 5);
+        assert_eq!(
+            worker.state.next_cursor.as_deref(),
+            Some("keep-older-cursor")
+        );
+        assert_eq!(worker.state.draft, "Unsent draft");
+        assert_eq!(worker.state.uploads, vec![Uuid::from_u128(777)]);
+        let count = requests.lock().unwrap().len();
+        worker
+            .command(
+                Command::Scoped {
+                    user: Uuid::from_u128(1),
+                    epoch: 0,
+                    scope: Scope::Conversation(Uuid::from_u128(999)),
+                    command: Box::new(Command::MessageSearch("other scope".into())),
+                },
+                events,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            requests.lock().unwrap().len(),
+            count,
+            "A queued query escaped its conversation fence"
+        );
+        worker.search_messages("", false).unwrap();
+        assert!(worker.dialog.rows.is_empty());
+        assert_eq!(
+            requests.lock().unwrap().len(),
+            count,
+            "Empty queries must not fetch the entire history"
+        );
+        task.abort();
+    }
     type UploadDraftFixture = (
         Worker,
         tokio::task::JoinHandle<()>,

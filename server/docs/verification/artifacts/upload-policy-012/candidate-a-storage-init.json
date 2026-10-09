@@ -1,0 +1,23 @@
+{
+  "source": "local-process",
+  "host_platform": "nt",
+  "execution_platform": "Linux/Docker",
+  "command": [
+    "docker",
+    "compose",
+    "-p",
+    "orbitchat-upload012",
+    "-f",
+    "compose.test.yaml",
+    "-f",
+    "server/scripts/upload-policy-test-network.yaml",
+    "run",
+    "--rm",
+    "--no-deps",
+    "minio-init-test"
+  ],
+  "started_at": "2026-10-09T09:59:29.365562+00:00",
+  "completed_at": "2026-10-09T09:59:30.104208+00:00",
+  "exit_code": 0,
+  "log": "candidate-a-storage-init.log"
+}

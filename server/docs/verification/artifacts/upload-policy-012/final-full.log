@@ -1,0 +1,35 @@
+........................................................................ [ 21%]
+........................................................................ [ 42%]
+........................................................................ [ 63%]
+........................................................................ [ 85%]
+..................................................                       [100%]
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.13-final-0 _______________
+
+Name                                           Stmts   Miss Branch BrPart  Cover   Missing
+------------------------------------------------------------------------------------------
+src/orbitchat/api/messages.py                    110      1      8      1    98%   185
+src/orbitchat/api/uploads.py                      64      6      2      0    91%   162-167
+src/orbitchat/audit/service.py                    74      7     26      7    86%   111, 113, 123, 125, 129, 131, 146
+src/orbitchat/communities/channel_service.py     190      4     72      4    97%   130, 252, 254, 444
+src/orbitchat/core/async_io.py                    12      2      2      1    79%   21-22
+src/orbitchat/core/middleware.py                  68      1     16      1    98%   92
+src/orbitchat/media/calls.py                      75      1     24      1    98%   87
+src/orbitchat/messages/pins.py                   111      5     34      6    92%   54, 72, 131, 182, 196->217, 247
+src/orbitchat/messages/schemas.py                142      1     16      1    99%   79
+src/orbitchat/messages/search.py                 165      7     70      6    94%   105, 160, 171->180, 194-195, 199, 221, 260
+src/orbitchat/messages/service.py                403     12    176      8    96%   235, 474, 479, 481-483, 505->520, 541-550, 936, 938-939, 1012
+src/orbitchat/moderation/bans.py                  42      1     10      1    96%   65
+src/orbitchat/moderation/service.py              136      2     36      2    98%   310, 320
+src/orbitchat/uploads/scanner.py                 109      4     24      0    97%   134-137
+src/orbitchat/uploads/schemas.py                  78      1     14      1    98%   62
+src/orbitchat/uploads/service.py                 310     21     94      6    92%   84, 95, 217-219, 222-223, 240-241, 280->291, 287-288, 293->297, 429-465
+src/orbitchat/uploads/spool.py                    55      1     10      1    97%   47->49, 71
+src/orbitchat/uploads/validation.py              319     25    142      5    91%   69-76, 87-99, 248, 250, 343, 449
+------------------------------------------------------------------------------------------
+TOTAL                                           6434    102   1400     52    98%
+
+69 files skipped due to complete coverage.
+Coverage JSON written to file /artifacts/final-coverage.json
+Required test coverage of 90% reached. Total coverage: 97.80%
+338 passed in 265.94s (0:04:25)

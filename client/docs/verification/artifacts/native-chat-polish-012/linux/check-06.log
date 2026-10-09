@@ -1,0 +1,12 @@
+✔ default large dark surfaces are neutral, rather than blue-tinted (5.958971ms)
+✔ all normal text and auxiliary text have 4.5:1 contrast on readable surfaces (0.909277ms)
+✔ pressed, focus, error and warning states have shared semantic tokens (0.457128ms)
+✔ all selectable themes preserve readable text and visible keyboard focus (2.140587ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 94.596709

@@ -1,0 +1,6 @@
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.427s
+
+OK
+{"artifact": "/workspace/client/native/artifacts/package-version-mhgc817_/output/orbitchat-rust-0.1.2-1-x86_64.pkg.tar.zst", "sha256": "6cbac7deb54ff07ea9f5220277632d66b740cc1c04e44b485471aad82aa51042", "bytes": 15, "dependency_notices": 4}

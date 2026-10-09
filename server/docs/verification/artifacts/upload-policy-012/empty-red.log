@@ -1,0 +1,21 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__ test_empty_attachment_has_a_valid_preparation_but_empty_media_is_rejected ___
+
+    def test_empty_attachment_has_a_valid_preparation_but_empty_media_is_rejected() -> None:
+        from pydantic import ValidationError
+    
+        payload = {"filename": "empty", "content_type": "application/octet-stream", "size": 0,
+                   "checksum_sha256": hashlib.sha256(b"").hexdigest(), "purpose": "attachment",
+                   "conversation_id": str(uuid7())}
+>       assert UploadPrepareRequest.model_validate(payload).size == 0
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 1 validation error for UploadPrepareRequest
+E       size
+E         Input should be greater than 0 [type=greater_than, input_value=0, input_type=int]
+E           For further information visit https://errors.pydantic.dev/2.13/v/greater_than
+
+tests/unit/test_upload_no_scanner.py:40: ValidationError
+=========================== short test summary info ============================
+FAILED tests/unit/test_upload_no_scanner.py::test_empty_attachment_has_a_valid_preparation_but_empty_media_is_rejected
+1 failed, 9 deselected in 0.98s

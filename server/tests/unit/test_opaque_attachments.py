@@ -76,10 +76,11 @@ def test_opaque_type_cannot_bypass_avatar_or_voice_validation(purpose: UploadPur
         inspect_upload_file(io.BytesIO(b"opaque"), "application/octet-stream", purpose)
 
 
-def test_known_media_claims_still_require_their_existing_extension_and_byte_validation() -> None:
+def test_avatar_claims_and_media_parser_stay_strict_while_attachments_fall_back() -> None:
     with pytest.raises(UploadValidationError, match="extension"):
-        validate_claim("payload.exe", "image/png", UploadPurpose.ATTACHMENT)
+        validate_claim("payload.exe", "image/png", UploadPurpose.AVATAR)
     with pytest.raises(UploadValidationError, match="do not match"):
         inspect_upload(b"MZnot a png", "image/png", UploadPurpose.ATTACHMENT)
-    with pytest.raises(UploadValidationError, match="do not match"):
-        inspect_upload_file(io.BytesIO(b"PKnot an mp4"), "video/mp4", UploadPurpose.ATTACHMENT)
+    assert inspect_upload_file(
+        io.BytesIO(b"PKnot an mp4"), "video/mp4", UploadPurpose.ATTACHMENT
+    ) == UploadInspection(content_type="application/octet-stream")

@@ -1,0 +1,13 @@
+   Compiling orbitchat v0.1.11 (/workspace/client/native)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.94s
+     Running unittests rust/lib.rs (/build/debug/deps/orbitchat-6308fe9430858eed)
+
+running 5 tests
+test media::sounds::tests::cancellation_during_open_never_starts_stale_audio ... ok
+test media::sounds::tests::clear_dismiss_logout_dnd_mute_disabled_sound_and_epoch_change_stop_ringing ... ok
+test media::sounds::tests::notifications_coalesce_and_yield_to_ringtone_without_overlapping_outputs ... ok
+test media::sounds::tests::real_synthetic_engine_stops_old_epoch_and_suppresses_late_notifications ... ok
+test media::sounds::tests::repeated_ticks_and_volume_changes_keep_one_player_and_eos_replays_it ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 105 filtered out; finished in 0.02s
+

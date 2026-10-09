@@ -960,7 +960,7 @@ impl ApiClient {
             return Err(ApiError::local("file", "Select a regular file"));
         }
         let size = metadata.len();
-        if size == 0 {
+        if size == 0 && purpose != "attachment" {
             return Err(ApiError::local("size", "The selected file is empty"));
         }
         let mut hash = Sha256::new();

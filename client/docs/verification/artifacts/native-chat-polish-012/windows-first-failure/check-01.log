@@ -1,0 +1,295 @@
+   Compiling orbitchat-update-core v0.1.0 (I:\orbi chat\.worktrees\chat-polish-012\client\native\update-core)
+   Compiling orbitchat v0.1.12 (I:\orbi chat\.worktrees\chat-polish-012\client\native)
+   Compiling orbitchat-update v0.1.12 (I:\orbi chat\.worktrees\chat-polish-012\client\native\update-helper)
+   Compiling orbitchat-release v0.1.0 (I:\orbi chat\.worktrees\chat-polish-012\client\native\release-tool)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6m 25s
+     Running unittests rust\lib.rs (I:\OrbitChat-BuildCache\windows-native\debug\deps\orbitchat-c5c88559f4ec4c9d.exe)
+
+running 109 tests
+test application::administration::administration_tests::audit_projects_allowlisted_metadata_and_keeps_filters_across_pages ... ok
+test application::administration::administration_tests::bans_paginate_deduplicate_search_and_retry_real_http_requests ... ok
+test application::administration::administration_tests::canonical_role_event_refreshes_list_and_revokes_editor_without_erasing_dirty_fields ... ok
+test application::administration::administration_tests::member_role_selection_uses_named_rows_and_never_accepts_an_unoffered_id ... ok
+test application::administration::administration_tests::readiness_audit_entry_reloads_selected_canonical_record_without_exposing_unknown_metadata ... ok
+test application::administration::administration_tests::readiness_background_resync_preserves_unread_until_visible ... ok
+test application::administration::administration_tests::readiness_background_scope_selection_preserves_unread_until_visible ... ok
+test application::administration::administration_tests::readiness_modal_history_load_preserves_unread_until_visible ... ok
+test application::administration::administration_tests::readiness_moderation_events_reload_bans_and_audit_with_active_filters ... ok
+test application::administration::administration_tests::readiness_person_message_restores_dm_draft_and_uses_conversation_command_context ... ok
+test application::administration::administration_tests::readiness_unban_confirmation_reconciles_removal_without_losing_unsaved_reason ... ok
+test application::tests::attachment_completion_after_navigation_is_restored_durably_only_to_its_owner ... ok
+test application::tests::attachment_only_draft_survives_friends_and_successful_send_or_discard_clears_disk_ids ... ok
+test application::tests::failed_direct_join_is_epoch_resource_and_call_scoped_and_needs_explicit_retry ... ok
+test application::tests::live_history_stays_bounded_without_evicting_revealed_message ... ok
+test application::tests::native_actor_flushes_a_durable_draft_on_logout_and_restores_only_its_owner ... ok
+test application::tests::notification_replay_barrier_and_message_identity_survive_reconnect ... ok
+test application::tests::outgoing_requests_cannot_offer_or_send_recipient_only_actions ... ok
+test application::tests::polish012_search_and_reveal_preserve_scope_draft_and_loaded_history ... ok
+test application::tests::replay_cannot_enable_media_without_user_intent_or_end_a_new_attempt ... ok
+test application::tests::stale_user_scope_and_epoch_commands_cannot_overwrite_or_send_another_accounts_draft ... ok
+test application::tests::successful_explicit_action_clears_old_error_but_keeps_session_warning ... ok
+test avatar::tests::mask_preserves_source_transparency_and_antialiases_the_edge ... ok
+test avatar::tests::portrait_landscape_square_and_small_sources_cover_without_stretching ... ok
+test avatar::tests::rejects_zero_oversized_and_inconsistent_pixel_buffers ... ok
+test avatar::tests::slint_image_keeps_circular_alpha_at_the_registered_size ... ok
+test diagnostics::tests::diagnostic_rotation_keeps_only_two_bounded_parseable_files ... ok
+test diagnostics::tests::diagnostic_schema_rejects_payload_like_text_and_strips_build_paths ... ok
+test drafts::tests::attachment_only_drafts_survive_restart_and_explicit_discard ... ok
+test drafts::tests::bounded_unicode_and_lru_scope_and_account_eviction ... ok
+test drafts::tests::corrupt_oversized_unknown_schema_recovers_without_destroying_evidence ... 
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+ok
+test drafts::tests::old_v1_drafts_load_and_malformed_attachment_lists_preserve_rejected_bytes ... ok
+test drafts::tests::restart_is_account_and_conversation_scoped_and_discard_is_durable ... ok
+test media::audio::tests::changing_noise_reduction_never_opens_a_muted_microphone ... 
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+ok
+test media::audio::tests::microphone_choices_reject_render_loopbacks_by_provider_metadata ... ok
+test media::audio::tests::mismatched_and_legacy_device_ids_are_rejected_without_enumerating_hardware ... ok
+test media::audio::tests::mixer_bounds_backlog_and_applies_gain_after_summing ... ok
+test media::audio::tests::pcm_gain_clips_and_zero_mutes_both_signs ... ok
+test media::audio::tests::synthetic_remote_pcm_reaches_only_owned_output_with_configured_gain ... ok
+test media::pipeline::playback_state::tests::accepted_play_is_not_progress_and_stalled_start_expires ... ok
+test media::pipeline::playback_state::tests::clock_progress_pause_seek_eos_and_stall_have_distinct_lifetimes ... ok
+test media::pipeline::playback_tests::attachment_output_selection_rejects_foreign_id_instead_of_falling_back ... ok
+test media::pipeline::playback_tests::cancelled_queued_microphone_start_never_opens_a_pipeline ... ok
+test media::pipeline::playback_tests::h264_mp4_decodes_actual_frames_with_owned_software_output ... ok
+test media::pipeline::playback_tests::h264_preroll_is_visible_before_play_and_one_play_pause_controls_the_actual_clock ... ok
+test media::pipeline::playback_tests::incoming_call_replays_after_real_eos_using_only_a_synthetic_sink ... ok
+test media::pipeline::playback_tests::local_microphone_monitor_applies_saved_zero_gain_before_starting ... ok
+test media::pipeline::playback_tests::microphone_cancellation_stops_pipeline_without_waiting_for_its_owner ... ok
+test media::pipeline::playback_tests::microphone_monitor_negotiates_output_format_and_meters_before_output_gain ... ok
+test media::pipeline::playback_tests::microphone_monitor_noise_setting_changes_actual_meter_and_rendered_pcm ... ok
+test media::pipeline::playback_tests::native_eos_replays_even_before_the_reported_duration ... ok
+test media::pipeline::playback_tests::native_file_playback_starts_paused_and_replays_after_end ... ok
+test media::pipeline::playback_tests::notification_produces_finite_nonzero_pcm_without_physical_output ... ok
+test media::pipeline::playback_tests::notification_synthetic_output_never_resolves_a_physical_device ... ok
+test media::pipeline::playback_tests::pending_native_preroll_times_out_without_claiming_playback ... ok
+test media::pipeline::playback_tests::playback_error_classification_never_echoes_private_decoder_text ... ok
+test media::pipeline::playback_tests::portrait_and_square_video_decode_with_their_actual_dimensions ... ok
+test media::pipeline::playback_tests::reported_mp4_decodes_pcm_frames_and_clock_with_one_play_pause ... ignored, requires ORBITCHAT_REAL_MEDIA_FILE; local private fixture, never uploaded
+test media::pipeline::playback_tests::user_incoming_call_wav_decodes_every_sample_and_expected_duration ... ok
+test media::pipeline::playback_tests::video_poster_decodes_actual_h264_pixels_without_audio_and_rejects_bad_media ... ok
+test media::processing::tests::monitor_packetization_preserves_samples_without_zero_padding_or_unbounded_tail ... ok
+test media::processing::tests::native_noise_suppression_attenuates_stationary_noise_and_can_be_disabled ... ok
+test media::processing::tests::variable_monitor_packets_have_contiguous_capture_pts_and_reset_on_gaps ... ok
+test media::rtc::media_session_tests::missing_participant_names_are_truthful_and_bounded ... ok
+test media::rtc::media_session_tests::owned_livekit_native_pcm_gate_and_failed_device_switch_stay_closed ... ignored, requires an explicitly owned loopback LiveKit fixture; no physical devices
+test media::rtc::media_session_tests::sdk_failures_keep_structural_categories_without_echoing_details ... ok
+test media::screen_policy::tests::portal_is_native_generic_capture_and_never_uses_a_preselected_host_source ... ok
+test media::sounds::tests::cancellation_during_open_never_starts_stale_audio ... ok
+test media::sounds::tests::clear_dismiss_logout_dnd_mute_disabled_sound_and_epoch_change_stop_ringing ... ok
+test media::sounds::tests::notifications_coalesce_and_yield_to_ringtone_without_overlapping_outputs ... ok
+test media::sounds::tests::real_synthetic_engine_stops_old_epoch_and_suppresses_late_notifications ... ok
+test media::sounds::tests::repeated_ticks_and_volume_changes_keep_one_player_and_eos_replays_it ... ok
+test media::video::codec_tests::codec_choices_distinguish_send_receive_and_missing_native_capabilities ... ok
+test media::video::codec_tests::manual_screen_bitrate_is_bounded_exact_and_preserves_resolution_and_fps ... ok
+test media::video::codec_tests::native_publication_rejects_unavailable_encoders_and_applies_one_exact_manual_budget ... ok
+test media::video::codec_tests::rtc_decoding_preserves_rgba_channels_and_opaque_alpha ... ok
+test media::video::media_session_tests::owned_livekit_selected_codecs_encode_and_decode_real_frames ... ignored, requires an explicitly owned loopback LiveKit fixture; no physical devices
+test media::video::tests::black_frame_has_valid_limited_range_yuv ... ok
+test media::video::tests::rgba_conversion_keeps_red_and_handles_odd_window_dimensions ... ok
+test media::video::tests::screen_profile_scales_even_dimensions_preserving_aspect_and_sets_60fps_budget ... ok
+test media::video::tests::synthetic_camera_captures_selected_resolution_without_devices ... ok
+test network::api::file_transfer::tests::upload_progress_extends_idle_deadline_past_the_total_interval ... ok
+test network::api::registration_tests::actionable_auth_errors_never_display_server_echoed_input ... ok
+test network::api::registration_tests::friend_request_failures_use_contract_codes_without_echoed_server_data ... ok
+test network::api::registration_tests::registration_checks_the_actual_password_and_username_constraints ... ok
+test network::endpoints::tests::http_loopback_is_only_allowed_for_explicit_development ... ok
+test network::endpoints::tests::production_preserves_exact_api_realtime_and_media_origins ... ok
+test network::endpoints::tests::rejects_credentials_query_fragments_wrong_path_and_non_tls_remote_hosts ... ok
+test network::models::tests::typed_scope_keeps_conversation_and_channel_endpoints_distinct ... ok
+test network::models::tests::unicode_names_are_not_sliced_as_bytes ... ok
+test network::realtime::tests::durable_cursor_deduplicates_and_rejects_gaps ... ok
+test network::realtime::tests::ephemeral_and_invalid_events_do_not_advance_durable_cursor ... ok
+test network::realtime::tests::new_account_resets_cursor_and_dedup_history ... ok
+test network::vault::tests::vault_error_messages_never_copy_provider_details_or_secret_bytes ... ok
+test notification_policy::tests::all_server_channel_hierarchy_and_timed_mutes_match_required_rules ... ok
+test notification_policy::tests::mention_boundaries_reject_email_prefixes_suffixes_and_username_extensions ... ok
+test notification_policy::tests::rule_storage_rejects_unknown_targets_and_unbounded_entries ... ok
+test permissions::tests::shared_bits_are_unique_exact_and_toggling_preserves_unknown_bits ... ok
+test preferences::tests::default_clock_is_24_hour_and_has_correct_midnight_and_noon ... ok
+test preferences::tests::explicit_theme_clock_and_scale_survive_restart ... ok
+test preferences::tests::malformed_oversized_and_out_of_range_preferences_are_rejected_without_overwrite ... ok
+test preferences::tests::media_preferences_round_trip_and_old_files_get_safe_defaults ... ok
+test preferences::tests::missing_file_returns_neutral_dark_and_parent_directory_is_created ... ok
+test preferences::tests::twelve_hour_format_does_not_change_timestamp_offset ... ok
+test preferences::tests::unsupported_media_settings_do_not_overwrite_preferences ... ok
+test profile::tests::same_profile_is_exclusive_and_other_profiles_are_independent ... ok
+test profile::tests::subprocess_lock_probe ... ok
+test ptt::tests::exact_shortcut_press_release_repeats_and_focus_fail_closed ... ok
+test ptt::tests::supported_physical_space_function_keys_and_repeat_after_reset ... ok
+
+test result: ok. 106 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 9.17s
+
+     Running unittests rust\main.rs (I:\OrbitChat-BuildCache\windows-native\debug\deps\orbitchat-00e009ce1611b340.exe)
+
+running 66 tests
+test fonts::tests::embedded_fonts_match_verified_sources_and_owned_files_are_cleaned_up ... ok
+test media_assets::tests::api_epoch_change_invalidates_pending_replies_and_cached_bytes ... ok
+test media_assets::tests::byte_budget_evicts_large_retained_bodies_before_the_next_download ... 
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+
+GLib-GIO-WARNING: unrelated installed Windows package manifest unavailable (local package identity redacted).
+ok
+test media_assets::tests::cache_entry_limit_evicts_old_bodies_and_never_exceeds_byte_budget ... ok
+test media_assets::tests::cache_hit_reauthorizes_and_denied_metadata_evicts_the_body ... ok
+test media_assets::tests::cache_identity_state_size_and_digest_mismatches_fail_closed ... ok
+test media_assets::tests::caller_cancellation_and_permission_digest_size_errors_are_not_preempted ... ok
+test media_assets::tests::cancelled_waiter_detaches_and_view_reset_fences_remaining_waiters ... ok
+test media_assets::tests::clicked_queued_preview_promotes_without_a_duplicate_body ... ok
+test media_assets::tests::completed_flight_snapshot_keeps_large_body_reserved_until_its_last_reference_drops ... ok
+test media_assets::tests::expired_cached_body_is_fetched_again_instead_of_replayed ... ok
+test media_assets::tests::file_and_caller_limits_are_enforced_before_fetch_and_on_cached_reuse ... ok
+test media_assets::tests::foreground_does_not_wait_behind_unrelated_preview_transfers ... ok
+test media_assets::tests::foreground_reclaims_background_reservation_under_memory_pressure ... ok
+test media_assets::tests::observed_small_body_refreshes_401_without_false_or_backward_progress ... ok
+test media_assets::tests::progress_is_monotonic_actual_bytes_and_has_an_exact_final_total ... ok
+test media_assets::tests::retained_consumers_keep_entry_budget_after_reset_and_release_wakes_new_load ... ok
+test media_assets::tests::retained_large_consumer_blocks_new_body_after_eviction_ttl_and_reset_until_drop ... ok
+test media_assets::tests::simultaneous_preview_and_playback_share_one_authorized_body ... ok
+test media_assets::tests::wait_for_foreground_wakes_on_completion_and_caller_cancellation ... ok
+test media_assets::tests::wrong_download_digest_is_rejected_and_never_cached ... ok
+test media_presentation::media_session_tests::account_cancellation_closes_native_gate_and_clears_old_preview_visibility ... 
+running 1 test
+test media_presentation::media_session_tests::account_cancellation_closes_native_gate_and_clears_old_preview_visibility ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.12s
+
+ok
+test media_presentation::media_session_tests::actual_preferences_callback_applies_noise_reduction_to_live_local_monitor ... 
+running 1 test
+test media_presentation::media_session_tests::actual_preferences_callback_applies_noise_reduction_to_live_local_monitor ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.86s
+
+ok
+test media_presentation::media_session_tests::closing_settings_stops_local_test_and_settings_devices_keep_the_page_open ... 
+running 1 test
+test media_presentation::media_session_tests::closing_settings_stops_local_test_and_settings_devices_keep_the_page_open ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.15s
+
+ok
+test media_presentation::media_session_tests::file_drop_preserves_media_types_and_sends_other_files_as_downloads ... ok
+test media_presentation::media_session_tests::held_upload_keeps_playback_controls_and_priority_leave_responsive ... 
+running 1 test
+test media_presentation::media_session_tests::held_upload_keeps_playback_controls_and_priority_leave_responsive ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 1.25s
+
+ok
+test media_presentation::media_session_tests::latest_ptt_release_overrides_a_stale_held_snapshot_when_reasserting_audio ... ok
+test media_presentation::media_session_tests::microphone_meter_is_visible_for_quiet_speech_and_rejects_invalid_samples ... ok
+test media_presentation::media_session_tests::owned_livekit_rejoin_preserves_manual_mute_and_camera_failure_discards_old_frames ... ignored, requires an explicitly owned loopback LiveKit fixture; no physical devices
+test media_presentation::media_session_tests::pending_device_selection_cannot_be_overtaken_by_microphone_test_and_is_saved ... 
+running 1 test
+test media_presentation::media_session_tests::pending_device_selection_cannot_be_overtaken_by_microphone_test_and_is_saved ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.73s
+
+ok
+test media_presentation::media_session_tests::pending_microphone_close_bypasses_full_queue_and_slider_changes_coalesce ... 
+running 1 test
+test media_presentation::media_session_tests::pending_microphone_close_bypasses_full_queue_and_slider_changes_coalesce ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 1.41s
+
+ok
+test media_presentation::media_session_tests::review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_remaining_batch ... 
+running 1 test
+test media_presentation::media_session_tests::review_multiple_actual_file_drops_queue_by_original_scope_and_cancel_the_remaining_batch ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.60s
+
+ok
+test media_presentation::media_session_tests::review_priority_leave_invalidates_join_queued_by_the_actual_ui_callback ... 
+running 1 test
+test media_presentation::media_session_tests::review_priority_leave_invalidates_join_queued_by_the_actual_ui_callback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.22s
+
+ok
+test media_ui_tests::player_slider_preserves_clock_binding_after_real_gestures ... ok
+test media_ui_tests::preview_reports_loading_cancels_promptly_and_keeps_errors_visible ... ok
+test media_ui_tests::responsiveness::conversation_wheel_over_scrollbar_preserves_history_during_growth ... ok
+test media_ui_tests::responsiveness::first_pointer_click_and_rapid_transport_intent_are_never_swallowed ... ok
+test media_ui_tests::responsiveness::real_four_mib_video_measures_cold_warm_shared_load_and_rapid_native_controls ... ok
+test media_ui_tests::responsiveness::reported_mp4_runs_through_verified_http_slint_and_native_controls ... ignored, requires ORBITCHAT_REAL_MEDIA_FILE; local private fixture, never uploaded
+test message_actions_ui_tests::both_header_and_grouped_message_actions_open_from_the_right ... ok
+test message_actions_ui_tests::five_message_actions_fit_and_dispatch_without_scrolling ... ok
+test message_actions_ui_tests::media_button_only_shows_its_focus_ring_for_keyboard_input ... ok
+test message_actions_ui_tests::message_menu_preserves_permissions_unpin_moderation_and_dismissal ... ok
+test message_actions_ui_tests::pointer_buttons_do_not_keep_mint_outline_but_keyboard_focus_is_visible ... ok
+test navigation_layout_ui_tests::dm_reclaims_members_space_and_community_toggle_still_works ... ok
+test navigation_layout_ui_tests::friends_open_only_from_explicit_button ... ok
+test navigation_layout_ui_tests::keyboard_navigation_and_overlay_verification ... ok
+test navigation_layout_ui_tests::settings_fill_window_and_close_at_right_edge_after_resize ... ok
+test presentation::chat_layout_tests::deleted_and_reverse_timestamp_messages_never_extend_a_group ... ok
+test presentation::chat_layout_tests::five_minute_groups_restart_from_the_group_start_and_break_on_authors_and_system_rows ... ok
+test presentation::ui019_tests::call_panel_is_scoped_and_inactive_calls_disappear ... ok
+test presentation::ui019_tests::composer_shift_enter_preserves_newline_and_enter_sends_once ... ok
+test presentation::ui019_tests::malware_scan_labels_never_promote_unknown_or_unscanned_files_to_clean ... ok
+test presentation::ui019_tests::message_text_supports_selection_and_cannot_be_edited ... ok
+test presentation::ui019_tests::playback_refresh_and_append_preserve_upward_scroll_and_row_identity ... ok
+test presentation::ui019_tests::polish012_color_emoji_search_inserts_at_caret_during_inline_playback ... ok
+test presentation::ui019_tests::polish012_emoji_picker_offers_a_real_catalog ... ok
+test presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets ... ok
+test presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline ... ok
+test presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope ... ok
+test presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen ... ok
+test presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit ... FAILED
+test presentation::ui019_tests::search_replies_cannot_erase_newer_input_or_reopen_dismissed_dialog ... ok
+test ptt_ui::tests::physical_codes_preserve_modified_digits_space_function_keys_and_layout ... ok
+test ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt ... 
+running 1 test
+test ringtone::tests::actual_slint_sound_state_callback_deduplicates_and_shutdown_is_prompt ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.09s
+
+ok
+test settings::persistence_tests::slider_pressure_coalesces_per_account_and_drop_flushes_final_device_choices ... ok
+
+failures:
+
+---- presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit stdout ----
+
+thread 'presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit' (21756) panicked at rust\ui019_tests.rs:15:5:
+
+running 1 test
+test presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit ... FAILED
+
+failures:
+
+failures:
+    presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 65 filtered out; finished in 1.00s
+
+
+
+thread 'presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit' (36004) panicked at rust\ui019_tests.rs:479:5:
+Search clipped the preview metadata
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit
+
+test result: FAILED. 63 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 102.02s
+
+error: test failed, to rerun pass `-p orbitchat --bin orbitchat`

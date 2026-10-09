@@ -111,9 +111,9 @@ def test_filename_claim_and_content_validation() -> None:
         "image/png",
     )
     with pytest.raises(UploadValidationError, match="not allowed"):
-        validate_claim("payload.exe", "application/x-msdownload", UploadPurpose.ATTACHMENT)
+        validate_claim("payload.exe", "application/x-msdownload", UploadPurpose.AVATAR)
     with pytest.raises(UploadValidationError, match="extension"):
-        validate_claim("payload.exe", "image/png", UploadPurpose.ATTACHMENT)
+        validate_claim("payload.exe", "image/png", UploadPurpose.AVATAR)
     with pytest.raises(UploadValidationError, match="Voice messages"):
         validate_claim("voice.mp3", "audio/mpeg", UploadPurpose.VOICE_MESSAGE)
 
@@ -310,7 +310,10 @@ async def test_clamav_transport_failures_and_scanner_factory() -> None:
         with pytest.raises(ConnectionError, match="scan failed"):
             await scanner.scan(b"sample")
 
-    assert isinstance(create_scanner(Settings(environment="test")), DevelopmentAllowScanner)
+    assert isinstance(
+        create_scanner(Settings(environment="test", malware_scanner_mode="development_allow")),
+        DevelopmentAllowScanner,
+    )
     assert isinstance(
         create_scanner(Settings(environment="test", malware_scanner_mode="clamav")),
         ClamAVScanner,

@@ -218,7 +218,9 @@ async def test_avatar_scan_refuses_before_decoder_even_with_size_exception(
     row = upload()
     row.purpose = UploadPurpose.AVATAR
     instance = service(session, object())
-    instance.settings = Settings(environment="test", allow_unscanned_large_uploads=True)
+    instance.settings = Settings(
+        environment="test", allow_unscanned_large_uploads=True, malware_scanner_mode="clamav"
+    )
     output = io.BytesIO(b"an image decoder must not see these bytes")
 
     class OfflineScanner:

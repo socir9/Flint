@@ -2,6 +2,31 @@
 
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
 
+## 2026-10-09 — default unscanned attachments, 0.1.12
+
+Ordinary attachments accept every type (unsupported/invalid media becomes opaque)
+and ignore application per-file/aggregate ceilings, including empty files. New
+default and production-valid scanner policy is `disabled`: no scanner calls or
+scanner readiness component; completions/messages/realtime report `not_scanned`.
+Explicit ClamAV remains optional. Auth, SHA-256/exact size, immutable promotion,
+disk streaming/cancellation and avatar/voice validation remain. Previously
+quarantined attempts can retry; rejected/expired history is unchanged.
+
+Migration **20261009_0013** changes three size CHECKs to nonnegative; required by
+readiness before API activation. It preserves rows; downgrade refuses atomically
+if empty files exist. OpenAPI changes minimum size to zero and updates descriptions;
+no endpoint or response-field addition. Clients keep returned POST fields unchanged.
+
+Local Linux/Docker **338 PASS, 0 FAIL/ERROR/SKIP**, **97.80%** combined coverage;
+Ruff/format/Pyright/Alembic parity PASS. Actual UID10001/read-only runtime passed
+empty and 105906193-byte HTTP recipient-hash roundtrips with caps set to one byte
+and no scanner. Native Windows backend/hosted CI/production activation NOT RUN.
+The initial red cases, fixture/export failures and exact commands are retained in
+[the structured evidence](../../server/docs/verification/upload-policy-012.md).
+[Deployment recipe](../../server/docs/verification/upload-policy-012-deployment.md)
+requires migration before API activation, then scanner stop after readiness/probe;
+the 0.1.10 API-only updater cannot be reused unchanged.
+
 ## 2026-10-08 — opaque attachments
 
 `UploadPurpose.ATTACHMENT` accepts `application/octet-stream` with any sanitized
