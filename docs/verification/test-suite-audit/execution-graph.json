@@ -1,0 +1,122 @@
+[
+  {
+    "caller": "client.yml/rust-windows",
+    "callee": "verify-windows.ps1 -> native-cargo.ps1 -> verify.py",
+    "value": "native Windows source/SDK quality"
+  },
+  {
+    "caller": "client.yml/rust-windows",
+    "callee": "package.py windows -> verify-windows-package.py",
+    "value": "actual portable release bytes + dependencies"
+  },
+  {
+    "caller": "client.yml/rust-windows",
+    "callee": "verify-windows-api.ps1 -> verify-windows-api.mjs",
+    "value": "owned Windows runner services + real API/UI/SFU"
+  },
+  {
+    "caller": "client.yml/rust-arch",
+    "callee": "run-arch-ci.py -> verify-arch.sh",
+    "value": "owned Arch image + private node volume"
+  },
+  {
+    "caller": "verify-arch.sh",
+    "callee": "audit-dependencies.py",
+    "value": "unfiltered RustSec/npm lock audits"
+  },
+  {
+    "caller": "verify.py",
+    "callee": "run-rust-tests.py -> cargo test --workspace --no-run --locked --message-format=json",
+    "value": "one compilation/unique artifact collection"
+  },
+  {
+    "caller": "run-rust-tests.py",
+    "callee": "unique compiled test executables + cargo test --workspace --doc --locked",
+    "value": "bin one worker; library/integration two; all tests retained"
+  },
+  {
+    "caller": "verify.py",
+    "callee": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+    "value": "strict production/test static analysis"
+  },
+  {
+    "caller": "verify.py",
+    "callee": "Node tooling + run-tooling-tests.py + root entry-point probes + sanitizer",
+    "value": "platform-classified tooling; import/failure/isolation evidence"
+  },
+  {
+    "caller": "verify.py",
+    "callee": "cargo build --workspace --release --locked -> actual headless CLI probes",
+    "value": "default shipped build and compiled Slint/media behavior"
+  },
+  {
+    "caller": "verify-arch.sh",
+    "callee": "cargo test -p orbitchat-update --test arch-native -- --ignored",
+    "value": "real pacman transaction with explicit synthetic fixture packages"
+  },
+  {
+    "caller": "verify-arch.sh",
+    "callee": "package.py arch -> pacman install -> installed UI/font/updater/tray/notification/media/software WGPU -> ldd -> pacman remove",
+    "value": "installed package distinct from source/SDK verification"
+  },
+  {
+    "caller": "run-arch-ci.py",
+    "callee": "verify-ci-backend.py -> start-test-backend.py -> verify-backend-linux.py",
+    "value": "fresh backend and native acceptance namespace"
+  },
+  {
+    "caller": "integration.yml/real-stack-e2e",
+    "callee": "contracts check + cache restore + release build -> verify-ci-backend.py",
+    "value": "independent required service gate; deliberate Arch overlap"
+  },
+  {
+    "caller": "verify-backend-linux.py",
+    "callee": "--verify-api -> --verify-live-ui -> verify-owned-media.mjs",
+    "value": "actual HTTP/WebSocket/private bytes/UI/PCM/video and lifecycle"
+  },
+  {
+    "caller": "verify-owned-media.mjs",
+    "callee": "cargo test --workspace --all-features owned_livekit -- --ignored --test-threads=1",
+    "value": "two explicit owned-SFU lifecycle tests; token secrets in env only"
+  },
+  {
+    "caller": "backend.yml",
+    "callee": "locked static checks + OpenAPI export/diff + locked dependency audit",
+    "value": "host export independent of full behavioral contracts"
+  },
+  {
+    "caller": "backend.yml",
+    "callee": "build runtime/test images -> static network pytest -> fresh PG/Redis/MinIO/LiveKit -> migrations -> full pytest --cov-fail-under=90",
+    "value": "contracts included exactly once; fixture boundaries preserved"
+  },
+  {
+    "caller": "backend.yml",
+    "callee": "complete migration downgrade/re-upgrade + non-root readonly runtime smoke",
+    "value": "release/runtime validation distinct from unit tests"
+  },
+  {
+    "caller": "test-evidence.yml",
+    "callee": "Node evidence-validator tests + PR JSON structure",
+    "value": "self-reported structure never becomes CI authority"
+  },
+  {
+    "caller": "client.yml/native-machine-evidence",
+    "callee": "verify-machine-evidence.mjs -> actual current GitHub job/SHA/artifact API",
+    "value": "unchanged platform process/publication gates"
+  },
+  {
+    "caller": "scripts/test-all.*",
+    "callee": "fresh backend project + native-quality Compose",
+    "value": "source quality entry point; explicit failure/owned teardown"
+  },
+  {
+    "caller": "compose.e2e.yaml/native-quality",
+    "callee": "Node evidence -> cache flock/source namespace -> verify.py",
+    "value": "final source-validity exit is inside machine evidence"
+  },
+  {
+    "caller": "run-local-matrix.py",
+    "callee": "windows|arch|integration 1|2 -> wrappers + preserved series manifests",
+    "value": "intentional exact-SHA repeatability; caller/source-scoped caches"
+  }
+]

@@ -14,13 +14,14 @@ services:
         install -d -m 700 /tmp/orbitchat-native-quality;
         npm ci --prefix /workspace/client --ignore-scripts --no-audit --no-fund;
         node ../../.github/scripts/test-evidence.mjs run artifacts/evidence/compose-native-quality.json --
+        python scripts/run-with-cargo-cache.py --
         python scripts/verify.py --output artifacts/compose-native-verification.json
     environment:
       CI: "1"
       DISABLE_TELEMETRY: "1"
       CARGO_HOME: /cargo
       CARGO_TARGET_DIR: /build
-      CARGO_BUILD_JOBS: "4"
+      CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-2}"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -58,6 +59,8 @@ services:
 
 volumes:
   native-quality-target:
+    name: orbitchat-native-quality-target-v1
   native-quality-cargo:
+    name: orbitchat-native-quality-cargo-v1
   native-quality-node-tools:
   native-quality-evidence:

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from package_receipt import current_package, file_digest
 
 parser = argparse.ArgumentParser()
 parser.add_argument("platform", choices=["windows", "arch"])
@@ -20,12 +21,9 @@ for name in required:
     record = json.loads(source.read_text())
     assert record["exitCode"] == 0 and record["result"] == "PASS", "Incomplete native process evidence"
     shutil.copy2(source, output / name)
-pattern = "*native-runtime*.zip" if args.platform == "windows" else "*-2-x86_64.pkg.tar.zst"
-packages = list((root / "artifacts/distribution" / args.platform).glob(pattern))
-assert len(packages) == 1 and packages[0].stat().st_size > 0, "Missing/ambiguous native package"
-package = packages[0]
+package = current_package(root / "artifacts/distribution" / args.platform, args.platform)
 shutil.copy2(package, output / package.name)
-digest = hashlib.sha256(package.read_bytes()).hexdigest()
+digest = file_digest(package)
 (output / "SHA256SUMS.txt").write_text(digest + "  " + package.name + "\n", encoding="utf-8")
 for name in (["verification.json", "portable-verification.json"] if args.platform == "windows"
              else ["arch-verification.json", "arch-wgpu-software.png"]):

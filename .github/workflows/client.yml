@@ -46,7 +46,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             client/native/target
-          key: native-win-rust198-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/.cargo/config.toml') }}
+          key: native-win-rust198-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/.cargo/config.toml') }}-${{ github.event.pull_request.head.sha || github.sha }}
+          restore-keys: |
+            native-win-rust198-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/.cargo/config.toml') }}-
+            native-win-rust198-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/.cargo/config.toml') }}
       - name: Prepare verified native libraries without an installer
         run: >
           $vsInstall = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires
@@ -122,7 +125,10 @@ jobs:
           path: |
             .tmp/native-ci/cargo
             .tmp/native-ci/target
-          key: native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}
+          key: native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}-${{ github.event.pull_request.head.sha || github.sha }}
+          restore-keys: |
+            native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}-
+            native-arch-nodebug-v1-${{ hashFiles('client/native/Cargo.lock', 'client/native/packaging/Dockerfile.arch') }}
       - name: Reserve disk on the disposable hosted runner without deleting test artifacts
         run: python client/native/scripts/reclaim-hosted-runner.py
       - name: Build owned Arch Rust environment

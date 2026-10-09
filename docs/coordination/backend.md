@@ -1220,3 +1220,8 @@ pin results redact message content and author details. Pin/unpin transitions com
 direction of a user block. OpenAPI and generated client bindings are synchronized. See the
 [issues #42/#47/#76/#77 acceptance evidence](../../client/docs/verification/issues-42-47-76-77.md)
 for exact local tests and platform limitations.
+
+
+## 2026-10-09 - Native test suite audit
+
+Current integration base 1c256583f3c42f19f41f18e06b89e10ae3aae307 was audited in an isolated chore/native-test-suite-audit branch. See [complete inventory, performance and structured evidence](../../docs/verification/test-suite-audit.md). Retired metadata/docs were removed after caller inspection; historical evidence remains. Full backend pytest retains every unit/integration/contract case. The redundant standalone contract invocation was removed; OpenAPI export/diff remains. Static network tests now run with the locked test image. Per-test PostgreSQL truncation and Redis cleanup are unchanged. Cancelled fixture gates and pin geometry/history oracles have regressions. The canonical schema is unchanged; stale generated OpenAPI client types were refreshed. Backend coverage remains 97.76614756% with the 90% gate. CI/production/hardware/signing acceptance is not inferred from local tests.

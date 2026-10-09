@@ -17,6 +17,8 @@ parser.add_argument("--profile", choices=["debug", "release"], default="release"
 parser.add_argument("--benchmark-output", help="New native/artifacts path relative to native for local measurements")
 parser.add_argument("--benchmark-seconds", type=int, default=10)
 parser.add_argument("--benchmark-repetitions", type=int, default=3)
+parser.add_argument("--network-subnet", default=os.environ.get("ORBITCHAT_NATIVE_FIXTURE_SUBNET"),
+                    help="Explicit checked unused private subnet; never prune other fixtures")
 args = parser.parse_args()
 output = native / "artifacts/backend-ci" / secrets.token_hex(5)
 owner_path = output / "owner.json"
@@ -31,8 +33,11 @@ cargo_directory.mkdir(parents=True, exist_ok=True)
 cargo_mount = f"type=volume,source={cargo_volume},target=/cargo" if cargo_volume else f"type=bind,source={cargo_directory},target=/cargo"
 container = "orbitchat-rust-acceptance-" + output.name
 try:
-    subprocess.run(["python", str(native / "scripts/start-test-backend.py"),
-                    "--output", str(output), "--rtc-internal", "--wait"], check=True)
+    start_command = ["python", str(native / "scripts/start-test-backend.py"),
+                     "--output", str(output), "--rtc-internal", "--wait"]
+    if args.network_subnet:
+        start_command += ["--network-subnet", args.network_subnet]
+    subprocess.run(start_command, check=True)
     owner = json.loads(owner_path.read_text())
     if not re.fullmatch(r"orbitchat-rust-[a-f0-9]+", owner["project"]):
         raise ValueError("Expected the newly owned native fixture")

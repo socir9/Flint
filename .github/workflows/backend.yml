@@ -87,7 +87,7 @@ jobs:
             --output "${RUNNER_TEMP}/orbitchat-backend-reports/openapi.generated.yaml"
           diff -u ../contracts/openapi.yaml \
             "${RUNNER_TEMP}/orbitchat-backend-reports/openapi.generated.yaml"
-          uv run pytest -q -W error -p no:cacheprovider tests/contract
+          # Full containerized pytest below includes tests/contract once, with coverage.
 
       - name: Audit locked dependencies and generate SBOM
         run: |
@@ -106,6 +106,16 @@ jobs:
           docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci \
             --format '{{index .RepoTags 0}} {{.Id}}' \
             > "${RUNNER_TEMP}/orbitchat-backend-reports/docker-images.txt"
+
+      - name: Verify static network and rendered configuration contracts
+        working-directory: .
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/workspace,readonly" \
+            --volume "${RUNNER_TEMP}/orbitchat-backend-reports:/reports" \
+            --workdir /workspace/infra/network \
+            orbitchat-backend-test:ci \
+            pytest -q -W error -p no:cacheprovider --junitxml=/reports/network-junit.xml
 
       - name: Start digest-pinned test services
         run: |
@@ -144,7 +154,7 @@ jobs:
 
           for service in postgres redis minio livekit; do
             ready=0
-            for attempt in $(seq 1 60); do
+            for _attempt in $(seq 1 60); do
               if test "$(docker inspect --format '{{.State.Health.Status}}' "${CI_PREFIX}-${service}")" = healthy; then
                 ready=1
                 break
@@ -236,7 +246,7 @@ jobs:
             -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \
             orbitchat-backend:ci
           ready=0
-          for attempt in $(seq 1 30); do
+          for _attempt in $(seq 1 30); do
             if docker exec "${name}" python -c \
               "import json,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready',timeout=3); d=json.load(r); assert r.status==200 and d['status']=='ready'"; then
               ready=1

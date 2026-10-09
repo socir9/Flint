@@ -1,4 +1,8 @@
-# Manual release validation checklist
+# Historical Electron manual release validation checklist
+
+This retired-client checklist is retained for traceability. For current Rust/Slint
+acceptance use [native release operations](../client/docs/verification/rust-production-release.md)
+and [platform testing](../client/PLATFORM_TESTING.md).
 
 Use this only on disposable, representative Windows and Ubuntu machines with explicit permission.
 Repository policy prohibits visible host GUI, real media, notification, audio, and display access

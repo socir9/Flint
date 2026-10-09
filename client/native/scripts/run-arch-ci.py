@@ -12,6 +12,11 @@ scratch = root / ".tmp/native-ci"
 for directory in [scratch / "target", scratch / "cargo"]:
     directory.mkdir(parents=True, exist_ok=True)
 container = "orbitchat-slint-arch-" + secrets.token_hex(5)
+image = os.environ.get("ORBITCHAT_NATIVE_ARCH_IMAGE", "orbitchat-slint-arch")
+source_sha = os.environ.get("ORBITCHAT_SOURCE_SHA") or subprocess.check_output(
+    ["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+    raise ValueError("Native source SHA must be the actual selected commit")
 node_directory = root / "client/node_modules"
 try:
     node_metadata = node_directory.lstat()
@@ -37,14 +42,15 @@ command = ["docker", "run", "--name", container, "--init",
            "-e", "CARGO_HOME=/cargo", "-e", "CARGO_BUILD_JOBS=2",
            "-e", "CARGO_INCREMENTAL=0", "-e", "CARGO_PROFILE_DEV_DEBUG=0",
            "-e", "CARGO_PROFILE_TEST_DEBUG=0", "-e", "CC=clang", "-e", "CXX=clang++"]
-for name in ["ORBITCHAT_SOURCE_SHA", "GITHUB_SHA", "GITHUB_REPOSITORY", "GITHUB_WORKFLOW",
+command += ["-e", "ORBITCHAT_SOURCE_SHA=" + source_sha]
+for name in ["GITHUB_SHA", "GITHUB_REPOSITORY", "GITHUB_WORKFLOW",
              "GITHUB_JOB", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_ACTIONS",
              "GITHUB_SERVER_URL"]:
     if name in os.environ: command += ["-e", name]
-command += ["orbitchat-slint-arch", "bash", "scripts/verify-arch.sh"]
+command += [image, "bash", "scripts/verify-arch.sh"]
 try:
     subprocess.run(command, cwd=root, check=True)
-    subprocess.run([sys.executable, str(root / "client/native/scripts/verify-ci-backend.py")], cwd=root, check=True)
+    subprocess.run([sys.executable, str(root / "client/native/scripts/verify-ci-backend.py"), "--image", image], cwd=root, check=True)
 finally:
     # The randomized name is created only by this invocation; no shared stack.
     subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, check=True)

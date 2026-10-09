@@ -1,3 +1,11 @@
 # Media architecture
 
-LiveKit Server is the only SFU/media plane. API authorizes membership and issues time/room/scoped tokens. Client detects system-audio capability at runtime; it never assumes support. Screen share uses browser/Electron capture APIs and validates color pipeline on supported platforms. Device selection, quality, reconnect and room conventions live behind client media adapters. No custom SFU, TURN, or Python media server.
+LiveKit Server is the SFU/media plane. The API authorizes membership and issues
+time/room/scoped tokens. Rust owns the LiveKit SDK and native GStreamer playback,
+recording and lifecycle; Slint owns the native controls. No browser capture or
+Electron media runtime is used.
+
+Automated tests use owned synthetic PCM/video and actual transport/frame assertions.
+Headless rendering and isolated desktop-protocol fixtures do not validate physical
+microphones, cameras, GPU drivers or host Wayland consent. Hardware acceptance is
+separately documented and measured.

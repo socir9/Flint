@@ -1,9 +1,19 @@
 import json
 import unittest
-from fixture_networks import release_empty_networks
+import tempfile
+from pathlib import Path
+from fixture_networks import release_empty_networks, repair_subnet
 
 
 class FixtureNetworks(unittest.TestCase):
+    def test_rtc_repair_preserves_recorded_network_instead_of_replacing_active_endpoints(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            (output / 'compose.native.json').write_text(json.dumps({'networks': {'dev': {
+                'ipam': {'config': [{'subnet': '10.253.83.0/24'}]}}}}))
+            self.assertEqual(repair_subnet(output, None, True), '10.253.83.0/24')
+            self.assertIsNone(repair_subnet(output, None, False))
+            self.assertEqual(repair_subnet(output, '10.253.84.0/24', True), '10.253.84.0/24')
     def simulate(self, owner, endpoints):
         calls = []
         def read(command, **_):
