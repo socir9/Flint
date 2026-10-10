@@ -22,6 +22,9 @@ pub const SUPPORTED_REACTIONS: [&str; 12] = [
     "✨", "🌿", "💫", "👍", "❤️", "🎉", "😺", "🚀", "👋", "🔥", "😂", "👎",
 ];
 #[cfg(test)]
+#[path = "friend_page_tests.rs"]
+mod friend_page_tests;
+#[cfg(test)]
 #[path = "message013_tests.rs"]
 mod message013_tests;
 
@@ -76,6 +79,11 @@ pub enum Update {
     Workspace(Box<Workspace>),
     Dialog(Dialog),
     CloseDialog,
+    ReactionUsed {
+        user: Uuid,
+        epoch: u64,
+        emoji: String,
+    },
     Sent {
         user: Uuid,
         epoch: u64,
@@ -599,6 +607,7 @@ impl Worker {
                 }
             }
             Command::SelectServer(server) => {
+                self.dialog = Dialog::default();
                 self.cancel_message_search(true);
                 self.state.history_focus = None;
                 self.state.next_cursor = None;
@@ -633,6 +642,7 @@ impl Worker {
                 self.refresh_unread().await?;
             }
             Command::SelectScope(scope) => {
+                self.dialog = Dialog::default();
                 self.select_scope(scope).await?;
             }
             Command::Send(content) => {
@@ -1283,7 +1293,7 @@ impl Worker {
                         self.error(error);
                     } else if self.dialog.kind == "requests"
                         && event.kind.starts_with("friend.")
-                        && let Err(error) = self.action("requests").await
+                        && let Err(error) = self.refresh_requests(true).await
                     {
                         self.error(error);
                     }
@@ -1301,6 +1311,8 @@ impl Worker {
                 self.messages(false).await?;
             }
             "friends" => {
+                self.dialog = Dialog::default();
+                (self.notify)(Update::CloseDialog);
                 self.cancel_message_search(true);
                 self.save_draft();
                 self.stop_typing();
@@ -1321,14 +1333,7 @@ impl Worker {
             }
             "dismiss-error" => self.state.error.clear(),
             "requests" => {
-                let page: Page<Value> = self.api.get("friends/requests").await?;
-                self.selected_request = None;
-                self.dialog(Dialog {
-                    title: "Friend requests".into(),
-                    kind: "requests".into(),
-                    rows: page.items,
-                    ..Default::default()
-                })
+                self.refresh_requests(false).await?;
             }
             "add-friend" => self.dialog(Dialog {
                 title: "Add friend".into(),
@@ -1687,6 +1692,13 @@ impl Worker {
                         Some(json!({"emoji":emoji})),
                     )
                     .await?;
+                if let Some(user) = &self.state.user {
+                    (self.notify)(Update::ReactionUsed {
+                        user: user.id,
+                        epoch: self.state.epoch,
+                        emoji: emoji.into(),
+                    });
+                }
             }
             let canonical: Message = self.api.get(&format!("messages/{id}")).await?;
             self.merge(canonical).await?;
@@ -2126,44 +2138,25 @@ impl Worker {
                     self.merge(message).await?
                 }
             }
+            ("requests", "Accept" | "Decline") => {
+                let id = field.parse::<Uuid>().map_err(|_| ApiError::cancelled())?;
+                let incoming = self.dialog.rows.iter().any(|row| {
+                    row["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()) == Some(id)
+                        && row["direction"] == "incoming"
+                        && row["state"] == "pending"
+                });
+                if !incoming {
+                    return Err(ApiError::local(
+                        "friend_request_direction",
+                        "Only incoming pending requests can be accepted or declined.",
+                    ));
+                }
+                self.selected_request = Some((id, true));
+                return self.respond_friend_request(id, action).await;
+            }
             ("request-command", "Accept" | "Decline") => {
                 if let Some(id) = self.selected_message {
-                    if self.selected_request != Some((id, true)) {
-                        return Err(ApiError::local(
-                            "friend_request_direction",
-                            "Only incoming pending requests can be accepted or declined.",
-                        ));
-                    }
-                    let response: Result<Value, ApiError> = self
-                        .api
-                        .mutate(
-                            reqwest::Method::POST,
-                            &format!(
-                                "friends/requests/{id}/{}",
-                                if action == "Accept" {
-                                    "accept"
-                                } else {
-                                    "reject"
-                                }
-                            ),
-                            None,
-                        )
-                        .await;
-                    if let Err(error) = response {
-                        if matches!(
-                            error.code.as_str(),
-                            "friend_request_not_pending"
-                                | "friend_request_not_found"
-                                | "already_friends"
-                        ) {
-                            let _ = self.bootstrap().await;
-                            let _ = self.action("requests").await;
-                        }
-                        return Err(error);
-                    }
-                    self.bootstrap().await?;
-                    self.action("requests").await?;
-                    return Ok(());
+                    return self.respond_friend_request(id, action).await;
                 }
             }
             ("message", "View source") => {
@@ -2452,6 +2445,17 @@ impl Worker {
                     ));
                 }
                 self.send_friend_request(id).await?;
+                self.dialog.rows.retain(|row| {
+                    row["id"]
+                        .as_str()
+                        .and_then(|value| value.parse::<Uuid>().ok())
+                        != Some(id)
+                });
+                self.dialog.description =
+                    "Friend request sent. Find another person or check Requests.".into();
+                self.dialog.preserve_fields = true;
+                (self.notify)(Update::Dialog(self.dialog.clone()));
+                return Ok(());
             }
             "requests" => {
                 let request = self
@@ -2495,6 +2499,57 @@ impl Worker {
             _ => {}
         }
         (self.notify)(Update::CloseDialog);
+        Ok(())
+    }
+
+    async fn respond_friend_request(&mut self, id: Uuid, action: &str) -> Result<(), ApiError> {
+        let preserve_page = self.dialog.kind == "requests";
+        if self.selected_request != Some((id, true)) {
+            return Err(ApiError::local(
+                "friend_request_direction",
+                "Only incoming pending requests can be accepted or declined.",
+            ));
+        }
+        let response: Result<Value, ApiError> = self
+            .api
+            .mutate(
+                reqwest::Method::POST,
+                &format!(
+                    "friends/requests/{id}/{}",
+                    if action == "Accept" {
+                        "accept"
+                    } else {
+                        "reject"
+                    }
+                ),
+                None,
+            )
+            .await;
+        if let Err(error) = response {
+            if matches!(
+                error.code.as_str(),
+                "friend_request_not_pending" | "friend_request_not_found" | "already_friends"
+            ) {
+                let _ = self.bootstrap().await;
+                let _ = self.refresh_requests(preserve_page).await;
+            }
+            return Err(error);
+        }
+        self.bootstrap().await?;
+        self.refresh_requests(preserve_page).await?;
+        Ok(())
+    }
+
+    async fn refresh_requests(&mut self, preserve_fields: bool) -> Result<(), ApiError> {
+        let page: Page<Value> = self.api.get("friends/requests").await?;
+        self.selected_request = None;
+        self.dialog(Dialog {
+            title: "Friend requests".into(),
+            kind: "requests".into(),
+            rows: page.items,
+            preserve_fields,
+            ..Default::default()
+        });
         Ok(())
     }
 

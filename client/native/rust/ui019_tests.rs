@@ -920,3 +920,38 @@ fn polish012_color_emoji_search_inserts_at_caret_during_inline_playback() {
     key(&window, slint::platform::Key::Escape);
     assert_eq!(app.get_draft(), "a✨b");
 }
+
+#[test]
+fn request_refresh_cannot_reopen_a_page_after_navigation() {
+    if child("presentation::ui019_tests::request_refresh_cannot_reopen_a_page_after_navigation") {
+        return;
+    }
+    let _window = crate::headless::test_window().unwrap();
+    let app = OrbitChat::new().unwrap();
+    let refresh = || Dialog {
+        title: "Friend requests".into(),
+        kind: "requests".into(),
+        preserve_fields: true,
+        rows: vec![
+            serde_json::json!({"id":Uuid::from_u128(200),"direction":"incoming","state":"pending","user":{"display_name":"Synthetic request"}}),
+        ],
+        ..Default::default()
+    };
+    app.set_dialog_kind("requests".into());
+    app.set_dialog_title("Friend requests".into());
+    dialog(&app, refresh());
+    assert_eq!(app.get_dialog_rows().row_count(), 1);
+    app.set_dialog_title("".into());
+    dialog(&app, refresh());
+    assert_eq!(
+        app.get_dialog_title(),
+        "",
+        "Dismissed request page reopened"
+    );
+    app.set_dialog_kind("user-search".into());
+    app.set_dialog_title("Add friend".into());
+    app.set_field_value("new search".into());
+    dialog(&app, refresh());
+    assert_eq!(app.get_dialog_kind(), "user-search");
+    assert_eq!(app.get_field_value(), "new search");
+}

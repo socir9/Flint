@@ -96,6 +96,12 @@ fn start_with_storage(
                     }
                 }
                 Update::Dialog(value) => dialog(&app, value),
+                Update::ReactionUsed { user, epoch, emoji } => {
+                    if app.get_authenticated() && app.get_session_key() == format!("{user}:{epoch}")
+                    {
+                        app.invoke_record_reaction(emoji.into());
+                    }
+                }
                 Update::Sent {
                     user,
                     epoch,
@@ -171,7 +177,9 @@ fn start_with_storage(
                 .unwrap_or(true);
         let shown = focused
             && app.get_authenticated()
-            && (app.get_dialog_title().is_empty() || app.get_dialog_kind() == "search")
+            && (app.get_dialog_title().is_empty()
+                || app.get_dialog_kind() == "search"
+                || app.get_reaction_panel_visible())
             && !(app.get_media_open() && !app.get_media_inline())
             && !app.get_settings_open()
             && !app.get_emoji_open();
@@ -210,6 +218,9 @@ fn start_with_storage(
     let activity = app.as_weak();
     app.on_select_server(move |value| {
         if let Some(app) = activity.upgrade() {
+            if app.get_friends_page() || app.get_reaction_panel_visible() {
+                app.invoke_close_dialog();
+            }
             app.invoke_update_action("work-started".into());
         }
         let id = value.parse().ok();
@@ -229,6 +240,9 @@ fn start_with_storage(
     let sender = application.commands.clone();
     app.on_select_scope(move |value| {
         if let Some(app) = weak.upgrade() {
+            if app.get_friends_page() || app.get_reaction_panel_visible() {
+                app.invoke_close_dialog();
+            }
             app.invoke_update_action("work-started".into());
         }
         if let Ok(id) = value.parse() {
@@ -322,6 +336,11 @@ fn start_with_storage(
     let weak = app.as_weak();
     app.on_action(move |value| {
         if let Some(app) = weak.upgrade() {
+            if matches!(value.as_str(), "friends" | "settings" | "profile")
+                && (app.get_friends_page() || app.get_reaction_panel_visible())
+            {
+                app.invoke_close_dialog();
+            }
             if matches!(
                 value.as_str(),
                 "accept-call" | "decline-call" | "leave-call"
@@ -498,6 +517,30 @@ fn start_with_storage(
         }
         if let Ok(id) = value.parse() {
             let _ = sender.try_send(Command::DialogRow(id));
+        }
+    });
+    let sender = application.commands.clone();
+    let weak = app.as_weak();
+    app.on_request_action(move |id, action| {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_dialog_kind() != "requests"
+            || app.get_busy()
+            || !matches!(action.as_str(), "Accept" | "Decline")
+        {
+            return;
+        }
+        app.set_busy(true);
+        app.set_error("".into());
+        if sender
+            .try_send(Command::DialogAction {
+                action: action.to_string(),
+                field: id.to_string(),
+                second: String::new(),
+            })
+            .is_err()
+        {
+            app.set_busy(false);
+            app.set_error("Request action could not be queued. Try again.".into());
         }
     });
     let sender = application.commands.clone();
@@ -1412,6 +1455,7 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                     id: id.into(),
                     title: title.into(),
                     initials: initials(title).into(),
+                    incoming_request: row["direction"] == "incoming" && row["state"] == "pending",
                     subtitle: if row.get("excerpt").is_some() {
                         let when = row["created_at"]
                             .as_str()
@@ -1437,6 +1481,17 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
                         .filter(|part| !part.is_empty())
                         .collect::<Vec<_>>()
                         .join(" · ")
+                        .into()
+                    } else if let Some(direction) = row["direction"].as_str() {
+                        format!(
+                            "{} · {}",
+                            if direction == "incoming" {
+                                "Incoming"
+                            } else {
+                                "Outgoing"
+                            },
+                            row["state"].as_str().unwrap_or("pending")
+                        )
                         .into()
                     } else {
                         row.get("reason")

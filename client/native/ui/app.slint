@@ -32,7 +32,7 @@ import { CallPanel, CallParticipantRow } from "call-panel.slint";
 export { CallParticipantRow }
 export { Theme }
 
-export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string }
+export struct NavRow { id: string, title: string, subtitle: string, initials: string, unread: int, category: bool, avatar: image, avatar-key: string, incoming-request: bool }
 export struct EmojiChoice { glyph: string, label: string, category: string, picture: image }
 export struct AttachmentRow { id: string, filename: string, content-type: string, kind: string, size: string, scan-notice: string, poster: image, preview-state: string, preview-progress: float, preview-text: string }
 export struct ReactionRow { emoji: string, count: int, mine: bool, picture: image }
@@ -73,6 +73,53 @@ export component MessageSelectionProbe inherits Window {
     out property <int> anchor: message.anchor;
     out property <string> content: message.text;
     message := SelectableMessage { width: parent.width; height: parent.height; text: "Select this message without editing it."; }
+}
+
+// The compact recent palette uses the same canonical choices as the full list.
+component ReactionStrip inherits Rectangle {
+    in property <[EmojiChoice]> choices;
+    in property <bool> interactive: true;
+    in property <bool> enabled: true;
+    in property <bool> list-open;
+    in-out property <int> offset: 0;
+    in property <int> visible-count: 5;
+    callback react(string);
+    callback more();
+    callback close();
+    height: 56px;
+    accessible-role: groupbox; accessible-label: "Recent and suggested reactions";
+    HorizontalLayout { padding: 6px; spacing: 8px;
+        ActionButton { text: "‹"; width: 36px; quiet: true; accessible-label: "Previous reactions";
+            interactive: root.interactive; enabled: root.enabled && root.offset > 0;
+            clicked => { root.offset = max(0,root.offset - 1); }
+        }
+        viewport := Rectangle {
+            width: root.visible-count * 48px; height: 44px; clip: true;
+            HorizontalLayout { spacing: 4px;
+                for column in root.visible-count: ActionButton {
+                    private property <EmojiChoice> choice: root.choices[root.offset + column];
+                    preferred-width: 0px; horizontal-stretch: 1; height: 44px;
+                    text: self.choice.glyph; icon: self.choice.picture; icon-size: 30px; color-icon: true; quiet: true;
+                    accessible-label: "React with " + self.choice.label;
+                    interactive: root.interactive; enabled: root.enabled && self.choice.glyph != "";
+                    clicked => { root.react(self.choice.glyph); }
+                }
+            }
+        }
+        ActionButton { text: "›"; width: 36px; quiet: true; accessible-label: "Next reactions";
+            interactive: root.interactive; enabled: root.enabled && root.offset + root.visible-count < root.choices.length;
+            clicked => { root.offset = min(max(0,root.choices.length - root.visible-count),root.offset + 1); }
+        }
+        Rectangle { width: 1px; background: Theme.border; }
+        ActionButton { text: "All reactions"; icon: @image-url("icons/reaction-more.svg"); width: 36px; quiet: true;
+            accessible-label: "Show all reactions"; selected: root.list-open;
+            interactive: root.interactive; enabled: root.enabled; clicked => { root.more(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton { text: "×"; width: 36px; quiet: true; accessible-label: "Close reactions";
+            interactive: root.interactive; clicked => { root.close(); }
+        }
+    }
 }
 
 export component OrbitChat inherits Window {
@@ -311,6 +358,12 @@ export component OrbitChat inherits Window {
     in property <bool> message-can-delete;
     in property <bool> message-can-source;
     in property <[EmojiChoice]> reaction-choices;
+    in property <[EmojiChoice]> recent-reaction-choices;
+    in property <[string]> recent-reaction-glyphs;
+    callback recent-reactions-changed();
+    callback record-reaction(string);
+    in-out property <int> reaction-offset: 0;
+    in-out property <bool> reaction-list-open: false;
     in property <string> reaction-message-id;
     in-out property <string> message-edit-id;
     in-out property <string> message-edit-scope;
@@ -323,7 +376,10 @@ export component OrbitChat inherits Window {
     cancel-message-edit => {root.message-edit-id="";root.message-edit-scope="";root.message-edit-session="";root.message-edit-draft="";root.message-edit-busy=false;root.message-edit-error="";}
     in property <string> message-pin-label: "Pin";
     in property <string> message-delete-label: "Delete";
-    private property <bool> background-interactive: !root.update-restarting && (root.dialog-title == "" || root.dialog-kind == "search") && !(root.media-open && !root.media-inline) && !root.emoji-open && !root.settings-open;
+    out property <bool> friends-page: root.dialog-title != "" && (root.dialog-kind == "user-search" || root.dialog-kind == "requests" || root.dialog-kind == "request-command");
+    out property <bool> reaction-panel-visible: root.dialog-title != "" && root.dialog-kind == "react-message";
+    changed reaction-panel-visible => { if root.reaction-panel-visible { root.reaction-offset = 0; root.reaction-list-open = false; } }
+    private property <bool> background-interactive: !root.update-restarting && (root.dialog-title == "" || root.dialog-kind == "search" || root.friends-page || root.reaction-panel-visible) && !(root.media-open && !root.media-inline) && !root.emoji-open && !root.settings-open;
     changed media-open => { root.view-state-changed(); root.ptt-reset();
         if root.media-open && !root.media-inline && root.emoji-open { root.close-emoji(); }
         if root.background-interactive { root.focus-composer(); }
@@ -331,6 +387,7 @@ export component OrbitChat inherits Window {
     changed media-inline => { root.view-state-changed(); root.ptt-reset(); }
     callback dialog-action(string);
     callback dialog-row(string);
+    callback request-action(string, string);
     callback close-dialog();
     callback home-action(string);
     callback authenticate(string, string, string, bool);
@@ -461,8 +518,8 @@ export component OrbitChat inherits Window {
                 for action in root.server-actions: ActionButton { interactive: root.background-interactive; text: action; clicked => { root.action(action); } }
                 if root.server-id == "": HorizontalLayout {
                     padding: 8px; spacing: 6px;
-                    ActionButton { preferred-width: 0px; horizontal-stretch: 1; interactive: root.background-interactive; text: "Friends"; selected: root.scope-id == "" && !(root.dialog-title != "" && root.dialog-kind == "requests"); clicked => { root.action("friends"); } }
-                    ActionButton { preferred-width: 0px; horizontal-stretch: 1; interactive: root.background-interactive; text: "Requests"; selected: root.dialog-title != "" && root.dialog-kind == "requests"; clicked => { root.action("requests"); } }
+                    ActionButton { preferred-width: 0px; horizontal-stretch: 1; interactive: root.background-interactive; text: "Friends"; selected: root.scope-id == "" && !root.friends-page; clicked => { root.action("friends"); } }
+                    ActionButton { preferred-width: 0px; horizontal-stretch: 1; interactive: root.background-interactive; text: "Requests"; selected: root.friends-page && (root.dialog-kind == "requests" || root.dialog-kind == "request-command"); clicked => { root.action("requests"); } }
                 }
                 ListView {
                     for item in root.navigation: InteractiveRow {
@@ -507,7 +564,105 @@ export component OrbitChat inherits Window {
         }
         Rectangle {
             background: Theme.canvas;
-            VerticalLayout {
+            if root.friends-page: FocusScope {
+                init => { if root.dialog-kind != "user-search" { self.focus(); } }
+                private property <int> focus-revision: root.dialog-focus-revision;
+                changed focus-revision => { if root.dialog-kind != "user-search" { self.focus(); } }
+                capture-key-pressed(event) => { if event.text == Key.Escape { root.action("friends"); return accept; } return reject; }
+                VerticalLayout {
+                    padding: root.width < 800px ? 16px : 28px; spacing: 20px;
+                    HorizontalLayout { height: 40px; spacing: 12px;
+                        if root.width <= 760px: ActionButton { text: "☰"; width: 36px; interactive: root.background-interactive; clicked => { root.sidebar-open = !root.sidebar-open; } }
+                        ActionButton { text: "Friends"; interactive: root.background-interactive; clicked => { root.action("friends"); } }
+                        ActionButton { text: "Requests"; selected: root.dialog-kind == "requests" || root.dialog-kind == "request-command"; interactive: root.background-interactive; clicked => { root.action("requests"); } }
+                        ActionButton { text: "Add friend"; selected: root.dialog-kind == "user-search"; interactive: root.background-interactive; clicked => { root.action("add-friend"); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { height: 1px; background: Theme.border; }
+                    if root.dialog-kind == "user-search": VerticalLayout { spacing: 20px;
+                        HorizontalLayout { height: 78px; spacing: 18px;
+                            Rectangle { width: 70px; height: 70px; border-radius: 35px; background: Theme.control;
+                                Image { x: 14px; y: 14px; width: 42px; height: 42px; source: @image-url("icons/friend-add.svg"); }
+                            }
+                            VerticalLayout { spacing: 6px; horizontal-stretch: 1;
+                                Label { text: "Add friend"; font-size: 26px; font-weight: 700; }
+                                Label { text: "Enter a username or display name\nto send a friend request."; color: Theme.muted; wrap: word-wrap; }
+                            }
+
+                        }
+                        Rectangle { height: 60px; background: Theme.rail; border-radius: 12px; border-width: 2px; border-color: friend-input.has-focus ? Theme.focus : Theme.border;
+                            HorizontalLayout { padding: 12px; spacing: 12px;
+                                Image { width: 26px; height: 26px; source: @image-url("icons/search.svg"); }
+                                Rectangle { horizontal-stretch: 1;
+                                    if root.field-value == "": Label { text: "Username or display name"; color: Theme.muted; }
+                                    friend-input := TextInput { width: parent.width; height: parent.height; text <=> root.field-value; color: Theme.text; single-line: true; font-size: 16px; vertical-alignment: center; accessible-label: "Username or display name"; enabled: root.background-interactive;
+                                        init => { self.focus(); }
+                                        private property <int> focus-revision: root.dialog-focus-revision;
+                                        changed focus-revision => { self.focus(); }
+                                        edited => { root.friend-search-changed(root.field-value); }
+                                        accepted => { root.dialog-action("Search"); }
+                                    }
+                                }
+                                if root.field-value != "": ActionButton { text: "×"; quiet: true; width: 30px; accessible-label: "Clear search"; clicked => { root.field-value="";root.friend-search-changed("");friend-input.focus(); } }
+                            }
+                        }
+                        if root.dialog-description != "": Label { text: root.dialog-description; color: Theme.secondary; wrap: word-wrap; }
+                        if root.friend-search-pending: Label { text: "Searching…"; color: Theme.muted; }
+                        if !root.friend-search-pending && root.friend-search-term != "" && root.dialog-rows.length == 0 && root.error == "" && root.dialog-description == "": Label { text: "No matching people. Try another name."; color: Theme.muted; }
+                        if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                        ListView { horizontal-scrollbar-policy: always-off;
+                            for person in root.dialog-rows: Rectangle { height: 76px; border-radius: 12px; background: Theme.control;
+                                HorizontalLayout { padding: 14px; spacing: 16px;
+                                    Avatar { picture: person.avatar; initials: person.initials; width: 44px; height: 44px; border-radius: 22px; }
+                                    Label { text: person.title; font-weight: 600; font-size: 17px; horizontal-stretch: 1; }
+                                    ActionButton { text: "Add"; primary: true; width: 90px; height: 38px; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.dialog-row(person.id); } }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.dialog-kind == "requests": VerticalLayout {
+                        spacing: 16px;
+                        HorizontalLayout { height: 40px;
+                            Label { text: "Friend requests"; font-size: 24px; font-weight: 700; horizontal-stretch: 1; }
+                            ActionButton { text: "Refresh"; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.action("requests"); } }
+                        }
+                        Label { text: "Accept or decline incoming requests. Outgoing requests are waiting for a reply."; color: Theme.muted; wrap: word-wrap; }
+                        if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                        if root.dialog-rows.length == 0: Label { text: "No friend requests. Add a friend to start a conversation."; color: Theme.muted; wrap: word-wrap; }
+                        ListView { horizontal-scrollbar-policy: always-off;
+                            for person in root.dialog-rows: Rectangle { height: root.width < 900px ? 112px : 76px;
+                                VerticalLayout { padding: 12px; spacing: 8px;
+                                    HorizontalLayout { spacing: 12px;
+                                        Avatar { picture: person.avatar; initials: person.initials; width: 36px; height: 36px; border-radius: 18px; }
+                                        VerticalLayout { horizontal-stretch: 1; spacing: 4px; Label { text: person.title; font-weight: 600; overflow: elide; } Label { text: person.subtitle; color: Theme.muted; font-size: 11px; } }
+                                        if root.width >= 900px && person.incoming-request: HorizontalLayout { spacing: 8px;
+                                            ActionButton { text: "Accept"; primary: true; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.request-action(person.id,"Accept"); } }
+                                            ActionButton { text: "Decline"; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.request-action(person.id,"Decline"); } }
+                                        }
+                                    }
+                                    if root.width < 900px && person.incoming-request: HorizontalLayout { height: 36px; spacing: 8px;
+                                        ActionButton { text: "Accept"; primary: true; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.request-action(person.id,"Accept"); } }
+                                        ActionButton { text: "Decline"; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.request-action(person.id,"Decline"); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                }
+                                Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
+                            }
+                        }
+                    }
+                    if root.dialog-kind == "request-command": VerticalLayout {
+                        spacing: 16px;
+                        Label { text: root.dialog-title; font-size: 24px; font-weight: 700; }
+                        Label { text: root.dialog-description; color: Theme.secondary; wrap: word-wrap; }
+                        if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
+                        for action in root.dialog-actions: ActionButton { text: action; interactive: root.background-interactive; enabled: !root.busy; clicked => { root.dialog-action(action); } }
+                        ActionButton { text: "Back to requests"; interactive: root.background-interactive; clicked => { root.action("requests"); } }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+            if !root.friends-page: VerticalLayout {
                 spacing: 0px;
                 HorizontalLayout {
                     height: 58.4px; padding-top: 10px; padding-bottom: 10px; padding-left: 20px; padding-right: 20px; spacing: 12px;
@@ -544,6 +699,45 @@ export component OrbitChat inherits Window {
                     spacing: 0px;
                     VerticalLayout {
                         spacing: 8px;
+                        if root.reaction-panel-visible: Rectangle {
+                            background: Theme.sidebar;
+                            height: 56px + (root.reaction-list-open ? min(280px,root.height * 0.4) : 0px);
+                            accessible-role: groupbox; accessible-label: "Message reactions";
+                            FocusScope {
+                                init => { self.focus(); }
+                                private property <int> focus-revision: root.dialog-focus-revision;
+                                changed focus-revision => { self.focus(); }
+                                capture-key-pressed(event) => { if event.text == Key.Escape {root.close-dialog();return accept;}return reject; }
+                                VerticalLayout { spacing: 0px;
+                                    ReactionStrip {
+                                        choices: root.recent-reaction-choices;
+                                        visible-count: root.width <= 760px && root.sidebar-open ? 3 : 5;
+                                        offset <=> root.reaction-offset;
+                                        list-open: root.reaction-list-open;
+                                        interactive: root.background-interactive; enabled: !root.busy;
+                                        react(glyph) => { root.message-action(root.reaction-message-id,"reaction:"+glyph);root.close-dialog(); }
+                                        more => { root.reaction-list-open = !root.reaction-list-open; }
+                                        close => { root.close-dialog(); }
+                                    }
+                                    if root.reaction-list-open: VerticalLayout {
+                                        padding: 12px; spacing: 8px;
+                                        Label { height: 24px; text: "All reactions"; font-weight: 700; }
+                                    ListView { horizontal-scrollbar-policy: always-off;
+                                        for row in ceil(root.reaction-choices.length / 2): HorizontalLayout { height: 44px; spacing: 8px;
+                                            for column in 2: ActionButton {
+                                                private property <EmojiChoice> choice: root.reaction-choices[row * 2 + column];
+                                                preferred-width: 0px; horizontal-stretch: 1;
+                                                text: self.choice.label; icon: self.choice.picture; color-icon: true; show-icon-label: true; left-aligned: true;
+                                                accessible-label: "React with " + self.choice.label;
+                                                interactive: root.background-interactive; enabled: !root.busy && self.choice.glyph != "";
+                                                clicked => { root.message-action(root.reaction-message-id,"reaction:"+self.choice.glyph);root.close-dialog(); }
+                                            }
+                                        }
+                                    }
+                                    }
+                                }
+                            }
+                        }
                         if root.dialog-title != "" && root.dialog-kind == "search": Rectangle {
                             background: Theme.sidebar;
                             height: 64px + (root.message-search-pending || root.dialog-description != "" ? 24px : 0px) + min(root.dialog-rows.length * 96px, root.height * 0.22) + (root.dialog-actions.length > 0 ? 38px : 0px) + (root.error != "" ? 24px : 0px);
@@ -981,57 +1175,6 @@ export component OrbitChat inherits Window {
             ActionButton { text: "×"; quiet: true; accessible-label: "Dismiss notification"; width: 30px; height: 28px; clicked => { root.action("dismiss-error"); } }
         }
     }
-    if root.dialog-title != "" && root.dialog-kind == "user-search": Rectangle {
-        background: Theme.overlay;
-        TouchArea { clicked => { root.close-dialog(); } }
-        Rectangle {
-            x: (root.width - self.width) / 2; y: max(16px,(root.height - self.height)/2);
-            width: min(620px,root.width - 32px); height: min(root.height - 32px,root.dialog-rows.length > 0 ? 430px : 340px);
-            background: Theme.surface; border-radius: 18px; border-color: Theme.border; border-width: 1px;
-            TouchArea { }
-            FocusScope {
-                capture-key-pressed(event) => { if event.text == Key.Escape { root.close-dialog(); return accept; } return reject; }
-                VerticalLayout { padding: 28px; spacing: 20px;
-                    HorizontalLayout { height: 78px; spacing: 18px;
-                        Rectangle { width: 70px; height: 70px; border-radius: 35px; background: Theme.control;
-                            Image { x: 14px; y: 14px; width: 42px; height: 42px; source: @image-url("icons/friend-add.svg"); }
-                        }
-                        VerticalLayout { spacing: 6px; horizontal-stretch: 1;
-                            Label { text: "Add friend"; font-size: 26px; font-weight: 700; }
-                            Label { text: "Enter a username or display name\nto send a friend request."; color: Theme.muted; wrap: word-wrap; }
-                        }
-                        ActionButton { text: "×"; width: 38px; height: 38px; accessible-label: "Close dialog"; clicked => { root.close-dialog(); } }
-                    }
-                    Rectangle { height: 60px; background: Theme.rail; border-radius: 12px; border-width: 2px; border-color: friend-input.has-focus ? Theme.focus : Theme.border;
-                        HorizontalLayout { padding: 12px; spacing: 12px;
-                            Image { width: 26px; height: 26px; source: @image-url("icons/search.svg"); }
-                            Rectangle { horizontal-stretch: 1;
-                                if root.field-value == "": Label { text: "Username or display name"; color: Theme.muted; }
-                                friend-input := TextInput { width: parent.width; height: parent.height; text <=> root.field-value; color: Theme.text; single-line: true; font-size: 16px; vertical-alignment: center; accessible-label: "Username or display name";
-                                    init => { self.focus(); }
-                                    edited => { root.friend-search-changed(root.field-value); }
-                                    accepted => { root.dialog-action("Search"); }
-                                }
-                            }
-                            if root.field-value != "": ActionButton { text: "×"; quiet: true; width: 30px; accessible-label: "Clear search"; clicked => { root.field-value="";root.friend-search-changed("");friend-input.focus(); } }
-                        }
-                    }
-                    if root.friend-search-pending: Label { text: "Searching…"; color: Theme.muted; }
-                    if !root.friend-search-pending && root.friend-search-term != "" && root.dialog-rows.length == 0 && root.error == "": Label { text: "No matching people. Try another name."; color: Theme.muted; }
-                    if root.error != "": Label { text: root.error; color: Theme.error; wrap: word-wrap; }
-                    ListView { horizontal-scrollbar-policy: always-off;
-                        for person in root.dialog-rows: Rectangle { height: 76px; border-radius: 12px; background: Theme.control;
-                            HorizontalLayout { padding: 14px; spacing: 16px;
-                                Avatar { picture: person.avatar; initials: person.initials; width: 44px; height: 44px; border-radius: 22px; }
-                                Label { text: person.title; font-weight: 600; font-size: 17px; horizontal-stretch: 1; }
-                                ActionButton { text: "Add"; primary: true; width: 90px; height: 38px; enabled: !root.busy; clicked => { root.dialog-row(person.id); } }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
     if root.dialog-title != "" && root.dialog-kind == "message" && !(root.media-open && !root.media-inline): Rectangle {
         TouchArea { enabled: !root.update-restarting; clicked => { root.close-dialog(); } }
         MessageActions {
@@ -1047,25 +1190,6 @@ export component OrbitChat inherits Window {
             error: root.error;
             action(value) => { if value == "Copy text" {root.copy-message-text();} else {root.dialog-action(value); root.close-dialog();} }
             close-clicked => { root.close-dialog(); }
-        }
-    }
-    if root.dialog-title != "" && root.dialog-kind == "react-message": Rectangle {
-        TouchArea {enabled:!root.update-restarting;clicked => {root.close-dialog();}}
-        Rectangle {
-            x:min(root.width - self.width - 12px,max(12px,root.message-menu-x - self.width));
-            y:min(root.height - self.height - 12px,max(12px,root.message-menu-y));
-            width:310px;height:154px;border-radius:12px;border-width:1px;border-color:Theme.border;background:Theme.surface;
-            TouchArea { }
-            FocusScope {focus-on-click:false;focus-on-tab-navigation:false;init => {self.focus();}
-                capture-key-pressed(event) => {if event.text == Key.Escape {root.close-dialog();return accept;}return reject;}
-                Label {x:12px;y:8px;height:24px;text:"Add reaction";font-weight:600;}
-                for choice[index] in root.reaction-choices: ActionButton {
-                    x:10px + mod(index,6) * 48px;y:38px + floor(index/6) * 48px;width:42px;height:42px;
-                    text:choice.glyph;icon:choice.picture;color-icon:true;accessible-label:"React with "+choice.label;
-                    interactive:!root.update-restarting;enabled:!root.busy;
-                    clicked => {root.message-action(root.reaction-message-id,"reaction:"+choice.glyph);root.close-dialog();}
-                }
-            }
         }
     }
     if root.dialog-title != "" && root.dialog-kind == "message-source": Rectangle {
@@ -1089,7 +1213,7 @@ export component OrbitChat inherits Window {
             }
         }
     }
-    if root.dialog-title != "" && root.dialog-kind != "search" && root.dialog-kind != "message-source" && root.dialog-kind != "message" && root.dialog-kind != "react-message" && root.dialog-kind != "user-search" && !(root.media-open && !root.media-inline) && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
+    if root.dialog-title != "" && root.dialog-kind != "search" && root.dialog-kind != "message-source" && root.dialog-kind != "message" && root.dialog-kind != "react-message" && root.dialog-kind != "user-search" && !root.friends-page && !(root.media-open && !root.media-inline) && !(root.settings-open && root.dialog-kind == "profile"): Rectangle {
         background: Theme.overlay;
         TouchArea { enabled: !root.update-restarting; clicked => { root.close-dialog(); } }
         Rectangle {

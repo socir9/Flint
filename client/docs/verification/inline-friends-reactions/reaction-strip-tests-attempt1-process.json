@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"orbitchat-inline-tests\",\"cargo\",\"test\",\"--locked\",\"--no-default-features\",\"--features\",\"desktop\",\"--workspace\",\"--\",\"--test-threads=1\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-10T07:51:36.457Z",
+  "finished": "2026-10-10T07:55:03.722Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -33,6 +33,8 @@ export component ActionButton inherits Rectangle {
     in property <image> icon;
     // Artwork (emoji) keeps its colors; UI symbols follow the theme.
     in property <bool> color-icon: false;
+    in property <bool> show-icon-label: false;
+    in property <length> icon-size: 20px;
     in property <bool> primary: false;
     in property <bool> selected: false;
     in property <bool> enabled: true;
@@ -70,19 +72,19 @@ export component ActionButton inherits Rectangle {
     border-color: Theme.focus;
     caption := Text {
         text: root.text;
-        visible: root.icon.width == 0;
+        visible: root.icon.width == 0 || root.show-icon-label;
         color: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
         font-size: root.font-size;
-        x: root.left-aligned ? 12px : 0px;
-        width: parent.width - (root.left-aligned ? 24px : 0px);
+        x: root.icon.width > 0 && root.show-icon-label ? 40px : root.left-aligned ? 12px : 0px;
+        width: parent.width - (root.icon.width > 0 && root.show-icon-label ? 52px : root.left-aligned ? 24px : 0px);
         height: parent.height;
         horizontal-alignment: root.left-aligned ? left : center;
         vertical-alignment: center;
         overflow: elide;
     }
     if root.icon.width > 0: Image {
-        width: 20px; height: 20px;
-        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: root.icon-size; height: root.icon-size;
+        x: root.show-icon-label ? 12px : (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         source: root.icon; image-fit: contain;
         colorize: root.color-icon ? transparent : !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
     }

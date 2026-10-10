@@ -1,5 +1,23 @@
 # Client coordination
 
+## 2026-10-10 — Inline friends pages and recent reaction strip
+
+Add friend and Requests use the main workspace, with direct Accept/Decline
+controls for incoming pending requests. Search stays open after sending; delayed
+refreshes cannot reopen dismissed pages. Message reactions use a compact recent
+palette, Previous/Next and a smiley-plus opening the full supported list inside
+the conversation. Successful additions persist recent order per account using
+backward-compatible local preferences. The existing 12-reaction server contract
+and release version are unchanged.
+
+Local Linux desktop-feature workspace: 233 tests passed, 4 existing fixture tests
+ignored. Strict Clippy, formatting, 4 theme checks and actual offscreen
+pointer/keyboard/color regressions passed at normal and compact window sizes.
+Windows, full media/GPU and package acceptance were not run. Source-only PR and
+integration merge are authorized; client binary publication is outside this task.
+Exact commands, source hashes, screenshots and retained earlier failures:
+[Test Evidence](../../client/docs/verification/inline-friends-reactions.md).
+
 ## 2026-10-10 — Local voice and realtime latency/stability fixes
 
 Native receive staging now retains three 10 ms decoded frames; actual owned-SFU
