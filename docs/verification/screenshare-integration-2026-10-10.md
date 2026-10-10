@@ -466,8 +466,9 @@ API container namespace; no production/backend service is changed.
       "environment": "Hosted GitHub Actions",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none before PR",
-      "reason": "Workflow added; hosted execution must be read back from GitHub, local manifests cannot satisfy it."
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/38090429115",
+      "reason": "GitHub check annotations confirm: The job was not started because an Actions budget is preventing further use.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38090429115"
     },
     {
       "platform": "Linux",
@@ -477,12 +478,13 @@ API container namespace; no production/backend service is changed.
       "environment": "Hosted GitHub Actions",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none before PR",
-      "reason": "Workflow added; hosted execution must be read back from GitHub, local manifests cannot satisfy it."
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/38090429115",
+      "reason": "GitHub check annotations confirm: The job was not started because an Actions budget is preventing further use.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38090429115"
     }
   ],
   "limitations": [
-    "Local process manifests are committed as execution evidence; all report entries remain self-reported. Hosted CI must be checked separately.",
+    "Local child-process evidence is committed. Hosted Actions jobs did not start: GitHub account Actions budget blocks execution; workflow checks are marked failure without running tests.",
     "Private signing policy is the existing private-self-signed trust, not public CA/SmartScreen acceptance.",
     "No production accounts, OS vault, host GUI/devices, Wayland portal, external-network peer or installed graphical upgrade acceptance.",
     "Supplied UI does not implement the full product MVP; see screenshare/README.md for remaining features.",
