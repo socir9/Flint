@@ -1,5 +1,13 @@
 # Client coordination
 
+## 2026-10-10 — native 0.1.14 delivery preparation
+
+App and updater version are 0.1.14 for the integration changes through PR #151.
+Backend source/migrations already match the deployed server; no contract or DB
+change is needed. Binary builds, signing and publication are separate gates and
+not claimed by this preparation commit.
+[Preparation Test Evidence](../../client/docs/verification/release-014-preparation.md).
+
 ## 2026-10-10 — Inline friends pages and recent reaction strip
 
 Add friend and Requests use the main workspace, with direct Accept/Decline
