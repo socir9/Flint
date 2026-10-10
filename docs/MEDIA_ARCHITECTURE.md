@@ -1,11 +1,10 @@
 # Media architecture
 
-LiveKit Server is the SFU/media plane. The API authorizes membership and issues
-time/room/scoped tokens. Rust owns the LiveKit SDK and native GStreamer playback,
-recording and lifecycle; Slint owns the native controls. No browser capture or
-Electron media runtime is used.
+LiveKit Server remains the SFU/media plane. Existing API authorizes access and
+issues time-, room- and scope-limited tokens. This backend boundary is unchanged.
+The replacement client consumes those grants and implements media lifecycle with
+its selected technology. Previous client media implementations were removed.
 
-Automated tests use owned synthetic PCM/video and actual transport/frame assertions.
-Headless rendering and isolated desktop-protocol fixtures do not validate physical
-microphones, cameras, GPU drivers or host Wayland consent. Hardware acceptance is
-separately documented and measured.
+Use owned synthetic PCM/video and actual transport/frame assertions for tests.
+Physical devices, GPU drivers and host consent need separate authorized acceptance.
+See [new client integration](NEW_CLIENT.md).

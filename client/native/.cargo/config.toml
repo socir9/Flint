@@ -1,3 +1,0 @@
-[target.x86_64-pc-windows-msvc]
-# Portable Windows builds must not rely on the developer's VC runtime install.
-rustflags = ["-C", "target-feature=+crt-static"]

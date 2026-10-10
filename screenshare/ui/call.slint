@@ -1,0 +1,103 @@
+import { Theme, Action, ThemedScroll } from "widgets.slint";
+import { ChatContact } from "chat.slint";
+import { ProfileInput } from "profile.slint";
+
+component CallFriend inherits Action {
+    in property <ChatContact> contact;
+    in property <bool> selected;
+    border-radius: self.height / 2;
+    border-width: selected ? 2px : 1px; border-color: selected ? Theme.accent : Theme.line;
+    background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.07) : Theme.surface;
+    Image { x: 10px; y: (parent.height - 48px) / 2; width: 48px; height: 48px; source: root.contact.avatar; image-fit: contain; }
+    Text { x: 68px; y: 15px; width: parent.width - 80px; text: root.contact.name; color: Theme.text; font-size: 14px; overflow: elide; }
+    Rectangle { x: 68px; y: 43px; width: 9px; height: 9px; border-radius: 5px; background: root.contact.presence == "online" ? #05d99b : root.contact.presence == "away" ? #ffc743 : root.contact.presence == "busy" ? #ff475c : Theme.muted; }
+    Text { x: 84px; y: 39px; width: parent.width - 92px; text: root.contact.presence == "online" ? "Online" : root.contact.presence == "away" ? "Away" : root.contact.presence == "busy" ? "Do not disturb" : "Offline"; color: Theme.muted; font-size: 10px; overflow: elide; }
+}
+export component StartCallDialog inherits Rectangle {
+    in property <[ChatContact]> contacts;
+    in-out property <string> search;
+    in property <string> selected-id;
+    in property <string> selected-name;
+    in property <bool> can-call;
+    in property <string> status;
+    in property <length> sidebar-width: 216px;
+    callback searched(string);
+    callback selected(string);
+    callback call(string);
+    callback dismissed();
+    private property <length> scroll-y: 0px;
+    background: #00000060;
+    forward-focus: search-input;
+    init => { search-input.focus(); }
+    changed search => { root.scroll-y = 0px; }
+    scope := FocusScope {
+        TouchArea { x: 0px; y: 0px; width: parent.width; height: parent.height; clicked => { root.dismissed(); } }
+        key-pressed(event) => {
+            if event.text == Key.Tab {
+                if event.modifiers.shift {
+                    if search-input.has-focus { close-button.focus(); }
+                    else if close-button.focused && root.can-call { call-button.focus(); }
+                    else { search-input.focus(); }
+                } else {
+                    if search-input.has-focus && root.can-call { call-button.focus(); }
+                    else if !close-button.focused { close-button.focus(); }
+                    else { search-input.focus(); }
+                }
+                return accept;
+            }
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            if event.text == Key.Return && root.can-call { root.call(root.selected-id); return accept; }
+            reject
+        }
+        panel := Rectangle {
+            x: root.sidebar-width + (parent.width - root.sidebar-width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(660px, parent.width - root.sidebar-width - 32px);
+            height: min(520px, parent.height - 48px);
+            background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.line;
+            TouchArea { }
+            Rectangle { x: 24px; y: 22px; width: 48px; height: 48px; border-radius: 24px; background: Theme.accent;
+                Image { x: 13px; y: 13px; width: 22px; height: 22px; source: @image-url("icons/phone.svg"); colorize: Theme.on-accent; }
+            }
+            Text { x: 88px; y: 22px; text: "Start a call"; color: Theme.text; font-size: 21px; font-weight: 600; }
+            Text { x: 88px; y: 51px; width: parent.width - 140px; text: "Choose a friend to call and share your screen."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            close-button := Action { x: parent.width - 44px; y: 18px; width: 28px; height: 28px; label: "Close call picker"; background: self.hovered ? Theme.selected : transparent;
+                Image { x: 5px; y: 5px; width: 18px; height: 18px; source: @image-url("icons/close.svg"); colorize: Theme.muted; }
+                clicked => { root.dismissed(); }
+            }
+            Rectangle { x: 24px; y: 96px; width: parent.width - 48px; height: 44px; border-radius: 10px; border-width: 1px; border-color: search-input.has-focus ? Theme.accent : Theme.line; background: Theme.background;
+                Image { x: 14px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/search.svg"); colorize: Theme.muted; }
+                Text { x: 44px; height: parent.height; text: "Search friends…"; color: Theme.muted; font-size: 13px; vertical-alignment: center; visible: root.search == ""; }
+                search-input := ProfileInput { x: 44px; width: parent.width - 58px; height: parent.height; text <=> root.search; single-line: true; font-size: 13px; vertical-alignment: center; accessible-label: "Search friends"; edited => { root.searched(self.text); } }
+            }
+            list := ThemedScroll {
+                x: 24px; y: 156px; width: parent.width - 42px; height: parent.height - 258px;
+                content-y <=> root.scroll-y;
+                content-height: ceil(root.contacts.length / grid.columns) * 84px;
+                grid := Rectangle {
+                    x: 0px; y: 0px; width: parent.width - 6px; height: list.content-height;
+                    in property <int> columns: panel.width < 590px ? 2 : 3;
+                    for contact[index] in root.contacts: CallFriend {
+                        x: mod(index, grid.columns) * (grid.width + 12px) / grid.columns;
+                        y: floor(index / grid.columns) * 84px;
+                        width: (grid.width - (grid.columns - 1) * 12px) / grid.columns; height: 72px;
+                        contact: contact; label: "Call " + contact.name; selected: root.selected-id == contact.id;
+                        accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: list.max-scroll;
+                        clicked => { root.selected(contact.id); }
+                    }
+                }
+            }
+            if root.contacts.length == 0: Text { x: 24px; y: 196px; width: parent.width - 48px; text: root.search == "" ? "Add a friend in Meetings to start a call." : "No friends match your search."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
+            Text { x: 24px; y: parent.height - 92px; width: parent.width - 48px; height: 22px; text: root.status; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            call-button := Action { x: 24px; y: parent.height - 66px; width: parent.width - 48px; height: 44px; label: "Call " + root.selected-name; enabled: root.can-call;
+                background: !root.can-call ? Theme.selected : self.down ? Theme.accent.darker(15%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+                measure := Text { visible: false; text: root.selected-name == "" ? "Choose a friend" : "Call " + root.selected-name; color: Theme.text; font-size: 16px; font-weight: 600; }
+                Rectangle { x: (parent.width - self.width) / 2; y: 0px; width: min(parent.width - 40px, measure.preferred-width + 30px); height: parent.height;
+                    Image { x: 0px; y: (parent.height - 20px) / 2; width: 20px; height: 20px; source: @image-url("icons/phone.svg"); colorize: root.can-call ? Theme.on-accent : Theme.muted; }
+                    Text { x: 30px; y: 0px; width: parent.width - 30px; height: parent.height; text: measure.text; color: root.can-call ? Theme.on-accent : Theme.muted; font-size: 16px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                }
+                clicked => { root.call(root.selected-id); }
+            }
+        }
+    }
+}

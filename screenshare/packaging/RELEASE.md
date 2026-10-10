@@ -1,0 +1,75 @@
+# ScreenShare 0.2.0 update artifacts
+
+The product is ScreenShare. The signed update protocol retains `OrbitChat`
+identity, `orbitchat.exe` / `/usr/bin/orbitchat-rust`, `orbitchat-update` and Arch
+package name `orbitchat-rust` so existing 0.1.14 clients can install the new UI.
+The Windows application entrypoints contain identical signed bytes. Linux
+retains only its compatibility executable/desktop paths; its display is ScreenShare.
+`native-install.json` retains the exact reviewed owned-file schema.
+
+The embedded public trust in `update-core/update-trust.json` pins the existing
+Ghostdrive HTTPS source, Ed25519 SPKI key and Windows private release publisher.
+No private signing material belongs in this repository. The private Windows
+profile requires the approved self-signed publisher; it does not claim public
+CA or SmartScreen trust. The independent helper enforces signature freshness,
+HTTPS origin, minimum/version floor, hashes, safe archive paths, Windows signer,
+controlled handoff and usable startup before completing a transaction.
+
+Windows commands from the repository root (choose fresh owned output paths):
+
+```powershell
+$env:DISABLE_TELEMETRY='1'
+cargo build --locked --release --manifest-path screenshare/Cargo.toml --workspace
+python screenshare/scripts/package-runtime.py stage-windows --binary screenshare/target/release/screenshare.exe --helper screenshare/target/release/orbitchat-update.exe --output screenshare/artifacts/0.2.0/windows-runtime
+# Supply the reviewed FFmpeg bin directory with --runtime-directory; it bundles
+# exact ffmpeg.exe/ffplay.exe/ffprobe.exe and upstream/license verification notices.
+# Repeat --runtime-directory for required DLL directories such as the MSVC CRT.
+# The signing operator sets the authorized CurrentUser certificate thumbprint.
+pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 -InputDirectory screenshare/artifacts/0.2.0/windows-runtime -PublicTrust screenshare/update-core/update-trust.json -Output screenshare/artifacts/0.2.0/windows-signing.json
+# Preserve exact signed bytes in the ScreenShare entrypoint.
+Copy-Item -LiteralPath screenshare/artifacts/0.2.0/windows-runtime/orbitchat.exe -Destination screenshare/artifacts/0.2.0/windows-runtime/ScreenShare.exe
+python screenshare/scripts/package-runtime.py zip-windows --input screenshare/artifacts/0.2.0/windows-runtime --output screenshare/artifacts/0.2.0/OrbitChat-Rust-0.2.0-native-runtime-windows-x86_64.zip
+```
+
+If `CARGO_TARGET_DIR` is set, use its actual release paths for the two inputs.
+The package inventory is generated after Authenticode signing. The packager
+does not assert signing; the release authority reopens an owned snapshot and
+verifies the actual ZIP inventory, build trust identities and OS signer.
+
+Arch commands in the isolated Arch container, as its unprivileged builder:
+
+```sh
+DISABLE_TELEMETRY=1 cargo build --locked --release --workspace --manifest-path screenshare/Cargo.toml
+python screenshare/scripts/package-runtime.py stage-arch --binary screenshare/target/release/screenshare --helper screenshare/target/release/orbitchat-update --output screenshare/artifacts/0.2.0/arch-runtime
+python screenshare/scripts/package-arch.py --input screenshare/artifacts/0.2.0/arch-runtime --output screenshare/artifacts/0.2.0/arch-package
+```
+
+The build container must provide `makepkg`, native build dependencies and the
+runtime dependencies listed in `PKGBUILD`. Package installation/startup and
+actual privileged update acceptance are separate from a successful build.
+
+`Dockerfile.arch` pins the existing locally audited image digest, asserts its
+Rust/Cargo 1.99.0 toolchain and media/native dependencies, and creates an
+unprivileged UID 10001 builder. Preserve/export that exact base image; it is a
+local build artifact rather than a public registry promise. No rolling package
+upgrade runs in this release Dockerfile. Mount only owned source, Cargo cache
+and target/output directories. Do not mount host display, media sockets or
+devices. Container-built artifacts and package installation are separate checks.
+
+The signing operator generates the metadata using the audited release tool:
+
+```text
+orbitchat-release manifest --config screenshare/update-core/update-trust.json --windows <signed-windows.zip> --arch <built-arch.pkg.tar.zst> --version 0.2.0 --minimum 0.1.0 --key-id orbitchat-private-20261006 --hours 168 --key-source stdin --output <new-native-update-manifest.json>
+orbitchat-release verify-manifest --config screenshare/update-core/update-trust.json --manifest <new-native-update-manifest.json>
+```
+
+Metadata secret input is supplied through a private pipe by the signing
+operator. Never print it or place it on argv. Only publish verified immutable
+packages and then the signed manifest, with explicit public readback evidence.
+Publish independently signed rollback metadata/package for Linux updates.
+
+Main startup calls `updates::acknowledge_startup(args)` after the actual profile
+and usable Slint window are initialized. Windows accepts the nonce-bound
+`--update-startup <transaction> <nonce>` journal; Linux's `--update-ready <nonce>`
+receipt is flushed to the updater pipe. `--build-info`, `--verify-ui` and
+`--verify-media` remain headless, compatible protocol commands.

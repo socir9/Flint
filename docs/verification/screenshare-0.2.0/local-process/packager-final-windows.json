@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:\\\\Python312\\\\python.exe\",\"-m\",\"unittest\",\"discover\",\"-s\",\"screenshare/scripts\",\"-p\",\"test_package_runtime.py\",\"-v\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-10T21:58:36.218Z",
+  "finished": "2026-10-10T21:58:37.407Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -1,0 +1,276 @@
+use slint::ComponentHandle;
+use std::{collections::HashMap, path::PathBuf};
+
+slint::include_modules!();
+
+mod backend;
+pub mod call_sounds;
+mod capture;
+pub mod chat;
+mod devices;
+pub mod login;
+mod notifications;
+pub mod process;
+pub mod profile;
+mod profile_lock;
+mod startup;
+pub mod updates;
+pub use screenshare::{diagnostics, network};
+
+fn config_dir() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            directories::BaseDirs::new()
+                .map(|dirs| dirs.config_dir().to_path_buf())
+                .unwrap_or_else(std::env::temp_dir)
+        })
+}
+
+fn color_from_hex(value: &str) -> Option<slint::Color> {
+    let value = value.trim().strip_prefix('#')?;
+    if value.len() != 6 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let rgb = u32::from_str_radix(value, 16).ok()?;
+    Some(slint::Color::from_rgb_u8(
+        (rgb >> 16) as u8,
+        (rgb >> 8) as u8,
+        rgb as u8,
+    ))
+}
+
+fn read_palette(path: &std::path::Path) -> Result<[slint::Color; 6], String> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|_| format!("Matugen palette not found at {}.", path.display()))?;
+    let mut entries: HashMap<String, String> = HashMap::new();
+    for line in source.lines() {
+        if let Some((key, value)) = line.split_once('=') {
+            entries.insert(key.trim().to_string(), value.trim().to_string());
+        } else if let Some(rest) = line.trim().strip_prefix("@define-color ") {
+            if let Some((key, value)) = rest.split_once(char::is_whitespace) {
+                entries.insert(
+                    key.trim().to_string(),
+                    value.trim().trim_end_matches(';').to_string(),
+                );
+            }
+        }
+    }
+    let keys = if entries.contains_key("window_bg_color") {
+        [
+            "window_bg_color",
+            "card_bg_color",
+            "window_fg_color",
+            "view_fg_color",
+            "accent_bg_color",
+            "accent_fg_color",
+        ]
+    } else {
+        [
+            "background",
+            "surface",
+            "text",
+            "muted",
+            "accent",
+            "on_accent",
+        ]
+    };
+    let colors: Vec<_> = keys
+        .iter()
+        .map(|key| {
+            entries
+                .get(*key)
+                .and_then(|value| color_from_hex(value))
+                .ok_or_else(|| format!("Missing or invalid Matugen color: {key}."))
+        })
+        .collect::<Result<_, _>>()?;
+    colors
+        .try_into()
+        .map_err(|_| "Matugen palette must contain six colors.".to_string())
+}
+
+fn palette_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("SHAREVIEW_THEME") {
+        return path.into();
+    }
+    let system_palette = config_dir().join("gtk-4.0/dank-colors.css");
+    if system_palette.is_file() {
+        return system_palette;
+    }
+    config_dir().join("screenshare/colors.conf")
+}
+
+fn apply_palette(app: &AppWindow, colors: [slint::Color; 6]) {
+    let theme = app.global::<Theme>();
+    theme.set_custom_background(colors[0]);
+    theme.set_custom_surface(colors[1]);
+    theme.set_custom_text(colors[2]);
+    theme.set_custom_muted(colors[3]);
+    theme.set_custom_accent(colors[4]);
+    theme.set_custom_on_accent(colors[5]);
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
+    if startup::run_probe(&args)? {
+        return Ok(());
+    }
+    let hub = backend::Hub::new(config_dir().join("screenshare")).map_err(std::io::Error::other)?;
+    let _profile_lock = profile_lock::ProfileLock::acquire(&hub.profile)?;
+    #[cfg(target_os = "linux")]
+    let _updater_profile_lock =
+        profile_lock::ProfileLock::acquire(&profile_lock::updater_profile_directory()?)?;
+    diagnostics::initialize(&hub.profile)?;
+    if updates::recover_before_startup(&args).map_err(std::io::Error::other)? {
+        hub.shutdown();
+        return Ok(());
+    }
+    let app = AppWindow::new()?;
+    devices::setup(&app);
+    capture::setup(&app);
+    let _chat = chat::setup_with_backend(&app, Box::new(backend::ChatAdapter::new(hub.clone())));
+    let weak = app.as_weak();
+    let download_hub = hub.clone();
+    app.on_chat_fetch_attachment(move |id| {
+        if let Some(app) = weak.upgrade() {
+            match download_hub.request_download(app.get_chat_active_id().as_str(), id) {
+                Ok(()) => app.set_chat_status("Downloading attachment…".into()),
+                Err(error) => app.set_chat_status(error.into()),
+            }
+        }
+    });
+    let sounds = call_sounds::settings::setup(&app, config_dir().join("screenshare/sounds.json"));
+    notifications::setup(&app, sounds.preferences.clone());
+    let _call_sounds = call_sounds::setup_with_preferences(&app, sounds.preferences.clone());
+    let weak_hub = std::sync::Arc::downgrade(&hub);
+    let _updates = updates::setup_with_activity_guard(
+        &app,
+        std::sync::Arc::new(move || weak_hub.upgrade().is_some_and(|hub| hub.pending_work())),
+    );
+    let weak = app.as_weak();
+    let profile_hub = hub.clone();
+    app.on_session_ready(move || {
+        if let (Some(app), Some(user)) = (weak.upgrade(), profile_hub.current_user()) {
+            profile::setup_account(
+                &app,
+                profile_hub
+                    .profile
+                    .join("profiles")
+                    .join(user.id.to_string())
+                    .join("profile.json"),
+                Some(&user),
+            );
+        }
+    });
+    let weak = app.as_weak();
+    let profile_hub = hub.clone();
+    app.on_profile_sync_name(move |name| {
+        if let Err(error) =
+            profile_hub.update_profile(serde_json::json!({"display_name":name.as_str()}))
+        {
+            if let Some(app) = weak.upgrade() {
+                app.set_profile_feedback(error.into());
+            }
+        }
+    });
+    let weak = app.as_weak();
+    app.on_session_cleared(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_profile_name("".into());
+            app.set_profile_email("".into());
+            app.set_profile_has_picture(false);
+            app.set_call_active(false);
+            app.set_call_open(false);
+        }
+    });
+    let _login = login::setup_with_backend(
+        &app,
+        config_dir().join("screenshare/login.json"),
+        std::sync::Arc::new(backend::AuthAdapter(hub.clone())),
+    );
+    let session_timer = slint::Timer::default();
+    let weak = app.as_weak();
+    let session_hub = hub.clone();
+    session_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(50),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            if !app.get_login_visible() && !session_hub.session_alive() {
+                app.invoke_login_signed_out();
+            }
+            if let Some(rtc) = session_hub.rtc() {
+                rtc.set_muted(app.get_call_muted());
+                if let Some(frame) = rtc.remote.lock().unwrap().clone() {
+                    app.set_call_remote_frame(backend::frame_image(frame));
+                }
+            } else {
+                app.set_call_remote_frame(slint::Image::default());
+            }
+        },
+    );
+    if let Ok(colors) = read_palette(&palette_path()) {
+        apply_palette(&app, colors);
+        app.global::<Theme>().set_matugen(true);
+    }
+    let weak = app.as_weak();
+    app.on_matugen_toggled(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let theme = app.global::<Theme>();
+        if theme.get_matugen() {
+            theme.set_matugen(false);
+            app.set_theme_status("".into());
+        } else {
+            match read_palette(&palette_path()) {
+                Ok(colors) => {
+                    apply_palette(&app, colors);
+                    theme.set_matugen(true);
+                    app.set_theme_status("".into());
+                }
+                Err(message) => app.set_theme_status(message.into()),
+            }
+        }
+    });
+    // Reload generated colors while enabled, without invoking Matugen itself.
+    let timer = slint::Timer::default();
+    let weak = app.as_weak();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(2),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            if app.global::<Theme>().get_matugen() {
+                match read_palette(&palette_path()) {
+                    Ok(colors) => {
+                        apply_palette(&app, colors);
+                        app.set_theme_status("".into());
+                    }
+                    Err(message) => app.set_theme_status(message.into()),
+                }
+            }
+        },
+    );
+    app.show()?;
+    updates::acknowledge_startup(&args).map_err(std::io::Error::other)?;
+    let result = app.run();
+    hub.shutdown();
+    result?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_requires_all_six_valid_colors() {
+        let path =
+            std::env::temp_dir().join(format!("shareview-palette-{}.conf", std::process::id()));
+        std::fs::write(&path, "background=#121417\nsurface=#191b1f\ntext=#d8deea\nmuted=#919baa\naccent=#3066b8\non_accent=#ffffff\n").unwrap();
+        let colors = read_palette(&path).unwrap();
+        assert_eq!(colors[4], slint::Color::from_rgb_u8(0x30, 0x66, 0xb8));
+        std::fs::write(&path, "background=#zzzzzz\n").unwrap();
+        assert!(read_palette(&path).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+}

@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=OrbitChat Rust (migration checkpoint)
-Comment=Native Rust and Slint desktop client migration
-Exec=orbitchat-rust
-Terminal=false
-Categories=Network;Chat;
-StartupWMClass=orbitchat

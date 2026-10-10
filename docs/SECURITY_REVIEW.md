@@ -1,3 +1,6 @@
+> Historical backend/shared report. Previous client references are retired;
+> see [replacement integration](NEW_CLIENT.md). No acceptance of a new client is established here.
+
 # Security review
 
 Review date: 2026-07-13. Candidate branches remain private and unmerged to `main`. Result:

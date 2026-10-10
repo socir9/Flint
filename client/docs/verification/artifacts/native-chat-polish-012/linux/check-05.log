@@ -1,3 +1,0 @@
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.37s
-     Running `/build/debug/orbitchat --verify-ux`
-PASS: modal/media isolation, keyboard navigation, native-caret emoji, Escape/outside close, context/limit guards, circular avatar pixels, Unicode/focus at 100/150/200% DPI and mute/DND/epoch/logout gates

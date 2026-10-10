@@ -1,2 +1,0 @@
-# Process transcripts intentionally retain the test runner's original spacing.
-*.log -whitespace

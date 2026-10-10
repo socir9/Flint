@@ -20,6 +20,7 @@ docker-report.txt
 RTK.md
 .worktrees/
 /.tmp/
+/.codex/
 
 # Private release signing material must stay outside every Git checkout.
 *.pfx

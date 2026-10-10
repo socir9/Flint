@@ -1,0 +1,2055 @@
+//! Chat state and UI adapter. `ChatBackend` is the boundary for a future transport.
+//! The demo backend owns local data only; no messages or files are transmitted.
+use crate::{AppWindow, ChatContact, ChatMessage};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+#[cfg(not(windows))]
+use std::process::Command;
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    rc::Rc,
+    time::Instant,
+};
+#[path = "audio.rs"]
+pub mod audio;
+#[path = "capture_settings.rs"]
+pub mod capture_settings;
+#[path = "downloads.rs"]
+pub mod downloads;
+#[path = "media.rs"]
+pub mod media;
+pub use capture_settings::CaptureSettings;
+pub use capture_settings::{AudioSettings, CameraSettings};
+
+#[derive(Clone, Debug, Default)]
+pub struct StreamDiagnostics {
+    pub ping_ms: Option<u64>,
+    pub packets_sent: Option<u64>,
+    pub packets_lost: Option<u64>,
+    pub bitrate_bps: Option<u64>,
+    pub frames_per_second: Option<f32>,
+}
+impl StreamDiagnostics {
+    fn label(&self) -> String {
+        let number = |n: Option<u64>| n.map(|v| v.to_string()).unwrap_or("—".into());
+        format!(
+            "Ping: {} ms · Packets: {} · Lost: {}\nBitrate: {} · FPS: {}",
+            number(self.ping_ms),
+            number(self.packets_sent),
+            number(self.packets_lost),
+            self.bitrate_bps
+                .map(|v| format!("{:.2} Mbps", v as f64 / 1_000_000.0))
+                .unwrap_or("—".into()),
+            self.frames_per_second
+                .map(|v| format!("{v:.1}"))
+                .unwrap_or("—".into())
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Presence {
+    Online,
+    Busy,
+    Offline,
+    Unknown,
+}
+impl Presence {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Busy => "busy",
+            Self::Offline => "offline",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Contact {
+    pub id: String,
+    pub name: String,
+    pub presence: Presence,
+    pub avatar: usize,
+    pub unread: usize,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub path: PathBuf,
+    pub name: String,
+    pub bytes: u64,
+}
+impl Attachment {
+    pub fn from_path(path: PathBuf) -> Result<Self, String> {
+        let metadata = std::fs::metadata(&path).map_err(|_| "That file is no longer available.")?;
+        if !metadata.is_file() {
+            return Err("Choose a file, rather than a folder.".into());
+        }
+        let name = path
+            .file_name()
+            .ok_or("Choose a file with a name.")?
+            .to_string_lossy()
+            .into_owned();
+        Ok(Self {
+            path,
+            name,
+            bytes: metadata.len(),
+        })
+    }
+    fn size_label(&self) -> String {
+        if self.bytes < 1024 {
+            format!("{} B", self.bytes)
+        } else if self.bytes < 1024 * 1024 {
+            format!("{:.1} KB", self.bytes as f64 / 1024.0)
+        } else {
+            format!("{:.1} MB", self.bytes as f64 / (1024.0 * 1024.0))
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Message {
+    pub id: i32,
+    pub conversation: String,
+    pub author: String,
+    pub body: String,
+    pub time: String,
+    pub outgoing: bool,
+    pub edited: bool,
+    pub attachment: Option<Attachment>,
+}
+
+/// Events accepted from a future network worker. The UI thread applies them.
+#[derive(Clone, Debug)]
+pub enum ChatEvent {
+    Reset,
+    Snapshot {
+        contacts: Vec<Contact>,
+        messages: Vec<Message>,
+    },
+    Failure(String),
+    AttachmentReady {
+        conversation: String,
+        id: i32,
+    },
+    EditFailed {
+        conversation: String,
+        id: i32,
+        body: String,
+        error: String,
+    },
+    CaptureFailed(String),
+    CallEnded {
+        conversation: String,
+    },
+    SendFailed {
+        conversation: String,
+        body: String,
+        attachment: Option<Attachment>,
+        error: String,
+    },
+    MessageUpsert(Message),
+    MessageDeleted {
+        conversation: String,
+        id: i32,
+    },
+    PresenceChanged {
+        contact_id: String,
+        presence: Presence,
+    },
+    ContactUpsert(Contact),
+}
+
+/// Preserve the entered identifier/link for resolution by a real service.
+#[derive(Clone, Debug)]
+pub enum FriendRequest {
+    Username(String),
+    Link(String),
+}
+
+/// Replace this implementation when connecting a service. Stable IDs identify
+/// conversations/messages independently of the order of displayed rows.
+/// Methods must not block the UI: network adapters should cache snapshots and
+/// dispatch results/incoming events to the Slint event loop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallSnapshot {
+    pub connected: bool,
+    pub elapsed_seconds: u64,
+    pub remote_sharing: bool,
+    pub screen_error: String,
+}
+fn demo_call_snapshot(contact: &str, elapsed: std::time::Duration) -> CallSnapshot {
+    let connected = contact != "mika" && elapsed.as_secs() >= 2;
+    let remote_sharing = contact == "ren" && elapsed.as_secs() >= 3;
+    CallSnapshot {
+        connected,
+        elapsed_seconds: if connected { elapsed.as_secs() - 2 } else { 0 },
+        remote_sharing,
+        screen_error: if remote_sharing {
+            "Issue with screenshare. Please contact support.".into()
+        } else {
+            String::new()
+        },
+    }
+}
+fn call_duration(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!(
+            "{:02}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{:02}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+pub trait ChatBackend {
+    fn is_sending(&self, _conversation: &str) -> bool {
+        false
+    }
+    fn can_discard_send(&self, _conversation: &str) -> bool {
+        false
+    }
+    fn discard_send(&mut self, _conversation: &str) -> Result<(), String> {
+        Err("No failed send to discard.".into())
+    }
+    fn poll_events(&mut self) -> Vec<ChatEvent> {
+        Vec::new()
+    }
+    fn apply_event(&mut self, event: ChatEvent) -> Result<(), String>;
+    fn contacts(&self) -> Vec<Contact>;
+    /// Queue a call for this stable contact ID; return immediately.
+    fn start_call(&mut self, _contact: &str) -> Result<(), String> {
+        Err("Calling is not connected yet. A call service is needed to start this call.".into())
+    }
+    /// Return cached call state without blocking the UI.
+    fn call_snapshot(&self, _contact: &str) -> Option<CallSnapshot> {
+        None
+    }
+    /// Queue local capture and transmission using this complete settings snapshot.
+    fn start_screen_share(
+        &mut self,
+        _contact: &str,
+        _settings: CaptureSettings,
+    ) -> Result<(), String> {
+        Err("Screen sharing is not connected to a capture/transport backend yet.".into())
+    }
+    fn stop_screen_share(&mut self, _contact: &str) -> Result<(), String> {
+        Err("Screen sharing is not connected to a capture/transport backend yet.".into())
+    }
+    /// Cached outgoing video frame for local preview; no capture on the UI thread.
+    fn local_screen_preview(&self, _contact: &str) -> Option<slint::Image> {
+        None
+    }
+    fn local_screen_preview_status(&self, _contact: &str) -> String {
+        "Waiting for your screen preview…".into()
+    }
+    fn stream_diagnostics(&self, _contact: &str) -> StreamDiagnostics {
+        StreamDiagnostics::default()
+    }
+    fn set_audio_settings(
+        &mut self,
+        _contact: &str,
+        _settings: AudioSettings,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    fn set_camera(
+        &mut self,
+        _contact: &str,
+        _settings: Option<CameraSettings>,
+    ) -> Result<(), String> {
+        Err("Camera capture is not connected to a call backend yet.".into())
+    }
+    /// Queue independent receive gains, normalized to 0..1.
+    fn set_call_volumes(
+        &mut self,
+        _contact: &str,
+        _screen: f32,
+        _voice: f32,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Cancel ringing or hang up an established call.
+    fn end_call(&mut self, _contact: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn messages(&self, conversation: &str) -> Vec<Message>;
+    fn mark_read(&mut self, conversation: &str);
+    fn add_contact(&mut self, name: &str) -> Result<String, String>;
+    fn add_friend(&mut self, request: FriendRequest) -> Result<String, String>;
+    fn send(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        attachment: Option<Attachment>,
+    ) -> Result<(), String>;
+    fn edit(&mut self, conversation: &str, id: i32, body: &str) -> Result<(), String>;
+    fn delete(&mut self, conversation: &str, id: i32) -> Result<(), String>;
+}
+
+pub struct DemoBackend {
+    contacts: Vec<Contact>,
+    messages: Vec<Message>,
+    next_id: i32,
+    active_call: Option<String>,
+    call_started: Option<Instant>,
+    pub sharing_settings: Option<CaptureSettings>,
+    camera_settings: Option<CameraSettings>,
+    audio_settings: AudioSettings,
+}
+impl DemoBackend {
+    pub fn new() -> Self {
+        let contacts = [
+            ("alex", Presence::Online, 0),
+            ("mika", Presence::Busy, 1),
+            ("ren", Presence::Online, 2),
+            ("kai", Presence::Offline, 3),
+        ]
+        .into_iter()
+        .map(|(name, presence, avatar)| Contact {
+            id: name.into(),
+            name: name.into(),
+            presence,
+            avatar,
+            unread: 0,
+        })
+        .collect();
+        let samples = [
+            (
+                "alex",
+                false,
+                "yo can you share your screen real quick?",
+                "12:14 PM",
+            ),
+            ("alex", true, "sure, one sec", "12:15 PM"),
+            ("alex", false, "i need to see that too", "12:15 PM"),
+            ("alex", true, "sharing now", "12:16 PM"),
+            ("alex", false, "looks good", "12:17 PM"),
+            ("alex", false, "can you zoom in a bit?", "12:17 PM"),
+            (
+                "mika",
+                false,
+                "Hey! Are you free for a quick walkthrough?",
+                "11:42 AM",
+            ),
+            (
+                "mika",
+                true,
+                "Absolutely. Send me what you're working on.",
+                "11:43 AM",
+            ),
+            ("ren", false, "The new design looks great 👀", "10:30 AM"),
+            (
+                "ren",
+                true,
+                "Thanks! I'll show you the latest version.",
+                "10:32 AM",
+            ),
+            ("kai", false, "Let's catch up later today.", "9:18 AM"),
+        ];
+        let messages = samples
+            .into_iter()
+            .enumerate()
+            .map(|(i, (contact, outgoing, body, time))| Message {
+                id: i as i32 + 1,
+                conversation: contact.into(),
+                author: if outgoing { "You" } else { contact }.into(),
+                body: body.into(),
+                time: time.into(),
+                outgoing,
+                edited: false,
+                attachment: None,
+            })
+            .collect();
+        Self {
+            contacts,
+            messages,
+            next_id: 12,
+            active_call: None,
+            call_started: None,
+            sharing_settings: None,
+            camera_settings: None,
+            audio_settings: AudioSettings::default(),
+        }
+    }
+    fn contact_exists(&self, id: &str) -> bool {
+        self.contacts.iter().any(|c| c.id == id)
+    }
+    fn own_message(&self, conversation: &str, id: i32) -> Result<usize, String> {
+        self.messages
+            .iter()
+            .position(|m| m.conversation == conversation && m.id == id && m.outgoing)
+            .ok_or_else(|| "Only your own messages can be changed.".into())
+    }
+}
+impl ChatBackend for DemoBackend {
+    fn local_screen_preview_status(&self, _contact: &str) -> String {
+        "Preview unavailable in this demo call.".into()
+    }
+    fn set_audio_settings(&mut self, contact: &str, settings: AudioSettings) -> Result<(), String> {
+        if self.active_call.as_deref() != Some(contact) {
+            return Err("No active call with this friend.".into());
+        }
+        self.audio_settings = settings;
+        Ok(())
+    }
+    fn set_camera(
+        &mut self,
+        contact: &str,
+        settings: Option<CameraSettings>,
+    ) -> Result<(), String> {
+        if self.active_call.as_deref() != Some(contact) {
+            return Err("No active call with this friend.".into());
+        }
+        self.camera_settings = settings;
+        Ok(())
+    }
+    fn start_screen_share(
+        &mut self,
+        contact: &str,
+        settings: CaptureSettings,
+    ) -> Result<(), String> {
+        if self.active_call.as_deref() != Some(contact) {
+            return Err("No active call with this friend.".into());
+        }
+        self.sharing_settings = Some(settings);
+        Ok(())
+    }
+    fn stop_screen_share(&mut self, contact: &str) -> Result<(), String> {
+        if self.active_call.as_deref() != Some(contact) {
+            return Err("No active call with this friend.".into());
+        }
+        self.sharing_settings = None;
+        Ok(())
+    }
+    fn start_call(&mut self, contact: &str) -> Result<(), String> {
+        if self.active_call.is_some() {
+            return Err("A call is already active.".into());
+        }
+        let friend = self
+            .contacts
+            .iter()
+            .find(|c| c.id == contact)
+            .ok_or("Contact not found.")?;
+        if friend.presence == Presence::Offline {
+            return Err("This friend is offline.".into());
+        }
+        self.active_call = Some(contact.into());
+        self.call_started = Some(Instant::now());
+        Ok(())
+    }
+    fn call_snapshot(&self, contact: &str) -> Option<CallSnapshot> {
+        if self.active_call.as_deref() != Some(contact) {
+            return None;
+        }
+        Some(demo_call_snapshot(contact, self.call_started?.elapsed()))
+    }
+    fn end_call(&mut self, contact: &str) -> Result<(), String> {
+        if self.active_call.as_deref().is_some_and(|id| id != contact) {
+            return Err("That is not the active call.".into());
+        }
+        self.active_call = None;
+        self.call_started = None;
+        self.sharing_settings = None;
+        self.camera_settings = None;
+        Ok(())
+    }
+
+    fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
+        match event {
+            ChatEvent::Reset => {
+                self.contacts.clear();
+                self.messages.clear();
+            }
+            ChatEvent::Snapshot { contacts, messages } => {
+                self.contacts = contacts;
+                self.messages = messages;
+            }
+            ChatEvent::Failure(_)
+            | ChatEvent::SendFailed { .. }
+            | ChatEvent::EditFailed { .. }
+            | ChatEvent::CaptureFailed(_)
+            | ChatEvent::AttachmentReady { .. }
+            | ChatEvent::CallEnded { .. } => {}
+            ChatEvent::MessageUpsert(message) => {
+                if !self.contact_exists(&message.conversation) {
+                    return Err("Conversation not found.".into());
+                }
+                if let Some(existing) = self
+                    .messages
+                    .iter_mut()
+                    .find(|m| m.id == message.id && m.conversation == message.conversation)
+                {
+                    *existing = message;
+                } else {
+                    if !message.outgoing {
+                        if let Some(contact) = self
+                            .contacts
+                            .iter_mut()
+                            .find(|c| c.id == message.conversation)
+                        {
+                            contact.unread += 1;
+                        }
+                    }
+                    self.next_id = self.next_id.max(message.id + 1);
+                    self.messages.push(message);
+                }
+            }
+            ChatEvent::MessageDeleted { conversation, id } => self
+                .messages
+                .retain(|m| !(m.conversation == conversation && m.id == id)),
+            ChatEvent::PresenceChanged {
+                contact_id,
+                presence,
+            } => {
+                self.contacts
+                    .iter_mut()
+                    .find(|c| c.id == contact_id)
+                    .ok_or("Contact not found.")?
+                    .presence = presence;
+            }
+            ChatEvent::ContactUpsert(contact) => {
+                if let Some(existing) = self.contacts.iter_mut().find(|c| c.id == contact.id) {
+                    *existing = contact;
+                } else {
+                    self.contacts.push(contact);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn contacts(&self) -> Vec<Contact> {
+        self.contacts.clone()
+    }
+    fn messages(&self, conversation: &str) -> Vec<Message> {
+        self.messages
+            .iter()
+            .filter(|m| m.conversation == conversation)
+            .cloned()
+            .collect()
+    }
+    fn mark_read(&mut self, conversation: &str) {
+        if let Some(c) = self.contacts.iter_mut().find(|c| c.id == conversation) {
+            c.unread = 0;
+        }
+    }
+    fn add_contact(&mut self, name: &str) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err("Enter a name between 1 and 40 characters.".into());
+        }
+        if let Some(c) = self
+            .contacts
+            .iter()
+            .find(|c| c.name.to_lowercase() == name.to_lowercase())
+        {
+            return Ok(c.id.clone());
+        }
+        let id = format!("local-{}", self.contacts.len() + 1);
+        self.contacts.push(Contact {
+            id: id.clone(),
+            name: name.into(),
+            presence: Presence::Offline,
+            avatar: 3,
+            unread: 0,
+        });
+        Ok(id)
+    }
+    fn add_friend(&mut self, request: FriendRequest) -> Result<String, String> {
+        let username = match &request {
+            FriendRequest::Username(value) => value.trim(),
+            FriendRequest::Link(value) => value
+                .trim()
+                .strip_prefix("shareview://friend/")
+                .ok_or("Use a friend link like shareview://friend/alex.")?,
+        };
+        if username.is_empty()
+            || username.len() > 40
+            || !username
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+        {
+            return Err("Use 1–40 letters, numbers, dots, underscores, or hyphens.".into());
+        }
+        self.add_contact(username)
+    }
+    fn send(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        attachment: Option<Attachment>,
+    ) -> Result<(), String> {
+        if !self.contact_exists(conversation) {
+            return Err("Conversation not found.".into());
+        }
+        let body = body.trim();
+        if body.is_empty() && attachment.is_none() {
+            return Err("Write a message or attach a file first.".into());
+        }
+        self.messages.push(Message {
+            id: self.next_id,
+            conversation: conversation.into(),
+            author: "You".into(),
+            body: body.into(),
+            time: now_label(),
+            outgoing: true,
+            edited: false,
+            attachment,
+        });
+        self.next_id += 1;
+        Ok(())
+    }
+    fn edit(&mut self, conversation: &str, id: i32, body: &str) -> Result<(), String> {
+        let index = self.own_message(conversation, id)?;
+        if body.trim().is_empty() && self.messages[index].attachment.is_none() {
+            return Err("A message cannot be empty.".into());
+        }
+        self.messages[index].body = body.trim().into();
+        self.messages[index].edited = true;
+        Ok(())
+    }
+    fn delete(&mut self, conversation: &str, id: i32) -> Result<(), String> {
+        let index = self.own_message(conversation, id)?;
+        self.messages.remove(index);
+        Ok(())
+    }
+}
+fn now_label() -> String {
+    chrono::Local::now().format("%I:%M %p").to_string()
+}
+
+#[derive(Clone, Default)]
+struct Draft {
+    text: String,
+    attachment: Option<Attachment>,
+    editing: Option<i32>,
+    previous: Option<(String, Option<Attachment>)>,
+}
+pub struct ChatController {
+    backend: Box<dyn ChatBackend>,
+    ringing_started: Option<Instant>,
+    active: String,
+    drafts: HashMap<String, Draft>,
+    revision: i32,
+    picker_busy: bool,
+    status: String,
+    picker_timer: slint::Timer,
+    viewing: bool,
+    follow_incoming: bool,
+    hidden_messages: HashSet<(String, i32)>,
+}
+impl ChatController {
+    pub fn new(backend: Box<dyn ChatBackend>) -> Self {
+        let active = backend
+            .contacts()
+            .first()
+            .map(|c| c.id.clone())
+            .unwrap_or_default();
+        Self {
+            backend,
+            ringing_started: None,
+            active,
+            drafts: HashMap::new(),
+            revision: 0,
+            picker_busy: false,
+            status: String::new(),
+            picker_timer: slint::Timer::default(),
+            viewing: false,
+            follow_incoming: true,
+            hidden_messages: HashSet::new(),
+        }
+    }
+    fn draft(&mut self) -> &mut Draft {
+        self.drafts.entry(self.active.clone()).or_default()
+    }
+    fn select(&mut self, id: &str) -> Result<(), String> {
+        if !self.backend.contacts().iter().any(|c| c.id == id) {
+            return Err("Conversation not found.".into());
+        }
+        self.active = id.into();
+        self.backend.mark_read(id);
+        self.status.clear();
+        self.revision += 1;
+        Ok(())
+    }
+    fn begin_edit(&mut self, id: i32) -> Result<(), String> {
+        if self.backend.is_sending(&self.active) {
+            return Err("Wait for the pending message before editing.".into());
+        }
+        let message = self
+            .backend
+            .messages(&self.active)
+            .into_iter()
+            .find(|m| m.id == id && m.outgoing)
+            .ok_or("Only your own messages can be edited.")?;
+        self.cancel_edit();
+        let draft = self.draft();
+        draft.previous = Some((draft.text.clone(), draft.attachment.take()));
+        draft.text = message.body;
+        draft.editing = Some(id);
+        self.status.clear();
+        Ok(())
+    }
+    fn cancel_edit(&mut self) {
+        let draft = self.draft();
+        if draft.editing.take().is_some() {
+            let (text, attachment) = draft.previous.take().unwrap_or_default();
+            draft.text = text;
+            draft.attachment = attachment;
+        }
+    }
+    fn send(&mut self, text: &str) -> Result<(), String> {
+        self.draft().text = text.into();
+        let draft = self.draft().clone();
+        if let Some(id) = draft.editing {
+            self.backend.edit(&self.active, id, text)?;
+            self.cancel_edit();
+            self.status = "Message updated.".into();
+        } else {
+            if let Some(a) = &draft.attachment {
+                if !a.path.is_file() {
+                    return Err(
+                        "The attached file is no longer available. Remove it or choose another."
+                            .into(),
+                    );
+                }
+            }
+            self.backend.send(&self.active, text, draft.attachment)?;
+            *self.draft() = Draft::default();
+            self.status.clear();
+            self.revision += 1;
+        }
+        Ok(())
+    }
+    fn delete(&mut self, id: i32) -> Result<(), String> {
+        self.backend.delete(&self.active, id)?;
+        if self.draft().editing == Some(id) {
+            self.cancel_edit();
+        }
+        self.status = "Message deleted.".into();
+        Ok(())
+    }
+    fn visible_messages(&self) -> Vec<Message> {
+        self.backend
+            .messages(&self.active)
+            .into_iter()
+            .filter(|m| {
+                !self
+                    .hidden_messages
+                    .contains(&(m.conversation.clone(), m.id))
+            })
+            .collect()
+    }
+    fn hide_message(&mut self, id: i32) -> Result<(), String> {
+        let message = self
+            .backend
+            .messages(&self.active)
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or("Message not found.")?;
+        if message.outgoing {
+            return Err("Use Delete message for your own messages.".into());
+        }
+        self.hidden_messages.insert((self.active.clone(), id));
+        self.status = "Message deleted for you.".into();
+        Ok(())
+    }
+    fn should_notify(&self, event: &ChatEvent) -> bool {
+        match event {
+            ChatEvent::MessageUpsert(message) => {
+                !message.outgoing
+                    && !message.edited
+                    && !self
+                        .hidden_messages
+                        .contains(&(message.conversation.clone(), message.id))
+                    && !self
+                        .backend
+                        .messages(&message.conversation)
+                        .iter()
+                        .any(|old| old.id == message.id)
+            }
+            _ => false,
+        }
+    }
+    fn receive(&mut self, event: ChatEvent) -> Result<(), String> {
+        match &event {
+            ChatEvent::AttachmentReady { .. } | ChatEvent::CallEnded { .. } => {
+                return Ok(());
+            }
+            ChatEvent::CaptureFailed(error) => {
+                self.status = error.clone();
+                return Ok(());
+            }
+            ChatEvent::EditFailed {
+                conversation,
+                id,
+                body,
+                error,
+            } => {
+                let draft = self.drafts.entry(conversation.clone()).or_default();
+                if draft.editing.is_none() {
+                    draft.previous = Some((draft.text.clone(), draft.attachment.take()));
+                    draft.editing = Some(*id);
+                    draft.text = body.clone();
+                }
+                self.status = error.clone();
+                return Ok(());
+            }
+            ChatEvent::Reset => {
+                self.active.clear();
+                self.drafts.clear();
+                self.hidden_messages.clear();
+                self.status.clear();
+                self.ringing_started = None;
+                self.revision += 1;
+            }
+            ChatEvent::Failure(error) => {
+                self.status = error.clone();
+                return Ok(());
+            }
+            ChatEvent::SendFailed {
+                conversation,
+                body,
+                attachment,
+                error,
+            } => {
+                let draft = self.drafts.entry(conversation.clone()).or_default();
+                if draft.text.is_empty() && draft.attachment.is_none() {
+                    draft.text = body.clone();
+                    draft.attachment = attachment.clone();
+                }
+                self.status = error.clone();
+                return Ok(());
+            }
+            _ => {}
+        }
+        let new_active_message = match &event {
+            ChatEvent::MessageUpsert(m) => {
+                m.conversation == self.active
+                    && !self
+                        .backend
+                        .messages(&self.active)
+                        .iter()
+                        .any(|old| old.id == m.id)
+            }
+            _ => false,
+        };
+        self.backend.apply_event(event)?;
+        if self.active.is_empty() {
+            self.active = self
+                .backend
+                .contacts()
+                .first()
+                .map(|c| c.id.clone())
+                .unwrap_or_default();
+        }
+        if self.viewing {
+            self.backend.mark_read(&self.active);
+        }
+        // Remote deletion can invalidate an edit in an inactive conversation.
+        for (conversation, draft) in &mut self.drafts {
+            if draft.editing.is_some_and(|id| {
+                !self
+                    .backend
+                    .messages(conversation)
+                    .iter()
+                    .any(|m| m.id == id)
+            }) {
+                let (text, attachment) = draft.previous.take().unwrap_or_default();
+                draft.text = text;
+                draft.attachment = attachment;
+                draft.editing = None;
+            }
+        }
+        if new_active_message && self.viewing && self.follow_incoming {
+            self.revision += 1;
+        }
+        Ok(())
+    }
+    fn publish(&self, app: &AppWindow) {
+        app.set_chat_sending(self.backend.is_sending(&self.active));
+        app.set_chat_can_discard(self.backend.can_discard_send(&self.active));
+        let avatars = [
+            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/alex.svg")).unwrap(),
+            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/mika.svg")).unwrap(),
+            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/ren.svg")).unwrap(),
+            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/kai.svg")).unwrap(),
+        ];
+        let contacts = self.backend.contacts();
+        let active = contacts.iter().find(|c| c.id == self.active);
+        app.set_chat_contacts(ModelRc::new(VecModel::from(
+            contacts
+                .iter()
+                .map(|c| ChatContact {
+                    id: c.id.clone().into(),
+                    name: c.name.clone().into(),
+                    presence: c.presence.label().into(),
+                    avatar: avatars[c.avatar.min(3)].clone(),
+                    unread: c.unread as i32,
+                })
+                .collect::<Vec<_>>(),
+        )));
+        if app.get_call_active() {
+            let id = app.get_call_peer().id;
+            if let Some(peer) = app.get_chat_contacts().iter().find(|c| c.id == id) {
+                app.set_call_peer(peer);
+            }
+        }
+        refresh_call_contacts(app);
+        app.set_chat_active_id(self.active.clone().into());
+        app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
+        app.set_chat_active_avatar(
+            active
+                .map(|c| avatars[c.avatar.min(3)].clone())
+                .unwrap_or_default(),
+        );
+        let mut previous: Option<(bool, String)> = None;
+        app.set_chat_messages(ModelRc::new(VecModel::from(
+            self.visible_messages()
+                .into_iter()
+                .map(|m| {
+                    let grouped = previous
+                        .as_ref()
+                        .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
+                    previous = Some((m.outgoing, m.time.clone()));
+                    ChatMessage {
+                        id: m.id,
+                        author: m.author.into(),
+                        body: m.body.into(),
+                        time: m.time.into(),
+                        outgoing: m.outgoing,
+                        edited: m.edited,
+                        grouped,
+                        attachment: m
+                            .attachment
+                            .as_ref()
+                            .map(|a| a.name.clone())
+                            .unwrap_or_default()
+                            .into(),
+                        attachment_size: m
+                            .attachment
+                            .as_ref()
+                            .map(Attachment::size_label)
+                            .unwrap_or_default()
+                            .into(),
+                        attachment_path: m
+                            .attachment
+                            .as_ref()
+                            .map(|a| a.path.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                            .into(),
+                        attachment_kind: m
+                            .attachment
+                            .as_ref()
+                            .map(|a| media::kind(&a.path))
+                            .unwrap_or("file")
+                            .into(),
+                        attachment_preview: slint::Image::default(),
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )));
+        let draft = self.drafts.get(&self.active).cloned().unwrap_or_default();
+        app.set_chat_draft(draft.text.into());
+        app.set_chat_editing(draft.editing.is_some());
+        app.set_chat_attachment(
+            draft
+                .attachment
+                .map(|a| format!("{} · {}", a.name, a.size_label()))
+                .unwrap_or_default()
+                .into(),
+        );
+        app.set_chat_picking_attachment(self.picker_busy);
+        app.set_chat_status(self.status.clone().into());
+        app.set_chat_scroll_revision(self.revision);
+    }
+}
+
+/// All native file selection runs off the UI thread. No file is read/uploaded.
+fn choose_attachment() -> Result<Option<Attachment>, String> {
+    #[cfg(windows)]
+    {
+        return rfd::FileDialog::new()
+            .set_title("Attach a file")
+            .pick_file()
+            .map(Attachment::from_path)
+            .transpose();
+    }
+    #[cfg(not(windows))]
+    {
+        let output = Command::new("zenity")
+            .args(["--file-selection", "--title=Attach a file to your message"])
+            .output()
+            .or_else(|_| {
+                Command::new("kdialog")
+                    .args(["--getopenfilename", ".", "*", "--title", "Attach a file"])
+                    .output()
+            })
+            .map_err(|_| "Install zenity or kdialog to use the native file chooser.".to_string())?;
+        match output.status.code() {
+            Some(0) => {
+                let path = String::from_utf8(output.stdout)
+                    .map_err(|_| "The file path could not be read.".to_string())?;
+                let path = path.trim_end_matches(['\r', '\n']);
+                if path.is_empty() {
+                    Ok(None)
+                } else {
+                    Attachment::from_path(PathBuf::from(path)).map(Some)
+                }
+            }
+            Some(1) => Ok(None),
+            _ => Err("The file chooser could not open. Try again.".into()),
+        }
+    }
+}
+
+/// Retain this runtime while the app runs. Network workers may clone `events`
+/// and send updates from any thread. The timer publishes them on the UI thread.
+pub struct ChatRuntime {
+    pub events: std::sync::mpsc::Sender<ChatEvent>,
+    _incoming_timer: slint::Timer,
+    _media: media::Runtime,
+    _downloads: downloads::Runtime,
+    _audio: audio::Runtime,
+}
+fn refresh_call_contacts(app: &AppWindow) {
+    let query = app.get_call_search().trim().to_lowercase();
+    let contacts: Vec<_> = app
+        .get_chat_contacts()
+        .iter()
+        .filter(|contact| contact.name.to_lowercase().contains(&query))
+        .collect();
+    let selected_id = app.get_call_selected_id();
+    let selected = contacts
+        .iter()
+        .find(|c| c.id == selected_id)
+        .or_else(|| contacts.first());
+    app.set_call_selected_id(selected.map(|c| c.id.clone()).unwrap_or_default());
+    app.set_call_selected_name(selected.map(|c| c.name.clone()).unwrap_or_default());
+    app.set_call_can_start(selected.is_some_and(|c| c.presence != "offline"));
+    if selected.is_some_and(|c| c.presence == "offline") {
+        app.set_call_status("This friend is offline. Choose another friend to call.".into());
+    } else if app.get_call_status().starts_with("This friend is offline.") {
+        app.set_call_status("".into());
+    }
+    app.set_call_contacts(ModelRc::new(VecModel::from(contacts)));
+}
+
+fn ringing_expired(started: Option<Instant>, connected: bool, now: Instant) -> bool {
+    !connected && started.is_some_and(|start| now.saturating_duration_since(start).as_secs() >= 30)
+}
+
+fn clear_call(app: &AppWindow) {
+    if app.get_call_fullscreen() {
+        app.window().set_fullscreen(false);
+        app.set_call_fullscreen(false);
+    }
+    app.set_call_volumes_open(false);
+    app.set_call_active(false);
+    app.set_call_connected(false);
+    app.set_call_duration("00:00".into());
+    app.set_call_remote_sharing(false);
+    app.set_call_screen_error("".into());
+    app.set_call_muted(false);
+    app.set_call_camera(false);
+    app.set_call_sharing(false);
+    app.set_call_local_preview(slint::Image::default());
+    app.set_call_local_preview_status("".into());
+    app.set_call_stream_diagnostics("".into());
+    app.set_calling_feedback("".into());
+}
+
+pub fn setup(app: &AppWindow) -> ChatRuntime {
+    setup_with_backend(app, Box::new(DemoBackend::new()))
+}
+pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> ChatRuntime {
+    let state = Rc::new(RefCell::new(ChatController::new(backend)));
+    state.borrow().publish(app);
+    let weak = app.as_weak();
+    app.on_start_clicked(move || {
+        if let Some(app) = weak.upgrade() {
+            if app.get_call_active() {
+                app.set_page(0);
+                return;
+            }
+            app.set_call_search("".into());
+            app.set_call_selected_id(app.get_chat_active_id());
+            app.set_call_status("".into());
+            refresh_call_contacts(&app);
+            app.set_call_open(true);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_call_searched(move |value| {
+        if let Some(app) = weak.upgrade() {
+            app.set_call_search(value);
+            app.set_call_status("".into());
+            refresh_call_contacts(&app);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_call_selected(move |id| {
+        if let Some(app) = weak.upgrade() {
+            if !app
+                .get_call_contacts()
+                .iter()
+                .any(|contact| contact.id == id)
+            {
+                return;
+            }
+            app.set_call_selected_id(id);
+            app.set_call_status("".into());
+            refresh_call_contacts(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let call_state = state.clone();
+    app.on_call_requested(move |id| {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_call_open() || app.get_call_active() || id != app.get_call_selected_id() {
+            return;
+        }
+        let mut state = call_state.borrow_mut();
+        let contacts = state.backend.contacts();
+        let Some(contact) = contacts.iter().find(|c| c.id == id.as_str()) else {
+            app.set_call_status("This friend is no longer available.".into());
+            return;
+        };
+        if contact.presence == Presence::Offline {
+            app.set_call_status("This friend is offline. Choose another friend to call.".into());
+            return;
+        }
+        match state.backend.start_call(&id) {
+            Ok(()) => {
+                state.ringing_started = Some(Instant::now());
+                app.set_call_result("".into());
+                if let Some(peer) = app.get_chat_contacts().iter().find(|c| c.id == id) {
+                    app.set_call_peer(peer);
+                }
+                app.set_call_volumes_open(false);
+                app.set_call_screen_volume(100.0);
+                app.set_call_voice_volume(100.0);
+                app.set_call_muted(false);
+                app.set_call_camera(false);
+                app.set_call_sharing(false);
+                app.set_calling_feedback("".into());
+                app.set_page(0);
+                app.set_call_connected(false);
+                app.set_call_duration("00:00".into());
+                app.set_call_remote_sharing(false);
+                app.set_call_screen_error("".into());
+                app.set_call_active(true);
+                app.invoke_call_sound(1);
+                if let Err(error) = state
+                    .backend
+                    .set_audio_settings(&id, AudioSettings::from_app(&app))
+                {
+                    app.set_calling_feedback(error.into());
+                }
+                let master = app.get_audio_output_volume().clamp(0.0, 100.0) / 100.0;
+                if let Err(error) = state.backend.set_call_volumes(&id, master, master) {
+                    app.set_calling_feedback(error.into());
+                }
+                app.set_call_open(false);
+            }
+            Err(error) => app.set_call_status(error.into()),
+        }
+    });
+    let weak = app.as_weak();
+    app.on_call_fullscreen_toggled(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_call_active() || !app.get_call_remote_sharing() {
+            return;
+        }
+        let fullscreen = !app.get_call_fullscreen();
+        app.window().set_fullscreen(fullscreen);
+        app.set_call_fullscreen(fullscreen);
+    });
+    let weak = app.as_weak();
+    let sharing_state = state.clone();
+    app.on_call_sharing_toggled(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_call_active() {
+            return;
+        }
+        let stopping = app.get_call_sharing();
+        let settings = CaptureSettings::from_app(&app);
+        let result = if stopping {
+            sharing_state
+                .borrow_mut()
+                .backend
+                .stop_screen_share(&app.get_call_peer().id)
+        } else {
+            sharing_state
+                .borrow_mut()
+                .backend
+                .start_screen_share(&app.get_call_peer().id, settings.clone())
+        };
+        match result {
+            Ok(()) => {
+                app.set_call_sharing(!stopping);
+                app.set_call_stream_diagnostics(if stopping {
+                    "".into()
+                } else {
+                    sharing_state
+                        .borrow()
+                        .backend
+                        .stream_diagnostics(&app.get_call_peer().id)
+                        .label()
+                        .into()
+                });
+                app.set_call_local_preview(slint::Image::default());
+                app.set_call_local_preview_status(if stopping {
+                    "".into()
+                } else {
+                    sharing_state
+                        .borrow()
+                        .backend
+                        .local_screen_preview_status(&app.get_call_peer().id)
+                        .into()
+                });
+                app.set_call_share_summary(if stopping {
+                    "".into()
+                } else {
+                    format!(
+                        "{} · {} fps target · {}\n{} · audio {}",
+                        settings.resolution,
+                        settings.frame_rate,
+                        settings.codec.to_uppercase(),
+                        if settings.bitrate_bps == 0 {
+                            "Automatic bitrate".into()
+                        } else {
+                            format!("{} Mbps target", settings.bitrate_bps as f64 / 1_000_000.0)
+                        },
+                        if settings.capture_audio {
+                            format!("{} kbps", settings.audio.bitrate_bps / 1000)
+                        } else {
+                            "off".into()
+                        }
+                    )
+                    .into()
+                });
+                app.set_calling_feedback(if stopping {
+                    "Screen sharing stopped.".into()
+                } else {
+                    format!(
+                        "Share requested · {} · {} fps · {} · audio {}",
+                        settings.resolution,
+                        settings.frame_rate,
+                        settings.codec.to_uppercase(),
+                        if settings.capture_audio { "on" } else { "off" }
+                    )
+                    .into()
+                });
+            }
+            Err(error) => app.set_calling_feedback(error.into()),
+        }
+    });
+    let weak = app.as_weak();
+    let audio_state = state.clone();
+    let settings_state = state.clone();
+    let settings_app = app.as_weak();
+    app.on_audio_settings_changed(move || {
+        let Some(app) = settings_app.upgrade() else {
+            return;
+        };
+        app.invoke_capture_settings_changed();
+        if app.get_call_active() {
+            let settings = AudioSettings::from_app(&app);
+            if let Err(error) = settings_state
+                .borrow_mut()
+                .backend
+                .set_audio_settings(&app.get_call_peer().id, settings)
+            {
+                app.set_calling_feedback(error.into());
+            }
+            app.invoke_call_volumes_changed();
+        }
+    });
+    let camera_state = state.clone();
+    let camera_app = app.as_weak();
+    app.on_call_camera_toggled(move || {
+        let Some(app) = camera_app.upgrade() else {
+            return;
+        };
+        if !app.get_call_active() {
+            return;
+        }
+        let enabled = !app.get_call_camera();
+        let settings = enabled.then(|| CameraSettings::from_app(&app));
+        match camera_state
+            .borrow_mut()
+            .backend
+            .set_camera(&app.get_call_peer().id, settings)
+        {
+            Ok(()) => {
+                app.set_call_camera(enabled);
+                app.set_calling_feedback("".into());
+            }
+            Err(error) => app.set_calling_feedback(error.into()),
+        }
+    });
+    app.on_call_volumes_changed(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_call_active() {
+            return;
+        }
+        let screen = app.get_call_screen_volume().clamp(0.0, 100.0);
+        let voice = app.get_call_voice_volume().clamp(0.0, 100.0);
+        app.set_call_screen_volume(screen);
+        app.set_call_voice_volume(voice);
+        let master = app.get_audio_output_volume().clamp(0.0, 100.0) / 100.0;
+        if let Err(error) = audio_state.borrow_mut().backend.set_call_volumes(
+            &app.get_call_peer().id,
+            screen / 100.0 * master,
+            voice / 100.0 * master,
+        ) {
+            app.set_calling_feedback(error.into());
+        }
+    });
+    let weak = app.as_weak();
+    let call_state = state.clone();
+    app.on_call_ended(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_call_active() {
+            return;
+        }
+        let peer = app.get_call_peer();
+        let mut state = call_state.borrow_mut();
+        match state.backend.end_call(&peer.id) {
+            Ok(()) => {
+                state.ringing_started = None;
+                clear_call(&app);
+                app.invoke_call_sound(2);
+            }
+            Err(error) => app.set_calling_feedback(error.into()),
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_opened(move || {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            s.viewing = true;
+            let active = s.active.clone();
+            s.backend.mark_read(&active);
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_select_contact(move |id| {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            if let Err(e) = s.select(&id) {
+                s.status = e;
+            }
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_add_contact(move |name| {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            match s.backend.add_contact(&name) {
+                Ok(id) => {
+                    let _ = s.select(&id);
+                }
+                Err(e) => s.status = e,
+            }
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_add_friend(move |value, by_link| {
+        let Some(app) = weak.upgrade() else { return };
+        let mut state = shared.borrow_mut();
+        let request = if by_link {
+            FriendRequest::Link(value.into())
+        } else {
+            FriendRequest::Username(value.into())
+        };
+        match state.backend.add_friend(request) {
+            Ok(id) if id.is_empty() => {
+                app.set_chat_friend_open(false);
+                app.set_chat_friend_error("".into());
+                state.status = "Sending friend request…".into();
+                state.publish(&app);
+            }
+            Ok(id) => match state.select(&id) {
+                Ok(()) => {
+                    app.set_chat_friend_open(false);
+                    app.set_chat_friend_error("".into());
+                    state.publish(&app);
+                }
+                Err(error) => app.set_chat_friend_error(error.into()),
+            },
+            Err(error) => app.set_chat_friend_error(error.into()),
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_hide_message(move |id| {
+        if let Some(app) = weak.upgrade() {
+            let mut state = shared.borrow_mut();
+            if let Err(error) = state.hide_message(id) {
+                state.status = error;
+            }
+            state.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_send_message(move |text| {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            if let Err(e) = s.send(&text) {
+                s.status = e;
+            }
+            s.publish(&app);
+        }
+    });
+    let shared = state.clone();
+    app.on_chat_draft_updated(move |text: SharedString| {
+        shared.borrow_mut().draft().text = text.into();
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_edit_message(move |id| {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            if let Err(e) = s.begin_edit(id) {
+                s.status = e;
+            }
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_delete_message(move |id| {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            if let Err(e) = s.delete(id) {
+                s.status = e;
+            }
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_cancel_edit(move || {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            s.cancel_edit();
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_remove_attachment(move || {
+        if let Some(app) = weak.upgrade() {
+            let mut s = shared.borrow_mut();
+            s.draft().attachment = None;
+            s.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_chat_pick_attachment(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let mut s = shared.borrow_mut();
+        if s.picker_busy || s.draft().editing.is_some() {
+            return;
+        }
+        s.picker_busy = true;
+        s.status = "Choose a file…".into();
+        let conversation = s.active.clone();
+        s.publish(&app);
+        drop(s);
+        let weak = app.as_weak();
+        let shared = shared.clone();
+        // Keep Rc on the UI thread; only the picker result and conversation ID cross threads.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send((conversation, choose_attachment()));
+        });
+        let state_weak = Rc::downgrade(&shared);
+        shared.borrow().picker_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(50),
+            move || {
+                if let Ok((conversation, result)) = receiver.try_recv() {
+                    let Some(shared) = state_weak.upgrade() else {
+                        return;
+                    };
+                    let mut s = shared.borrow_mut();
+                    s.picker_timer.stop();
+                    s.picker_busy = false;
+                    if let Some(app) = weak.upgrade() {
+                        s.status.clear();
+                        match result {
+                            Ok(Some(a)) => {
+                                let draft = s.drafts.entry(conversation).or_default();
+                                if let Some((_, previous_attachment)) = draft.previous.as_mut() {
+                                    *previous_attachment = Some(a);
+                                } else {
+                                    draft.attachment = Some(a);
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => s.status = e,
+                        }
+                        s.publish(&app);
+                    }
+                }
+            },
+        );
+    });
+    let discard_state = state.clone();
+    let weak_discard = app.as_weak();
+    app.on_chat_discard_send(move || {
+        if let Some(app) = weak_discard.upgrade() {
+            let mut state = discard_state.borrow_mut();
+            let conversation = state.active.clone();
+            match state.backend.discard_send(&conversation) {
+                Ok(()) => {
+                    *state.draft() = Draft::default();
+                    state.status = "Failed send discarded.".into();
+                }
+                Err(error) => state.status = error,
+            }
+            state.publish(&app);
+        }
+    });
+    let (events, receiver) = std::sync::mpsc::channel();
+    let weak = app.as_weak();
+    let incoming_timer = slint::Timer::default();
+    incoming_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(50),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut state = state.borrow_mut();
+            state.viewing = app.get_page() == 1;
+            state.follow_incoming = app.get_chat_at_bottom();
+            let mut updated = false;
+            let polled = state.backend.poll_events();
+            for event in polled.into_iter().chain(receiver.try_iter()) {
+                if let ChatEvent::AttachmentReady { conversation, id } = &event {
+                    state.publish(&app);
+                    if conversation == &state.active {
+                        app.invoke_chat_download_attachment(*id);
+                    } else {
+                        state.status =
+                            "Attachment is ready. Return to its conversation to save it.".into();
+                    }
+                }
+                if let ChatEvent::CaptureFailed(error) = &event {
+                    app.set_call_sharing(false);
+                    app.set_call_camera(false);
+                    app.set_calling_feedback(error.clone().into());
+                }
+                if let ChatEvent::CallEnded { conversation } = &event {
+                    if app.get_call_peer().id.as_str() == conversation {
+                        clear_call(&app);
+                        app.invoke_call_sound(0);
+                    }
+                }
+                if let ChatEvent::Failure(error) = &event {
+                    if app.get_call_active() {
+                        app.set_calling_feedback(error.clone().into());
+                    }
+                    if app.get_page() == 3 {
+                        app.set_profile_feedback(error.clone().into());
+                    }
+                }
+                let notify = state.should_notify(&event);
+                if let Err(error) = state.receive(event) {
+                    state.status = error;
+                } else if notify {
+                    app.invoke_chat_notification();
+                }
+                updated = true;
+            }
+            if updated
+                || app.get_chat_sending() != state.backend.is_sending(&state.active)
+                || app.get_chat_can_discard() != state.backend.can_discard_send(&state.active)
+            {
+                state.publish(&app);
+            }
+            if app.get_call_active() {
+                if app.get_call_sharing() {
+                    let frame = state
+                        .backend
+                        .local_screen_preview(&app.get_call_peer().id)
+                        .unwrap_or_default();
+                    app.set_call_local_preview_status(if frame.size().width > 0 {
+                        "".into()
+                    } else {
+                        state
+                            .backend
+                            .local_screen_preview_status(&app.get_call_peer().id)
+                            .into()
+                    });
+                    app.set_call_local_preview(frame);
+                    app.set_call_stream_diagnostics(
+                        state
+                            .backend
+                            .stream_diagnostics(&app.get_call_peer().id)
+                            .label()
+                            .into(),
+                    );
+                }
+                if let Some(snapshot) = state.backend.call_snapshot(&app.get_call_peer().id) {
+                    if snapshot.connected && !app.get_call_connected() {
+                        state.ringing_started = None;
+                        app.invoke_call_sound(0);
+                    }
+                    app.set_call_connected(snapshot.connected);
+                    app.set_call_duration(call_duration(snapshot.elapsed_seconds).into());
+                    if app.get_call_fullscreen() && !(snapshot.connected && snapshot.remote_sharing)
+                    {
+                        app.window().set_fullscreen(false);
+                        app.set_call_fullscreen(false);
+                    }
+                    app.set_call_remote_sharing(snapshot.connected && snapshot.remote_sharing);
+                    app.set_call_screen_error(snapshot.screen_error.into());
+                }
+                if ringing_expired(
+                    state.ringing_started,
+                    app.get_call_connected(),
+                    Instant::now(),
+                ) {
+                    let peer = app.get_call_peer();
+                    if let Err(error) = state.backend.end_call(&peer.id) {
+                        eprintln!("Could not cancel unanswered call: {error}");
+                    }
+                    state.ringing_started = None;
+                    clear_call(&app);
+                    app.set_call_result(
+                        format!("{} didn’t answer. Please try again later.", peer.name).into(),
+                    );
+                    app.set_page(0);
+                    app.invoke_call_sound(3);
+                }
+            }
+        },
+    );
+    ChatRuntime {
+        events,
+        _incoming_timer: incoming_timer,
+        _media: media::setup(app),
+        _downloads: downloads::setup(app),
+        _audio: audio::setup(app),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn controller() -> ChatController {
+        let mut controller = ChatController::new(Box::new(DemoBackend::new()));
+        controller.viewing = true;
+        controller
+    }
+    #[test]
+    fn notifications_only_play_for_new_incoming_messages() {
+        let mut state = controller();
+        let mut message = state.backend.messages("alex")[0].clone();
+        assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
+        message.id = 1000;
+        assert!(state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
+        message.outgoing = true;
+        assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
+        message.outgoing = false;
+        message.edited = true;
+        assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
+        message.edited = false;
+        state
+            .receive(ChatEvent::MessageUpsert(message.clone()))
+            .unwrap();
+        assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
+        state.hide_message(message.id).unwrap();
+        state
+            .receive(ChatEvent::MessageDeleted {
+                conversation: "alex".into(),
+                id: message.id,
+            })
+            .unwrap();
+        assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
+        message.conversation = "ren".into();
+        assert!(state.should_notify(&ChatEvent::MessageUpsert(message)));
+    }
+    #[test]
+    fn demo_answer_and_share_states_and_duration() {
+        use std::time::Duration;
+        assert!(!demo_call_snapshot("alex", Duration::from_secs(1)).connected);
+        assert!(!demo_call_snapshot("mika", Duration::from_secs(60)).connected);
+        let alex = demo_call_snapshot("alex", Duration::from_secs(14));
+        assert!(alex.connected);
+        assert!(!alex.remote_sharing);
+        assert_eq!(alex.elapsed_seconds, 12);
+        let ren = demo_call_snapshot("ren", Duration::from_secs(3));
+        assert!(ren.connected && ren.remote_sharing);
+        assert!(ren.screen_error.contains("contact support"));
+        assert!(!demo_call_snapshot("ren", Duration::from_secs(2)).remote_sharing);
+        assert_eq!(call_duration(12), "00:12");
+        assert_eq!(call_duration(62), "01:02");
+        assert_eq!(call_duration(3601), "01:00:01");
+        let mut backend = DemoBackend::new();
+        backend.start_call("ren").unwrap();
+        assert!(backend.call_snapshot("alex").is_none());
+        backend.end_call("ren").unwrap();
+        assert!(backend.call_snapshot("ren").is_none());
+    }
+    #[test]
+    fn demo_call_can_be_cancelled_and_restarted() {
+        let mut backend = DemoBackend::new();
+        assert!(backend.start_call("missing").is_err());
+        assert!(backend.start_call("kai").is_err());
+        backend.start_call("mika").unwrap();
+        assert!(backend.start_call("ren").is_err());
+        assert!(backend.end_call("ren").is_err());
+        assert!(backend.start_call("ren").is_err());
+        backend.end_call("mika").unwrap();
+        backend.start_call("ren").unwrap();
+        backend.end_call("ren").unwrap();
+    }
+    #[test]
+    fn unanswered_deadline_only_applies_to_ringing_calls() {
+        use std::time::Duration;
+        let start = Instant::now();
+        assert!(!ringing_expired(
+            Some(start),
+            false,
+            start + Duration::from_millis(29_999)
+        ));
+        assert!(ringing_expired(
+            Some(start),
+            false,
+            start + Duration::from_secs(30)
+        ));
+        assert!(!ringing_expired(
+            Some(start),
+            true,
+            start + Duration::from_secs(60)
+        ));
+        assert!(!ringing_expired(
+            None,
+            false,
+            start + Duration::from_secs(60)
+        ));
+    }
+    #[test]
+    fn demo_sharing_keeps_capture_settings_and_remote_state_separate() {
+        let mut backend = DemoBackend::new();
+        let settings = CaptureSettings {
+            monitor: "DP-2".into(),
+            microphone: "usb-mic".into(),
+            resolution: "2560x1440".into(),
+            frame_rate: 120,
+            capture_audio: false,
+            bitrate_bps: 12_000_000,
+            codec: "av1".into(),
+            audio: capture_settings::AudioSettings::default(),
+        };
+        assert!(backend.start_screen_share("ren", settings.clone()).is_err());
+        backend.start_call("ren").unwrap();
+        assert!(backend
+            .start_screen_share("alex", settings.clone())
+            .is_err());
+        backend.start_screen_share("ren", settings.clone()).unwrap();
+        assert_eq!(backend.sharing_settings, Some(settings.clone()));
+        assert!(!backend.call_snapshot("ren").unwrap().remote_sharing);
+        backend.stop_screen_share("ren").unwrap();
+        assert_eq!(backend.sharing_settings, None);
+        backend.start_screen_share("ren", settings).unwrap();
+        backend.end_call("ren").unwrap();
+        assert_eq!(backend.sharing_settings, None);
+    }
+    #[test]
+    fn audio_and_camera_preferences_reach_call_backend() {
+        let mut backend = DemoBackend::new();
+        backend.start_call("alex").unwrap();
+        let audio = AudioSettings {
+            bitrate_bps: 192_000,
+            input_volume: 35.0,
+            output_volume: 60.0,
+        };
+        backend.set_audio_settings("alex", audio.clone()).unwrap();
+        assert_eq!(backend.audio_settings, audio);
+        let camera = CameraSettings {
+            device: "/dev/video2".into(),
+            resolution: "1920x1080".into(),
+        };
+        backend.set_camera("alex", Some(camera.clone())).unwrap();
+        assert_eq!(backend.camera_settings, Some(camera));
+        backend.set_camera("alex", None).unwrap();
+        assert!(backend.camera_settings.is_none());
+        backend.end_call("alex").unwrap();
+        assert!(backend
+            .set_audio_settings("alex", AudioSettings::default())
+            .is_err());
+    }
+    #[test]
+    fn stream_diagnostics_report_measured_or_unavailable_values() {
+        assert!(StreamDiagnostics::default().label().contains("Ping: —"));
+        let stats = StreamDiagnostics {
+            ping_ms: Some(25),
+            packets_sent: Some(2000),
+            packets_lost: Some(2),
+            bitrate_bps: Some(6_000_000),
+            frames_per_second: Some(59.8),
+        };
+        assert!(stats
+            .label()
+            .contains("Ping: 25 ms · Packets: 2000 · Lost: 2"));
+        assert!(stats.label().contains("6.00 Mbps · FPS: 59.8"));
+    }
+    #[test]
+    fn conversations_keep_separate_drafts_and_messages() {
+        let mut s = controller();
+        s.draft().text = "draft for alex".into();
+        s.select("mika").unwrap();
+        s.send("hello mika").unwrap();
+        s.select("alex").unwrap();
+        assert_eq!(s.draft().text, "draft for alex");
+        assert!(!s
+            .backend
+            .messages("alex")
+            .iter()
+            .any(|m| m.body == "hello mika"));
+        assert!(s
+            .backend
+            .messages("mika")
+            .iter()
+            .any(|m| m.body == "hello mika"));
+    }
+    #[test]
+    fn edit_cancel_and_save_restore_unsent_draft() {
+        let mut s = controller();
+        s.draft().text = "unfinished draft".into();
+        s.begin_edit(2).unwrap();
+        s.draft().text = "changed".into();
+        s.cancel_edit();
+        assert_eq!(s.draft().text, "unfinished draft");
+        s.begin_edit(2).unwrap();
+        s.send("updated message").unwrap();
+        let message = s
+            .backend
+            .messages("alex")
+            .into_iter()
+            .find(|m| m.id == 2)
+            .unwrap();
+        assert_eq!(message.body, "updated message");
+        assert!(message.edited);
+        assert_eq!(s.draft().text, "unfinished draft");
+    }
+    #[test]
+    fn ownership_and_conversation_are_checked_by_backend() {
+        let mut s = controller();
+        assert!(s.backend.edit("alex", 1, "no").is_err());
+        assert!(s.backend.delete("alex", 1).is_err());
+        assert!(s.backend.delete("mika", 2).is_err());
+        assert!(s.backend.send("missing", "hello", None).is_err());
+        assert!(s.send("  \n ").is_err());
+        s.begin_edit(4).unwrap();
+        s.delete(4).unwrap();
+        assert!(s.draft().editing.is_none());
+        assert!(!s.backend.messages("alex").iter().any(|m| m.id == 4));
+    }
+    #[test]
+    fn delete_for_me_hides_without_changing_backend_or_other_chats() {
+        let mut s = controller();
+        let message = s.backend.messages("alex")[0].clone();
+        s.hide_message(message.id).unwrap();
+        assert_eq!(s.backend.messages("alex").len(), 6);
+        assert_eq!(s.visible_messages().len(), 5);
+        s.receive(ChatEvent::MessageUpsert(message.clone()))
+            .unwrap();
+        assert!(!s.visible_messages().iter().any(|m| m.id == message.id));
+        assert!(s.hide_message(2).is_err());
+        s.select("mika").unwrap();
+        assert_eq!(s.visible_messages().len(), 2);
+        s.select("alex").unwrap();
+        assert_eq!(s.visible_messages().len(), 5);
+    }
+    #[test]
+    fn add_friend_resolves_usernames_and_links_and_rejects_invalid_input() {
+        let mut backend = DemoBackend::new();
+        assert_eq!(
+            backend
+                .add_friend(FriendRequest::Username(" Alex ".into()))
+                .unwrap(),
+            "alex"
+        );
+        assert_eq!(
+            backend
+                .add_friend(FriendRequest::Link("shareview://friend/mika".into()))
+                .unwrap(),
+            "mika"
+        );
+        let id = backend
+            .add_friend(FriendRequest::Username("sam_42".into()))
+            .unwrap();
+        assert!(backend
+            .contacts()
+            .iter()
+            .any(|c| c.id == id && c.name == "sam_42"));
+        for value in ["", " ", "bad username", "alex?x=1"] {
+            assert!(backend
+                .add_friend(FriendRequest::Username(value.into()))
+                .is_err());
+        }
+        for value in [
+            "https://invalid",
+            "shareview://friend/",
+            "shareview://friend/alex/other",
+        ] {
+            assert!(backend
+                .add_friend(FriendRequest::Link(value.into()))
+                .is_err());
+        }
+    }
+    #[test]
+    fn contacts_validate_names_and_reuse_existing_conversation() {
+        let mut s = controller();
+        assert!(s.backend.add_contact("   ").is_err());
+        assert_eq!(s.backend.add_contact("Alex").unwrap(), "alex");
+        let id = s.backend.add_contact("sam").unwrap();
+        s.select(&id).unwrap();
+        s.send("hello").unwrap();
+        assert_eq!(s.backend.messages(&id).len(), 1);
+    }
+    #[test]
+    fn incoming_events_update_presence_unread_and_deduplicate() {
+        let mut s = controller();
+        let message = Message {
+            id: 50,
+            conversation: "mika".into(),
+            author: "mika".into(),
+            body: "new message".into(),
+            time: "12:20 PM".into(),
+            outgoing: false,
+            edited: false,
+            attachment: None,
+        };
+        s.receive(ChatEvent::MessageUpsert(message.clone()))
+            .unwrap();
+        s.receive(ChatEvent::MessageUpsert(message)).unwrap();
+        assert_eq!(
+            s.backend
+                .contacts()
+                .iter()
+                .find(|c| c.id == "mika")
+                .unwrap()
+                .unread,
+            1
+        );
+        assert_eq!(
+            s.backend
+                .messages("mika")
+                .iter()
+                .filter(|m| m.id == 50)
+                .count(),
+            1
+        );
+        s.receive(ChatEvent::PresenceChanged {
+            contact_id: "mika".into(),
+            presence: Presence::Online,
+        })
+        .unwrap();
+        assert_eq!(
+            s.backend
+                .contacts()
+                .iter()
+                .find(|c| c.id == "mika")
+                .unwrap()
+                .presence,
+            Presence::Online
+        );
+        s.select("mika").unwrap();
+        assert_eq!(
+            s.backend
+                .contacts()
+                .iter()
+                .find(|c| c.id == "mika")
+                .unwrap()
+                .unread,
+            0
+        );
+        s.receive(ChatEvent::MessageDeleted {
+            conversation: "mika".into(),
+            id: 50,
+        })
+        .unwrap();
+        assert!(!s.backend.messages("mika").iter().any(|m| m.id == 50));
+        s.receive(ChatEvent::ContactUpsert(Contact {
+            id: "backend-user".into(),
+            name: "Sam".into(),
+            presence: Presence::Online,
+            avatar: 2,
+            unread: 0,
+        }))
+        .unwrap();
+        assert!(s.select("backend-user").is_ok());
+    }
+    #[test]
+    fn incoming_messages_preserve_history_position_and_hidden_unread() {
+        let mut s = controller();
+        s.viewing = false;
+        let message = Message {
+            id: 60,
+            conversation: "alex".into(),
+            author: "alex".into(),
+            body: "hello".into(),
+            time: "12:30 PM".into(),
+            outgoing: false,
+            edited: false,
+            attachment: None,
+        };
+        let revision = s.revision;
+        s.receive(ChatEvent::MessageUpsert(message.clone()))
+            .unwrap();
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.backend.contacts()[0].unread, 1);
+        s.viewing = true;
+        s.follow_incoming = false;
+        s.receive(ChatEvent::MessageUpsert(Message { id: 61, ..message }))
+            .unwrap();
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.backend.contacts()[0].unread, 0);
+        s.draft().text = "saved draft".into();
+        s.begin_edit(2).unwrap();
+        s.select("mika").unwrap();
+        s.receive(ChatEvent::MessageDeleted {
+            conversation: "alex".into(),
+            id: 2,
+        })
+        .unwrap();
+        s.select("alex").unwrap();
+        assert!(s.draft().editing.is_none());
+        assert_eq!(s.draft().text, "saved draft");
+    }
+    #[test]
+    fn attachment_only_message_and_missing_file_validation() {
+        let path =
+            std::env::temp_dir().join(format!("shareview-chat-test-{}.txt", std::process::id()));
+        std::fs::write(&path, "example attachment").unwrap();
+        let mut s = controller();
+        s.draft().attachment = Some(Attachment::from_path(path.clone()).unwrap());
+        s.send("").unwrap();
+        let message = s.backend.messages("alex").pop().unwrap();
+        assert!(message.body.is_empty());
+        assert_eq!(message.attachment.unwrap().bytes, 18);
+        s.draft().attachment = Some(Attachment::from_path(path.clone()).unwrap());
+        std::fs::remove_file(&path).unwrap();
+        assert!(s.send("with missing attachment").is_err());
+        assert!(s.draft().attachment.is_some());
+    }
+}

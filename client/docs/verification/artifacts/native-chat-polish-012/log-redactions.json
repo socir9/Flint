@@ -1,9 +1,0 @@
-{
-  "raw_logs_retained_locally": true,
-  "replacement_counts": {
-    "windows/check-01.log": 10,
-    "windows/check-04.log": 5,
-    "windows/check-05.log": 5,
-    "windows-first-failure/check-01.log": 10
-  }
-}

@@ -1,0 +1,419 @@
+//! File bodies are verified on disk; the preview cache keeps its RAM budget.
+use super::*;
+use std::path::Path;
+use tokio::io::AsyncWriteExt;
+
+pub struct DownloadedFile {
+    pub file: tempfile::NamedTempFile,
+    pub bytes: u64,
+}
+
+pub(super) struct AuthenticatedResponse {
+    pub response: reqwest::Response,
+    pub cancel: CancellationToken,
+    pub _permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+impl ApiClient {
+    /// Authorize fresh metadata, receive the exact body into a private file,
+    /// and expose it only after size and SHA256 verification. No per-file byte
+    /// ceiling; RAM stays bounded by the transport chunk rather than file size.
+    /// `directory` permits an atomic final save on the chosen filesystem.
+    pub async fn download_verified_file(
+        &self,
+        id: Uuid,
+        directory: Option<&Path>,
+        cancel: CancellationToken,
+        progress: DownloadCallback,
+    ) -> Result<DownloadedFile, ApiError> {
+        let epoch = self.operation_epoch()?;
+        let api = self.scoped(epoch);
+        let session = api.cancel_token().await;
+        tokio::select! {
+            biased;
+            _=cancel.cancelled()=>Err(ApiError::cancelled()),
+            _=session.cancelled()=>Err(ApiError::cancelled()),
+            result=api.verified_file(id,directory,epoch,cancel.clone(),progress)=>result,
+        }
+    }
+
+    async fn verified_file(
+        &self,
+        id: Uuid,
+        directory: Option<&Path>,
+        epoch: u64,
+        cancel: CancellationToken,
+        progress: DownloadCallback,
+    ) -> Result<DownloadedFile, ApiError> {
+        use sha2::{Digest, Sha256};
+        let upload: Upload = self.get(&format!("uploads/{id}")).await?;
+        if upload.id != id || upload.state != "ready" || self.epoch() != epoch {
+            return Err(ApiError::local(
+                "media_identity",
+                "The file is no longer ready or its identity changed",
+            ));
+        }
+        let expected = upload.actual_size.ok_or_else(|| {
+            ApiError::local("media_size", "The server returned an invalid file size")
+        })?;
+        let checksum = upload
+            .checksum_sha256
+            .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| {
+                ApiError::local(
+                    "media_checksum",
+                    "The server returned an invalid file checksum",
+                )
+            })?
+            .to_ascii_lowercase();
+        let path = format!("uploads/{id}/content");
+        for attempt in 0..2 {
+            let previous = self
+                .state
+                .lock()
+                .await
+                .token
+                .as_ref()
+                .map(|token| token.expose_secret().to_owned());
+            let AuthenticatedResponse {
+                response,
+                cancel: session,
+                _permit,
+            } = self
+                .open_response(Method::GET, &path, None, None, epoch, true)
+                .await?;
+            let status = response.status();
+            if !status.is_success() {
+                let error = read_error(response, &path).await?;
+                // Refresh itself needs a request slot. Never retain all file
+                // permits while concurrent 401s wait for the refresh gate.
+                drop(_permit);
+                if status == StatusCode::UNAUTHORIZED && attempt == 0 {
+                    self.refresh(epoch, previous).await?;
+                    continue;
+                }
+                return Err(error);
+            }
+            if status != StatusCode::OK
+                || response.headers().contains_key(header::CONTENT_RANGE)
+                || response
+                    .content_length()
+                    .is_some_and(|size| size != expected)
+            {
+                return Err(ApiError::local(
+                    "media_size",
+                    "The downloaded file does not match its verified size",
+                ));
+            }
+            let suffix = match upload.detected_content_type.as_deref() {
+                Some("image/png") => ".png",
+                Some("image/jpeg") => ".jpg",
+                Some("image/webp") => ".webp",
+                Some("video/mp4") => ".mp4",
+                Some("audio/mpeg") => ".mp3",
+                Some("audio/wav") => ".wav",
+                Some("audio/ogg") => ".ogg",
+                _ => ".bin",
+            };
+            let mut builder = tempfile::Builder::new();
+            builder.prefix(".screenshare-").suffix(suffix);
+            let file = match directory {
+                Some(directory) => builder.tempfile_in(directory),
+                None => builder.tempfile(),
+            }
+            .map_err(|_| {
+                ApiError::local(
+                    "file",
+                    "Could not create a private download file; check free disk space",
+                )
+            })?;
+            let mut writer = tokio::fs::File::from_std(file.reopen().map_err(|_| {
+                ApiError::local("file", "Could not open the private download file")
+            })?);
+            let mut stream = response.bytes_stream();
+            let mut received = 0u64;
+            let mut hash = Sha256::new();
+            let mut last_progress = Instant::now();
+            progress(0, Some(expected));
+            loop {
+                let chunk = tokio::select! {
+                    biased;
+                    _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+                    _=session.cancelled()=>return Err(ApiError::cancelled()),
+                    chunk=tokio::time::timeout(Duration::from_secs(30),stream.next())=>chunk
+                        .map_err(|_|ApiError::local("download_stalled", "The download stopped making progress"))?,
+                };
+                let Some(chunk) = chunk else { break };
+                let chunk = chunk
+                    .map_err(|_| ApiError::local("network", "The download was interrupted"))?;
+                received = received
+                    .checked_add(chunk.len() as u64)
+                    .filter(|size| *size <= expected)
+                    .ok_or_else(|| {
+                        ApiError::local(
+                            "media_size",
+                            "The downloaded file exceeds its verified size",
+                        )
+                    })?;
+                if self.epoch() != epoch {
+                    return Err(ApiError::cancelled());
+                }
+                writer.write_all(&chunk).await.map_err(|_| {
+                    ApiError::local(
+                        "file",
+                        "Could not write the download; check free disk space",
+                    )
+                })?;
+                hash.update(&chunk);
+                if last_progress.elapsed() >= Duration::from_millis(80) {
+                    progress(received, Some(expected));
+                    last_progress = Instant::now();
+                }
+            }
+            if received != expected || format!("{:x}", hash.finalize()) != checksum {
+                return Err(ApiError::local(
+                    "media_integrity",
+                    "The downloaded file failed size or checksum verification",
+                ));
+            }
+            writer
+                .flush()
+                .await
+                .map_err(|_| ApiError::local("file", "Could not finish the download"))?;
+            writer
+                .sync_all()
+                .await
+                .map_err(|_| ApiError::local("file", "Could not save the verified download"))?;
+            drop(writer);
+            if self.epoch() != epoch || cancel.is_cancelled() || session.is_cancelled() {
+                return Err(ApiError::cancelled());
+            }
+            progress(received, Some(expected));
+            return Ok(DownloadedFile {
+                file,
+                bytes: received,
+            });
+        }
+        Err(ApiError::local(
+            "unauthenticated",
+            "Sign in again to download this file",
+        ))
+    }
+
+    pub(super) async fn open_response(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        nonce: Option<Uuid>,
+        epoch: u64,
+        file_transfer: bool,
+    ) -> Result<AuthenticatedResponse, ApiError> {
+        if path.starts_with('/') || path.contains("..") || path.contains('#') {
+            return Err(ApiError::local("endpoint", "Invalid API path"));
+        }
+        let url = self
+            .endpoints
+            .api
+            .join(path)
+            .map_err(|_| ApiError::local("endpoint", "Invalid API path"))?;
+        if url.origin() != self.endpoints.api.origin() {
+            return Err(ApiError::local("endpoint", "API request changed origin"));
+        }
+        let state = self.state.lock().await;
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        let cancel = state.cancel.clone();
+        let jar = state.jar.clone();
+        let client = if file_transfer {
+            &self.file_http
+        } else {
+            &self.http
+        };
+        let mut request = client
+            .request(method, url.clone())
+            .header(header::ORIGIN, "orbitchat://app");
+        if let Some(token) = &state.token {
+            request = request.bearer_auth(token.expose_secret())
+        }
+        if let Some(cookies) = jar.cookies(&url) {
+            request = request.header(header::COOKIE, cookies)
+        }
+        if let Some(nonce) = nonce {
+            request = request.header("Idempotency-Key", nonce.to_string())
+        }
+        drop(state);
+        if let Some(body) = body {
+            request = request.json(&body)
+        }
+        // Full file bodies cannot exhaust the slots needed by text commands.
+        let permits = if file_transfer {
+            &self.file_requests
+        } else {
+            &self.requests
+        };
+        let _permit = tokio::select! {_=cancel.cancelled()=>return Err(ApiError::cancelled()),permit=permits.clone().acquire_owned()=>permit.map_err(|_|ApiError::cancelled())?};
+        let deadline = Duration::from_secs(
+            if path.starts_with("uploads/") && path.ends_with("/complete") {
+                300
+            } else {
+                30
+            },
+        );
+        let response = tokio::select! {
+            _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+            result=tokio::time::timeout(deadline,request.send())=>result
+                .map_err(|_|ApiError::local("network", "The server did not respond in time"))?
+                .map_err(|_|ApiError::local("network", "Could not reach the server; check the address and connection"))?,
+        };
+        if epoch != self.epoch() {
+            return Err(ApiError::cancelled());
+        }
+        if !response.status().is_success() {
+            use crate::diagnostics::{self, Value as LogValue};
+            let route = if path == "media/token" {
+                "media_token"
+            } else if path.starts_with("uploads/") {
+                "upload"
+            } else if path.starts_with("friends/") {
+                "friend_request"
+            } else {
+                "api"
+            };
+            let mut fields = vec![
+                ("route", LogValue::Code(route)),
+                (
+                    "http_status",
+                    LogValue::Count(response.status().as_u16() as u64),
+                ),
+            ];
+            if let Some(id) = response
+                .headers()
+                .get("x-request-id")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| Uuid::parse_str(value).ok())
+            {
+                fields.push(("request_id", LogValue::Correlation(id)));
+            }
+            diagnostics::record("api_request_failed", &fields);
+        }
+        let cookies: Vec<String> = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
+            .collect();
+        if !cookies.is_empty() {
+            let mut state = self.state.lock().await;
+            if epoch != self.epoch() {
+                return Err(ApiError::cancelled());
+            }
+            for cookie in cookies {
+                let name = cookie.split('=').next().unwrap_or_default();
+                if ["orbitchat_refresh", "__Host-orbitchat_refresh"].contains(&name) {
+                    state.jar.add_cookie_str(&cookie, &url);
+                    if cookie.to_ascii_lowercase().contains("max-age=0") {
+                        state.cookies.remove(name);
+                    } else {
+                        state.cookies.insert(name.into(), cookie);
+                    }
+                }
+            }
+        }
+        Ok(AuthenticatedResponse {
+            response,
+            cancel,
+            _permit,
+        })
+    }
+}
+
+async fn read_error(response: reqwest::Response, path: &str) -> Result<ApiError, ApiError> {
+    let status = response.status();
+    let mut stream = response.bytes_stream();
+    let read = async {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk
+                .map_err(|_| ApiError::local("network", "The server response was interrupted"))?;
+            if bytes.len().saturating_add(chunk.len()) > JSON_LIMIT {
+                return Err(ApiError::local(
+                    "size",
+                    "The server error response is too large",
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(response_error(status, path, &bytes))
+    };
+    tokio::time::timeout(Duration::from_secs(30), read)
+        .await
+        .map_err(|_| ApiError::local("network", "The server did not finish its response"))?
+}
+
+pub(super) async fn upload_idle(
+    mut activity: tokio::sync::watch::Receiver<tokio::time::Instant>,
+    timeout: Duration,
+) {
+    loop {
+        let deadline = *activity.borrow_and_update() + timeout;
+        tokio::select! {
+            biased;
+            changed=activity.changed()=>if changed.is_err() {
+                tokio::time::sleep_until(deadline).await;
+                return;
+            },
+            _=tokio::time::sleep_until(deadline)=>return,
+        }
+    }
+}
+
+pub(super) fn transfer_error(path: &str, code: &str) -> Option<&'static str> {
+    if !path.starts_with("uploads/") {
+        return None;
+    }
+    match code {
+        "upload_too_large" => Some("This server has a configured file size limit"),
+        "storage_quota_exceeded" | "quota_exceeded" => {
+            Some("The storage quota on this server has been reached")
+        }
+        "scanner_limit_exceeded" => {
+            Some("The server's safety scanner cannot inspect this file size")
+        }
+        "scanner_unavailable" => {
+            Some("The server's safety scanner is unavailable; this upload can be retried")
+        }
+        "storage_unavailable" => Some("File storage is temporarily unavailable; try again later"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn upload_progress_extends_idle_deadline_past_the_total_interval() {
+        let (sender, receiver) = tokio::sync::watch::channel(tokio::time::Instant::now());
+        let deadline = Duration::from_millis(180);
+        let mut waiting = tokio::spawn(upload_idle(receiver, deadline));
+        for _ in 0..8 {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            sender.send_replace(tokio::time::Instant::now());
+            assert!(
+                !waiting.is_finished(),
+                "Active transfer was treated as a total-duration timeout"
+            );
+        }
+        drop(sender);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(35), &mut waiting)
+                .await
+                .is_err()
+        );
+        tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}

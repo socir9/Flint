@@ -1,5 +1,0 @@
-   Compiling orbitchat-update-core v0.1.0 (/workspace/client/native/update-core)
-   Compiling orbitchat v0.1.12 (/workspace/client/native)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 25s
-     Running `/build/debug/orbitchat --verify-ui`
-PASS: real Slint composer focus, first key, modal isolation, Escape, draft restoration, Enter send, busy guard, themes, preference writer shutdown/restart, image zoom and guarded native file drop

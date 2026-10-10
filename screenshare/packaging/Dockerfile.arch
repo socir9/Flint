@@ -1,0 +1,16 @@
+# Exact locally audited image, derived from the former pinned Arch build image.
+# Preserve/export this image for reproducible builds; do not silently replace its
+# digest with a rolling Arch tag or upgrade packages during a release build.
+FROM orbitchat-slint-arch-audit-20261009@sha256:4e926072a375b13e69b5ddb2d85186e79c15674fea667bb840c16e6154cf339b
+ENV DISABLE_TELEMETRY=1 CARGO_TERM_COLOR=never LANG=C.UTF-8
+RUN rustc --version | grep -q '^rustc 1.99.0 ' \
+    && cargo --version | grep -q '^cargo 1.99.0 ' \
+    && command -v makepkg ffmpeg pkg-config python node clang \
+    && pkg-config --exists dbus-1 glib-2.0 \
+    && useradd --create-home --uid 10001 --user-group builder \
+    && mkdir -p /source /home/builder/.cargo /home/builder/target \
+    && chown builder:builder /source /home/builder/.cargo /home/builder/target
+ENV CARGO_HOME=/home/builder/.cargo CARGO_TARGET_DIR=/home/builder/target
+USER builder
+WORKDIR /source
+CMD ["cargo", "build", "--locked", "--release", "--workspace", "--manifest-path", "screenshare/Cargo.toml"]

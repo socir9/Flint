@@ -1,0 +1,2006 @@
+//! Adapter from ScreenShare's UI hooks to the unchanged, authenticated API.
+use crate::chat::{
+    Attachment, CallSnapshot, ChatBackend, ChatEvent, Contact, FriendRequest, Message, Presence,
+};
+use crate::login::LoginBackend;
+use reqwest::Method;
+use screenshare::network::{
+    api::{ApiClient, UploadAttempt, UploadFile},
+    endpoints::Endpoints,
+    models, realtime,
+    vault::{SecretStore, SystemVault},
+};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::Instant,
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+#[derive(Default)]
+struct Identities {
+    next: i32,
+    by_server: HashMap<Uuid, i32>,
+    by_ui: HashMap<i32, (Uuid, Uuid)>,
+}
+impl Identities {
+    fn map(&mut self, server: Uuid, conversation: Uuid) -> Result<i32, String> {
+        if let Some(id) = self.by_server.get(&server) {
+            if self
+                .by_ui
+                .get(id)
+                .is_some_and(|(_, scope)| *scope == conversation)
+            {
+                return Ok(*id);
+            }
+            return Err("Server message changed conversation identity.".into());
+        }
+        self.next = self
+            .next
+            .checked_add(1)
+            .ok_or("Message identity capacity reached.")?;
+        self.by_server.insert(server, self.next);
+        self.by_ui.insert(self.next, (server, conversation));
+        Ok(self.next)
+    }
+    fn server(&self, id: i32, conversation: Uuid) -> Result<Uuid, String> {
+        self.by_ui
+            .get(&id)
+            .filter(|(_, scope)| *scope == conversation)
+            .map(|(id, _)| *id)
+            .ok_or_else(|| "Message is outside this conversation.".into())
+    }
+}
+
+struct RememberVault {
+    inner: Arc<dyn SecretStore>,
+    remember: Arc<AtomicBool>,
+}
+impl SecretStore for RememberVault {
+    fn read(&self) -> Result<Option<String>, String> {
+        if self.remember.load(Ordering::Acquire) {
+            self.inner.read()
+        } else {
+            Ok(None)
+        }
+    }
+    fn write(&self, value: &str) -> Result<(), String> {
+        if self.remember.load(Ordering::Acquire) {
+            self.inner.write(value)
+        } else {
+            self.inner.clear()
+        }
+    }
+    fn clear(&self) -> Result<(), String> {
+        self.inner.clear()
+    }
+}
+
+#[derive(Clone)]
+struct PendingSend {
+    body: String,
+    attachment: Option<Attachment>,
+    nonce: Uuid,
+    upload: Arc<tokio::sync::Mutex<UploadAttempt>>,
+    epoch: u64,
+    inflight: bool,
+}
+fn reserve_send(
+    pending: &mut HashMap<Uuid, PendingSend>,
+    epoch: u64,
+    conversation: Uuid,
+    body: &str,
+    attachment: Option<Attachment>,
+) -> Result<PendingSend, String> {
+    if pending
+        .get(&conversation)
+        .is_some_and(|old| old.epoch != epoch)
+    {
+        pending.remove(&conversation);
+    }
+    if let Some(old) = pending.get_mut(&conversation) {
+        if old.inflight {
+            return Err("A message is already being sent in this conversation.".into());
+        }
+        if old.body != body || old.attachment != attachment {
+            return Err(
+                "Retry or discard the previous uncertain send before sending a different message."
+                    .into(),
+            );
+        }
+        old.inflight = true;
+        return Ok(old.clone());
+    }
+    let operation = PendingSend {
+        body: body.into(),
+        attachment,
+        nonce: Uuid::new_v4(),
+        upload: Arc::new(tokio::sync::Mutex::new(UploadAttempt::default())),
+        epoch,
+        inflight: true,
+    };
+    pending.insert(conversation, operation.clone());
+    Ok(operation)
+}
+#[derive(Default)]
+struct MessageRevisions {
+    revision: u64,
+    updates: HashMap<Uuid, (u64, Option<Message>)>,
+}
+impl MessageRevisions {
+    fn record(&mut self, id: Uuid, message: Option<Message>) {
+        self.revision += 1;
+        self.updates.insert(id, (self.revision, message));
+    }
+    fn reconcile(&self, start: u64, messages: &mut Vec<Message>, identities: &Identities) {
+        for (server, (revision, update)) in &self.updates {
+            if *revision <= start && update.is_some() {
+                continue;
+            }
+            if let Some(id) = identities.by_server.get(server) {
+                messages.retain(|m| m.id != *id);
+            }
+            if let Some(update) = update {
+                messages.push(update.clone());
+            }
+        }
+    }
+}
+enum Command {
+    User(Box<Command>),
+    Refresh,
+    AddFriend(FriendRequest),
+    Send {
+        conversation: Uuid,
+        body: String,
+        attachment: Option<Attachment>,
+        nonce: Uuid,
+        upload: Arc<tokio::sync::Mutex<UploadAttempt>>,
+    },
+    Edit {
+        conversation: Uuid,
+        id: Uuid,
+        body: String,
+    },
+    Delete {
+        conversation: Uuid,
+        id: Uuid,
+    },
+    Read {
+        conversation: Uuid,
+        id: Uuid,
+    },
+    Call {
+        conversation: Uuid,
+        call_id: Uuid,
+        action: &'static str,
+    },
+    Profile(Value),
+    Video(Option<screenshare::rtc::VideoSettings>),
+}
+struct CallState {
+    conversation: Uuid,
+    id: Uuid,
+    state: String,
+    started: Instant,
+}
+
+pub struct Hub {
+    pub api: Arc<ApiClient>,
+    pub runtime: Arc<tokio::runtime::Runtime>,
+    user: Mutex<Option<models::User>>,
+    identities: Mutex<Identities>,
+    events: Mutex<VecDeque<(u64, ChatEvent)>>,
+    commands: tokio::sync::mpsc::Sender<(u64, Command)>,
+    remember: Arc<AtomicBool>,
+    realtime_stop: Mutex<Option<CancellationToken>>,
+    call: Mutex<Option<CallState>>,
+    files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
+    presence: Mutex<HashMap<Uuid, Presence>>,
+    pub profile: PathBuf,
+    work: AtomicUsize,
+    generation: AtomicU64,
+    authenticated_epoch: AtomicU64,
+    rtc: Mutex<Option<Arc<screenshare::rtc::Rtc>>>,
+    media_join: Mutex<Option<CancellationToken>>,
+    pending: Mutex<HashMap<Uuid, PendingSend>>,
+    allowed_call: Mutex<Option<Uuid>>,
+    revisions: Mutex<MessageRevisions>,
+    remote_messages: Mutex<HashMap<Uuid, models::Message>>,
+    downloads: Mutex<HashMap<Uuid, CancellationToken>>,
+}
+impl Hub {
+    pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
+        Self::with_vault(profile.clone(), Endpoints::from_environment()?, None)
+    }
+    pub fn with_vault(
+        profile: PathBuf,
+        endpoints: Endpoints,
+        fixture: Option<Arc<dyn SecretStore>>,
+    ) -> Result<Arc<Self>, String> {
+        let remember = Arc::new(AtomicBool::new(true));
+        let inner = fixture.unwrap_or_else(|| {
+            SystemVault::for_profile(endpoints.api.to_string(), profile.clone())
+        });
+        let vault = Arc::new(RememberVault {
+            inner,
+            remember: remember.clone(),
+        });
+        let api = Arc::new(ApiClient::new(endpoints, vault).map_err(|e| e.to_string())?);
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(3)
+                .enable_all()
+                .build()
+                .map_err(|_| "Could not initialize network workers.")?,
+        );
+        let (commands, mut receiver) = tokio::sync::mpsc::channel::<(u64, Command)>(64);
+        let hub = Arc::new(Self {
+            api,
+            runtime,
+            user: Mutex::new(None),
+            identities: Mutex::new(Identities::default()),
+            events: Mutex::new(VecDeque::new()),
+            commands,
+            remember,
+            realtime_stop: Mutex::new(None),
+            call: Mutex::new(None),
+            files: Mutex::new(HashMap::new()),
+            presence: Mutex::new(HashMap::new()),
+            profile,
+            work: AtomicUsize::new(0),
+            generation: AtomicU64::new(0),
+            authenticated_epoch: AtomicU64::new(u64::MAX),
+            rtc: Mutex::new(None),
+            media_join: Mutex::new(None),
+            pending: Mutex::new(HashMap::new()),
+            allowed_call: Mutex::new(None),
+            revisions: Mutex::new(MessageRevisions::default()),
+            remote_messages: Mutex::new(HashMap::new()),
+            downloads: Mutex::new(HashMap::new()),
+        });
+        let weak = Arc::downgrade(&hub);
+        hub.runtime.spawn(async move {
+            while let Some((epoch, command)) = receiver.recv().await {
+                let Some(hub) = weak.upgrade() else { break };
+                let (command, tracked) = match command {
+                    Command::User(command) => (*command, true),
+                    command => (command, false),
+                };
+                struct QueuedWork<'a>(Option<&'a AtomicUsize>);
+                impl Drop for QueuedWork<'_> {
+                    fn drop(&mut self) {
+                        if let Some(work) = self.0 {
+                            work.fetch_sub(1, Ordering::AcqRel);
+                        }
+                    }
+                }
+                let _queued = QueuedWork(tracked.then_some(&hub.work));
+                if hub.api.epoch() != epoch {
+                    continue;
+                }
+                let failed_send = match &command {
+                    Command::Send {
+                        conversation,
+                        body,
+                        attachment,
+                        ..
+                    } => Some((conversation.to_string(), body.clone(), attachment.clone())),
+                    _ => None,
+                };
+                let failed_edit = match &command {
+                    Command::Edit {
+                        conversation,
+                        id,
+                        body,
+                    } => Some((*conversation, *id, body.clone())),
+                    _ => None,
+                };
+                let failed_capture = match &command {
+                    Command::Video(Some(settings)) => Some(settings.request_cancel.clone()),
+                    _ => None,
+                };
+                let failed_call = match &command {
+                    Command::Call {
+                        conversation,
+                        call_id,
+                        action,
+                    } if matches!(*action, "start" | "accept") => Some((*conversation, *call_id)),
+                    _ => None,
+                };
+                if let Err(error) = hub.execute(epoch, command).await {
+                    if hub.api.epoch() != epoch {
+                        continue;
+                    }
+                    if let Some((conversation, id)) = failed_call {
+                        let mut allowed = hub.allowed_call.lock().unwrap();
+                        if *allowed != Some(id) {
+                            continue;
+                        }
+                        *allowed = None;
+                        drop(allowed);
+                        hub.emit(
+                            epoch,
+                            ChatEvent::CallEnded {
+                                conversation: conversation.to_string(),
+                            },
+                        );
+                    }
+                    let event = if let Some((conversation, body, attachment)) = failed_send {
+                        if hub.api.epoch() == epoch {
+                            if let Ok(scope) = Uuid::parse_str(&conversation) {
+                                if let Some(pending) = hub.pending.lock().unwrap().get_mut(&scope) {
+                                    pending.inflight = false;
+                                }
+                            }
+                        }
+                        ChatEvent::SendFailed {
+                            conversation,
+                            body,
+                            attachment,
+                            error,
+                        }
+                    } else if let Some((conversation, server, body)) = failed_edit {
+                        let id = hub
+                            .identities
+                            .lock()
+                            .unwrap()
+                            .map(server, conversation)
+                            .unwrap_or_default();
+                        ChatEvent::EditFailed {
+                            conversation: conversation.to_string(),
+                            id,
+                            body,
+                            error,
+                        }
+                    } else if let Some(cancel) = failed_capture {
+                        if cancel.is_cancelled() {
+                            continue;
+                        }
+                        cancel.cancel();
+                        ChatEvent::CaptureFailed(error)
+                    } else {
+                        ChatEvent::Failure(error)
+                    };
+                    hub.emit(epoch, event);
+                }
+            }
+        });
+        Ok(hub)
+    }
+    pub fn current_user(&self) -> Option<models::User> {
+        self.user.lock().ok()?.clone()
+    }
+    fn emit(&self, epoch: u64, event: ChatEvent) {
+        if self.api.epoch() != epoch || self.current_user().is_none() {
+            return;
+        }
+        if let Ok(mut events) = self.events.lock() {
+            if events.len() >= 2048 {
+                events.clear();
+                events.push_back((
+                    epoch,
+                    ChatEvent::Failure(
+                        "Realtime updates exceeded the display queue; reconnecting your history."
+                            .into(),
+                    ),
+                ));
+                let _ = self.commands.try_send((epoch, Command::Refresh));
+            }
+            events.push_back((epoch, event));
+        }
+    }
+    fn queue(&self, command: Command) -> Result<(), String> {
+        if self.current_user().is_none() {
+            return Err("Sign in before using this action.".into());
+        }
+        self.work.fetch_add(1, Ordering::AcqRel);
+        self.commands
+            .try_send((self.api.epoch(), Command::User(Box::new(command))))
+            .map_err(|_| {
+                self.work.fetch_sub(1, Ordering::AcqRel);
+                "Network queue is busy. Try again shortly.".into()
+            })
+    }
+    pub fn update_profile(&self, patch: Value) -> Result<(), String> {
+        self.queue(Command::Profile(patch))
+    }
+    pub fn discard_pending_send(&self, conversation: &str) -> Result<(), String> {
+        let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let mut pending = self.pending.lock().unwrap();
+        if pending
+            .get(&scope)
+            .is_some_and(|operation| operation.inflight)
+        {
+            return Err("Wait for the active send before discarding it.".into());
+        }
+        pending.remove(&scope);
+        Ok(())
+    }
+    fn dispatch_end_call(self: &Arc<Self>, epoch: u64, conversation: Uuid, call_id: Uuid) {
+        let hub = self.clone();
+        self.work.fetch_add(1, Ordering::AcqRel);
+        self.runtime.spawn(async move {
+            struct Busy(Arc<Hub>);
+            impl Drop for Busy {
+                fn drop(&mut self) {
+                    self.0.work.fetch_sub(1, Ordering::AcqRel);
+                }
+            }
+            let _busy = Busy(hub.clone());
+            let api = hub.api.scoped(epoch);
+            let result = api
+                .mutate::<models::DirectCall>(
+                    Method::POST,
+                    &format!("media/direct-calls/{conversation}"),
+                    Some(json!({"call_id":call_id,"action":"end"})),
+                )
+                .await;
+            match result {
+                Ok(call) if hub.api.epoch() == epoch => hub.accept_call(epoch, call),
+                Err(error) if hub.api.epoch() == epoch && !matches!(error.status, 404 | 409) => {
+                    hub.emit(epoch, ChatEvent::Failure(error.to_string()))
+                }
+                _ => {}
+            }
+        });
+    }
+    /// Fetch only the selected attachment, without occupying the command worker.
+    pub fn request_download(self: &Arc<Self>, conversation: &str, id: i32) -> Result<(), String> {
+        if !self.session_alive() {
+            return Err("Sign in before downloading attachments.".into());
+        }
+        let epoch = self.api.epoch();
+        let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let server = self.identities.lock().unwrap().server(id, scope)?;
+        if self
+            .revisions
+            .lock()
+            .unwrap()
+            .updates
+            .get(&server)
+            .is_some_and(|(_, message)| message.is_none())
+        {
+            return Err("This message was deleted.".into());
+        }
+        let remote = self
+            .remote_messages
+            .lock()
+            .unwrap()
+            .get(&server)
+            .cloned()
+            .ok_or("Attachment is unavailable.")?;
+        let upload = remote
+            .attachments
+            .first()
+            .ok_or("This message has no attachment.")?
+            .upload_id;
+        let cancel = CancellationToken::new();
+        {
+            let mut downloads = self.downloads.lock().unwrap();
+            if downloads.contains_key(&upload) {
+                return Err("This attachment is already downloading.".into());
+            }
+            downloads.insert(upload, cancel.clone());
+        }
+        let hub = self.clone();
+        let user = self.current_user().ok_or("Session unavailable.")?;
+        self.work.fetch_add(1, Ordering::AcqRel);
+        self.runtime.spawn(async move {
+            struct Busy(Arc<Hub>);
+            impl Drop for Busy {
+                fn drop(&mut self) {
+                    self.0.work.fetch_sub(1, Ordering::AcqRel);
+                }
+            }
+            let _busy = Busy(hub.clone());
+            let api = hub.api.scoped(epoch);
+            let result = async {
+                if !hub.files.lock().unwrap().contains_key(&upload) {
+                    let cache = hub.profile.join("cache").join(user.id.to_string());
+                    tokio::fs::create_dir_all(&cache)
+                        .await
+                        .map_err(|_| "Could not prepare private attachment cache.".to_string())?;
+                    let download = api
+                        .download_verified_file(
+                            upload,
+                            Some(&cache),
+                            cancel.clone(),
+                            Arc::new(|_, _| {}),
+                        )
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    if hub.api.epoch() != epoch || cancel.is_cancelled() {
+                        return Err("Account changed.".into());
+                    }
+                    hub.files.lock().unwrap().insert(upload, download.file);
+                }
+                let mut revisions = hub.revisions.lock().unwrap();
+                if revisions
+                    .updates
+                    .get(&server)
+                    .is_some_and(|(_, message)| message.is_none())
+                {
+                    return Err("This message was deleted.".into());
+                }
+                let latest = hub
+                    .remote_messages
+                    .lock()
+                    .unwrap()
+                    .get(&server)
+                    .cloned()
+                    .ok_or("Attachment is unavailable.")?;
+                let message = hub.message(epoch, latest)?;
+                revisions.record(server, Some(message.clone()));
+                hub.emit(epoch, ChatEvent::MessageUpsert(message));
+                hub.emit(
+                    epoch,
+                    ChatEvent::AttachmentReady {
+                        conversation: scope.to_string(),
+                        id,
+                    },
+                );
+                Ok::<(), String>(())
+            }
+            .await;
+            if hub.api.epoch() == epoch {
+                hub.downloads.lock().unwrap().remove(&upload);
+                if let Err(error) = result {
+                    hub.emit(epoch, ChatEvent::Failure(error));
+                }
+            }
+        });
+        Ok(())
+    }
+    pub fn pending_work(&self) -> bool {
+        self.work.load(Ordering::Acquire) > 0
+            || self.commands.capacity() < self.commands.max_capacity()
+    }
+    pub fn session_alive(&self) -> bool {
+        self.current_user().is_some()
+            && self.authenticated_epoch.load(Ordering::Acquire) == self.api.epoch()
+    }
+    pub fn rtc(&self) -> Option<Arc<screenshare::rtc::Rtc>> {
+        self.rtc.lock().unwrap().clone()
+    }
+    fn clear_local(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if let Some(stop) = self.media_join.lock().unwrap().take() {
+            stop.cancel();
+        }
+        if let Some(rtc) = self.rtc.lock().unwrap().take() {
+            rtc.cancel();
+        }
+        if let Some(cancel) = self.realtime_stop.lock().unwrap().take() {
+            cancel.cancel();
+        }
+        *self.user.lock().unwrap() = None;
+        *self.identities.lock().unwrap() = Identities::default();
+        self.files.lock().unwrap().clear();
+        self.events.lock().unwrap().clear();
+        self.presence.lock().unwrap().clear();
+        self.pending.lock().unwrap().clear();
+        for (_, cancel) in self.downloads.lock().unwrap().drain() {
+            cancel.cancel();
+        }
+        *self.revisions.lock().unwrap() = MessageRevisions::default();
+        self.remote_messages.lock().unwrap().clear();
+        *self.allowed_call.lock().unwrap() = None;
+        *self.call.lock().unwrap() = None;
+    }
+    fn authenticated(self: &Arc<Self>, user: models::User) {
+        *self.user.lock().unwrap() = Some(user);
+        let epoch = self.api.epoch();
+        self.authenticated_epoch.store(epoch, Ordering::Release);
+        self.emit(epoch, ChatEvent::Reset);
+        let _ = self.commands.try_send((epoch, Command::Refresh));
+        let stop = CancellationToken::new();
+        *self.realtime_stop.lock().unwrap() = Some(stop.clone());
+        let (events, mut receiver) = tokio::sync::mpsc::channel(128);
+        let (commands, command_receiver) = tokio::sync::mpsc::channel(32);
+        let _ = commands.try_send(json!({"op":"presence.update","status":"online"}));
+        let api = Arc::new(self.api.scoped(epoch));
+        self.runtime
+            .spawn(realtime::run(api, stop.clone(), events, command_receiver));
+        let weak = Arc::downgrade(self);
+        self.runtime.spawn(async move {
+            let _keep_commands = commands;
+            while let Some(event) = receiver.recv().await {
+                let Some(hub) = weak.upgrade() else { break };
+                if stop.is_cancelled() || hub.api.epoch() != epoch || event.epoch() != epoch {
+                    break;
+                }
+                match event {
+                    realtime::Event::Envelope(_, envelope) => {
+                        if let Err(error) = hub.remote_event(epoch, &envelope).await {
+                            hub.emit(epoch, ChatEvent::Failure(error));
+                        }
+                    }
+                    realtime::Event::Resync(_) => {
+                        let _ = hub.commands.try_send((epoch, Command::Refresh));
+                    }
+                    realtime::Event::State(_, state)
+                        if state == "unauthenticated" || state == "session_expired" =>
+                    {
+                        hub.clear_local();
+                        hub.emit(
+                            epoch,
+                            ChatEvent::Failure("Your session expired. Sign in again.".into()),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+    async fn snapshot(&self, epoch: u64) -> Result<(), String> {
+        let api = self.api.scoped(epoch);
+        let start = self.revisions.lock().unwrap().revision;
+        let user = self.current_user().ok_or("Sign in again.")?;
+        let mut conversations: models::Page<models::Conversation> = api
+            .get("direct-conversations")
+            .await
+            .map_err(|e| e.to_string())?;
+        let friends: Value = api.get("friends").await.map_err(|e| e.to_string())?;
+        for friend in friends["items"].as_array().into_iter().flatten() {
+            let peer: models::User = serde_json::from_value(friend["user"].clone())
+                .map_err(|_| "Invalid friend response.")?;
+            if !conversations
+                .items
+                .iter()
+                .any(|c| c.participants.iter().any(|p| p.id == peer.id))
+            {
+                let conversation = api
+                    .mutate(
+                        Method::POST,
+                        "direct-conversations",
+                        Some(json!({"participant_id":peer.id})),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                conversations.items.push(conversation);
+            }
+        }
+        let mut contacts = Vec::new();
+        let mut messages = Vec::new();
+        let mut history_remote = Vec::new();
+        for conversation in conversations.items {
+            let Some(peer) = conversation.participants.iter().find(|p| p.id != user.id) else {
+                continue;
+            };
+            contacts.push(Contact {
+                id: conversation.id.to_string(),
+                name: peer.display_name.clone(),
+                presence: self
+                    .presence
+                    .lock()
+                    .unwrap()
+                    .get(&peer.id)
+                    .cloned()
+                    .unwrap_or(Presence::Unknown),
+                avatar: 0,
+                unread: 0,
+            });
+            let history: models::Page<models::Message> = api
+                .get(&format!(
+                    "direct-conversations/{}/messages?limit=100",
+                    conversation.id
+                ))
+                .await
+                .map_err(|e| e.to_string())?;
+            for message in history.items.into_iter().rev() {
+                if message.is_deleted || message.deleted_at.is_some() {
+                    continue;
+                }
+                messages.push(self.message(epoch, message.clone())?);
+                history_remote.push(message);
+            }
+        }
+        let revisions = self.revisions.lock().unwrap();
+        revisions.reconcile(start, &mut messages, &self.identities.lock().unwrap());
+        let identities = self.identities.lock().unwrap();
+        let mut remote = self.remote_messages.lock().unwrap();
+        for message in history_remote {
+            if revisions
+                .updates
+                .get(&message.id)
+                .is_some_and(|(revision, update)| *revision > start || update.is_none())
+            {
+                continue;
+            }
+            remote.insert(message.id, message);
+        }
+        messages.sort_by_key(|message| {
+            identities
+                .by_ui
+                .get(&message.id)
+                .and_then(|(server, _)| remote.get(server))
+                .map(|m| m.created_at)
+        });
+        self.emit(epoch, ChatEvent::Snapshot { contacts, messages });
+        Ok(())
+    }
+    fn message(&self, epoch: u64, message: models::Message) -> Result<Message, String> {
+        struct Busy<'a>(&'a AtomicUsize);
+        impl Drop for Busy<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        self.work.fetch_add(1, Ordering::AcqRel);
+        let _busy = Busy(&self.work);
+        if self.api.epoch() != epoch {
+            return Err("Account changed.".into());
+        }
+        let conversation = message
+            .direct_conversation_id
+            .ok_or("Unsupported conversation response.")?;
+        let id = self
+            .identities
+            .lock()
+            .unwrap()
+            .map(message.id, conversation)?;
+        let user = self.current_user().ok_or("Session unavailable.")?;
+        let outgoing = message.author_id == Some(user.id);
+        let mut attachment = None;
+        if let Some(remote) = message.attachments.first() {
+            attachment = Some(Attachment {
+                path: self
+                    .files
+                    .lock()
+                    .unwrap()
+                    .get(&remote.upload_id)
+                    .map(|file| file.path().to_path_buf())
+                    .unwrap_or_default(),
+                name: remote.filename.clone(),
+                bytes: remote.size,
+            });
+        }
+        Ok(Message {
+            id,
+            conversation: conversation.to_string(),
+            author: if outgoing {
+                user.display_name
+            } else {
+                "Contact".into()
+            },
+            body: message.content.unwrap_or_default(),
+            time: message.created_at.format("%H:%M").to_string(),
+            outgoing,
+            edited: message.updated_at.is_some(),
+            attachment,
+        })
+    }
+    fn upsert_message(&self, epoch: u64, remote: models::Message) -> Result<(), String> {
+        if self.api.epoch() != epoch {
+            return Err("Account changed.".into());
+        }
+        let mut revisions = self.revisions.lock().unwrap();
+        if revisions
+            .updates
+            .get(&remote.id)
+            .is_some_and(|(_, message)| message.is_none())
+        {
+            return Ok(());
+        }
+        let message = self.message(epoch, remote.clone())?;
+        self.remote_messages
+            .lock()
+            .unwrap()
+            .insert(remote.id, remote.clone());
+        revisions.record(remote.id, Some(message.clone()));
+        self.emit(epoch, ChatEvent::MessageUpsert(message));
+        Ok(())
+    }
+    fn delete_message(
+        &self,
+        epoch: u64,
+        id: Uuid,
+        conversation: Option<Uuid>,
+    ) -> Result<(), String> {
+        if self.api.epoch() != epoch {
+            return Err("Account changed.".into());
+        }
+        let mut revisions = self.revisions.lock().unwrap();
+        revisions.record(id, None);
+        self.remote_messages.lock().unwrap().remove(&id);
+        let known = {
+            let identities = self.identities.lock().unwrap();
+            identities
+                .by_server
+                .get(&id)
+                .and_then(|ui| identities.by_ui.get(ui).map(|(_, scope)| (*ui, *scope)))
+        };
+        let known = known.or_else(|| {
+            conversation.and_then(|scope| {
+                self.identities
+                    .lock()
+                    .unwrap()
+                    .map(id, scope)
+                    .ok()
+                    .map(|ui| (ui, scope))
+            })
+        });
+        if let Some((ui, scope)) = known {
+            self.emit(
+                epoch,
+                ChatEvent::MessageDeleted {
+                    conversation: scope.to_string(),
+                    id: ui,
+                },
+            );
+        }
+        Ok(())
+    }
+    async fn remote_event(
+        self: &Arc<Self>,
+        epoch: u64,
+        envelope: &realtime::Envelope,
+    ) -> Result<(), String> {
+        if self.api.epoch() != epoch || self.current_user().is_none() {
+            return Err("Account changed.".into());
+        }
+        match envelope.kind.as_str() {
+            "message.created" | "message.updated" => {
+                let value = envelope.data.get("message").unwrap_or(&envelope.data);
+                let message: models::Message = serde_json::from_value(value.clone())
+                    .map_err(|_| "Invalid realtime message.")?;
+                if message.is_deleted || message.deleted_at.is_some() {
+                    self.delete_message(epoch, message.id, message.direct_conversation_id)?;
+                } else {
+                    self.upsert_message(epoch, message)?;
+                }
+            }
+            "message.deleted" => {
+                if let Some(id) = envelope
+                    .data
+                    .get("message_id")
+                    .or_else(|| envelope.data.get("id"))
+                    .and_then(Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                {
+                    let scope = envelope
+                        .data
+                        .get("direct_conversation_id")
+                        .or_else(|| envelope.data.get("conversation_id"))
+                        .and_then(Value::as_str)
+                        .and_then(|value| Uuid::parse_str(value).ok());
+                    self.delete_message(epoch, id, scope)?;
+                }
+            }
+            "presence.changed" => {
+                if let Some(id) = envelope.data["user_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                {
+                    let status = match envelope.data["status"].as_str().unwrap_or("offline") {
+                        "online" | "idle" => Presence::Online,
+                        "dnd" | "busy" => Presence::Busy,
+                        _ => Presence::Offline,
+                    };
+                    self.presence.lock().unwrap().insert(id, status);
+                    let _ = self.commands.try_send((epoch, Command::Refresh));
+                }
+            }
+            "call.state_changed" => {
+                let value = envelope.data.get("call").unwrap_or(&envelope.data);
+                if let Ok(call) = serde_json::from_value::<models::DirectCall>(value.clone()) {
+                    self.accept_call(epoch, call);
+                }
+            }
+            "friend.requested" => self.emit(
+                epoch,
+                ChatEvent::Failure(
+                    "A friend request arrived. Add that username to accept it.".into(),
+                ),
+            ),
+            "friend.request.accepted"
+            | "friend.removed"
+            | "conversation.created"
+            | "conversation.updated" => {
+                let _ = self.commands.try_send((epoch, Command::Refresh));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn accept_call(self: &Arc<Self>, epoch: u64, call: models::DirectCall) {
+        if self.api.epoch() != epoch || self.current_user().is_none() {
+            return;
+        }
+        let accepted = call.state == "accepted";
+        let conversation = call.conversation_id;
+        let mut current = self.call.lock().unwrap();
+        if call.state == "ended" || call.state == "declined" || call.state == "expired" {
+            if current
+                .as_ref()
+                .is_some_and(|current| current.id != call.call_id)
+            {
+                return;
+            }
+            let newer_intent = self
+                .allowed_call
+                .lock()
+                .unwrap()
+                .is_some_and(|id| id != call.call_id);
+            if !newer_intent {
+                *self.allowed_call.lock().unwrap() = None;
+                self.emit(
+                    epoch,
+                    ChatEvent::CallEnded {
+                        conversation: conversation.to_string(),
+                    },
+                );
+            }
+            *current = None;
+            if let Some(stop) = self.media_join.lock().unwrap().take() {
+                stop.cancel();
+            }
+            if let Some(rtc) = self.rtc.lock().unwrap().take() {
+                rtc.cancel();
+            }
+        } else {
+            let started = current
+                .as_ref()
+                .filter(|c| c.id == call.call_id)
+                .map(|c| c.started)
+                .unwrap_or_else(Instant::now);
+            *current = Some(CallState {
+                conversation: call.conversation_id,
+                id: call.call_id,
+                state: call.state,
+                started,
+            });
+        }
+        drop(current);
+        let current_id = self.call.lock().unwrap().as_ref().map(|call| call.id);
+        let locally_allowed =
+            current_id.is_some() && *self.allowed_call.lock().unwrap() == current_id;
+        if accepted && locally_allowed && self.rtc().is_none() {
+            let stop = CancellationToken::new();
+            let mut joining = self.media_join.lock().unwrap();
+            if joining.is_some() {
+                return;
+            }
+            *joining = Some(stop.clone());
+            drop(joining);
+            let weak = Arc::downgrade(self);
+            self.runtime.spawn(async move {
+                let Some(hub) = weak.upgrade() else { return };
+                let api = hub.api.scoped(epoch);
+                let result = async {
+                    let grant = api
+                        .media_token(
+                            conversation,
+                            "direct_call",
+                            &["microphone", "camera", "screen_share", "screen_share_audio"],
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    screenshare::rtc::Rtc::connect(
+                        &grant.server_url,
+                        &grant.participant_token,
+                        true,
+                        stop.clone(),
+                    )
+                    .await
+                }
+                .await;
+                match result {
+                    Ok(rtc) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
+                        *hub.rtc.lock().unwrap() = Some(rtc);
+                    }
+                    Ok(rtc) => rtc.close().await,
+                    Err(error) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
+                        hub.emit(epoch, ChatEvent::Failure(error))
+                    }
+                    Err(_) => {}
+                }
+                if hub.api.epoch() == epoch && !stop.is_cancelled() {
+                    hub.media_join.lock().unwrap().take();
+                }
+            });
+        }
+    }
+    async fn execute(self: &Arc<Self>, epoch: u64, command: Command) -> Result<(), String> {
+        let api = self.api.scoped(epoch);
+        struct Busy<'a>(&'a AtomicUsize);
+        impl Drop for Busy<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        self.work.fetch_add(1, Ordering::AcqRel);
+        let _busy = Busy(&self.work);
+        match command {
+            Command::User(_) => return Err("Invalid nested command.".into()),
+            Command::Refresh => self.snapshot(epoch).await?,
+            Command::Send {
+                conversation,
+                body,
+                attachment,
+                nonce,
+                upload,
+            } => {
+                let mut uploads = Vec::new();
+                if let Some(file) = attachment {
+                    let mime = match file
+                        .path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .as_str()
+                    {
+                        "png" => "image/png",
+                        "jpg" | "jpeg" => "image/jpeg",
+                        "webp" => "image/webp",
+                        "mp4" => "video/mp4",
+                        "wav" => "audio/wav",
+                        "mp3" => "audio/mpeg",
+                        _ => "application/octet-stream",
+                    };
+                    let uploaded = api
+                        .resume_upload(
+                            UploadFile {
+                                path: &file.path,
+                                content_type: mime,
+                                purpose: "attachment",
+                                scope: Some(models::Scope::Conversation(conversation)),
+                            },
+                            &mut *upload.lock().await,
+                            CancellationToken::new(),
+                            Arc::new(|_, _| {}),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    uploads.push(uploaded.id);
+                }
+                let message = api
+                    .send_message(
+                        models::Scope::Conversation(conversation),
+                        &body,
+                        nonce,
+                        None,
+                        &uploads,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                self.upsert_message(epoch, message)?;
+                if self.api.epoch() == epoch {
+                    let mut pending = self.pending.lock().unwrap();
+                    if pending.get(&conversation).is_some_and(|p| p.nonce == nonce) {
+                        pending.remove(&conversation);
+                    }
+                }
+            }
+            Command::Edit {
+                conversation,
+                id,
+                body,
+            } => {
+                let message: models::Message = api
+                    .mutate(
+                        Method::PATCH,
+                        &format!("messages/{id}"),
+                        Some(json!({"content":body})),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if message.direct_conversation_id != Some(conversation) {
+                    return Err("Message scope changed.".into());
+                }
+                self.upsert_message(epoch, message)?;
+            }
+            Command::Delete { conversation, id } => {
+                let _: Value = api
+                    .mutate(Method::DELETE, &format!("messages/{id}"), None)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                self.delete_message(epoch, id, Some(conversation))?;
+            }
+            Command::Read { conversation, id } => {
+                let _: Value = api
+                    .mutate(
+                        Method::PUT,
+                        &format!("direct-conversations/{conversation}/read-state"),
+                        Some(json!({"last_read_message_id":id})),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Command::AddFriend(request) => {
+                let username = match request {
+                    FriendRequest::Username(name) => name,
+                    FriendRequest::Link(link) => {
+                        let url = url::Url::parse(&link)
+                            .map_err(|_| "Enter a valid ScreenShare friend link.")?;
+                        if !["screenshare", "shareview"].contains(&url.scheme())
+                            || url.host_str() != Some("friend")
+                            || url.query().is_some()
+                            || url.fragment().is_some()
+                        {
+                            return Err("Use screenshare://friend/username.".into());
+                        }
+                        url.path().trim_start_matches('/').to_string()
+                    }
+                };
+                let users: models::Page<models::User> = api
+                    .get(&format!(
+                        "users/search?query={}",
+                        percent_encoding::utf8_percent_encode(
+                            &username,
+                            percent_encoding::NON_ALPHANUMERIC
+                        )
+                    ))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let peer = users
+                    .items
+                    .iter()
+                    .find(|user| user.username.eq_ignore_ascii_case(&username))
+                    .ok_or("No user has that username.")?;
+                let requests: Value = api
+                    .get("friends/requests?direction=incoming")
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if let Some(request) =
+                    requests["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|r| {
+                            r["sender"]["id"].as_str() == Some(&peer.id.to_string())
+                                && r["state"] == "pending"
+                        })
+                {
+                    let id = request["id"]
+                        .as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .ok_or("Invalid friend request.")?;
+                    let _: Value = api
+                        .mutate(Method::POST, &format!("friends/requests/{id}/accept"), None)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    self.snapshot(epoch).await?;
+                    self.emit(epoch, ChatEvent::Failure("Friend request accepted.".into()));
+                } else {
+                    let _: Value = api
+                        .mutate(
+                            Method::POST,
+                            "friends/requests",
+                            Some(json!({"recipient_id":peer.id})),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    self.emit(
+                        epoch,
+                        ChatEvent::Failure(
+                            "Friend request sent. The recipient must accept it.".into(),
+                        ),
+                    );
+                }
+            }
+            Command::Call {
+                conversation,
+                call_id,
+                action,
+            } => {
+                if matches!(action, "start" | "accept")
+                    && *self.allowed_call.lock().unwrap() != Some(call_id)
+                {
+                    return Err("Call request was cancelled.".into());
+                }
+                let call: models::DirectCall = api
+                    .mutate(
+                        Method::POST,
+                        &format!("media/direct-calls/{conversation}"),
+                        Some(json!({"call_id":call_id,"action":action})),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if matches!(action, "start" | "accept")
+                    && *self.allowed_call.lock().unwrap() != Some(call_id)
+                {
+                    self.dispatch_end_call(epoch, conversation, call_id);
+                    return Ok(());
+                }
+                self.accept_call(epoch, call);
+            }
+            Command::Profile(patch) => {
+                let user = api
+                    .mutate(Method::PATCH, "users/me", Some(patch))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if self.api.epoch() == epoch {
+                    *self.user.lock().unwrap() = Some(user);
+                }
+            }
+            Command::Video(settings) => {
+                let rtc = self
+                    .rtc()
+                    .ok_or("Wait for the media connection before starting capture.")?;
+                if let Some(settings) = settings {
+                    rtc.start_video(settings).await?;
+                } else {
+                    rtc.stop_video().await;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn shutdown(&self) {
+        if let Some(stop) = self.realtime_stop.lock().unwrap().take() {
+            stop.cancel();
+        }
+        if let Some(stop) = self.media_join.lock().unwrap().take() {
+            stop.cancel();
+        }
+        if let Some(rtc) = self.rtc.lock().unwrap().take() {
+            rtc.cancel();
+        }
+    }
+}
+
+pub struct AuthAdapter(pub Arc<Hub>);
+impl LoginBackend for AuthAdapter {
+    fn login(&self, identifier: &str, password: &str) -> Result<(), String> {
+        self.0.clear_local();
+        let user = self
+            .0
+            .runtime
+            .block_on(self.0.api.authenticate(identifier, password, None))
+            .map_err(|e| e.to_string())?;
+        self.0.authenticated(user);
+        Ok(())
+    }
+    fn remembered_session(&self, _: &str) -> Option<String> {
+        self.0
+            .remember
+            .load(Ordering::Acquire)
+            .then(|| "system-vault-v1".into())
+    }
+    fn restore_session(&self, _: &str, session: &str) -> Result<(), String> {
+        if session != "system-vault-v1" {
+            return Err("Sign in again to connect to your account.".into());
+        }
+        self.0.clear_local();
+        let user = self
+            .0
+            .runtime
+            .block_on(self.0.api.restore())
+            .map_err(|e| e.to_string())?
+            .ok_or("Saved sign-in is unavailable. Sign in again.")?;
+        self.0.authenticated(user);
+        Ok(())
+    }
+    fn register(&self, username: &str, password: &str) -> Result<(), String> {
+        self.0
+            .runtime
+            .block_on(self.0.api.authenticate(username, password, Some(username)))
+            .map_err(|e| e.to_string())?;
+        self.0
+            .runtime
+            .block_on(self.0.api.logout(false))
+            .map_err(|e| e.to_string())?;
+        self.0.clear_local();
+        Ok(())
+    }
+    fn set_remember(&self, remember: bool) {
+        self.0.remember.store(remember, Ordering::Release);
+    }
+    fn logout(&self) {
+        let api = self.0.api.scoped(self.0.api.epoch());
+        self.0.clear_local();
+        let hub = self.0.clone();
+        hub.runtime.clone().spawn(async move {
+            let _ = api.logout(false).await;
+        });
+    }
+    fn current_name(&self) -> Option<String> {
+        self.0.current_user().map(|u| u.display_name)
+    }
+}
+
+pub struct ChatAdapter {
+    hub: Arc<Hub>,
+    contacts: Vec<Contact>,
+    messages: Vec<Message>,
+    epoch: u64,
+    generation: u64,
+}
+impl ChatAdapter {
+    pub fn new(hub: Arc<Hub>) -> Self {
+        let epoch = hub.api.epoch();
+        let generation = hub.generation.load(Ordering::Acquire);
+        Self {
+            hub,
+            contacts: Vec::new(),
+            messages: Vec::new(),
+            epoch,
+            generation,
+        }
+    }
+}
+impl ChatBackend for ChatAdapter {
+    fn poll_events(&mut self) -> Vec<ChatEvent> {
+        let epoch = self.hub.api.epoch();
+        let mut output = Vec::new();
+        let generation = self.hub.generation.load(Ordering::Acquire);
+        if self.epoch != epoch || self.generation != generation {
+            self.epoch = epoch;
+            self.generation = generation;
+            output.push(ChatEvent::Reset);
+        }
+        output.extend(
+            self.hub
+                .events
+                .lock()
+                .unwrap()
+                .drain(..)
+                .filter(|(generation, _)| *generation == epoch)
+                .map(|(_, event)| event),
+        );
+        output
+    }
+    fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
+        match event {
+            ChatEvent::Reset => {
+                self.contacts.clear();
+                self.messages.clear();
+            }
+            ChatEvent::Snapshot { contacts, messages } => {
+                self.contacts = contacts
+                    .into_iter()
+                    .map(|mut contact| {
+                        if let Some(previous) =
+                            self.contacts.iter().find(|old| old.id == contact.id)
+                        {
+                            contact.unread = previous.unread;
+                        } else {
+                            contact.unread = self
+                                .messages
+                                .iter()
+                                .filter(|message| {
+                                    message.conversation == contact.id && !message.outgoing
+                                })
+                                .count();
+                        }
+                        contact
+                    })
+                    .collect();
+                self.messages = messages;
+            }
+            ChatEvent::ContactUpsert(contact) => {
+                if let Some(old) = self.contacts.iter_mut().find(|c| c.id == contact.id) {
+                    *old = contact;
+                } else {
+                    self.contacts.push(contact);
+                }
+            }
+            ChatEvent::MessageUpsert(message) => {
+                if let Some(old) = self
+                    .messages
+                    .iter_mut()
+                    .find(|m| m.id == message.id && m.conversation == message.conversation)
+                {
+                    *old = message;
+                } else {
+                    if !message.outgoing {
+                        if let Some(contact) = self
+                            .contacts
+                            .iter_mut()
+                            .find(|c| c.id == message.conversation)
+                        {
+                            contact.unread += 1;
+                        }
+                    }
+                    self.messages.push(message);
+                }
+            }
+            ChatEvent::MessageDeleted { conversation, id } => self
+                .messages
+                .retain(|m| m.conversation != conversation || m.id != id),
+            ChatEvent::PresenceChanged {
+                contact_id,
+                presence,
+            } => {
+                if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+                    contact.presence = presence;
+                }
+            }
+            ChatEvent::Failure(_)
+            | ChatEvent::SendFailed { .. }
+            | ChatEvent::EditFailed { .. }
+            | ChatEvent::AttachmentReady { .. }
+            | ChatEvent::CaptureFailed(_) => {}
+            ChatEvent::CallEnded { .. } => {}
+        }
+        Ok(())
+    }
+    fn contacts(&self) -> Vec<Contact> {
+        self.contacts.clone()
+    }
+    fn messages(&self, conversation: &str) -> Vec<Message> {
+        self.messages
+            .iter()
+            .filter(|m| m.conversation == conversation)
+            .cloned()
+            .collect()
+    }
+    fn mark_read(&mut self, conversation: &str) {
+        if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == conversation) {
+            if contact.unread == 0 {
+                return;
+            }
+            contact.unread = 0;
+        }
+        if let Some(message) = self
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.conversation == conversation)
+        {
+            if let Ok(scope) = Uuid::parse_str(conversation) {
+                if let Ok(id) = self
+                    .hub
+                    .identities
+                    .lock()
+                    .unwrap()
+                    .server(message.id, scope)
+                {
+                    let _ = self.hub.queue(Command::Read {
+                        conversation: scope,
+                        id,
+                    });
+                }
+            }
+        }
+    }
+    fn add_contact(&mut self, name: &str) -> Result<String, String> {
+        self.add_friend(FriendRequest::Username(name.into()))
+    }
+    fn add_friend(&mut self, request: FriendRequest) -> Result<String, String> {
+        self.hub.queue(Command::AddFriend(request))?;
+        Ok(String::new())
+    }
+    fn send(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        attachment: Option<Attachment>,
+    ) -> Result<(), String> {
+        if body.trim().is_empty() && attachment.is_none() {
+            return Err("Write a message or attach a file.".into());
+        }
+        let conversation = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let epoch = self.hub.api.epoch();
+        let operation = reserve_send(
+            &mut self.hub.pending.lock().unwrap(),
+            epoch,
+            conversation,
+            body,
+            attachment,
+        )?;
+        let result = self.hub.queue(Command::Send {
+            conversation,
+            body: operation.body,
+            attachment: operation.attachment,
+            nonce: operation.nonce,
+            upload: operation.upload,
+        });
+        if result.is_err() {
+            if let Some(pending) = self.hub.pending.lock().unwrap().get_mut(&conversation) {
+                pending.inflight = false;
+            }
+        }
+        result
+    }
+    fn is_sending(&self, conversation: &str) -> bool {
+        let epoch = self.hub.api.epoch();
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return false;
+        };
+        self.hub
+            .pending
+            .lock()
+            .unwrap()
+            .get(&scope)
+            .is_some_and(|operation| operation.epoch == epoch && operation.inflight)
+    }
+    fn can_discard_send(&self, conversation: &str) -> bool {
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return false;
+        };
+        self.hub
+            .pending
+            .lock()
+            .unwrap()
+            .get(&scope)
+            .is_some_and(|operation| operation.epoch == self.hub.api.epoch() && !operation.inflight)
+    }
+    fn discard_send(&mut self, conversation: &str) -> Result<(), String> {
+        self.hub.discard_pending_send(conversation)
+    }
+    fn edit(&mut self, conversation: &str, id: i32, body: &str) -> Result<(), String> {
+        let conversation = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        if !self
+            .messages
+            .iter()
+            .any(|m| m.id == id && m.conversation == conversation.to_string() && m.outgoing)
+        {
+            return Err("Only your own messages can be edited.".into());
+        }
+        let id = self
+            .hub
+            .identities
+            .lock()
+            .unwrap()
+            .server(id, conversation)?;
+        self.hub.queue(Command::Edit {
+            conversation,
+            id,
+            body: body.into(),
+        })
+    }
+    fn delete(&mut self, conversation: &str, id: i32) -> Result<(), String> {
+        let conversation = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        if !self
+            .messages
+            .iter()
+            .any(|m| m.id == id && m.conversation == conversation.to_string() && m.outgoing)
+        {
+            return Err("Only your own messages can be deleted.".into());
+        }
+        let id = self
+            .hub
+            .identities
+            .lock()
+            .unwrap()
+            .server(id, conversation)?;
+        self.hub.queue(Command::Delete { conversation, id })
+    }
+    fn start_call(&mut self, contact: &str) -> Result<(), String> {
+        let conversation = Uuid::parse_str(contact).map_err(|_| "Invalid call contact.")?;
+        let (call_id, action) = self
+            .hub
+            .call
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|c| c.conversation == conversation && c.state == "ringing")
+            .map(|c| (c.id, "accept"))
+            .unwrap_or((Uuid::new_v4(), "start"));
+        *self.hub.allowed_call.lock().unwrap() = Some(call_id);
+        let result = self.hub.queue(Command::Call {
+            conversation,
+            call_id,
+            action,
+        });
+        if result.is_err() {
+            *self.hub.allowed_call.lock().unwrap() = None;
+        }
+        result
+    }
+    fn call_snapshot(&self, contact: &str) -> Option<CallSnapshot> {
+        let rtc = self.hub.rtc();
+        self.hub
+            .call
+            .lock()
+            .ok()?
+            .as_ref()
+            .filter(|c| c.conversation.to_string() == contact)
+            .map(|c| CallSnapshot {
+                connected: rtc
+                    .as_ref()
+                    .is_some_and(|rtc| rtc.connected.load(Ordering::Acquire))
+                    && c.state == "accepted",
+                elapsed_seconds: c.started.elapsed().as_secs(),
+                remote_sharing: rtc
+                    .as_ref()
+                    .is_some_and(|rtc| rtc.remote_sharing.load(Ordering::Acquire)),
+                screen_error: rtc
+                    .as_ref()
+                    .map(|rtc| rtc.error.lock().unwrap().clone())
+                    .unwrap_or_default(),
+            })
+    }
+    fn start_screen_share(
+        &mut self,
+        _contact: &str,
+        settings: crate::chat::capture_settings::CaptureSettings,
+    ) -> Result<(), String> {
+        let rtc = self
+            .hub
+            .rtc()
+            .filter(|rtc| rtc.connected.load(Ordering::Acquire))
+            .ok_or("Wait for the media connection before starting capture.")?;
+        let (request_cancel, request_id) = rtc.capture_request();
+        self.hub
+            .queue(Command::Video(Some(screenshare::rtc::VideoSettings {
+                device: settings.monitor,
+                resolution: settings.resolution,
+                frame_rate: settings.frame_rate,
+                bitrate_bps: settings.bitrate_bps,
+                camera: false,
+                request_cancel,
+                request_id,
+            })))
+    }
+    fn stop_screen_share(&mut self, _contact: &str) -> Result<(), String> {
+        if let Some(rtc) = self.hub.rtc() {
+            let stopped_id = rtc.cancel_capture();
+            self.hub.runtime.spawn(async move {
+                rtc.stop_video_before(stopped_id).await;
+            });
+        }
+        Ok(())
+    }
+    fn set_camera(
+        &mut self,
+        _contact: &str,
+        settings: Option<crate::chat::capture_settings::CameraSettings>,
+    ) -> Result<(), String> {
+        if settings.is_none() {
+            if let Some(rtc) = self.hub.rtc() {
+                let stopped_id = rtc.cancel_capture();
+                self.hub.runtime.spawn(async move {
+                    rtc.stop_video_before(stopped_id).await;
+                });
+            }
+            return Ok(());
+        }
+        let rtc = self
+            .hub
+            .rtc()
+            .filter(|rtc| rtc.connected.load(Ordering::Acquire))
+            .ok_or("Wait for the media connection before starting capture.")?;
+        let (request_cancel, request_id) = rtc.capture_request();
+        self.hub.queue(Command::Video(settings.map(|settings| {
+            screenshare::rtc::VideoSettings {
+                device: settings.device,
+                resolution: settings.resolution,
+                frame_rate: 30,
+                bitrate_bps: 2_000_000,
+                camera: true,
+                request_cancel,
+                request_id,
+            }
+        })))
+    }
+    fn local_screen_preview(&self, _contact: &str) -> Option<slint::Image> {
+        self.hub
+            .rtc()
+            .and_then(|rtc| rtc.local.lock().unwrap().clone())
+            .map(frame_image)
+    }
+    fn stream_diagnostics(&self, _contact: &str) -> crate::chat::StreamDiagnostics {
+        crate::chat::StreamDiagnostics::default()
+    }
+    fn end_call(&mut self, contact: &str) -> Result<(), String> {
+        let intent = self.hub.allowed_call.lock().unwrap().take();
+        if let Some(stop) = self.hub.media_join.lock().unwrap().take() {
+            stop.cancel();
+        }
+        if let Some(rtc) = self.hub.rtc.lock().unwrap().take() {
+            rtc.cancel();
+        }
+        let conversation = Uuid::parse_str(contact).map_err(|_| "Invalid call contact.")?;
+        let call_id = self
+            .hub
+            .call
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|c| c.conversation == conversation)
+            .map(|c| c.id)
+            .or(intent);
+        if let Some(call_id) = call_id {
+            self.hub
+                .dispatch_end_call(self.hub.api.epoch(), conversation, call_id);
+        }
+        Ok(())
+    }
+}
+
+pub fn frame_image(frame: screenshare::rtc::Frame) -> slint::Image {
+    slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &frame.rgba,
+            frame.width,
+            frame.height,
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
+        serde_json::from_value(json!({"id":server,"author_id":Uuid::nil(),"direct_conversation_id":scope,"channel_id":null,"content":content,"reply_to_id":null,"created_at":"2026-10-10T12:00:00Z"})).unwrap()
+    }
+    fn fixture_hub(profile: PathBuf, api: &str) -> Arc<Hub> {
+        let hub = Hub::with_vault(
+            profile,
+            Endpoints::new(api, true).unwrap(),
+            Some(Arc::new(screenshare::network::vault::MemoryVault::default())),
+        )
+        .unwrap();
+        *hub.user.lock().unwrap() = Some(models::User {
+            id: Uuid::nil(),
+            username: "fixture".into(),
+            display_name: "Fixture".into(),
+            ..Default::default()
+        });
+        hub.authenticated_epoch
+            .store(hub.api.epoch(), Ordering::Release);
+        hub
+    }
+
+    #[test]
+    fn pending_send_is_one_operation_until_retry_or_explicit_discard() {
+        let mut pending = HashMap::new();
+        let conversation = Uuid::new_v4();
+        let a = reserve_send(&mut pending, 1, conversation, "A", None).unwrap();
+        assert!(reserve_send(&mut pending, 1, conversation, "A", None).is_err());
+        assert!(reserve_send(&mut pending, 1, conversation, "B", None).is_err());
+        pending.get_mut(&conversation).unwrap().inflight = false;
+        assert!(reserve_send(&mut pending, 1, conversation, "B", None).is_err());
+        let retry = reserve_send(&mut pending, 1, conversation, "A", None).unwrap();
+        assert_eq!(retry.nonce, a.nonce);
+        assert!(Arc::ptr_eq(&retry.upload, &a.upload));
+        pending.remove(&conversation);
+        let intentional = reserve_send(&mut pending, 1, conversation, "A", None).unwrap();
+        assert_ne!(intentional.nonce, a.nonce);
+        let other_account = reserve_send(&mut pending, 2, conversation, "A", None).unwrap();
+        assert_ne!(other_account.nonce, intentional.nonce);
+    }
+
+    #[test]
+    fn attachment_metadata_is_visible_without_network_or_cache_side_effects() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
+        let scope = Uuid::new_v4();
+        let mut remote = fixture_message(scope, Uuid::new_v4(), "attachment remains visible");
+        remote.attachments.push(models::Attachment {
+            id: Uuid::new_v4(),
+            upload_id: Uuid::new_v4(),
+            filename: "visible.bin".into(),
+            content_type: "application/octet-stream".into(),
+            size: 500_000_000,
+            scan_status: "clean".into(),
+            voice: None,
+        });
+        let message = hub.message(0, remote).unwrap();
+        let attachment = message.attachment.unwrap();
+        assert_eq!(attachment.name, "visible.bin");
+        assert_eq!(attachment.bytes, 500_000_000);
+        assert!(attachment.path.as_os_str().is_empty());
+        assert!(!directory.path().join("cache").exists());
+        assert_eq!(hub.work.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn blocked_download_does_not_stall_commands_or_hide_metadata_on_failure() {
+        use axum::{
+            routing::{get, patch},
+            Router,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let hub = fixture_hub(
+            directory.path().into(),
+            &format!("http://{address}/api/v1/"),
+        );
+        let runtime = hub.runtime.clone();
+        runtime.block_on(async {
+            let scope = Uuid::new_v4();
+            let mut attachment = fixture_message(scope, Uuid::new_v4(), "visible while downloading");
+            let upload = Uuid::new_v4();
+            attachment.attachments.push(models::Attachment {id:Uuid::new_v4(),upload_id:upload,filename:"broken.bin".into(),content_type:"application/octet-stream".into(),size:4,scan_status:"clean".into(),voice:None});
+            hub.upsert_message(0, attachment.clone()).unwrap();
+            let ui = hub.identities.lock().unwrap().by_server[&attachment.id];
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let profile_done = Arc::new(tokio::sync::Notify::new());
+            let content_entered = entered.clone();
+            let content_release = release.clone();
+            let profile_observed = profile_done.clone();
+            let user = hub.current_user().unwrap();
+            let app = Router::new()
+                .route("/api/v1/uploads/{id}", get(move || async move {axum::Json(json!({"id":upload,"state":"ready","filename":"broken.bin","detected_content_type":null,"actual_size":4,"checksum_sha256":"0000000000000000000000000000000000000000000000000000000000000000","voice":null}))}))
+                .route("/api/v1/uploads/{id}/content", get(move || {let entered=content_entered.clone();let release=content_release.clone();async move {entered.notify_one();release.notified().await; "fail"}}))
+                .route("/api/v1/users/me", patch(move || {let observed=profile_observed.clone();let user=user.clone();async move {observed.notify_one();axum::Json(user)}}));
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move {axum::serve(listener, app).await.unwrap();});
+            hub.request_download(&scope.to_string(), ui).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified()).await.unwrap();
+            let text = fixture_message(scope, Uuid::new_v4(), "independent realtime text");
+            hub.upsert_message(0, text).unwrap();
+            hub.update_profile(json!({"bio":"fixture"})).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5), profile_done.notified()).await.unwrap();
+            assert!(hub.pending_work(), "The blocked download should still be active");
+            assert!(hub.events.lock().unwrap().iter().any(|(_, event)| matches!(event, ChatEvent::MessageUpsert(message) if message.body == "independent realtime text")));
+            release.notify_one();
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {while hub.pending_work() {tokio::task::yield_now().await;}}).await.unwrap();
+            let mut adapter = ChatAdapter::new(hub.clone());
+            let events = adapter.poll_events();
+            assert!(events.iter().any(|event| matches!(event, ChatEvent::Failure(_))));
+            assert!(!events.iter().any(|event| matches!(event, ChatEvent::AttachmentReady {..})));
+            for event in events {adapter.apply_event(event).unwrap();}
+            let messages = adapter.messages(&scope.to_string());
+            let remaining = messages.iter().find(|message| message.id == ui).unwrap();
+            assert_eq!(remaining.attachment.as_ref().unwrap().name, "broken.bin");
+            assert!(remaining.attachment.as_ref().unwrap().path.as_os_str().is_empty());
+            assert!(hub.files.lock().unwrap().is_empty());
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn cancelled_queued_start_sends_no_rpc_and_hangup_bypasses_blocked_worker() {
+        use axum::{
+            routing::{get, post},
+            Router,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let hub = fixture_hub(
+            directory.path().into(),
+            &format!("http://{address}/api/v1/"),
+        );
+        let scope = Uuid::new_v4();
+        let call_id = Uuid::new_v4();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let ended = Arc::new(tokio::sync::Notify::new());
+        let call_requests = Arc::new(AtomicUsize::new(0));
+        let runtime = hub.runtime.clone();
+        runtime.block_on(async {
+            let user = hub.current_user().unwrap();
+            let peer = models::User {id:Uuid::new_v4(),display_name:"Contact".into(),..Default::default()};
+            let conversations = json!({"items":[{"id":scope,"participants":[user,peer],"last_activity_at":"2026-10-10T12:00:00Z"}]});
+            let history_entered = entered.clone();
+            let history_release = release.clone();
+            let end_observed = ended.clone();
+            let count = call_requests.clone();
+            let app = Router::new()
+                .route("/api/v1/direct-conversations", get(move || {let value=conversations.clone();async move {axum::Json(value)}}))
+                .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
+                .route("/api/v1/direct-conversations/{id}/messages", get(move || {let entered=history_entered.clone();let release=history_release.clone();async move {entered.notify_one();release.notified().await;axum::Json(json!({"items":[]}))}}))
+                .route("/api/v1/media/direct-calls/{id}", post(move |axum::Json(body): axum::Json<Value>| {let observed=end_observed.clone();let count=count.clone();async move {count.fetch_add(1,Ordering::AcqRel);assert_eq!(body["action"],"end");observed.notify_one();axum::Json(json!({"conversation_id":scope,"call_id":call_id,"caller_id":Uuid::nil(),"state":"ended","expires_at":"2026-10-10T12:10:00Z"}))}}));
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move {axum::serve(listener,app).await.unwrap();});
+            let error = hub.execute(0, Command::Call {conversation:scope,call_id,action:"start"}).await.unwrap_err();
+            assert_eq!(error,"Call request was cancelled.");
+            assert_eq!(call_requests.load(Ordering::Acquire),0);
+            hub.queue(Command::Refresh).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5),entered.notified()).await.unwrap();
+            *hub.call.lock().unwrap() = Some(CallState {conversation:scope,id:call_id,state:"accepted".into(),started:Instant::now()});
+            *hub.allowed_call.lock().unwrap() = Some(call_id);
+            let mut adapter = ChatAdapter::new(hub.clone());
+            adapter.end_call(&scope.to_string()).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5),ended.notified()).await.unwrap();
+            assert_eq!(call_requests.load(Ordering::Acquire),1);
+            assert!(hub.pending_work(),"The history request must remain blocked");
+            assert!(hub.allowed_call.lock().unwrap().is_none());
+            release.notify_one();
+            tokio::time::timeout(std::time::Duration::from_secs(5),async {while hub.pending_work() {tokio::task::yield_now().await;}}).await.unwrap();
+            assert!(hub.call.lock().unwrap().is_none());
+            assert!(hub.events.lock().unwrap().iter().any(|(_,event)| matches!(event,ChatEvent::CallEnded {conversation} if conversation == &scope.to_string())));
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn delayed_snapshot_replays_create_edit_delete_and_preserves_unread() {
+        use axum::{routing::get, Router};
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let hub = fixture_hub(
+            directory.path().into(),
+            &format!("http://{address}/api/v1/"),
+        );
+        let scope = Uuid::new_v4();
+        let edited = fixture_message(scope, Uuid::new_v4(), "old edit");
+        let deleted = fixture_message(scope, Uuid::new_v4(), "deleted content");
+        let created = fixture_message(scope, Uuid::new_v4(), "new create");
+        let fresh = fixture_message(scope, Uuid::new_v4(), "fresh history body");
+        hub.upsert_message(0, fixture_message(scope, fresh.id, "older cached body"))
+            .unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let runtime = hub.runtime.clone();
+        runtime.block_on(async {
+            let history = json!({"items":[edited.clone(), deleted.clone(), fresh.clone()]});
+            let history_entered = entered.clone();
+            let history_release = release.clone();
+            let peer = models::User { id: Uuid::new_v4(), display_name: "Contact".into(), ..Default::default() };
+            let conversations = json!({"items":[{"id":scope,"participants":[hub.current_user().unwrap(),peer],"last_activity_at":"2026-10-10T12:00:00Z"}]});
+            let app = Router::new()
+                .route("/api/v1/direct-conversations", get(move || { let value=conversations.clone(); async move {axum::Json(value)} }))
+                .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
+                .route("/api/v1/direct-conversations/{id}/messages", get(move || { let value=history.clone(); let entered=history_entered.clone(); let release=history_release.clone(); async move { entered.notify_one(); release.notified().await; axum::Json(value) } }));
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move {axum::serve(listener, app).await.unwrap();});
+            let snapshot_hub = hub.clone();
+            let snapshot = tokio::spawn(async move {snapshot_hub.snapshot(0).await});
+            tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified()).await.unwrap();
+            let mut changed = edited.clone();
+            changed.content = Some("new edit".into());
+            hub.upsert_message(0, created.clone()).unwrap();
+            hub.upsert_message(0, changed).unwrap();
+            hub.delete_message(0, deleted.id, None).unwrap();
+            release.notify_one();
+            snapshot.await.unwrap().unwrap();
+            let mut adapter = ChatAdapter::new(hub.clone());
+            adapter.contacts.push(Contact { id:scope.to_string(), name:"Contact".into(), presence:Presence::Unknown, avatar:0, unread:7 });
+            for event in adapter.poll_events() { adapter.apply_event(event).unwrap(); }
+            let messages = adapter.messages(&scope.to_string());
+            assert_eq!(messages.len(), 3);
+            assert!(messages.iter().any(|m| m.body == "new create"));
+            assert!(messages.iter().any(|m| m.body == "new edit"));
+            assert!(messages.iter().any(|m| m.body == "fresh history body"));
+            assert!(!messages.iter().any(|m| m.body == "deleted content" || m.body == "old edit"));
+            assert_eq!(adapter.contacts[0].unread, 7);
+            let remote = hub.remote_messages.lock().unwrap();
+            assert_eq!(remote[&edited.id].content.as_deref(), Some("new edit"));
+            assert_eq!(remote[&fresh.id].content.as_deref(), Some("fresh history body"));
+            assert!(!remote.contains_key(&deleted.id));
+            drop(remote);
+            // A later stale snapshot is still unable to resurrect a tombstone.
+            let stale = hub.message(0, deleted.clone()).unwrap();
+            let mut old_history = vec![stale];
+            let revisions = hub.revisions.lock().unwrap();
+            revisions.reconcile(revisions.revision, &mut old_history, &hub.identities.lock().unwrap());
+            assert!(old_history.is_empty());
+            server.abort();
+        });
+    }
+    #[test]
+    fn uuid_mapping_is_stable_and_scope_checked() {
+        let mut ids = Identities::default();
+        let scope = Uuid::new_v4();
+        let server = Uuid::new_v4();
+        let id = ids.map(server, scope).unwrap();
+        assert_eq!(id, ids.map(server, scope).unwrap());
+        assert_eq!(server, ids.server(id, scope).unwrap());
+        assert!(ids.server(id, Uuid::new_v4()).is_err());
+    }
+    #[test]
+    fn different_servers_never_share_an_ui_identity() {
+        let mut ids = Identities::default();
+        let scope = Uuid::new_v4();
+        assert_ne!(
+            ids.map(Uuid::new_v4(), scope).unwrap(),
+            ids.map(Uuid::new_v4(), scope).unwrap()
+        );
+    }
+    #[test]
+    fn disabling_remember_clears_protected_cookie_storage() {
+        let inner = Arc::new(screenshare::network::vault::MemoryVault::default());
+        let remember = Arc::new(AtomicBool::new(true));
+        let vault = RememberVault {
+            inner: inner.clone(),
+            remember: remember.clone(),
+        };
+        vault.write("fixture cookie").unwrap();
+        assert!(inner.read().unwrap().is_some());
+        remember.store(false, Ordering::Release);
+        vault.write("new fixture cookie").unwrap();
+        assert!(inner.read().unwrap().is_none());
+        assert!(vault.read().unwrap().is_none());
+    }
+}

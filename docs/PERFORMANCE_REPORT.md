@@ -1,3 +1,6 @@
+> Historical backend/shared report. Previous client references are retired;
+> see [replacement integration](NEW_CLIENT.md). No acceptance of a new client is established here.
+
 # Performance report
 
 Measured 2026-07-13 on Windows 11 Pro 10.0.26200, Docker Desktop client/server 29.6.1, 64-bit host
