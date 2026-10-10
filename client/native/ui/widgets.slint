@@ -1,7 +1,9 @@
 import { Palette } from "std-widgets.slint";
 
 export global Theme {
-    out property <string> font-family: "Inter";
+    // The emoji face deliberately has no ASCII cmap. Ordinary text falls back
+    // to the bundled Inter face, while hearts and symbols keep their colors.
+    out property <string> font-family: "OrbitChat Color Emoji";
     in-out property <bool> light: false;
     in-out property <bool> navy: false;
     in-out property <float> scale: 1;
@@ -29,6 +31,8 @@ export global Theme {
 export component ActionButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
+    // Artwork (emoji) keeps its colors; UI symbols follow the theme.
+    in property <bool> color-icon: false;
     in property <bool> primary: false;
     in property <bool> selected: false;
     in property <bool> enabled: true;
@@ -80,7 +84,7 @@ export component ActionButton inherits Rectangle {
         width: 20px; height: 20px;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         source: root.icon; image-fit: contain;
-        colorize: !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
+        colorize: root.color-icon ? transparent : !root.enabled ? Theme.disabled-text : root.primary && !touch.pressed ? Theme.on-accent : Theme.text;
     }
     touch := TouchArea { enabled: root.enabled && root.interactive; clicked => { root.pointer-focus = true; focus.focus(); root.clicked(); } }
 }

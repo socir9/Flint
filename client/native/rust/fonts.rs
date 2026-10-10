@@ -1,11 +1,16 @@
 //! Deterministic application fonts without installing anything in the host OS.
 use std::io;
 
-const FONTS: [(&str, &[u8], &str); 3] = [
+const FONTS: [(&str, &[u8], &str); 4] = [
     (
         "Inter.ttf",
         include_bytes!("../assets/fonts/Inter.ttf"),
         "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+    ),
+    (
+        "NotoColorEmoji.ttf",
+        include_bytes!("../assets/fonts/NotoColorEmoji.ttf"),
+        "5e72895db9ed7de10e7fe38d82cd48c447c17fbb56dda4b6d9bc331e2dcfdfa8",
     ),
     (
         "NotoEmoji.ttf",
@@ -35,13 +40,19 @@ fn extract() -> io::Result<tempfile::TempDir> {
 /// # Safety
 /// Must be called only once, at the beginning of `main`, before creating a
 /// platform, UI, runtime or worker thread. It changes this process's environment.
-pub unsafe fn prepare_before_threads() -> io::Result<tempfile::TempDir> {
+pub unsafe fn prepare_before_threads(color_glyphs: bool) -> io::Result<tempfile::TempDir> {
     let directory = extract()?;
-    let fallbacks = std::env::join_paths([
+    // FemtoVG renders color bitmap glyphs. Slint's software renderer uses
+    // outlines only, so retain the outline fallback for offscreen/software use.
+    let mut paths = Vec::new();
+    if color_glyphs {
+        paths.push(directory.path().join("NotoColorEmoji.ttf"));
+    }
+    paths.extend([
         directory.path().join("NotoEmoji.ttf"),
         directory.path().join("NotoSansJP.ttf"),
-    ])
-    .map_err(io::Error::other)?;
+    ]);
+    let fallbacks = std::env::join_paths(paths).map_err(io::Error::other)?;
     // SAFETY: the caller guarantees this happens before any application threads.
     unsafe {
         std::env::set_var("SLINT_DEFAULT_FONT", directory.path().join("Inter.ttf"));

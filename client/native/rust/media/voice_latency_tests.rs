@@ -2,7 +2,6 @@
 //! mix/playback submission timing. No OS audio devices and no physical latency claim.
 use super::*;
 use futures_util::StreamExt;
-use libwebrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
 use livekit::{Room, RoomEvent, RoomOptions, options::TrackPublishOptions, track::*};
 use std::time::{Duration, Instant};
 
@@ -90,14 +89,7 @@ async fn measured_synthetic_capture_opus_sfu_playback_submission() {
                 ..
             } = event
             {
-                let mut stream = NativeAudioStream::with_options(
-                    track.rtc_track(),
-                    48_000,
-                    1,
-                    NativeAudioStreamOptions {
-                        queue_size_frames: Some(10),
-                    },
-                );
+                let mut stream = crate::media::rtc::remote_audio_stream(track.rtc_track());
                 let _ = ready.send(());
                 while let Some(frame) = stream.next().await {
                     output.push("owned-latency-peer", &frame.data);

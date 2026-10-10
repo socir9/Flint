@@ -337,9 +337,9 @@ fn hover_toolbar_dispatches_reply_and_reaction_without_covering_message_text() {
 }
 
 #[test]
-fn six_menu_rows_fit_at_window_edges_and_unavailable_actions_stay_disabled() {
+fn compact_menu_rows_fit_at_window_edges_and_copy_does_not_open_a_dialog() {
     if child(
-        "message_actions_ui_tests::six_menu_rows_fit_at_window_edges_and_unavailable_actions_stay_disabled",
+        "message_actions_ui_tests::compact_menu_rows_fit_at_window_edges_and_copy_does_not_open_a_dialog",
     ) {
         return;
     }
@@ -383,17 +383,12 @@ fn six_menu_rows_fit_at_window_edges_and_unavailable_actions_stay_disabled() {
             render(&window);
         }
         snapshot(&window, name);
-        for y in [
-            ys[0] - 114. * scale,
-            ys[0] - 76. * scale,
-            ys[0] - 38. * scale,
-        ] {
-            click(&window, x, y);
-        }
+        click(&window, x, ys[0] - 38. * scale);
         assert!(
             actions.borrow().is_empty(),
-            "unavailable Forward/Share/Report dispatched an action"
+            "Copy dispatched a server action"
         );
+        assert_eq!(app.get_dialog_title(), "", "Copy opened another dialog");
         for (y, expected) in ys.into_iter().zip(["View source", "Edit", "Delete"]) {
             show_message_dialog(&app, &["View source", "Edit", "Delete"]);
             render(&window);
@@ -449,6 +444,7 @@ fn message_menu_preserves_permissions_moderation_keyboard_and_dismissal() {
         render(&window);
     }
     key(&window, Key::Tab); // Disabled unsupported rows are skipped.
+    key(&window, Key::Tab); // Copy is local; inspect the next View source action.
     key(&window, "\n");
     assert_eq!(&*actions.borrow(), &["View source"]);
     assert_eq!(*dismissed.borrow(), 1);
@@ -485,6 +481,157 @@ fn message_menu_preserves_permissions_moderation_keyboard_and_dismissal() {
         4,
         "outside click did not dismiss the menu"
     );
+}
+
+#[test]
+fn message_copy_uses_the_clicked_message_and_menu_tracks_resize() {
+    if child(
+        "message_actions_ui_tests::message_copy_uses_the_clicked_message_and_menu_tracks_resize",
+    ) {
+        return;
+    }
+    struct ClipboardPlatform {
+        window: Rc<MinimalSoftwareWindow>,
+        clipboard: Rc<RefCell<String>>,
+    }
+    impl slint::platform::Platform for ClipboardPlatform {
+        fn create_window_adapter(
+            &self,
+        ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Ok(self.window.clone())
+        }
+        fn set_clipboard_text(&self, text: &str, _: slint::platform::Clipboard) {
+            *self.clipboard.borrow_mut() = text.to_owned();
+        }
+    }
+    let clipboard = Rc::new(RefCell::new(String::new()));
+    let window = MinimalSoftwareWindow::new(
+        slint::platform::software_renderer::RepaintBufferType::NewBuffer,
+    );
+    slint::platform::set_platform(Box::new(ClipboardPlatform {
+        window: window.clone(),
+        clipboard: clipboard.clone(),
+    }))
+    .unwrap();
+    let app = OrbitChat::new().unwrap();
+    crate::headless::seed(&app);
+    app.set_scope_id("copy-fixture".into());
+    app.set_members_open(false);
+    app.set_messages(ModelRc::new(VecModel::from(vec![MessageRow {
+        id: "clicked-message".into(),
+        content: "Original 😀 text\nZażółć gęślą jaźń".into(),
+        author: "Synthetic author".into(),
+        ..Default::default()
+    }])));
+    app.set_history_focus("clicked-message".into());
+    let weak = app.as_weak();
+    app.on_message_action(move |id, action| {
+        assert_eq!(id, "clicked-message");
+        assert_eq!(action, "menu");
+        show_message_dialog(&weak.upgrade().unwrap(), &["View source"]);
+    });
+    let weak = app.as_weak();
+    app.on_close_dialog(move || weak.upgrade().unwrap().set_dialog_title("".into()));
+    app.show().unwrap();
+    window.set_size(slint::PhysicalSize::new(1280, 800));
+    for _ in 0..5 {
+        render(&window);
+    }
+    click(
+        &window,
+        app.get_conversation_right() - 39.,
+        app.get_history_target_top() + 22.,
+    );
+    render(&window);
+    assert_eq!(app.get_message_menu_id(), "clicked-message");
+    assert_eq!(app.get_dialog_kind(), "message");
+    let before = app.get_message_menu_x();
+    window.set_size(slint::PhysicalSize::new(960, 800));
+    for _ in 0..5 {
+        render(&window);
+    }
+    assert!(
+        (app.get_message_menu_x() - before + 320.).abs() < 2.,
+        "The menu kept stale window coordinates"
+    );
+    app.invoke_copy_message_text();
+    assert_eq!(&*clipboard.borrow(), "Original 😀 text\nZażółć gęślą jaźń");
+    assert_eq!(app.get_dialog_title(), "");
+    snapshot(&window, "message-copy-inline.png");
+}
+
+#[test]
+fn inline_search_keeps_the_composer_and_send_keyboard_action_available() {
+    if child(
+        "message_actions_ui_tests::inline_search_keeps_the_composer_and_send_keyboard_action_available",
+    ) {
+        return;
+    }
+    let (window, app) = setup(1280, 800);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let seen = sent.clone();
+    app.on_send(move |text| seen.borrow_mut().push(text.to_string()));
+    crate::presentation::dialog(
+        &app,
+        orbitchat::application::Dialog {
+            kind: "search".into(),
+            title: "Search messages".into(),
+            field_label: "Message text".into(),
+            ..Default::default()
+        },
+    );
+    app.set_message_search_pending(true);
+    for _ in 0..4 {
+        render(&window);
+    }
+    key(&window, "needle");
+    assert_eq!(app.get_field_value(), "needle");
+    click(
+        &window,
+        app.get_composer_x() + 70.,
+        app.get_composer_y() + 20.,
+    );
+    key(&window, "A message while searching 😀");
+    assert_eq!(app.get_draft(), "A message while searching 😀");
+    key(&window, "\n");
+    assert_eq!(&*sent.borrow(), &["A message while searching 😀"]);
+    assert_eq!(app.get_field_value(), "needle");
+    assert_eq!(app.get_dialog_kind(), "search");
+    assert!(!app.get_dialog_title().is_empty());
+    snapshot(&window, "inline-search-and-composer.png");
+}
+
+#[test]
+fn reaction_picker_keeps_original_emoji_colors() {
+    if child("message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors") {
+        return;
+    }
+    let (window, app) = setup(1280, 800);
+    crate::editor::bind(&app);
+    app.set_message_menu_x(1000.);
+    app.set_message_menu_y(100.);
+    crate::presentation::dialog(
+        &app,
+        orbitchat::application::Dialog {
+            kind: "react-message".into(),
+            title: "Add reaction".into(),
+            ..Default::default()
+        },
+    );
+    render(&window);
+    let pixels = window.take_snapshot().unwrap();
+    let colored = (138..240)
+        .flat_map(|y| (700..1000).map(move |x| (x, y)))
+        .filter(|(x, y)| {
+            let pixel = pixels.as_slice()[(y * pixels.width() + x) as usize];
+            pixel.r > 180 && pixel.g > 100 && pixel.b < 90
+        })
+        .count();
+    assert!(
+        colored > 30,
+        "Reaction artwork was tinted as a monochrome UI icon"
+    );
+    snapshot(&window, "reaction-original-colors.png");
 }
 
 fn inline_edit_dialog(kind: &str, content: &str, error: &str) -> orbitchat::application::Dialog {

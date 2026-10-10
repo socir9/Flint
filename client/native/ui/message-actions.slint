@@ -80,7 +80,7 @@ export component MessageActions inherits Rectangle {
     in property <string> error;
     callback action(string);
     callback close-clicked();
-    width: 230px; height: 22px + 6 * 38px * Theme.scale + (root.error == "" ? 0px : 34px);
+    width: 230px; height: 22px + 4 * 38px * Theme.scale + (root.error == "" ? 0px : 34px);
     border-radius: 12px; border-width: 1px; border-color: Theme.border;
     background: Theme.light ? Theme.surface : Theme.navy ? #101820 : Theme.rail;
     drop-shadow-color: #00000070; drop-shadow-blur: 18px; drop-shadow-offset-y: 6px;
@@ -92,9 +92,7 @@ export component MessageActions inherits Rectangle {
         capture-key-pressed(event) => {if event.text == Key.Escape {root.close-clicked();return accept;}return reject;}
         VerticalLayout {padding: 6px;spacing: 0px;
             if root.error != "": Text {text: root.error;color: Theme.error;font-size: 11px;wrap: word-wrap; height: 34px;}
-            ActionRow {action-text: "Forward"; action-icon: @image-url("../assets/message-actions/forward.svg"); enabled: false;}
-            ActionRow {action-text: "Share"; action-icon: @image-url("../assets/message-actions/share.svg"); enabled: false;}
-            ActionRow {action-text: "Report"; action-icon: @image-url("../assets/message-actions/report.svg"); enabled: false;}
+            ActionRow {action-text: "Copy text"; action-icon: @image-url("../assets/message-actions/source.svg"); enabled: root.actions-enabled && root.can-source;interactive: root.interactive;triggered => {root.action("Copy text");}}
             ActionRow {action-text: "View source"; action-icon: @image-url("../assets/message-actions/source.svg"); enabled: root.actions-enabled && root.can-source;interactive: root.interactive;triggered => {root.action("View source");}}
             ActionRow {action-text: "Edit message"; action-icon: @image-url("../assets/message-actions/edit.svg"); enabled: root.actions-enabled && root.can-edit;interactive: root.interactive;triggered => {root.action("Edit");}}
             Rectangle {height: 1px; background: Theme.border;}

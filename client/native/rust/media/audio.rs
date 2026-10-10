@@ -302,7 +302,7 @@ fn caps() -> gst::Caps {
         .field("channels", 1i32)
         .build()
 }
-fn configure_latency(element: &gst::Element, buffer_us: i64) {
+pub(super) fn configure_latency(element: &gst::Element, buffer_us: i64) {
     for (name, value) in [("buffer-time", buffer_us), ("latency-time", 10_000i64)] {
         if let Some(spec) = element.find_property(name)
             && spec.value_type() == i64::static_type()

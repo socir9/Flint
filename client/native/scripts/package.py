@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix="orbitchat-package-") as temporary:
         for file in files:
             shutil.copy2(file, destination / file.name)
         inventory.append({"name": package["name"], "version": package["version"], "license": package.get("license"), "files": sorted(p.name for p in destination.iterdir())})
-    for font in ["Inter", "NotoEmoji", "NotoSansJP"]:
+    for font in ["Inter", "NotoColorEmoji", "NotoEmoji", "NotoSansJP"]:
         font_license = license_root / font
         font_license.mkdir()
         shutil.copy2(root / f"assets/fonts/{font}-OFL.txt", font_license / "OFL.txt")

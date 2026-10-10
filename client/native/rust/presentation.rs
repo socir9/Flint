@@ -171,7 +171,7 @@ fn start_with_storage(
                 .unwrap_or(true);
         let shown = focused
             && app.get_authenticated()
-            && app.get_dialog_title().is_empty()
+            && (app.get_dialog_title().is_empty() || app.get_dialog_kind() == "search")
             && !(app.get_media_open() && !app.get_media_inline())
             && !app.get_settings_open()
             && !app.get_emoji_open();
@@ -1353,7 +1353,7 @@ pub fn dialog(app: &OrbitChat, value: Dialog) {
     }
     // Derive the fixed message menu from the same permission-filtered actions
     // used by the controller, without assuming their order or exposing attachments
-    // as extra rows in the five-action popup.
+    // as extra rows in the compact menu.
     let allowed =
         |action: &str| value.kind == "message" && value.actions.iter().any(|a| a == action);
     let pin_action = if allowed("Unpin") { "Unpin" } else { "Pin" };
