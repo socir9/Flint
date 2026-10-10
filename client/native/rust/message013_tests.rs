@@ -158,6 +158,9 @@ async fn delete_requires_confirmation_before_any_server_mutation() {
 async fn supported_multicodepoint_reaction_toggles_mine_and_reads_canonical_state() {
     let mut f = fixture().await;
     f.worker.message_action(f.id, "reaction:❤️").await.unwrap();
+    assert!(f.updates.lock().unwrap().iter().any(|update| matches!(
+        update, Update::ReactionUsed { user, emoji, .. } if *user == Uuid::from_u128(1) && emoji == "❤️"
+    )));
     assert_eq!(f.worker.state.messages[0].reactions[0]["emoji"], "❤️");
     assert_eq!(f.requests.lock().unwrap()[0].body["emoji"], "❤️");
     f.worker.message_action(f.id, "reaction:❤️").await.unwrap();
@@ -173,6 +176,16 @@ async fn supported_multicodepoint_reaction_toggles_mine_and_reads_canonical_stat
     assert!(
         f.worker.state.messages[0].reactions.is_empty(),
         "failed reaction was shown optimistically"
+    );
+    assert_eq!(
+        f.updates
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|update| matches!(update, Update::ReactionUsed { .. }))
+            .count(),
+        1,
+        "Removing or failing a reaction must not change recent additions"
     );
 }
 

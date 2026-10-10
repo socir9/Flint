@@ -43,6 +43,7 @@ pub struct Preferences {
     pub push_to_talk: bool,
     pub ptt_shortcut: crate::ptt::Shortcut,
     pub notification_rules: crate::notification_policy::Policy,
+    pub recent_reactions: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -71,11 +72,21 @@ impl Default for Preferences {
             push_to_talk: false,
             ptt_shortcut: Default::default(),
             notification_rules: Default::default(),
+            recent_reactions: Vec::new(),
         }
     }
 }
 
 impl Preferences {
+    pub fn record_reaction(&mut self, emoji: &str) -> bool {
+        if !crate::application::SUPPORTED_REACTIONS.contains(&emoji) {
+            return false;
+        }
+        self.recent_reactions.retain(|value| value != emoji);
+        self.recent_reactions.insert(0, emoji.into());
+        self.recent_reactions.truncate(12);
+        true
+    }
     pub fn load(path: &Path) -> io::Result<Self> {
         let file = match fs::File::open(path) {
             Ok(file) => file,
@@ -108,6 +119,18 @@ impl Preferences {
         Ok(())
     }
     fn validate(&self) -> io::Result<()> {
+        if self.recent_reactions.len() > 12
+            || self
+                .recent_reactions
+                .iter()
+                .enumerate()
+                .any(|(index, emoji)| {
+                    !crate::application::SUPPORTED_REACTIONS.contains(&emoji.as_str())
+                        || self.recent_reactions[..index].contains(emoji)
+                })
+        {
+            return Err(io::Error::other("Invalid recent reaction storage"));
+        }
         if ![self.input_volume, self.output_volume]
             .iter()
             .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
@@ -277,5 +300,45 @@ mod tests {
         assert_eq!(Preferences::load(&path).unwrap(), Preferences::default());
         Preferences::default().save(&path).unwrap();
         assert!(path.is_file());
+    }
+}
+
+#[cfg(test)]
+mod recent_reaction_tests {
+    use super::*;
+    #[test]
+    fn recent_reactions_move_to_front_round_trip_and_old_files_default_to_empty() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("preferences.json");
+        std::fs::write(&path, "{}").unwrap();
+        let mut prefs = Preferences::load(&path).unwrap();
+        assert!(prefs.recent_reactions.is_empty());
+        for emoji in ["❤️", "🔥", "👍", "❤️"] {
+            assert!(prefs.record_reaction(emoji));
+        }
+        assert_eq!(prefs.recent_reactions, ["❤️", "👍", "🔥"]);
+        assert!(!prefs.record_reaction("unsupported"));
+        prefs.save(&path).unwrap();
+        assert_eq!(
+            Preferences::load(&path).unwrap().recent_reactions,
+            ["❤️", "👍", "🔥"]
+        );
+        for emoji in crate::application::SUPPORTED_REACTIONS {
+            prefs.record_reaction(emoji);
+        }
+        assert_eq!(prefs.recent_reactions.len(), 12);
+        prefs.save(&path).unwrap();
+    }
+    #[test]
+    fn invalid_duplicate_and_oversized_recent_storage_is_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("preferences.json");
+        for glyphs in [vec!["❤️", "❤️"], vec!["unsupported"], vec!["👍"; 13]] {
+            let prefs = Preferences {
+                recent_reactions: glyphs.into_iter().map(String::from).collect(),
+                ..Default::default()
+            };
+            assert!(prefs.save(&path).is_err());
+        }
     }
 }

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"orbitchat-inline-tests\",\"cargo\",\"fmt\",\"--all\",\"--\",\"--check\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-10T07:58:00.790Z",
+  "finished": "2026-10-10T07:58:02.205Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

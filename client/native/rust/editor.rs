@@ -1,6 +1,6 @@
 //! Local editor actions use Slint input events, preserving the native caret/undo.
 use crate::{EmojiChoice, OrbitChat};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
 
 pub const EMOJI: [(&str, &str); 6] = [
@@ -35,6 +35,14 @@ pub fn bind(app: &OrbitChat) {
             .cloned()
             .collect::<Vec<_>>(),
     )));
+    refresh_recent_reactions(app, &choices);
+    let recent_choices = choices.clone();
+    let weak = app.as_weak();
+    app.on_recent_reactions_changed(move || {
+        if let Some(app) = weak.upgrade() {
+            refresh_recent_reactions(&app, &recent_choices);
+        }
+    });
     let weak = app.as_weak();
     app.on_emoji_filter_changed(move || {
         let Some(app) = weak.upgrade() else { return };
@@ -108,4 +116,25 @@ pub fn bind(app: &OrbitChat) {
                 .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: glyph });
         });
     });
+}
+
+fn refresh_recent_reactions(app: &OrbitChat, choices: &[EmojiChoice]) {
+    let mut ordered = Vec::new();
+    for glyph in app.get_recent_reaction_glyphs().iter().chain(
+        [
+            "👍", "👎", "🔥", "❤️", "👋", "😂", "🎉", "🚀", "😺", "✨", "🌿", "💫",
+        ]
+        .into_iter()
+        .map(slint::SharedString::from),
+    ) {
+        if !ordered
+            .iter()
+            .any(|choice: &EmojiChoice| choice.glyph == glyph)
+            && orbitchat::application::SUPPORTED_REACTIONS.contains(&glyph.as_str())
+            && let Some(choice) = choices.iter().find(|choice| choice.glyph == glyph)
+        {
+            ordered.push(choice.clone());
+        }
+    }
+    app.set_recent_reaction_choices(ModelRc::new(VecModel::from(ordered)));
 }

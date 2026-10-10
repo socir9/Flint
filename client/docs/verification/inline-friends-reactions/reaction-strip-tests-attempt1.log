@@ -1,0 +1,180 @@
+   Compiling orbitchat v0.1.13 (/source/client/native)
+   Compiling orbitchat-update v0.1.13 (/source/client/native/update-helper)
+warning: orbitchat@0.1.13: warning: Exported component 'ReactionStrip' doesn't inherit Window. No code will be generated for it
+warning: orbitchat@0.1.13:   --> /source/client/native/ui/app.slint:79:18
+warning: orbitchat@0.1.13:    |
+warning: orbitchat@0.1.13: 79 | export component ReactionStrip inherits Rectangle {
+warning: orbitchat@0.1.13:    |                  ^^^^^^^^^^^^^
+    Finished `test` profile [unoptimized] target(s) in 1m 52s
+     Running unittests rust/lib.rs (/build/debug/deps/orbitchat-8a9a3fb3a029f0e9)
+
+running 81 tests
+test application::administration::administration_tests::audit_projects_allowlisted_metadata_and_keeps_filters_across_pages ... ok
+test application::administration::administration_tests::bans_paginate_deduplicate_search_and_retry_real_http_requests ... ok
+test application::administration::administration_tests::canonical_role_event_refreshes_list_and_revokes_editor_without_erasing_dirty_fields ... ok
+test application::administration::administration_tests::member_role_selection_uses_named_rows_and_never_accepts_an_unoffered_id ... ok
+test application::administration::administration_tests::readiness_audit_entry_reloads_selected_canonical_record_without_exposing_unknown_metadata ... ok
+test application::administration::administration_tests::readiness_background_resync_preserves_unread_until_visible ... ok
+test application::administration::administration_tests::readiness_background_scope_selection_preserves_unread_until_visible ... ok
+test application::administration::administration_tests::readiness_modal_history_load_preserves_unread_until_visible ... ok
+test application::administration::administration_tests::readiness_moderation_events_reload_bans_and_audit_with_active_filters ... ok
+test application::administration::administration_tests::readiness_person_message_restores_dm_draft_and_uses_conversation_command_context ... ok
+test application::administration::administration_tests::readiness_unban_confirmation_reconciles_removal_without_losing_unsaved_reason ... ok
+test application::friend_page_tests::adding_a_friend_keeps_search_open_and_removes_the_sent_result ... ok
+test application::friend_page_tests::failed_inline_request_preserves_the_list_for_retry ... ok
+test application::friend_page_tests::outgoing_resolved_missing_and_malformed_request_actions_never_write ... ok
+test application::friend_page_tests::requests_respond_directly_and_refresh_without_a_detail_dialog ... ok
+test application::message013_tests::delayed_http_send_emits_exact_scoped_ack_then_next_send_posts_only_new_content ... ok
+test application::message013_tests::delete_requires_confirmation_before_any_server_mutation ... ok
+test application::message013_tests::direct_edit_opens_inline_and_unsupported_actions_do_not_fake_success ... ok
+test application::message013_tests::failed_inline_edit_keeps_original_and_another_author_cannot_patch_it ... ok
+test application::message013_tests::realtime_reactions_use_canonical_state_and_ignore_older_revisions ... ok
+test application::message013_tests::stale_scoped_edit_and_reaction_commands_do_not_mutate_another_destination ... ok
+test application::message013_tests::supported_multicodepoint_reaction_toggles_mine_and_reads_canonical_state ... ok
+test application::tests::attachment_completion_after_navigation_is_restored_durably_only_to_its_owner ... ok
+test application::tests::attachment_only_draft_survives_friends_and_successful_send_or_discard_clears_disk_ids ... ok
+test application::tests::failed_direct_join_is_epoch_resource_and_call_scoped_and_needs_explicit_retry ... ok
+test application::tests::live_history_stays_bounded_without_evicting_revealed_message ... ok
+test application::tests::native_actor_flushes_a_durable_draft_on_logout_and_restores_only_its_owner ... ok
+test application::tests::notification_replay_barrier_and_message_identity_survive_reconnect ... ok
+test application::tests::outgoing_requests_cannot_offer_or_send_recipient_only_actions ... ok
+test application::tests::polish012_reveal_keeps_an_unloaded_target_at_history_capacity ... ok
+test application::tests::polish012_search_and_reveal_preserve_scope_draft_and_loaded_history ... ok
+test application::tests::polish012_search_reply_guards_cover_cancel_replacement_scope_user_and_epoch ... ok
+test application::tests::polish012_slow_search_does_not_block_actor_commands_or_newer_queries ... ok
+test application::tests::replay_cannot_enable_media_without_user_intent_or_end_a_new_attempt ... ok
+test application::tests::stale_user_scope_and_epoch_commands_cannot_overwrite_or_send_another_accounts_draft ... ok
+test application::tests::successful_explicit_action_clears_old_error_but_keeps_session_warning ... ok
+test avatar::tests::mask_preserves_source_transparency_and_antialiases_the_edge ... ok
+test avatar::tests::portrait_landscape_square_and_small_sources_cover_without_stretching ... ok
+test avatar::tests::rejects_zero_oversized_and_inconsistent_pixel_buffers ... ok
+test avatar::tests::slint_image_keeps_circular_alpha_at_the_registered_size ... ok
+test diagnostics::tests::diagnostic_rotation_keeps_only_two_bounded_parseable_files ... ok
+test diagnostics::tests::diagnostic_schema_rejects_payload_like_text_and_strips_build_paths ... ok
+test drafts::tests::attachment_only_drafts_survive_restart_and_explicit_discard ... ok
+test drafts::tests::bounded_unicode_and_lru_scope_and_account_eviction ... ok
+test drafts::tests::corrupt_oversized_unknown_schema_recovers_without_destroying_evidence ... ok
+test drafts::tests::old_v1_drafts_load_and_malformed_attachment_lists_preserve_rejected_bytes ... ok
+test drafts::tests::restart_is_account_and_conversation_scoped_and_discard_is_durable ... ok
+test network::api::file_transfer::tests::upload_progress_extends_idle_deadline_past_the_total_interval ... ok
+test network::api::registration_tests::actionable_auth_errors_never_display_server_echoed_input ... ok
+test network::api::registration_tests::friend_request_failures_use_contract_codes_without_echoed_server_data ... ok
+test network::api::registration_tests::registration_checks_the_actual_password_and_username_constraints ... ok
+test network::endpoints::tests::http_loopback_is_only_allowed_for_explicit_development ... ok
+test network::endpoints::tests::production_preserves_exact_api_realtime_and_media_origins ... ok
+test network::endpoints::tests::rejects_credentials_query_fragments_wrong_path_and_non_tls_remote_hosts ... ok
+test network::models::tests::typed_scope_keeps_conversation_and_channel_endpoints_distinct ... ok
+test network::models::tests::unicode_names_are_not_sliced_as_bytes ... ok
+test network::realtime::tests::durable_cursor_deduplicates_and_rejects_gaps ... ok
+test network::realtime::tests::ephemeral_and_invalid_events_do_not_advance_durable_cursor ... ok
+test network::realtime::tests::new_account_resets_cursor_and_dedup_history ... ok
+test network::vault::tests::isolated_profile_keyring_restart_phase ... ignored, requires an owned isolated session bus and restartable fixture keyring
+test network::vault::tests::isolated_secret_service_roundtrip ... ignored, requires an owned isolated session bus and unlocked fixture keyring
+test network::vault::tests::logout_is_durable_even_when_the_protected_provider_cannot_delete ... ok
+test network::vault::tests::secret_service_typed_failures_have_distinct_actionable_reasons ... ok
+test network::vault::tests::vault_error_messages_never_copy_provider_details_or_secret_bytes ... ok
+test notification_policy::tests::all_server_channel_hierarchy_and_timed_mutes_match_required_rules ... ok
+test notification_policy::tests::mention_boundaries_reject_email_prefixes_suffixes_and_username_extensions ... ok
+test notification_policy::tests::rule_storage_rejects_unknown_targets_and_unbounded_entries ... ok
+test permissions::tests::shared_bits_are_unique_exact_and_toggling_preserves_unknown_bits ... ok
+test preferences::recent_reaction_tests::invalid_duplicate_and_oversized_recent_storage_is_rejected ... ok
+test preferences::recent_reaction_tests::recent_reactions_move_to_front_round_trip_and_old_files_default_to_empty ... ok
+test preferences::tests::default_clock_is_24_hour_and_has_correct_midnight_and_noon ... ok
+test preferences::tests::explicit_theme_clock_and_scale_survive_restart ... ok
+test preferences::tests::malformed_oversized_and_out_of_range_preferences_are_rejected_without_overwrite ... ok
+test preferences::tests::media_preferences_round_trip_and_old_files_get_safe_defaults ... ok
+test preferences::tests::missing_file_returns_neutral_dark_and_parent_directory_is_created ... ok
+test preferences::tests::twelve_hour_format_does_not_change_timestamp_offset ... ok
+test preferences::tests::unsupported_media_settings_do_not_overwrite_preferences ... ok
+test profile::tests::same_profile_is_exclusive_and_other_profiles_are_independent ... ok
+test profile::tests::subprocess_lock_probe ... ok
+test ptt::tests::exact_shortcut_press_release_repeats_and_focus_fail_closed ... ok
+test ptt::tests::supported_physical_space_function_keys_and_repeat_after_reset ... ok
+
+test result: ok. 79 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 3.86s
+
+     Running unittests rust/main.rs (/build/debug/deps/orbitchat-b6f5e8179f2d5dcf)
+
+running 50 tests
+test composer_ui_tests::delayed_send_snapshot_preserves_new_input_and_failure_preserves_the_original ... ok
+test composer_ui_tests::send_button_restores_focus_immediately_and_completion_respects_later_navigation ... ok
+test composer_ui_tests::sending_does_not_disable_the_focused_editor_or_drop_the_next_key ... ok
+test composer_ui_tests::successful_delayed_ack_removes_the_sent_prefix_and_next_enter_sends_only_new_text ... ok
+test fonts::tests::embedded_fonts_match_verified_sources_and_owned_files_are_cleaned_up ... ok
+test headless::pin_reveal_tests::visibility_oracle_rejects_above_below_wrong_and_empty_targets ... ok
+test message_actions_ui_tests::attachment_download_and_error_remain_visible_when_preview_is_hidden ... ok
+test message_actions_ui_tests::both_header_and_grouped_message_actions_open_from_the_right ... ok
+test message_actions_ui_tests::compact_menu_rows_fit_at_window_edges_and_copy_does_not_open_a_dialog ... ok
+test message_actions_ui_tests::hover_toolbar_dispatches_reply_and_reaction_without_covering_message_text ... ok
+test message_actions_ui_tests::inline_editor_preserves_original_on_failure_and_cancel_fences_late_completion ... ok
+test message_actions_ui_tests::inline_search_keeps_the_composer_and_send_keyboard_action_available ... ok
+test message_actions_ui_tests::media_button_only_shows_its_focus_ring_for_keyboard_input ... ok
+test message_actions_ui_tests::message_copy_uses_the_clicked_message_and_menu_tracks_resize ... ok
+test message_actions_ui_tests::message_menu_preserves_permissions_moderation_keyboard_and_dismissal ... ok
+test message_actions_ui_tests::pointer_buttons_do_not_keep_mint_outline_but_keyboard_focus_is_visible ... ok
+test message_actions_ui_tests::reaction_counts_mine_and_full_unicode_dispatch_survive_canonical_refresh ... ok
+test message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors ... FAILED
+test navigation_layout_ui_tests::dm_reclaims_members_space_and_community_toggle_still_works ... ok
+test navigation_layout_ui_tests::friend_search_is_inline_and_navigation_remains_available ... ok
+test navigation_layout_ui_tests::friends_open_only_from_explicit_button ... ok
+test navigation_layout_ui_tests::keyboard_navigation_and_overlay_verification ... ok
+test navigation_layout_ui_tests::reaction_list_is_inline_and_dispatches_the_selected_unicode ... ok
+test navigation_layout_ui_tests::recent_reactions_persist_per_account_and_reset_when_switching_accounts ... ok
+test navigation_layout_ui_tests::requests_offer_actions_in_the_page_and_label_outgoing_rows ... ok
+test navigation_layout_ui_tests::settings_fill_window_and_close_at_right_edge_after_resize ... ok
+test presentation::chat_layout_tests::deleted_and_reverse_timestamp_messages_never_extend_a_group ... ok
+test presentation::chat_layout_tests::five_minute_groups_restart_from_the_group_start_and_break_on_authors_and_system_rows ... ok
+test presentation::ui019_tests::call_panel_is_scoped_and_inactive_calls_disappear ... ok
+test presentation::ui019_tests::composer_shift_enter_preserves_newline_and_enter_sends_once ... ok
+test presentation::ui019_tests::malware_scan_labels_never_promote_unknown_or_unscanned_files_to_clean ... ok
+test presentation::ui019_tests::message_text_supports_selection_and_cannot_be_edited ... ok
+test presentation::ui019_tests::pin013_back_to_latest_follows_new_message_after_delayed_ack ... ok
+test presentation::ui019_tests::pin013_manual_scroll_survives_composer_and_window_resize ... ok
+test presentation::ui019_tests::playback_refresh_and_append_preserve_upward_scroll_and_row_identity ... ok
+test presentation::ui019_tests::polish012_color_emoji_search_inserts_at_caret_during_inline_playback ... ok
+test presentation::ui019_tests::polish012_emoji_picker_offers_a_real_catalog ... ok
+test presentation::ui019_tests::polish012_grouped_message_actions_have_separate_hit_targets ... ok
+test presentation::ui019_tests::polish012_reveal_preserves_the_complete_loaded_timeline ... ok
+test presentation::ui019_tests::polish012_search_projects_actual_excerpt_author_and_scope ... ok
+test presentation::ui019_tests::polish012_stale_message_search_cannot_replace_newer_query_or_reopen ... ok
+test presentation::ui019_tests::polish012_typing_search_debounces_and_shows_preview_without_submit ... ok
+test presentation::ui019_tests::request_refresh_cannot_reopen_a_page_after_navigation ... ok
+test presentation::ui019_tests::revealed_first_grouped_message_stays_visible_across_viewport_resize ... ok
+test presentation::ui019_tests::search_replies_cannot_erase_newer_input_or_reopen_dismissed_dialog ... ok
+test ptt_ui::tests::physical_codes_preserve_modified_digits_space_function_keys_and_layout ... ok
+test ptt_ui::wayland_drop::tests::destination_changes_invalidate_pending_drop ... ok
+test ptt_ui::wayland_drop::tests::native_guest_queue_delivers_drop_and_cancels_changed_destination ... ok
+test ptt_ui::wayland_drop::tests::uri_list_accepts_local_percent_encoded_paths_and_bounds_metadata ... ok
+test settings::persistence_tests::slider_pressure_coalesces_per_account_and_drop_flushes_final_device_choices ... ok
+
+failures:
+
+---- message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors stdout ----
+
+thread 'message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors' (11650) panicked at rust/message_actions_ui_tests.rs:17:5:
+
+running 1 test
+test message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors ... FAILED
+
+failures:
+
+failures:
+    message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 49 filtered out; finished in 1.92s
+
+
+
+thread 'message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors' (11652) panicked at rust/message_actions_ui_tests.rs:630:5:
+Reaction artwork was tinted as a monochrome UI icon
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    message_actions_ui_tests::reaction_picker_keeps_original_emoji_colors
+
+test result: FAILED. 49 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 90.91s
+
+error: test failed, to rerun pass `-p orbitchat --bin orbitchat`

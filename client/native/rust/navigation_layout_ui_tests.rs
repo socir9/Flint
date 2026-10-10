@@ -206,3 +206,327 @@ fn keyboard_navigation_and_overlay_verification() {
     }
     crate::headless::verify_ux().unwrap();
 }
+
+#[test]
+fn friend_search_is_inline_and_navigation_remains_available() {
+    if child("navigation_layout_ui_tests::friend_search_is_inline_and_navigation_remains_available")
+    {
+        return;
+    }
+    let (window, app) = setup();
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let seen = actions.clone();
+    app.on_action(move |action| seen.borrow_mut().push(action.to_string()));
+    for (width, height) in [(1280, 800), (800, 600), (640, 480)] {
+        window.set_size(slint::PhysicalSize::new(width, height));
+        crate::presentation::dialog(
+            &app,
+            orbitchat::application::Dialog {
+                title: "Add friend".into(),
+                kind: "user-search".into(),
+                field_label: "Username or display name".into(),
+                ..Default::default()
+            },
+        );
+        render(&window);
+        assert!(app.get_friends_page());
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: "alex".into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: "alex".into(),
+        });
+        assert_eq!(
+            app.get_field_value(),
+            "alex",
+            "Inline search must retain native input at {width}px"
+        );
+        snapshot(&window, &format!("inline-add-friend-{width}.png"));
+        actions.borrow_mut().clear();
+        // At normal widths the sidebar remains clickable. Narrow windows use
+        // the page's own Friends tab, without a backdrop intercepting clicks.
+        if width > 760 {
+            click(&window, 125., 90.);
+        } else {
+            click(&window, 206., 36.);
+        }
+        assert_eq!(
+            actions.borrow().last().map(String::as_str),
+            Some("friends"),
+            "Navigation is blocked at {width}px"
+        );
+    }
+}
+
+#[test]
+fn requests_offer_actions_in_the_page_and_label_outgoing_rows() {
+    if child(
+        "navigation_layout_ui_tests::requests_offer_actions_in_the_page_and_label_outgoing_rows",
+    ) {
+        return;
+    }
+    use slint::Model;
+    let (window, app) = setup();
+    let incoming = uuid::Uuid::from_u128(100);
+    let outgoing = uuid::Uuid::from_u128(101);
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let seen = actions.clone();
+    app.on_request_action(move |id, action| {
+        seen.borrow_mut().push((id.to_string(), action.to_string()))
+    });
+    for (width, height) in [(1280, 800), (800, 600), (640, 480)] {
+        window.set_size(slint::PhysicalSize::new(width, height));
+        crate::presentation::dialog(
+            &app,
+            orbitchat::application::Dialog {
+                title: "Friend requests".into(),
+                kind: "requests".into(),
+                rows: vec![
+                    serde_json::json!({"id": incoming, "user": {"display_name": "Incoming fixture"}, "direction": "incoming", "state": "pending"}),
+                    serde_json::json!({"id": outgoing, "user": {"display_name": "Outgoing fixture"}, "direction": "outgoing", "state": "pending"}),
+                ],
+                ..Default::default()
+            },
+        );
+        render(&window);
+        assert!(app.get_friends_page());
+        assert!(app.get_dialog_rows().row_data(0).unwrap().incoming_request);
+        assert!(!app.get_dialog_rows().row_data(1).unwrap().incoming_request);
+        assert_eq!(
+            app.get_dialog_rows().row_data(1).unwrap().subtitle,
+            "Outgoing · pending"
+        );
+        snapshot(&window, &format!("inline-requests-{width}.png"));
+        actions.borrow_mut().clear();
+        // Exercise actual hit targets across the list. The outgoing row must
+        // never dispatch recipient-only actions, irrespective of window size.
+        for y in (185..430).step_by(8) {
+            for x in ((if width > 1050 {
+                351
+            } else if width > 760 {
+                307
+            } else {
+                95
+            })..width - 24)
+                .step_by(18)
+            {
+                click(&window, x as f32, y as f32);
+            }
+        }
+        assert!(
+            actions
+                .borrow()
+                .iter()
+                .any(|(_, action)| action == "Accept"),
+            "Accept missing at {width}px"
+        );
+        assert!(
+            actions
+                .borrow()
+                .iter()
+                .any(|(_, action)| action == "Decline"),
+            "Decline missing at {width}px"
+        );
+        assert!(
+            actions
+                .borrow()
+                .iter()
+                .all(|(id, _)| id == &incoming.to_string()),
+            "Outgoing request offered an action"
+        );
+        assert_eq!(
+            app.get_dialog_kind(),
+            "requests",
+            "An inline action opened a detail popup"
+        );
+    }
+}
+
+#[test]
+fn reaction_list_is_inline_and_dispatches_the_selected_unicode() {
+    if child(
+        "navigation_layout_ui_tests::reaction_list_is_inline_and_dispatches_the_selected_unicode",
+    ) {
+        return;
+    }
+    use slint::Model;
+    let (window, app) = setup();
+    crate::editor::bind(&app);
+    let weak = app.as_weak();
+    app.on_close_dialog(move || weak.upgrade().unwrap().set_dialog_title("".into()));
+    let id = uuid::Uuid::from_u128(102);
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let seen = actions.clone();
+    app.on_message_action(move |id, action| {
+        seen.borrow_mut().push((id.to_string(), action.to_string()))
+    });
+    for (width, height) in [(1280, 800), (800, 600), (640, 480)] {
+        window.set_size(slint::PhysicalSize::new(width, height));
+        crate::presentation::dialog(
+            &app,
+            orbitchat::application::Dialog {
+                title: "Add reaction".into(),
+                kind: "react-message".into(),
+                rows: vec![serde_json::json!({"id":id})],
+                ..Default::default()
+            },
+        );
+        render(&window);
+        snapshot(&window, &format!("inline-reactions-{width}.png"));
+        assert!(app.get_reaction_panel_visible());
+        actions.borrow_mut().clear();
+        let left = if width > 1050 {
+            323.
+        } else if width > 760 {
+            291.
+        } else {
+            75.
+        };
+        assert!(
+            !app.get_reaction_list_open(),
+            "The compact strip should open first"
+        );
+        click(&window, left + 316., 87.);
+        assert_eq!(
+            app.get_reaction_offset(),
+            1,
+            "Next must reveal more recent choices"
+        );
+        window.dispatch_event(WindowEvent::KeyPressed { text: "\n".into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: "\n".into() });
+        assert_eq!(app.get_reaction_offset(), 2, "Keyboard must activate Next");
+        click(&window, left + 24., 87.);
+        assert_eq!(app.get_reaction_offset(), 1, "Previous must move left");
+        click(&window, left + 80., 87.);
+        assert_eq!(
+            actions.borrow().as_slice(),
+            &[(
+                id.to_string(),
+                format!(
+                    "reaction:{}",
+                    app.get_recent_reaction_choices().row_data(1).unwrap().glyph
+                )
+            )],
+            "Actual reaction list click at {width}px must preserve the glyph"
+        );
+        assert!(!app.get_reaction_panel_visible());
+        crate::presentation::dialog(
+            &app,
+            orbitchat::application::Dialog {
+                title: "Add reaction".into(),
+                kind: "react-message".into(),
+                rows: vec![serde_json::json!({"id":id})],
+                ..Default::default()
+            },
+        );
+        render(&window);
+        click(&window, left + 369., 87.);
+        assert!(
+            app.get_reaction_list_open(),
+            "Plus must open all available reactions"
+        );
+        snapshot(&window, &format!("all-reactions-{width}.png"));
+        actions.borrow_mut().clear();
+        click(&window, left + 80., 181.);
+        assert_eq!(
+            actions.borrow().as_slice(),
+            &[(
+                id.to_string(),
+                format!(
+                    "reaction:{}",
+                    app.get_reaction_choices().row_data(0).unwrap().glyph
+                )
+            )]
+        );
+        crate::presentation::dialog(
+            &app,
+            orbitchat::application::Dialog {
+                title: "Add reaction".into(),
+                kind: "react-message".into(),
+                rows: vec![serde_json::json!({"id":id})],
+                ..Default::default()
+            },
+        );
+        render(&window);
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::Escape.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: slint::platform::Key::Escape.into(),
+        });
+        assert!(
+            !app.get_reaction_panel_visible(),
+            "Escape must close the inline reaction list"
+        );
+        let navigated = Rc::new(RefCell::new(Vec::new()));
+        let seen = navigated.clone();
+        app.on_action(move |action| seen.borrow_mut().push(action.to_string()));
+        if width > 760 {
+            click(&window, 125., 90.);
+            assert_eq!(
+                navigated.borrow().last().map(String::as_str),
+                Some("friends")
+            );
+        }
+    }
+}
+
+#[test]
+fn recent_reactions_persist_per_account_and_reset_when_switching_accounts() {
+    if child(
+        "navigation_layout_ui_tests::recent_reactions_persist_per_account_and_reset_when_switching_accounts",
+    ) {
+        return;
+    }
+    use slint::Model;
+    let (_window, app) = setup();
+    let directory = tempfile::tempdir().unwrap();
+    let writer =
+        crate::settings::bind_with_path(&app, directory.path().join("preferences.json")).unwrap();
+    let alice = uuid::Uuid::from_u128(201).to_string();
+    let bob = uuid::Uuid::from_u128(202).to_string();
+    app.invoke_preference_account(alice.clone().into());
+    assert_eq!(
+        app.get_recent_reaction_choices().row_data(0).unwrap().glyph,
+        "👍"
+    );
+    app.invoke_record_reaction("❤️".into());
+    app.invoke_record_reaction("😂".into());
+    assert_eq!(
+        app.get_recent_reaction_choices().row_data(0).unwrap().glyph,
+        "😂"
+    );
+    assert_eq!(
+        app.get_recent_reaction_choices().row_data(1).unwrap().glyph,
+        "❤️"
+    );
+    app.invoke_preference_account(bob.clone().into());
+    assert_eq!(
+        app.get_recent_reaction_choices().row_data(0).unwrap().glyph,
+        "👍"
+    );
+    app.invoke_record_reaction("🔥".into());
+    app.invoke_preference_account(alice.clone().into());
+    assert_eq!(
+        app.get_recent_reaction_choices().row_data(0).unwrap().glyph,
+        "😂"
+    );
+    assert_eq!(app.get_recent_reaction_choices().row_count(), 12);
+    drop(writer);
+    assert_eq!(
+        orbitchat::preferences::Preferences::load(
+            &directory.path().join(format!("preferences-{alice}.json"))
+        )
+        .unwrap()
+        .recent_reactions,
+        ["😂", "❤️"]
+    );
+    assert_eq!(
+        orbitchat::preferences::Preferences::load(
+            &directory.path().join(format!("preferences-{bob}.json"))
+        )
+        .unwrap()
+        .recent_reactions,
+        ["🔥"]
+    );
+}

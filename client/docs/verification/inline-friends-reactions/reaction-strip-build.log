@@ -1,0 +1,105 @@
+   Compiling orbitchat v0.1.13 (/source/client/native)
+   Compiling orbitchat-update v0.1.13 (/source/client/native/update-helper)
+error: failed to run custom build command for `orbitchat v0.1.13 (/source/client/native)`
+
+Caused by:
+  process didn't exit successfully: `/build/debug/build/orbitchat-361fe79eda289493/build-script-build` (exit status: 101)
+  --- stdout
+  cargo:rerun-if-changed=build/windows-version-resource.rs
+
+  --- stderr
+  warning: Exported component 'ReactionStrip' doesn't inherit Window. No code will be generated for it
+     --> /source/client/native/ui/app.slint:79:18
+      |
+   79 | export component ReactionStrip inherits Rectangle {
+      |                  ^^^^^^^^^^^^^
+      |
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:98:13
+      |
+   98 |             HorizontalLayout { spacing: 4px;
+      |             ^^^^^^^^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:96:21
+      |
+   96 |         viewport := Rectangle {
+      |                     ^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:91:5
+      |
+   91 |     HorizontalLayout { padding: 6px; spacing: 8px;
+      |     ^^^^^^^^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:79:41
+      |
+   79 | export component ReactionStrip inherits Rectangle {
+      |                                         ^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:711:33
+      |
+  711 | ...                   VerticalLayout { spacing: 0px;
+      |                       ^^^^^^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:706:29
+      |
+  706 | ...                   FocusScope {
+      |                       ^^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:702:57
+      |
+  702 |                         if root.reaction-panel-visible: Rectangle {
+      |                                                         ^^^^^^^^^^
+  error: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:700:21
+      |
+  700 |                     VerticalLayout {
+      |                     ^^^^^^^^^^^^^^^
+  error: The binding for the property 'layout-cache' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:698:17
+      |
+  698 |                 HorizontalLayout {
+      |                 ^^^^^^^^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:698:17
+      |
+  698 |                 HorizontalLayout {
+      |                 ^^^^^^^^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:702:57
+      |
+  702 |                         if root.reaction-panel-visible: Rectangle {
+      |                                                         ^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:706:29
+      |
+  706 | ...                   FocusScope {
+      |                       ^^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:711:33
+      |
+  711 | ...                   VerticalLayout { spacing: 0px;
+      |                       ^^^^^^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:712:37
+      |
+  712 | ...                   ReactionStrip {
+      |                       ^^^^^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:91:5
+      |
+   91 |     HorizontalLayout { padding: 6px; spacing: 8px;
+      |     ^^^^^^^^^^^^^^^^^
+  error: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:97:20
+      |
+   97 |             width: min(240px,max(48px,parent.width - 188px)); height: 44px; clip: true;
+      |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  error: The binding for the property 'visible-count' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)
+     --> /source/client/native/ui/app.slint:85:39
+      |
+   85 |     out property <int> visible-count: max(1,floor(viewport.width / 48px));
+      |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+  thread 'main' (8238) panicked at build.rs:17:6:
+  compile the supplied OrbitChat Slint UI: CompileError(["/source/client/native/ui/app.slint:79: Exported component 'ReactionStrip' doesn't inherit Window. No code will be generated for it", "/source/client/native/ui/app.slint:98: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:96: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:91: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:79: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:711: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:706: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:702: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:700: The binding for the property 'layoutinfo-h' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:698: The binding for the property 'layout-cache' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:698: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:702: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:706: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:711: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:712: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:91: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:97: The binding for the property 'width' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)", "/source/client/native/ui/app.slint:85: The binding for the property 'visible-count' is part of a binding loop (root.visible-count -> layoutinfo-h -> viewport.layoutinfo-h -> layoutinfo-h -> root.layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layoutinfo-h -> layout-cache -> width -> width -> width -> width -> width -> width -> viewport.width -> root.visible-count)"])
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

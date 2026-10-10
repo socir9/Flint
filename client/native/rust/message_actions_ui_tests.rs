@@ -618,19 +618,24 @@ fn reaction_picker_keeps_original_emoji_colors() {
             ..Default::default()
         },
     );
-    render(&window);
-    let pixels = window.take_snapshot().unwrap();
-    let colored = (138..240)
-        .flat_map(|y| (700..1000).map(move |x| (x, y)))
-        .filter(|(x, y)| {
-            let pixel = pixels.as_slice()[(y * pixels.width() + x) as usize];
-            pixel.r > 180 && pixel.g > 100 && pixel.b < 90
-        })
-        .count();
-    assert!(
-        colored > 30,
-        "Reaction artwork was tinted as a monochrome UI icon"
-    );
+    for (full_list, top, bottom, left, right) in
+        [(false, 64, 110, 350, 640), (true, 160, 260, 335, 1250)]
+    {
+        app.set_reaction_list_open(full_list);
+        render(&window);
+        let pixels = window.take_snapshot().unwrap();
+        let colored = (top..bottom)
+            .flat_map(|y| (left..right).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let pixel = pixels.as_slice()[(y * pixels.width() + x) as usize];
+                pixel.r > 180 && pixel.g > 100 && pixel.b < 90
+            })
+            .count();
+        assert!(
+            colored > 30,
+            "Reaction artwork was tinted as a monochrome UI icon (full list: {full_list})"
+        );
+    }
     snapshot(&window, "reaction-original-colors.png");
 }
 

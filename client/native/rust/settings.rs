@@ -85,6 +85,14 @@ pub fn apply(app: &OrbitChat, preferences: &Preferences) {
     theme.set_scale(preferences.text_scale);
     app.set_clock_24h(preferences.clock_24h);
     app.set_notification_sound(preferences.notification_sound);
+    app.set_recent_reaction_glyphs(ModelRc::new(VecModel::from(
+        preferences
+            .recent_reactions
+            .iter()
+            .map(|glyph| glyph.as_str().into())
+            .collect::<Vec<_>>(),
+    )));
+    app.invoke_recent_reactions_changed();
     app.set_do_not_disturb(preferences.do_not_disturb);
     app.set_close_to_tray(preferences.close_to_tray);
     app.set_desktop_notifications(preferences.desktop_notifications);
@@ -376,6 +384,24 @@ pub fn bind_with_path(
             if section == "voice" || section == "screen" {
                 app.invoke_media_action("refresh-settings-devices".into(), "".into(), "".into());
             }
+        }
+    });
+    let weak = app.as_weak();
+    let state = preferences.clone();
+    let channel = sender.clone();
+    let selected = destination.clone();
+    app.on_record_reaction(move |glyph| {
+        let Some(app) = weak.upgrade() else { return };
+        let mut value = state.borrow_mut();
+        if !value.record_reaction(&glyph) {
+            return;
+        }
+        apply(&app, &value);
+        if channel
+            .save(value.clone(), selected.borrow().clone())
+            .is_err()
+        {
+            app.set_error("Recent reactions could not be saved. Try again.".into());
         }
     });
     let weak = app.as_weak();
