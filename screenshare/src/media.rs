@@ -1,0 +1,616 @@
+//! Local attachment previews. FFmpeg decodes pixels; Slint displays them inside
+//! the app. ffplay runs audio-only, with no external player window.
+use crate::{AppWindow, ChatAudio};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    rc::Rc,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+const WIDTH: u32 = 960;
+const HEIGHT: u32 = 540;
+const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * 4;
+
+pub fn kind(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif" => "image",
+        "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v" | "mpeg" | "mpg" | "mpe" | "m2v" | "mts"
+        | "m2ts" | "ts" | "ogv" | "flv" | "wmv" | "asf" | "3gp" | "3g2" | "vob" | "f4v" => "video",
+        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "opus" => "audio",
+        _ => "file",
+    }
+}
+
+fn decoder(path: &Path, position: f32) -> Command {
+    let mut cmd = crate::process::command("ffmpeg");
+    cmd.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-threads",
+        "1",
+        "-ss",
+        &position.to_string(),
+    ]);
+    cmd.arg("-i").arg(path).args([
+        "-an",
+        "-vf",
+        "fps=20,scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2",
+        "-pix_fmt",
+        "rgba",
+        "-threads",
+        "1",
+        "-f",
+        "rawvideo",
+    ]);
+    cmd.stdin(Stdio::null()).stderr(Stdio::null());
+    cmd
+}
+
+fn preview(path: &Path) -> Result<Vec<u8>, String> {
+    if !path.is_file() {
+        return Err("This file is no longer available.".into());
+    }
+    let output = decoder(path, 0.0)
+        .args(["-frames:v", "1", "pipe:1"])
+        .output()
+        .map_err(|_| "Preview unavailable. Install FFmpeg to view this file.".to_string())?;
+    if !output.status.success() || output.stdout.len() != FRAME_BYTES {
+        return Err("This file could not be previewed. It may be missing or unsupported.".into());
+    }
+    Ok(output.stdout)
+}
+
+#[derive(Debug)]
+struct Info {
+    duration: f32,
+    audio: bool,
+}
+fn probe(path: &Path) -> Result<Info, String> {
+    if !path.is_file() {
+        return Err("This file is no longer available.".into());
+    }
+    let output = crate::process::command("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration:stream=codec_type",
+            "-of",
+            "json",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|_| "Media playback requires FFmpeg and ffplay.".to_string())?;
+    if !output.status.success() {
+        return Err("This file is unavailable or unsupported.".into());
+    }
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "Could not read media information.".to_string())?;
+    let duration = json["format"]["duration"]
+        .as_str()
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .ok_or("Could not read the media duration.")?;
+    let audio = json["streams"]
+        .as_array()
+        .is_some_and(|streams| streams.iter().any(|s| s["codec_type"] == "audio"));
+    Ok(Info { duration, audio })
+}
+
+fn image(bytes: &[u8]) -> slint::Image {
+    slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(bytes, WIDTH, HEIGHT),
+    )
+}
+fn time(seconds: f32) -> String {
+    let seconds = seconds.max(0.0) as u64;
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+enum Event {
+    Loaded(u64, Result<(Info, Option<Vec<u8>>), String>),
+    Frame(u64, Vec<u8>),
+}
+struct Player {
+    conversation: String,
+    path: PathBuf,
+    generation: u64,
+    duration: f32,
+    offset: f32,
+    started: Option<Instant>,
+    has_audio: bool,
+    audio: Option<Child>,
+    video: Option<Child>,
+    sender: mpsc::SyncSender<Event>,
+}
+impl Player {
+    fn position(&self) -> f32 {
+        (self.offset
+            + self
+                .started
+                .map(|t| t.elapsed().as_secs_f32())
+                .unwrap_or(0.0))
+        .min(self.duration)
+    }
+    fn stop(&mut self) {
+        self.offset = self.position();
+        self.started = None;
+        for child in [&mut self.audio, &mut self.video] {
+            if let Some(mut child) = child.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        self.generation += 1; // Discard frames queued by the previous decoder.
+    }
+    fn play(&mut self, volume: f32) -> Result<(), String> {
+        self.stop();
+        if self.offset >= self.duration {
+            self.offset = 0.0;
+        }
+        if self.has_audio {
+            self.audio = Some(
+                crate::process::command("ffplay")
+                    .args([
+                        "-nodisp",
+                        "-autoexit",
+                        "-loglevel",
+                        "quiet",
+                        "-ss",
+                        &self.offset.to_string(),
+                        "-volume",
+                        &(volume.clamp(0.0, 100.0) as u32).to_string(),
+                        "-i",
+                    ])
+                    .arg(&self.path)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .map_err(|_| "Audio playback requires ffplay (FFmpeg).".to_string())?,
+            );
+        }
+        if kind(&self.path) == "video" {
+            // Pace the decoded frames at 20fps; the pipe applies backpressure.
+            let mut cmd = decoder(&self.path, self.offset);
+            let mut child = match cmd.arg("pipe:1").stdout(Stdio::piped()).spawn() {
+                Ok(child) => child,
+                Err(_) => {
+                    self.stop();
+                    return Err("Video playback requires FFmpeg.".into());
+                }
+            };
+            let mut output = child.stdout.take().unwrap();
+            let sender = self.sender.clone();
+            let generation = self.generation;
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let mut count = 0;
+                loop {
+                    let mut frame = vec![0; FRAME_BYTES];
+                    if output.read_exact(&mut frame).is_err() {
+                        break;
+                    }
+                    let due = Duration::from_millis(count * 50);
+                    if let Some(delay) = due.checked_sub(started.elapsed()) {
+                        std::thread::sleep(delay);
+                    }
+                    if matches!(
+                        sender.try_send(Event::Frame(generation, frame)),
+                        Err(mpsc::TrySendError::Disconnected(_))
+                    ) {
+                        break;
+                    }
+                    count += 1;
+                }
+            });
+            self.video = Some(child);
+        }
+        self.started = Some(Instant::now());
+        Ok(())
+    }
+}
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub struct Runtime {
+    _timer: slint::Timer,
+    _player: Rc<RefCell<Player>>,
+    _fullscreen_previous: Rc<Cell<Option<bool>>>,
+    _app: slint::Weak<AppWindow>,
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self._player.borrow_mut().stop();
+        if let Some(app) = self._app.upgrade() {
+            exit_fullscreen(&app, &self._fullscreen_previous);
+        }
+    }
+}
+
+fn exit_fullscreen(app: &AppWindow, previous: &Cell<Option<bool>>) {
+    if let Some(fullscreen) = previous.take() {
+        app.window().set_fullscreen(fullscreen);
+    }
+    app.set_media_fullscreen(false);
+    app.global::<ChatAudio>().set_fullscreen(false);
+}
+
+pub fn setup(app: &AppWindow) -> Runtime {
+    let fullscreen_previous = Rc::new(Cell::new(None));
+    let weak = app.as_weak();
+    app.global::<ChatAudio>()
+        .on_fullscreen_toggled(move |path| {
+            if let Some(app) = weak.upgrade() {
+                app.invoke_media_fullscreen_toggled(path);
+            }
+        });
+    let previous = fullscreen_previous.clone();
+    let weak = app.as_weak();
+    app.on_media_fullscreen_toggled(move |path| {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_media_fullscreen() {
+            exit_fullscreen(&app, &previous);
+            return;
+        }
+        if kind(Path::new(path.as_str())) != "video" {
+            return;
+        }
+        if app.global::<ChatAudio>().get_path() != path || !app.get_media_open() {
+            app.invoke_chat_open_media(path);
+        }
+        previous.set(Some(app.window().is_fullscreen()));
+        app.window().set_fullscreen(true);
+        app.set_media_fullscreen(true);
+        app.global::<ChatAudio>().set_fullscreen(true);
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_open(move |path| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_chat_open_media(path);
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_toggle(move || {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_media_toggle();
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_seek(move |value| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_media_seek(value);
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_volume_edited(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_media_volume(app.global::<ChatAudio>().get_volume());
+            app.invoke_media_volume_edited();
+        }
+    });
+    let (sender, receiver) = mpsc::sync_channel(3);
+    let player = Rc::new(RefCell::new(Player {
+        conversation: String::new(),
+        path: PathBuf::new(),
+        generation: 0,
+        duration: 0.0,
+        offset: 0.0,
+        started: None,
+        has_audio: false,
+        audio: None,
+        video: None,
+        sender,
+    }));
+    let weak = app.as_weak();
+    let state = player.clone();
+    let previous = fullscreen_previous.clone();
+    app.on_chat_open_media(move |path| {
+        let Some(app) = weak.upgrade() else { return };
+        let path = PathBuf::from(path.as_str());
+        if kind(&path) == "file" {
+            return;
+        }
+        exit_fullscreen(&app, &previous);
+        let mut player = state.borrow_mut();
+        player.stop();
+        player.path = path.clone();
+        player.conversation = app.get_chat_active_id().to_string();
+        player.duration = 0.0;
+        player.offset = 0.0;
+        let generation = player.generation;
+        let sender = player.sender.clone();
+        app.set_media_filename(
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+                .into(),
+        );
+        app.set_media_kind(kind(&path).into());
+        app.global::<ChatAudio>()
+            .set_path(if kind(&path) == "audio" || kind(&path) == "video" {
+                path.to_string_lossy().into_owned().into()
+            } else {
+                "".into()
+            });
+        let inline = app.global::<ChatAudio>();
+        inline.set_loading(true);
+        inline.set_playing(false);
+        inline.set_error("".into());
+        inline.set_frame(slint::Image::default());
+        app.set_media_open(true);
+        app.set_media_loading(true);
+        app.set_media_error("".into());
+        app.set_media_playing(false);
+        app.set_media_frame(slint::Image::default());
+        app.set_media_duration(0.0);
+        app.set_media_position(0.0);
+        app.set_media_time("00:00 / 00:00".into());
+        std::thread::spawn(move || {
+            let loaded = if kind(&path) == "image" {
+                preview(&path).map(|frame| {
+                    (
+                        Info {
+                            duration: 0.0,
+                            audio: false,
+                        },
+                        Some(frame),
+                    )
+                })
+            } else {
+                probe(&path).and_then(|info| {
+                    if kind(&path) == "video" {
+                        preview(&path).map(|frame| (info, Some(frame)))
+                    } else {
+                        Ok((info, None))
+                    }
+                })
+            };
+            let _ = sender.send(Event::Loaded(generation, loaded));
+        });
+    });
+    let weak = app.as_weak();
+    let state = player.clone();
+    app.on_media_toggle(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_media_loading()
+            || !app.get_media_open()
+            || app.get_media_kind() == "image"
+            || !app.get_media_error().is_empty()
+        {
+            return;
+        }
+        let mut player = state.borrow_mut();
+        if player.started.is_some() {
+            player.stop();
+            app.set_media_playing(false);
+        } else {
+            match player.play(app.get_media_volume()) {
+                Ok(()) => app.set_media_playing(true),
+                Err(error) => app.set_media_error(error.into()),
+            }
+        }
+    });
+    let weak = app.as_weak();
+    let state = player.clone();
+    app.on_media_seek(move |position| {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_media_loading() || !app.get_media_open() || !position.is_finite() {
+            return;
+        }
+        let mut player = state.borrow_mut();
+        let playing = player.started.is_some();
+        player.stop();
+        player.offset = position.clamp(0.0, player.duration);
+        if playing {
+            if let Err(error) = player.play(app.get_media_volume()) {
+                app.set_media_error(error.into());
+                app.set_media_playing(false);
+            }
+        } else if kind(&player.path) == "video" {
+            let path = player.path.clone();
+            let offset = player.offset;
+            let generation = player.generation;
+            let sender = player.sender.clone();
+            std::thread::spawn(move || {
+                if let Ok(frame) = decoder(&path, offset)
+                    .args(["-frames:v", "1", "pipe:1"])
+                    .output()
+                {
+                    if frame.status.success() && frame.stdout.len() == FRAME_BYTES {
+                        let _ = sender.send(Event::Frame(generation, frame.stdout));
+                    }
+                }
+            });
+        }
+    });
+    let weak = app.as_weak();
+    let state = player.clone();
+    app.on_media_volume_edited(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let mut player = state.borrow_mut();
+        if player.started.is_some() {
+            if let Err(error) = player.play(app.get_media_volume()) {
+                app.set_media_error(error.into());
+                app.set_media_playing(false);
+            }
+        }
+    });
+    let weak = app.as_weak();
+    let state = player.clone();
+    let previous = fullscreen_previous.clone();
+    app.on_media_dismissed(move || {
+        state.borrow_mut().stop();
+        if let Some(app) = weak.upgrade() {
+            exit_fullscreen(&app, &previous);
+            app.set_media_open(false);
+            app.set_media_playing(false);
+            app.global::<ChatAudio>().set_path("".into());
+        }
+    });
+
+    let (thumb_sender, thumb_receiver) = mpsc::channel::<PathBuf>();
+    let (result_sender, result_receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(path) = thumb_receiver.recv() {
+            let frame = preview(&path);
+            if result_sender.send((path, frame)).is_err() {
+                break;
+            }
+        }
+    });
+    let mut previews = HashMap::<PathBuf, slint::Image>::new();
+    let mut requested = HashSet::new();
+    let weak = app.as_weak();
+    let state = player.clone();
+    let previous = fullscreen_previous.clone();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(50),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            for (path, result) in result_receiver.try_iter() {
+                previews.insert(path, result.map(|frame| image(&frame)).unwrap_or_default());
+            }
+            let mut messages: Vec<_> = app.get_chat_messages().iter().collect();
+            let mut changed = false;
+            for message in &mut messages {
+                if message.attachment_kind == "image" || message.attachment_kind == "video" {
+                    let path = PathBuf::from(message.attachment_path.as_str());
+                    if let Some(preview) = previews.get(&path) {
+                        if message.attachment_preview != *preview {
+                            message.attachment_preview = preview.clone();
+                            changed = true;
+                        }
+                    } else if requested.insert(path.clone()) {
+                        let _ = thumb_sender.send(path);
+                    }
+                }
+            }
+            if changed {
+                app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
+            }
+            let mut player = state.borrow_mut();
+            if app.get_media_open()
+                && (app.get_media_kind() == "audio" || app.get_media_kind() == "video")
+                && (app.get_page() != 1
+                    || app.get_chat_active_id().as_str() != player.conversation
+                    || !app
+                        .get_chat_messages()
+                        .iter()
+                        .any(|m| m.attachment_path.as_str() == player.path.to_string_lossy()))
+            {
+                exit_fullscreen(&app, &previous);
+                player.stop();
+                app.set_media_open(false);
+                app.set_media_playing(false);
+                app.global::<ChatAudio>().set_path("".into());
+            }
+            for event in receiver.try_iter() {
+                match event {
+                    Event::Loaded(generation, loaded)
+                        if generation == player.generation && app.get_media_open() =>
+                    {
+                        app.set_media_loading(false);
+                        match loaded {
+                            Ok((info, frame)) => {
+                                player.duration = info.duration;
+                                player.has_audio = info.audio;
+                                app.set_media_duration(info.duration);
+                                if kind(&player.path) == "audio" || kind(&player.path) == "video" {
+                                    match player.play(app.get_media_volume()) {
+                                        Ok(()) => app.set_media_playing(true),
+                                        Err(error) => app.set_media_error(error.into()),
+                                    }
+                                }
+                                if let Some(frame) = frame {
+                                    app.set_media_frame(image(&frame));
+                                }
+                            }
+                            Err(error) => app.set_media_error(error.into()),
+                        }
+                    }
+                    Event::Frame(generation, frame)
+                        if generation == player.generation
+                            && frame.len() == FRAME_BYTES
+                            && app.get_media_open() =>
+                    {
+                        app.set_media_frame(image(&frame))
+                    }
+                    _ => {}
+                }
+            }
+            if player.started.is_some() {
+                let player = &mut *player;
+                let failure = [&mut player.audio, &mut player.video]
+                    .into_iter()
+                    .filter_map(|child| child.as_mut().and_then(|c| c.try_wait().ok().flatten()))
+                    .any(|status| !status.success());
+                if failure {
+                    player.stop();
+                    app.set_media_error(
+                        "Playback failed. Check that the file and your audio device are available."
+                            .into(),
+                    );
+                    app.set_media_playing(false);
+                } else if player.position() >= player.duration {
+                    player.stop();
+                    player.offset = player.duration;
+                    app.set_media_playing(false);
+                }
+            }
+            if app.get_media_open() {
+                app.set_media_position(player.position());
+                app.set_media_time(
+                    format!("{} / {}", time(player.position()), time(player.duration)).into(),
+                );
+            }
+            let audio = app.global::<ChatAudio>();
+            audio.set_frame(app.get_media_frame());
+            audio.set_playing(app.get_media_playing());
+            audio.set_loading(app.get_media_loading());
+            audio.set_error(app.get_media_error());
+            audio.set_duration(app.get_media_duration());
+            audio.set_position(app.get_media_position());
+            audio.set_time(app.get_media_time());
+            audio.set_volume(app.get_media_volume());
+        },
+    );
+    Runtime {
+        _timer: timer,
+        _player: player,
+        _fullscreen_previous: fullscreen_previous,
+        _app: app.as_weak(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn media_types_and_time() {
+        assert_eq!(kind(Path::new("picture.JPG")), "image");
+        assert_eq!(kind(Path::new("movie.webm")), "video");
+        assert_eq!(kind(Path::new("voice.opus")), "audio");
+        assert_eq!(kind(Path::new("notes.pdf")), "file");
+        assert_eq!(time(65.9), "01:05");
+    }
+}

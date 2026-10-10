@@ -1,3 +1,6 @@
+> Historical backend/shared report. Previous client references are retired;
+> see [replacement integration](../NEW_CLIENT.md). No acceptance of a new client is established here.
+
 # Native test audit premerge validation — 2026-10-09
 
 PR [#149](https://github.com/socir9/OrbitChat/pull/149) targets integration.

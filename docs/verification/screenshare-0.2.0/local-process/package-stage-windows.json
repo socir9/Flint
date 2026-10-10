@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:\\\\Python312\\\\python.exe\",\"screenshare/scripts/package-runtime.py\",\"stage-windows\",\"--binary\",\"I:\\\\orbi chat\\\\screenshare\\\\target\\\\release\\\\screenshare.exe\",\"--helper\",\"I:\\\\orbi chat\\\\screenshare\\\\target\\\\release\\\\orbitchat-update.exe\",\"--output\",\"screenshare/artifacts/release-0.2.0/windows-runtime\",\"--runtime-directory\",\"C:\\\\ProgramData\\\\chocolatey\\\\lib\\\\ffmpeg\\\\tools\\\\ffmpeg\\\\bin\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-10T22:01:04.027Z",
+  "finished": "2026-10-10T22:01:13.398Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

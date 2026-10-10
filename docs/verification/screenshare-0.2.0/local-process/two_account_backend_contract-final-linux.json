@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"/build/debug/deps/backend_live-fd327ea74f8247ad\",\"two_account_backend_contract\",\"--ignored\",\"--nocapture\",\"--test-threads=1\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-10T22:07:42.344Z",
+  "finished": "2026-10-10T22:07:43.962Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

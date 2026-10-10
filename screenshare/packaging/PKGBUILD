@@ -1,0 +1,22 @@
+# Compatibility package identity is required by already-installed signed helpers.
+pkgname=orbitchat-rust
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='ScreenShare native desktop chat client'
+arch=('x86_64')
+url='https://github.com/socir9/OrbitChat'
+license=('custom')
+depends=('gcc-libs' 'glibc' 'libxkbcommon' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity')
+source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar')
+sha256sums=()
+
+package() {
+  install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/orbitchat-rust"
+  install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/orbitchat-update"
+  install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/orbitchat-rust/build-identity.json"
+  install -Dm644 "$srcdir/screenshare.desktop" "$pkgdir/usr/share/applications/orbitchat-rust.desktop"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/orbitchat-rust/LICENSE"
+  install -Dm644 "$srcdir/THIRD-PARTY-NOTICES.md" "$pkgdir/usr/share/licenses/orbitchat-rust/THIRD-PARTY-NOTICES.md"
+  mkdir -p "$pkgdir/usr/share/licenses/orbitchat-rust"
+  cp -r "$srcdir/licenses" "$pkgdir/usr/share/licenses/orbitchat-rust/dependencies"
+}

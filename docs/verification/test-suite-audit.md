@@ -1,3 +1,6 @@
+> Historical backend/shared report. Previous client references are retired;
+> see [replacement integration](../NEW_CLIENT.md). No acceptance of a new client is established here.
+
 # OrbitChat native test-suite audit — 2026-10-09
 
 Implemented on `chore/native-test-suite-audit` in the isolated `.worktrees/test-suite-audit`.

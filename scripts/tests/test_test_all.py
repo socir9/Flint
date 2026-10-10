@@ -55,14 +55,14 @@ class LocalEntryPointTests(unittest.TestCase):
         self.assertNotIn("--remove-orphans", commands[1])
         self.assertEqual(commands[0][commands[0].index("-p") + 1], commands[1][commands[1].index("-p") + 1])
 
-    def test_success_runs_backend_then_native_and_stops_only_its_project(self):
+    def test_success_runs_backend_without_retired_client_and_stops_only_its_project(self):
         code, commands = self.run_entry(0)
         self.assertEqual(code, 0)
-        self.assertEqual(len(commands), 3)
+        self.assertEqual(len(commands), 2)
         self.assertIn("backend-test", commands[0])
         self.assertIn("--cov-fail-under=90", commands[0])
-        self.assertIn("native-quality", commands[1])
-        self.assertIn("down", commands[2])
+        self.assertIn("down", commands[1])
+        self.assertFalse(any("native-quality" in command for command in commands))
         projects = {command[command.index("-p") + 1] for command in commands}
         self.assertEqual(len(projects), 1)
         self.assertTrue(next(iter(projects)).startswith("orbitchat-suite-"))

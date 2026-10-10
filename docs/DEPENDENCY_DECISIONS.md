@@ -1,3 +1,6 @@
+> Historical backend/shared report. Previous client references are retired;
+> see [replacement integration](NEW_CLIENT.md). No acceptance of a new client is established here.
+
 # Dependency decisions
 
 Checked 2026-07-13. Exact application package patches are intentionally resolved into lockfiles by owning agents after compatibility testing; ranges below prevent unreviewed major upgrades.

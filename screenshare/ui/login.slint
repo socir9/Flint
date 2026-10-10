@@ -1,0 +1,132 @@
+import { Theme, Action } from "widgets.slint";
+
+component LoginField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> password;
+    in property <bool> busy;
+    in-out property <bool> reveal;
+    callback submitted();
+    forward-focus: input;
+    background: Theme.surface; border-radius: 13px;
+    border-width: 1px; border-color: input.has-focus ? Theme.accent : Theme.line;
+    Image { x: 18px; y: (parent.height - 24px) / 2; width: 24px; height: 24px; source: root.icon; colorize: Theme.muted; }
+    Text { x: 58px; y: 0px; width: parent.width - (root.password ? 110px : 76px); height: parent.height; text: root.placeholder; color: Theme.muted; font-size: 16px; vertical-alignment: center; visible: root.value == ""; }
+    input := TextInput {
+        x: 58px; y: 0px; width: parent.width - (root.password ? 110px : 76px); height: parent.height;
+        text <=> root.value; color: Theme.text; font-size: 16px; vertical-alignment: center;
+        input-type: root.password && !root.reveal ? InputType.password : InputType.text;
+        single-line: true; read-only: root.busy; text-cursor-width: 1.5px;
+        selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
+        accessible-label: root.placeholder;
+        accepted => { root.submitted(); }
+    }
+    if root.password: Action {
+        x: parent.width - 48px; y: (parent.height - 36px) / 2; width: 36px; height: 36px;
+        label: root.reveal ? "Hide password" : "Show password"; enabled: !root.busy;
+        background: self.hovered ? Theme.selected : transparent;
+        Image { x: 7px; y: 7px; width: 22px; height: 22px; source: root.reveal ? @image-url("icons/eye.svg") : @image-url("icons/eye-off.svg"); colorize: Theme.muted; }
+        clicked => { root.reveal = !root.reveal; }
+    }
+}
+
+export component RegisterPage inherits Rectangle {
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <bool> reveal;
+    in property <bool> busy;
+    in property <string> status;
+    callback submitted();
+    callback back();
+    private property <bool> compact: self.height < 680px;
+    background: Theme.background;
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: min(488px, parent.width - 48px); height: root.compact ? 412px : 520px;
+        border-radius: 22px; border-width: 1px; border-color: Theme.line;
+        Image { x: (parent.width - self.width) / 2; y: root.compact ? 18px : 32px; width: root.compact ? 40px : 52px; height: self.width; source: @image-url("icons/monitor.svg"); colorize: Theme.accent; }
+        Text { x: 24px; y: root.compact ? 68px : 102px; width: parent.width - 48px; height: 38px; text: "Create an account"; color: Theme.text; font-size: root.compact ? 25px : 28px; font-weight: 600; horizontal-alignment: center; }
+        Text { x: 24px; y: root.compact ? 108px : 148px; width: parent.width - 48px; height: 28px; text: "Connect, meet, and share with ScreenShare."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
+        Rectangle { x: 40px; y: root.compact ? 148px : 194px; width: parent.width - 80px; height: root.compact ? 98px : 120px;
+            LoginField { x: 0px; y: 0px; width: parent.width; height: root.compact ? 44px : 54px; value <=> root.username; placeholder: "Username"; icon: @image-url("icons/user.svg"); busy: root.busy; submitted => { root.submitted(); } }
+            LoginField { x: 0px; y: root.compact ? 54px : 66px; width: parent.width; height: root.compact ? 44px : 54px; value <=> root.password; placeholder: "Password (at least 12 characters)"; icon: @image-url("icons/lock.svg"); password: true; reveal <=> root.reveal; busy: root.busy; submitted => { root.submitted(); } }
+        }
+        Action { x: 40px; y: root.compact ? 266px : 342px; width: parent.width - 80px; height: root.compact ? 48px : 58px; label: "Create account"; enabled: !root.busy;
+            border-radius: 13px; background: self.down ? Theme.accent.darker(10%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+            Text { width: parent.width; height: parent.height; text: root.busy ? "Creating account…" : "Create account"; color: Theme.on-accent; font-size: 18px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.submitted(); }
+        }
+        Rectangle { x: (parent.width - self.width) / 2; y: root.compact ? 330px : 420px; width: 260px; height: 28px;
+            Text { x: 0px; y: 0px; width: 186px; height: parent.height; text: "Already have an account?"; color: Theme.muted; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
+            Action { x: 194px; y: 0px; width: 66px; height: 28px; label: "Back to login"; enabled: !root.busy;
+                Text { width: parent.width; height: parent.height; text: "Log in"; color: Theme.accent; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.back(); }
+            }
+        }
+        Text { x: 24px; y: parent.height - 38px; width: parent.width - 48px; height: 30px; text: root.status; color: Theme.muted; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}
+
+export component LoginPage inherits Rectangle {
+    in-out property <string> identifier;
+    in-out property <string> password;
+    in-out property <bool> remember;
+    in-out property <bool> reveal;
+    in property <bool> busy;
+    in property <string> status;
+    callback submitted();
+    callback recovery();
+    callback signup();
+    private property <bool> compact: self.height < 680px;
+    background: Theme.background;
+    card := Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: min(488px, parent.width - 48px); height: root.compact ? 520px : 640px;
+        border-radius: 22px; border-width: 1px; border-color: Theme.line;
+        Image { x: (parent.width - self.width) / 2; y: root.compact ? 22px : 42px; width: root.compact ? 48px : 60px; height: self.width; source: @image-url("icons/monitor.svg"); colorize: Theme.accent; }
+        HorizontalLayout { x: (parent.width - self.width) / 2; y: root.compact ? 78px : 112px; width: 180px; height: 38px; spacing: 0px; alignment: center;
+            Text { text: "Share"; color: Theme.text; font-size: 30px; font-weight: 600; horizontal-stretch: 0; }
+            Text { text: "View"; color: Theme.accent; font-size: 30px; font-weight: 600; horizontal-stretch: 0; }
+        }
+        Text { x: 24px; y: root.compact ? 122px : 158px; width: parent.width - 48px; height: 28px; text: "Connect, meet, and share — all in one place."; color: Theme.muted; font-size: 15px; horizontal-alignment: center; }
+        fields := Rectangle {
+            x: 40px; y: root.compact ? 168px : 212px; width: parent.width - 80px; height: root.compact ? 110px : 130px;
+            LoginField { x: 0px; y: 0px; width: parent.width; height: root.compact ? 50px : 58px; value <=> root.identifier; placeholder: "Username"; icon: @image-url("icons/user.svg"); busy: root.busy; submitted => { root.submitted(); } }
+            LoginField { x: 0px; y: root.compact ? 60px : 70px; width: parent.width; height: root.compact ? 50px : 58px; value <=> root.password; placeholder: "Password"; icon: @image-url("icons/lock.svg"); password: true; reveal <=> root.reveal; busy: root.busy; submitted => { root.submitted(); } }
+        }
+        options := Rectangle {
+            x: 40px; y: root.compact ? 290px : 354px; width: parent.width - 80px; height: 28px;
+            Action { x: 0px; y: 0px; width: 152px; height: 28px; label: "Remember me"; enabled: !root.busy; accessible-role: checkbox; accessible-checked: root.remember;
+                Rectangle { x: 0px; y: 2px; width: 24px; height: 24px; border-radius: 5px; background: root.remember ? Theme.accent : Theme.surface; border-width: 1px; border-color: root.remember ? Theme.accent : Theme.line;
+                    Image { x: 4px; y: 4px; width: 16px; height: 16px; source: @image-url("icons/check.svg"); colorize: Theme.on-accent; visible: root.remember; }
+                }
+                Text { x: 36px; y: 0px; height: parent.height; text: "Remember me"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                clicked => { root.remember = !root.remember; }
+            }
+            Action { x: parent.width - 146px; y: 0px; width: 146px; height: 28px; label: "Forgot password?"; enabled: !root.busy;
+                Text { width: parent.width; height: parent.height; text: "Forgot password?"; color: Theme.accent; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
+                clicked => { root.recovery(); }
+            }
+        }
+        Action { x: 40px; y: root.compact ? 336px : 408px; width: parent.width - 80px; height: root.compact ? 50px : 58px; label: "Log in"; enabled: !root.busy;
+            border-radius: 13px; background: self.down ? Theme.accent.darker(10%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+            Text { width: parent.width; height: parent.height; text: root.busy ? "Logging in…" : "Log in"; color: Theme.on-accent; font-size: 18px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            Image { x: parent.width - 42px; y: (parent.height - 22px) / 2; width: 22px; height: 22px; source: @image-url("icons/arrow-right.svg"); colorize: Theme.on-accent; }
+            clicked => { root.submitted(); }
+        }
+        Rectangle { x: 40px; y: root.compact ? 410px : 504px; width: parent.width - 80px; height: 20px;
+            Rectangle { x: 0px; y: 10px; width: (parent.width - 52px) / 2; height: 1px; background: Theme.line; }
+            Text { width: parent.width; height: parent.height; text: "or"; color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+            Rectangle { x: (parent.width + 52px) / 2; y: 10px; width: (parent.width - 52px) / 2; height: 1px; background: Theme.line; }
+        }
+        Rectangle { x: (parent.width - self.width) / 2; y: root.compact ? 440px : 542px; width: 290px; height: 28px;
+            Text { x: 0px; y: 0px; width: parent.width - 76px; height: parent.height; text: "Don’t have an account?"; color: Theme.muted; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
+            Action { x: parent.width - 68px; y: 0px; width: 68px; height: 28px; label: "Sign up"; enabled: !root.busy;
+                Text { width: parent.width; height: parent.height; text: "Sign up"; color: Theme.accent; font-size: 15px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.signup(); }
+            }
+        }
+        Text { x: 24px; y: parent.height - 38px; width: parent.width - 48px; height: 30px; text: root.status; color: Theme.muted; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}

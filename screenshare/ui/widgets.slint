@@ -1,0 +1,219 @@
+export global Theme {
+    in-out property <bool> light: false;
+    in-out property <bool> matugen: false;
+    in-out property <color> custom-background: #121417;
+    in-out property <color> custom-surface: #191b1f;
+    in-out property <color> custom-text: #d8deea;
+    in-out property <color> custom-muted: #919baa;
+    in-out property <color> custom-accent: #3066b8;
+    in-out property <color> custom-on-accent: #ffffff;
+    out property <color> background: matugen ? custom-background : light ? #f5f6f8 : #121417;
+    out property <color> surface: matugen ? custom-surface : light ? #ffffff : #191b1f;
+    out property <color> text: matugen ? custom-text : light ? #202733 : #d8deea;
+    out property <color> muted: matugen ? custom-muted : light ? #606c7d : #919baa;
+    out property <color> accent: matugen ? custom-accent : #3066b8;
+    out property <color> on-accent: matugen ? custom-on-accent : #ffffff;
+    out property <color> line: light && !matugen ? #e0e4ea : #272c34;
+    out property <color> selected: accent.with-alpha(0.26);
+}
+
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> accelerate-scroll: false;
+    in-out property <length> scroll-position: 0px;
+    in property <length> scroll-range: 0px;
+    callback clicked();
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> focused: keys.has-focus;
+    out property <bool> down: touch.pressed || key-down;
+    private property <bool> key-down: false;
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    border-radius: 9px;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if !root.enabled { return reject; }
+            if (event.text == " " || event.text == Key.Return) {
+                root.key-down = true;
+                return accept;
+            }
+            reject
+        }
+        key-released(event) => {
+            if !root.enabled { root.key-down = false; return reject; }
+            if (event.text == " " || event.text == Key.Return) {
+                if (root.key-down) { root.clicked(); }
+                root.key-down = false;
+                return accept;
+            }
+            reject
+        }
+        focus-lost(reason) => { root.key-down = false; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        scroll-event(event) => {
+            if (root.accelerate-scroll && event.delta-y != 0) {
+                root.scroll-position = max(-root.scroll-range,
+                    min(0px, root.scroll-position + event.delta-y * 4));
+                return accept;
+            }
+            EventResult.reject
+        }
+        clicked => { keys.focus(); root.clicked(); }
+    }
+}
+
+export component NavItem inherits Action {
+    in property <image> icon;
+    in property <bool> selected;
+    height: 54px;
+    background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.05) : transparent;
+    Image { x: 20px; y: 16px; width: 22px; height: 22px; source: root.icon; colorize: root.selected ? Theme.text : Theme.muted; }
+    Text { x: 62px; height: parent.height; text: root.label; color: root.selected ? Theme.text : Theme.muted; font-size: 16px; vertical-alignment: center; }
+}
+
+export component ThemeChoice inherits Action {
+    in property <image> icon;
+    in property <bool> selected;
+    accelerate-scroll: true;
+    height: 68px;
+    background: self.hovered ? Theme.text.with-alpha(0.04) : Theme.surface;
+    border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.55) : Theme.line;
+    Image { x: 24px; y: 21px; width: 26px; height: 26px; source: root.icon; colorize: Theme.muted; }
+    Text { x: 76px; height: parent.height; text: root.label; color: Theme.text; font-size: 16px; vertical-alignment: center; }
+    Rectangle {
+        x: parent.width - 46px; y: 23px; width: 22px; height: 22px;
+        border-radius: 11px; border-width: 2px;
+        border-color: root.selected ? Theme.accent : Theme.muted;
+        background: transparent;
+        Rectangle { x: 5px; y: 5px; width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; visible: root.selected; }
+    }
+}
+
+export component ThemedScroll inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> content-y <=> viewport.content-y;
+    in-out property <length> max-scroll: max(0px, content-height - self.height);
+    viewport := Flickable {
+        // Wheel movement is handled below, without Flickable's smooth fallback.
+        interactive: false;
+        x: 0px; y: 0px;
+        width: root.width - (root.content-height > root.height ? 14px : 0px);
+        height: root.height;
+        content-width: self.width;
+        content-height: root.content-height;
+        wheel-area := TouchArea {
+            // This area moves with the content and must cover its full height.
+            x: 0px; y: 0px; width: parent.width; height: max(root.height, root.content-height);
+            pointer-event(event) => { EventResult.reject }
+            scroll-event(event) => {
+                if (event.delta-y != 0) {
+                    // Apply one shared wheel multiplier to every Settings section.
+                    root.content-y = max(-root.max-scroll,
+                        min(0px, root.content-y + event.delta-y * 4));
+                    return accept;
+                }
+                EventResult.reject
+            }
+        }
+        @children
+    }
+    Rectangle {
+        x: parent.width - 9px; y: 8px; width: 4px; height: parent.height - 16px;
+        background: Theme.muted.with-alpha(0.10); border-radius: 2px;
+        visible: root.content-height > root.height;
+        thumb := Rectangle {
+            x: 0px; y: -root.content-y / max(1px, root.content-height - root.height) * (parent.height - self.height);
+            width: parent.width; height: max(24px, root.height / root.content-height * parent.height);
+            border-radius: 2px; background: Theme.muted.with-alpha(drag.has-hover ? 0.65 : 0.35);
+        }
+        drag := TouchArea {
+            private property <length> initial-y;
+            private property <length> initial-scroll;
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    root.content-y = -max(0px, min(root.content-height - root.height,
+                        (self.mouse-y - thumb.height / 2) / max(1px, parent.height - thumb.height) * (root.content-height - root.height)));
+                    self.initial-y = self.mouse-y;
+                    self.initial-scroll = root.content-y;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.content-y = max(root.height - root.content-height, min(0px,
+                        self.initial-scroll - (self.mouse-y - self.initial-y) / max(1px, parent.height - thumb.height) * (root.content-height - root.height)));
+                }
+            }
+        }
+    }
+}
+
+export component DeviceSelector inherits Action {
+    in property <[string]> choices;
+    in property <image> icon;
+    in-out property <int> current-index: 0;
+    accelerate-scroll: true;
+    callback selected(int);
+    background: self.hovered ? Theme.text.with-alpha(0.07) : Theme.text.with-alpha(0.025);
+    border-width: 1px;
+    border-color: menu.is-open ? Theme.accent : Theme.line;
+    Image { x: 16px; y: (parent.height - 22px) / 2; width: 22px; height: 22px; source: root.icon; colorize: Theme.muted; }
+    Text { x: 50px; y: 0px; width: parent.width - 90px; height: parent.height; text: root.choices[root.current-index]; color: Theme.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
+    Image { x: parent.width - 30px; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("icons/chevron.svg"); colorize: Theme.muted; }
+    clicked => { menu.show(); }
+    menu := PopupWindow {
+        x: 0px; y: root.height + 4px; width: root.width;
+        height: min(240px, root.choices.length * 42px + 12px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface; border-radius: 9px; border-width: 1px; border-color: Theme.line;
+            ThemedScroll {
+                x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+                content-height: root.choices.length * 42px;
+                VerticalLayout {
+                    spacing: 0px;
+                    for value[index] in root.choices: Action {
+                        height: 42px; label: value;
+                        background: root.current-index == index ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.06) : transparent;
+                        Text { x: 12px; y: 0px; width: parent.width - 24px; height: parent.height; text: value; color: Theme.text; font-size: 14px; overflow: elide; vertical-alignment: center; }
+                        clicked => { root.current-index = index; root.selected(index); menu.close(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DeviceCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <image> icon;
+    in property <[string]> choices;
+    in-out property <int> current-index;
+    in-out property <length> scroll-position: 0px;
+    in property <length> scroll-range: 0px;
+    callback selected(int);
+    height: 158px; background: Theme.surface;
+    border-radius: 12px; border-width: 1px; border-color: Theme.line;
+    Image { x: 24px; y: 25px; width: 28px; height: 28px; source: root.icon; colorize: Theme.muted; }
+    Text { x: 76px; y: 22px; width: parent.width - 96px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
+    Text { x: 76px; y: 49px; width: parent.width - 96px; text: root.description; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+    DeviceSelector {
+        x: 76px; y: 84px; width: parent.width - 96px; height: 52px;
+        label: root.title; icon: root.icon; choices: root.choices;
+        scroll-position <=> root.scroll-position;
+        scroll-range: root.scroll-range;
+        current-index <=> root.current-index;
+        selected(index) => { root.selected(index); }
+    }
+}

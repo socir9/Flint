@@ -1,0 +1,590 @@
+//! Local profile preferences. Account authentication remains a backend hook.
+use crate::AppWindow;
+use serde_json::{json, Value};
+use slint::ComponentHandle;
+#[cfg(not(windows))]
+use std::process::Command;
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+#[derive(Clone, Debug)]
+struct Profile {
+    name: String,
+    email: String,
+    status: i32,
+    style: i32,
+    palette: i32,
+    primary: String,
+    secondary: String,
+    picture: Option<PathBuf>,
+    has_picture: bool,
+    background: Option<PathBuf>,
+}
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            name: "alex".into(),
+            email: "alex@example.com".into(),
+            status: 0,
+            style: 1,
+            palette: 0,
+            primary: "#3066b8".into(),
+            secondary: "#532bd4".into(),
+            picture: None,
+            has_picture: true,
+            background: None,
+        }
+    }
+}
+fn valid_name(name: &str) -> bool {
+    let length = name.chars().count();
+    (1..=32).contains(&length)
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_.-".contains(c))
+}
+fn valid_display_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control)
+}
+fn valid_email(value: &str) -> bool {
+    !value.chars().any(char::is_whitespace)
+        && value.split_once('@').is_some_and(|(name, host)| {
+            !name.is_empty()
+                && host.contains('.')
+                && !host.starts_with('.')
+                && !host.ends_with('.')
+                && !host.contains('@')
+        })
+}
+fn color(value: &str) -> Option<slint::Color> {
+    let hex = value.strip_prefix('#')?;
+    if hex.len() != 6 {
+        return None;
+    }
+    let rgb = u32::from_str_radix(hex, 16).ok()?;
+    Some(slint::Color::from_rgb_u8(
+        (rgb >> 16) as u8,
+        (rgb >> 8) as u8,
+        rgb as u8,
+    ))
+}
+fn load(path: &Path) -> Profile {
+    let mut p = Profile::default();
+    let Ok(source) = std::fs::read(path) else {
+        return p;
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&source) else {
+        return p;
+    };
+    if let Some(name) = v["username"].as_str().filter(|v| valid_name(v)) {
+        p.name = name.into();
+    }
+    if let Some(email) = v["email"].as_str().filter(|v| valid_email(v)) {
+        p.email = email.into();
+    }
+    p.status = v["status"]
+        .as_i64()
+        .filter(|v| (0..=3).contains(v))
+        .unwrap_or(0) as i32;
+    p.style = v["style"]
+        .as_i64()
+        .filter(|v| (0..=2).contains(v))
+        .unwrap_or(1) as i32;
+    p.palette = v["palette"]
+        .as_i64()
+        .filter(|v| (-1..=6).contains(v))
+        .unwrap_or(0) as i32;
+    if let Some(value) = v["primary"].as_str().filter(|v| color(v).is_some()) {
+        p.primary = value.into();
+    }
+    if let Some(value) = v["secondary"].as_str().filter(|v| color(v).is_some()) {
+        p.secondary = value.into();
+    }
+    p.has_picture = v["has_picture"].as_bool().unwrap_or(true);
+    p.picture = v["picture"].as_str().map(PathBuf::from);
+    p.background = v["background"].as_str().map(PathBuf::from);
+    p
+}
+fn save(profile: &Profile, path: &Path) -> std::io::Result<()> {
+    let value = json!({ "username": profile.name, "email": profile.email, "status": profile.status,
+        "style": profile.style, "palette": profile.palette, "primary": profile.primary, "secondary": profile.secondary,
+        "picture": profile.picture, "has_picture": profile.has_picture, "background": profile.background });
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, serde_json::to_vec_pretty(&value)?)?;
+    std::fs::rename(temporary, path)
+}
+struct State {
+    profile: Profile,
+    path: PathBuf,
+    avatar: slint::Image,
+    background: slint::Image,
+    picker: slint::Timer,
+    busy: bool,
+    feedback: String,
+}
+impl State {
+    fn publish(&self, app: &AppWindow) {
+        app.set_profile_preview_name(self.profile.name.clone().into());
+        app.set_profile_initial(
+            self.profile
+                .name
+                .chars()
+                .next()
+                .unwrap_or('A')
+                .to_uppercase()
+                .to_string()
+                .into(),
+        );
+        app.set_profile_email(self.profile.email.clone().into());
+        app.set_profile_picture(self.avatar.clone());
+        app.set_profile_has_picture(self.profile.has_picture);
+        app.set_profile_background_picture(self.background.clone());
+        app.set_profile_style(self.profile.style);
+        app.set_profile_palette(self.profile.palette);
+        app.set_profile_status(self.profile.status);
+        app.set_profile_custom_primary(color(&self.profile.primary).unwrap());
+        app.set_profile_custom_secondary(color(&self.profile.secondary).unwrap());
+        app.set_profile_picker_busy(self.busy);
+        app.set_profile_feedback(self.feedback.clone().into());
+    }
+    fn commit(&mut self, app: &AppWindow) {
+        self.feedback = match save(&self.profile, &self.path) {
+            Ok(()) => String::new(),
+            Err(_) => "Changes apply for this session, but the profile could not be saved.".into(),
+        };
+        self.publish(app);
+    }
+}
+#[derive(Clone, Copy)]
+enum Picker {
+    Picture,
+    Background,
+}
+enum Picked {
+    Image(PathBuf),
+}
+fn dialog(args: &[String], fallback: &[String]) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let _ = (args, fallback);
+        return Ok(rfd::FileDialog::new()
+            .set_title("Choose a profile image")
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "svg"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().into_owned()));
+    }
+    #[cfg(not(windows))]
+    {
+        let output = Command::new("zenity")
+            .args(args)
+            .output()
+            .or_else(|_| Command::new("kdialog").args(fallback).output())
+            .map_err(|_| "Install zenity or kdialog to open the native chooser.")?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout)
+                    .trim_end_matches(['\r', '\n'])
+                    .into(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err("The native chooser could not open.".into()),
+        }
+    }
+}
+fn color_hex(value: slint::Color) -> String {
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        value.red(),
+        value.green(),
+        value.blue()
+    )
+}
+fn validate_draft(app: &AppWindow) -> bool {
+    let valid = color(&app.get_profile_draft_primary_hex()).is_some()
+        && (app.get_profile_style() != 1
+            || color(&app.get_profile_draft_secondary_hex()).is_some());
+    app.set_profile_color_error(
+        if valid {
+            ""
+        } else {
+            "Enter a hex color such as #3066b8."
+        }
+        .into(),
+    );
+    valid
+}
+fn choose(kind: Picker) -> Result<Option<Picked>, String> {
+    match kind {
+        Picker::Picture | Picker::Background => {
+            let title = match kind {
+                Picker::Picture => "Choose your profile picture",
+                _ => "Choose your profile background",
+            };
+            let Some(path) = dialog(
+                &[
+                    "--file-selection".into(),
+                    format!("--title={title}"),
+                    "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.bmp *.svg".into(),
+                ],
+                &[
+                    "--getopenfilename".into(),
+                    ".".into(),
+                    "*.png *.jpg *.jpeg *.webp *.bmp *.svg".into(),
+                    "--title".into(),
+                    title.into(),
+                ],
+            )?
+            else {
+                return Ok(None);
+            };
+            let path = PathBuf::from(path);
+            let metadata =
+                std::fs::metadata(&path).map_err(|_| "That picture is no longer available.")?;
+            if !metadata.is_file() || metadata.len() > 25 * 1024 * 1024 {
+                return Err("Choose an image smaller than 25 MB.".into());
+            }
+            Ok(Some(Picked::Image(path)))
+        }
+    }
+}
+fn start_picker(app: &AppWindow, shared: &Rc<RefCell<State>>, kind: Picker) {
+    let mut state = shared.borrow_mut();
+    if state.busy {
+        return;
+    }
+    state.busy = true;
+    state.feedback = "Choose your profile image…".into();
+    state.publish(app);
+    drop(state);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(choose(kind));
+    });
+    let state_weak = Rc::downgrade(shared);
+    let app_weak = app.as_weak();
+    shared.borrow().picker.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(50),
+        move || {
+            let Ok(result) = receiver.try_recv() else {
+                return;
+            };
+            let (Some(shared), Some(app)) = (state_weak.upgrade(), app_weak.upgrade()) else {
+                return;
+            };
+            let mut state = shared.borrow_mut();
+            state.picker.stop();
+            state.busy = false;
+            match result {
+                Ok(Some(Picked::Image(path))) => match slint::Image::load_from_path(&path) {
+                    Ok(image) => {
+                        match kind {
+                            Picker::Picture => {
+                                state.avatar = image;
+                                state.profile.picture = Some(path);
+                                state.profile.has_picture = true;
+                            }
+                            _ => {
+                                state.background = image;
+                                state.profile.background = Some(path);
+                                state.profile.style = 2;
+                            }
+                        }
+                        state.commit(&app);
+                    }
+                    Err(_) => {
+                        state.feedback = "That file is not a supported image.".into();
+                        state.publish(&app);
+                    }
+                },
+                Ok(None) => {
+                    state.feedback.clear();
+                    state.publish(&app);
+                }
+                Err(error) => {
+                    state.feedback = error;
+                    state.publish(&app);
+                }
+            }
+        },
+    );
+}
+
+pub fn setup(app: &AppWindow) {
+    setup_at(app, crate::config_dir().join("screenshare/profile.json"));
+}
+pub fn setup_at(app: &AppWindow, path: PathBuf) {
+    setup_account(app, path, None);
+}
+pub fn setup_account(
+    app: &AppWindow,
+    path: PathBuf,
+    user: Option<&screenshare::network::models::User>,
+) {
+    let mut profile = load(&path);
+    if let Some(user) = user {
+        profile.name = user.display_name.clone();
+        profile.email.clear();
+        profile.has_picture = profile.picture.is_some();
+    }
+    let mut feedback = String::new();
+    let avatar = profile
+        .picture
+        .as_ref()
+        .and_then(|path| slint::Image::load_from_path(path).ok())
+        .unwrap_or_else(|| {
+            if profile.picture.is_some() {
+                feedback = "Saved profile picture is missing; using the default picture.".into();
+            }
+            app.get_profile_picture()
+        });
+    let loaded_background = profile
+        .background
+        .as_ref()
+        .and_then(|path| slint::Image::load_from_path(path).ok());
+    if profile.style == 2 && loaded_background.is_none() {
+        profile.style = 1;
+        profile.background = None;
+        feedback = "Saved background is missing or unreadable; using a gradient.".into();
+    }
+    let background = loaded_background.unwrap_or_default();
+    app.set_profile_name(profile.name.clone().into());
+    app.set_profile_name_count(profile.name.chars().count() as i32);
+    let state = Rc::new(RefCell::new(State {
+        profile,
+        path,
+        avatar,
+        background,
+        picker: slint::Timer::default(),
+        busy: false,
+        feedback,
+    }));
+    state.borrow().publish(app);
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_name_edited(move |value| {
+        let Some(app) = weak.upgrade() else { return };
+        let valid = valid_display_name(&value);
+        app.set_profile_name_count(value.chars().count() as i32);
+        app.set_profile_name_valid(valid);
+        let mut state = shared.borrow_mut();
+        if valid {
+            state.profile.name = value.to_string();
+            state.commit(&app);
+            app.invoke_profile_sync_name(value);
+        } else {
+            state.feedback = "Use a display name of 1–64 characters.".into();
+            state.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_remove_picture(move || {
+        if let Some(app) = weak.upgrade() {
+            let mut state = shared.borrow_mut();
+            state.profile.picture = None;
+            state.profile.has_picture = false;
+            state.commit(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_choose_picture(move || {
+        if let Some(app) = weak.upgrade() {
+            start_picker(&app, &shared, Picker::Picture);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_choose_background(move || {
+        if let Some(app) = weak.upgrade() {
+            start_picker(&app, &shared, Picker::Background);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_profile_choose_color(move || {
+        if let Some(app) = weak.upgrade() {
+            let primary = app.get_profile_primary();
+            let secondary = app.get_profile_secondary();
+            app.set_profile_draft_primary(primary);
+            app.set_profile_draft_secondary(secondary);
+            app.set_profile_draft_primary_hex(color_hex(primary).into());
+            app.set_profile_draft_secondary_hex(color_hex(secondary).into());
+            app.set_profile_color_error("".into());
+            app.set_profile_color_dialog(true);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_profile_color_edited(move |index, value| {
+        let Some(app) = weak.upgrade() else { return };
+        if index == 0 {
+            app.set_profile_draft_primary_hex(value.clone());
+            if let Some(color) = color(&value) {
+                app.set_profile_draft_primary(color);
+            }
+        } else if index == 1 {
+            app.set_profile_draft_secondary_hex(value.clone());
+            if let Some(color) = color(&value) {
+                app.set_profile_draft_secondary(color);
+            }
+        }
+        validate_draft(&app);
+    });
+    let weak = app.as_weak();
+    app.on_profile_channel_edited(move |index, channel, value| {
+        let Some(app) = weak.upgrade() else { return };
+        if !(0..=1).contains(&index) || !(0..=2).contains(&channel) || !value.is_finite() {
+            return;
+        }
+        let current = if index == 0 {
+            app.get_profile_draft_primary()
+        } else {
+            app.get_profile_draft_secondary()
+        };
+        let mut channels = [current.red(), current.green(), current.blue()];
+        channels[channel as usize] = value.round().clamp(0.0, 255.0) as u8;
+        let value = slint::Color::from_rgb_u8(channels[0], channels[1], channels[2]);
+        if index == 0 {
+            app.set_profile_draft_primary(value);
+            app.set_profile_draft_primary_hex(color_hex(value).into());
+        } else {
+            app.set_profile_draft_secondary(value);
+            app.set_profile_draft_secondary_hex(color_hex(value).into());
+        }
+        validate_draft(&app);
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_colors_applied(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.get_profile_color_dialog() || !validate_draft(&app) {
+            return;
+        }
+        let mut state = shared.borrow_mut();
+        state.profile.primary = color_hex(app.get_profile_draft_primary());
+        if state.profile.style == 1 {
+            state.profile.secondary = color_hex(app.get_profile_draft_secondary());
+        }
+        state.profile.palette = -1;
+        state.commit(&app);
+        app.set_profile_color_dialog(false);
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_select_style(move |style| {
+        let Some(app) = weak.upgrade() else { return };
+        if !(0..=2).contains(&style) {
+            return;
+        }
+        if style == 2 && shared.borrow().profile.background.is_none() {
+            start_picker(&app, &shared, Picker::Background);
+        } else {
+            let mut state = shared.borrow_mut();
+            state.profile.style = style;
+            state.commit(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_select_palette(move |index| {
+        if let Some(app) = weak.upgrade() {
+            let presets = [
+                ("#3066b8", "#532bd4"),
+                ("#7444e5", "#c19bff"),
+                ("#f154ca", "#ffc3e2"),
+                ("#ff9235", "#ffd55c"),
+                ("#06d6a0", "#a2ef92"),
+                ("#00aadf", "#8ceeff"),
+                ("#a140e8", "#ee89ff"),
+            ];
+            let Some((primary, secondary)) = presets.get(index as usize) else {
+                return;
+            };
+            let mut state = shared.borrow_mut();
+            state.profile.palette = index;
+            state.profile.primary = (*primary).into();
+            state.profile.secondary = (*secondary).into();
+            state.commit(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state.clone();
+    app.on_profile_select_status(move |status| {
+        if let Some(app) = weak.upgrade() {
+            if (0..=3).contains(&status) {
+                let mut state = shared.borrow_mut();
+                state.profile.status = status;
+                state.commit(&app);
+            }
+        }
+    });
+    let weak = app.as_weak();
+    let shared = state;
+    app.on_profile_email_edited(move |value| {
+        if let Some(app) = weak.upgrade() {
+            let value = value.trim();
+            if !valid_email(value) {
+                app.set_profile_account_error("Enter a valid email address.".into());
+                return;
+            }
+            let mut state = shared.borrow_mut();
+            state.profile.email = value.into();
+            state.commit(&app);
+            app.set_profile_account_dialog("".into());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn profile_round_trip_and_validation() {
+        let path = std::env::temp_dir().join(format!(
+            "shareview-profile-test-{}.json",
+            std::process::id()
+        ));
+        let profile = Profile {
+            name: "new_name".into(),
+            status: 2,
+            style: 0,
+            palette: -1,
+            has_picture: false,
+            ..Profile::default()
+        };
+        save(&profile, &path).unwrap();
+        let loaded = load(&path);
+        assert_eq!(loaded.name, "new_name");
+        assert_eq!(loaded.status, 2);
+        assert!(!loaded.has_picture);
+        assert_eq!(loaded.palette, -1);
+        std::fs::write(
+            &path,
+            "{\"username\":\"\",\"status\":100,\"primary\":\"invalid\"}",
+        )
+        .unwrap();
+        let loaded = load(&path);
+        assert_eq!(loaded.name, "alex");
+        assert_eq!(loaded.status, 0);
+        assert!(color(&loaded.primary).is_some());
+        std::fs::remove_file(path).unwrap();
+        assert!(valid_name(&"a".repeat(32)));
+        assert!(!valid_name(&"a".repeat(33)));
+        assert!(!valid_name("bad name"));
+        assert!(valid_email("alex@example.com"));
+        assert!(!valid_email("invalid@"));
+    }
+    #[test]
+    fn hex_colors_round_trip() {
+        assert_eq!(color_hex(color("#aabbcc").unwrap()), "#aabbcc");
+        assert_eq!(color_hex(color("#000000").unwrap()), "#000000");
+        assert!(color("#aabb").is_none());
+        assert!(color("#ggbbcc").is_none());
+    }
+}

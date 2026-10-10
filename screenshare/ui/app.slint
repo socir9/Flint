@@ -1,0 +1,595 @@
+import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard } from "widgets.slint";
+import { ChatPanel, ChatContact, ChatMessage, AddFriendDialog } from "chat.slint";
+import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog } from "profile.slint";
+import { CallingScreen } from "calling.slint";
+import { StartCallDialog } from "call.slint";
+import { MediaViewer, ChatAudio } from "media.slint";
+import { SettingsToggle, SettingsVolume, SettingsSound } from "settings.slint";
+import { UpdatesPage } from "updates.slint";
+import { LoginPage, RegisterPage } from "login.slint";
+export { Theme, ChatAudio }
+
+export component AppWindow inherits Window {
+    title: "ScreenShare";
+    preferred-width: 1100px;
+    preferred-height: 740px;
+    min-width: 720px;
+    min-height: 560px;
+    background: Theme.background;
+    default-font-family: "sans-serif";
+    default-font-size: 16px;
+    callback start-clicked();
+    in property <bool> login-visible;
+    in-out property <string> login-identifier;
+    in-out property <string> login-password;
+    in-out property <bool> login-remember: true;
+    in-out property <bool> login-reveal;
+    in property <bool> login-busy;
+    in property <string> login-status;
+    callback login-submitted();
+    callback login-recovery();
+    callback login-signup();
+    callback login-signed-out();
+    callback session-ready();
+    callback session-cleared();
+    callback profile-sync-name(string);
+    in property <bool> login-demo;
+    in property <bool> register-visible;
+    in-out property <string> register-username;
+    in-out property <string> register-password;
+    in-out property <bool> register-reveal;
+    callback register-submitted();
+    callback register-back();
+    callback updates-scan();
+    callback updates-install();
+    in property <bool> updates-scanning;
+    in property <bool> updates-ready;
+    in property <bool> updates-restarting;
+    in property <string> updates-status;
+    in-out property <bool> call-open: false;
+    in-out property <string> call-search;
+    in property <[ChatContact]> call-contacts;
+    in property <string> call-selected-id;
+    in property <string> call-selected-name;
+    in property <bool> call-can-start;
+    in property <string> call-status;
+    callback call-searched(string);
+    callback call-selected(string);
+    callback call-requested(string);
+    in property <bool> call-active: false;
+    in property <ChatContact> call-peer;
+    in property <bool> call-connected: false;
+    in property <string> call-duration: "00:00";
+    in property <bool> call-remote-sharing: false;
+    in property <string> call-screen-error;
+    in property <image> call-remote-frame;
+    in-out property <bool> call-muted: false;
+    in-out property <bool> call-camera: false;
+    in-out property <bool> call-sharing: false;
+    in property <string> calling-feedback;
+    out property <float> call-wave-phase: root.call-active && !root.call-connected && root.page == 0 ? mod(animation-tick(), 2400ms) / 2400ms : 0;
+    in property <bool> call-fullscreen: false;
+    in-out property <bool> call-volumes-open: false;
+    in-out property <float> call-screen-volume: 100;
+    in-out property <float> call-voice-volume: 100;
+    callback call-fullscreen-toggled();
+    callback call-volumes-changed();
+    callback call-ended();
+    callback call-sound(int);
+    in property <string> call-result;
+    callback call-sharing-toggled();
+    callback call-camera-toggled();
+    callback matugen-toggled();
+    callback monitor-selected(int);
+    callback microphone-selected(int);
+    callback refresh-devices();
+    callback capture-settings-changed();
+    callback audio-settings-changed();
+    callback camera-selected(int);
+    callback microphone-check-toggled();
+    in-out property <bool> developer-options;
+    in-out property <int> audio-bitrate-index: 2;
+    in-out property <float> audio-input-volume: 100;
+    in-out property <float> audio-output-volume: 100;
+    in-out property <bool> microphone-check-active;
+    in property <float> microphone-check-level;
+    in property <string> microphone-check-status;
+    in property <[string]> cameras: ["System default camera"];
+    in property <[string]> camera-ids: [""];
+    in-out property <int> camera-index: 0;
+    in-out property <int> camera-quality-index: 2;
+    in property <image> call-local-preview;
+    in property <string> call-local-preview-status;
+    in property <string> call-stream-diagnostics;
+    in property <string> call-share-summary;
+    in-out property <int> resolution-index: 0;
+    in-out property <int> framerate-index: 1;
+    in-out property <bool> capture-audio: false;
+    in-out property <int> bitrate-index: 4;
+    in-out property <int> codec-index: 0;
+    in-out property <string> capture-status: "";
+    in property <[string]> monitors: ["System default monitor"];
+    in property <[string]> microphones: ["System default microphone"];
+    in property <[string]> monitor-ids: [""];
+    in property <[string]> microphone-ids: [""];
+    in-out property <int> monitor-index: 0;
+    in-out property <int> microphone-index: 0;
+    in-out property <bool> devices-loading: false;
+    in-out property <string> device-status: "";
+    in-out property <string> theme-status: "";
+    in-out property <int> page: 0;
+    in-out property <length> settings-scroll-position: 0px;
+    private property <length> settings-content-height: 4130px;
+    in property <[string]> sound-filenames: ["Default · notification-sound.mp3", "Default · ring.mp3", "Default · busy.mp3"];
+    in property <bool> sound-picking;
+    in property <string> sound-status;
+    callback sound-choose(int);
+    callback sounds-reset();
+    out property <length> settings-scroll-range: max(0px, settings-content-height - self.height);
+    in property <[ChatContact]> chat-contacts;
+    in property <[ChatMessage]> chat-messages;
+    in property <string> chat-active-id;
+    in property <string> chat-active-name;
+    in property <image> chat-active-avatar;
+    in-out property <string> chat-draft;
+    in property <bool> chat-sending;
+    in property <bool> chat-can-discard;
+    callback chat-discard-send();
+    callback chat-fetch-attachment(int);
+    in property <bool> chat-editing;
+    in property <string> chat-attachment;
+    in property <bool> chat-picking-attachment;
+    in-out property <string> chat-status;
+    in property <int> chat-scroll-revision;
+    in-out property <bool> chat-at-bottom: true;
+    callback chat-opened();
+    callback chat-notification();
+    callback chat-open-media(string);
+    callback chat-download-attachment(int);
+    in-out property <bool> media-open;
+    in property <string> media-filename;
+    in property <string> media-kind;
+    in property <image> media-frame;
+    in property <bool> media-playing;
+    in property <bool> media-loading;
+    in property <string> media-error;
+    in property <float> media-duration;
+    in property <float> media-position;
+    in property <string> media-time;
+    in-out property <float> media-volume: 80;
+    in property <bool> media-fullscreen;
+    callback media-fullscreen-toggled(string);
+    callback media-toggle();
+    callback media-seek(float);
+    callback media-volume-edited();
+    callback media-dismissed();
+    changed page => { if root.page == 1 { root.chat-opened(); } }
+    callback chat-select-contact(string);
+    callback chat-add-contact(string);
+    callback chat-add-friend(string, bool);
+    in-out property <bool> chat-friend-open: false;
+    in-out property <string> chat-friend-error: "";
+    callback chat-send-message(string);
+    callback chat-draft-updated(string);
+    callback chat-edit-message(int);
+    callback chat-delete-message(int);
+    callback chat-hide-message(int);
+    callback chat-cancel-edit();
+    callback chat-pick-attachment();
+    callback chat-remove-attachment();
+    in-out property <string> profile-name: "alex";
+    in property <string> profile-preview-name: "alex";
+    in property <string> profile-initial: "A";
+    in property <image> profile-picture: @image-url("avatars/alex.svg");
+    in property <bool> profile-has-picture: true;
+    in property <image> profile-background-picture;
+    in property <int> profile-style: 1;
+    in property <int> profile-palette: 0;
+    in property <color> profile-custom-primary: #3066b8;
+    in property <color> profile-custom-secondary: #532bd4;
+    out property <color> profile-primary: profile-palette == 0 ? Theme.accent : profile-custom-primary;
+    out property <color> profile-secondary: profile-palette == 0 ? (Theme.matugen ? Theme.accent.darker(25%) : #532bd4) : profile-custom-secondary;
+    in property <int> profile-status: 0;
+    in property <string> profile-email: "alex@example.com";
+    in property <int> profile-name-count: 4;
+    in property <bool> profile-name-valid: true;
+    in property <bool> profile-picker-busy: false;
+    in property <string> profile-feedback;
+    out property <bool> profile-stacked: root.width - sidebar.width < 900px;
+    in-out property <string> profile-account-dialog: "";
+    in-out property <string> profile-account-error: "";
+    callback profile-name-edited(string);
+    callback profile-choose-picture();
+    callback profile-remove-picture();
+    callback profile-choose-background();
+    in-out property <bool> profile-color-dialog: false;
+    in property <color> profile-draft-primary;
+    in property <color> profile-draft-secondary;
+    in-out property <string> profile-draft-primary-hex;
+    in-out property <string> profile-draft-secondary-hex;
+    in property <string> profile-color-error;
+    out property <bool> profile-background-visible: root.page == 3;
+    callback profile-choose-color();
+    callback profile-color-edited(int, string);
+    callback profile-channel-edited(int, int, float);
+    callback profile-colors-applied();
+    callback profile-select-style(int);
+    callback profile-select-palette(int);
+    callback profile-select-status(int);
+    callback profile-email-edited(string);
+    private property <string> notice: "";
+
+    sidebar := Rectangle {
+        x: 0px; y: 0px;
+        width: root.call-fullscreen ? 0px : 216px; height: parent.height;
+        background: Theme.surface; visible: !root.call-fullscreen && !root.login-visible;
+        Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.line; }
+        Image { x: 26px; y: 30px; width: 30px; height: 30px; source: @image-url("icons/monitor.svg"); colorize: Theme.accent; }
+        HorizontalLayout {
+            x: 68px; y: 30px; height: 30px; width: 126px; spacing: 0px; alignment: start;
+            Text { text: "Share"; color: Theme.text; font-size: 21px; font-weight: 600; }
+            Text { text: "View"; color: Theme.accent; font-size: 21px; font-weight: 600; }
+        }
+        VerticalLayout {
+            x: 12px; y: 104px; width: parent.width - 24px; spacing: 4px; alignment: start;
+            NavItem { label: "Home"; icon: @image-url("icons/home.svg"); selected: root.page == 0; clicked => { root.page = 0; root.notice = ""; } }
+            NavItem { label: "Meetings"; icon: @image-url("icons/meetings.svg"); selected: root.page == 1; clicked => { root.page = 1; } }
+            NavItem { label: "Settings"; icon: @image-url("icons/settings.svg"); selected: root.page == 2; clicked => { root.page = 2; } }
+            NavItem { label: "Updates"; icon: @image-url("icons/updates.svg"); selected: root.page == 4; clicked => { root.page = 4; } }
+        }
+        ProfilePill {
+            x: 12px; y: parent.height - 80px; width: parent.width - 24px; height: 64px;
+            compact: true; custom-background: root.profile-background-visible; label: "Open your profile";
+            picture: root.profile-picture; has-picture: root.profile-has-picture; initial: root.profile-initial;
+            name: root.profile-preview-name; status: root.profile-status; style: root.profile-style;
+            primary: root.profile-primary; secondary: root.profile-secondary; background-picture: root.profile-background-picture;
+            clicked => { root.page = 3; }
+        }
+    }
+
+    content := Rectangle {
+        visible: !root.login-visible;
+        x: sidebar.x + sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
+        if root.page == 4: UpdatesPage {
+            width: parent.width; height: parent.height;
+            scanning: root.updates-scanning; status: root.updates-status;
+            ready: root.updates-ready; restarting: root.updates-restarting;
+            scan => { root.updates-scan(); }
+            install => { root.updates-install(); }
+        }
+        if root.page == 0 && !root.call-active: Rectangle {
+            x: 24px; width: parent.width - 48px; height: 324px;
+            y: (parent.height - self.height) / 2;
+            Image { x: (parent.width - 82px) / 2; y: 0px; width: 82px; height: 82px; source: @image-url("icons/monitor.svg"); colorize: Theme.accent; }
+            Text { y: 106px; width: parent.width; height: 48px; text: "Share your screen"; color: Theme.text; font-size: 32px; font-weight: 600; horizontal-alignment: center; }
+            Text { y: 158px; width: parent.width; height: 46px; text: "Start a meeting and share your screen with others."; color: Theme.muted; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
+            Action {
+                x: (parent.width - self.width) / 2; y: 218px; width: 184px; height: 52px;
+                label: "Start";
+                background: self.down ? Theme.accent.darker(15%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+                animate background { duration: 120ms; }
+                Image { x: 61px; y: 19px; width: 13px; height: 14px; source: @image-url("play.svg"); colorize: Theme.on-accent; }
+                Text { x: 86px; height: parent.height; text: "Start"; color: Theme.on-accent; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                clicked => { root.start-clicked(); }
+            }
+            Action {
+                x: (parent.width - self.width) / 2; y: 291px; width: 184px; height: 36px; label: "Join with a link";
+                background: self.hovered ? Theme.text.with-alpha(0.04) : transparent;
+                // Center the label itself; place the link mark alongside it.
+                Image {
+                    x: (parent.width - 140px) / 2;
+                    y: (parent.height - 18px) / 2;
+                    width: 18px; height: 18px;
+                    source: @image-url("icons/link.svg");
+                    colorize: Theme.muted;
+                }
+                Text {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    text: "Join with a link";
+                    color: Theme.muted; font-size: 14px;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                clicked => { root.notice = "Joining meetings is not available yet."; }
+            }
+            Text { y: 346px; width: parent.width; text: root.call-result != "" ? root.call-result : root.notice; color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if root.page == 0 && root.call-active: CallingScreen {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            contact: root.call-peer; wave-phase: root.call-wave-phase;
+            connected: root.call-connected; duration: root.call-duration;
+            remote-sharing: root.call-remote-sharing; screen-error: root.call-screen-error;
+            remote-frame: root.call-remote-frame;
+            muted <=> root.call-muted; camera <=> root.call-camera; sharing <=> root.call-sharing;
+            sharing-toggled => { root.call-sharing-toggled(); }
+            camera-toggled => { root.call-camera-toggled(); }
+            local-preview: root.call-local-preview; preview-status: root.call-local-preview-status;
+            developer-options: root.developer-options; diagnostics: root.call-stream-diagnostics; share-summary: root.call-share-summary;
+            feedback: root.calling-feedback;
+            fullscreen: root.call-fullscreen; fullscreen-toggled => { root.call-fullscreen-toggled(); }
+            volumes-open <=> root.call-volumes-open;
+            screen-volume <=> root.call-screen-volume; voice-volume <=> root.call-voice-volume;
+            volumes-changed => { root.call-volumes-changed(); }
+            ended => { root.call-ended(); }
+        }
+        if root.page == 1: ChatPanel {
+            width: parent.width; height: parent.height;
+            contacts: root.chat-contacts; messages: root.chat-messages;
+            active-id: root.chat-active-id; active-name: root.chat-active-name; active-avatar: root.chat-active-avatar;
+            draft <=> root.chat-draft; editing: root.chat-editing;
+            sending: root.chat-sending; can-discard: root.chat-can-discard;
+            discard-send => {root.chat-discard-send();}
+            pending-attachment: root.chat-attachment; picking-attachment: root.chat-picking-attachment;
+            status <=> root.chat-status; scroll-revision: root.chat-scroll-revision; at-bottom <=> root.chat-at-bottom;
+            select-contact(id) => { root.chat-select-contact(id); }
+            request-add-friend => { root.chat-friend-error = ""; root.chat-friend-open = true; }
+            send-message(text) => { root.chat-send-message(text); }
+            draft-updated(text) => { root.chat-draft-updated(text); }
+            edit-message(id) => { root.chat-edit-message(id); }
+            delete-message(id) => { root.chat-delete-message(id); }
+            hide-message(id) => { root.chat-hide-message(id); }
+            open-media(path) => { root.chat-open-media(path); }
+            download-attachment(id) => { root.chat-download-attachment(id); }
+            cancel-edit => { root.chat-cancel-edit(); }
+            pick-attachment => { root.chat-pick-attachment(); }
+            remove-attachment => { root.chat-remove-attachment(); }
+        }
+        if root.page == 3: ProfilePage {
+            width: parent.width; height: parent.height;
+            username <=> root.profile-name; preview-name: root.profile-preview-name; initial: root.profile-initial;
+            picture: root.profile-picture; has-picture: root.profile-has-picture; background-picture: root.profile-background-picture;
+            style: root.profile-style; palette: root.profile-palette; primary: root.profile-primary; secondary: root.profile-secondary;
+            status: root.profile-status; email: root.profile-email; username-count: root.profile-name-count; username-valid: root.profile-name-valid;
+            picker-busy: root.profile-picker-busy; feedback: root.profile-feedback; stacked: root.profile-stacked;
+            username-edited(value) => { root.profile-name-edited(value); }
+            choose-picture => { root.profile-choose-picture(); }
+            remove-picture => { root.profile-remove-picture(); }
+            choose-background => { root.profile-choose-background(); }
+            choose-custom-color => { root.profile-choose-color(); }
+            select-style(value) => { root.profile-select-style(value); }
+            select-palette(value) => { root.profile-select-palette(value); }
+            select-status(value) => { root.profile-select-status(value); }
+            account-action(value) => { root.profile-account-error = ""; root.profile-account-dialog = value; }
+        }
+        if root.page == 2: settings-scroll := ThemedScroll {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            content-height: root.settings-content-height;
+            content-y <=> root.settings-scroll-position;
+            max-scroll <=> root.settings-scroll-range;
+            settings-content := Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: root.settings-content-height;
+                Rectangle {
+                    x: 32px; y: 32px; width: min(660px, parent.width - 64px); height: root.settings-content-height - 44px;
+                    Text { x: 0px; y: 0px; width: parent.width; text: "Settings"; color: Theme.text; font-size: 30px; font-weight: 600; }
+                    Text { x: 0px; y: 46px; width: parent.width; text: "Customize the appearance and devices for ScreenShare."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+                    Text { x: 0px; y: 110px; text: "Appearance"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Rectangle {
+                        x: 0px; y: 154px; width: parent.width; height: 180px;
+                        background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                        Image { x: (parent.width - 34px) / 2; y: 22px; width: 34px; height: 34px; source: @image-url("icons/leaf.svg"); colorize: Theme.accent; }
+                        Text { x: 0px; y: 70px; width: parent.width; text: "Matugen theme"; color: Theme.text; font-size: 17px; font-weight: 600; horizontal-alignment: center; }
+                        Text { x: 0px; y: 98px; width: parent.width; text: "Automatically use your Matugen colors."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
+                        Action {
+                            x: (parent.width - 58px) / 2; y: 132px; width: 58px; height: 32px;
+                            accelerate-scroll: true;
+                            scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                            label: "Matugen theme"; accessible-role: checkbox; accessible-checked: Theme.matugen;
+                            border-radius: 16px; background: Theme.matugen ? Theme.accent : Theme.muted.with-alpha(0.22);
+                            Rectangle { x: Theme.matugen ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: Theme.matugen ? Theme.on-accent : Theme.muted; animate x { duration: 140ms; } }
+                            clicked => { root.matugen-toggled(); }
+                        }
+                    }
+                    ThemeChoice { x: 0px; y: 350px; width: parent.width; label: "Dark theme"; icon: @image-url("icons/moon.svg"); selected: !Theme.light && !Theme.matugen; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; clicked => { Theme.light = false; Theme.matugen = false; root.theme-status = ""; } }
+                    ThemeChoice { x: 0px; y: 434px; width: parent.width; label: "Light theme"; icon: @image-url("icons/sun.svg"); selected: Theme.light && !Theme.matugen; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; clicked => { Theme.light = true; Theme.matugen = false; root.theme-status = ""; } }
+                    Text { x: 0px; y: 510px; width: parent.width; text: root.theme-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 554px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 586px; text: "Devices"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 618px; width: parent.width; text: "Choose which screen and microphone to use by default."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard {
+                        x: 0px; y: 664px; width: parent.width;
+                        title: "Default monitor"; description: "Select the monitor to share by default.";
+                        icon: @image-url("icons/monitor.svg"); choices: root.monitors;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        current-index <=> root.monitor-index;
+                        selected(index) => { root.monitor-selected(index); }
+                    }
+                    DeviceCard {
+                        x: 0px; y: 838px; width: parent.width;
+                        title: "Default microphone"; description: "Select the microphone to use by default.";
+                        icon: @image-url("icons/microphone.svg"); choices: root.microphones;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        current-index <=> root.microphone-index;
+                        selected(index) => { root.microphone-selected(index); }
+                    }
+                    Action {
+                        x: 0px; y: 1014px; width: 150px; height: 36px;
+                        accelerate-scroll: true;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        label: "Refresh devices"; background: self.hovered ? Theme.selected : transparent;
+                        Text { x: 0px; y: 0px; width: parent.width; height: parent.height; text: root.devices-loading ? "Finding devices…" : "Refresh devices"; color: Theme.accent; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
+                        clicked => { root.refresh-devices(); }
+                    }
+                    Text { x: 0px; y: 1060px; width: parent.width; text: root.device-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 1120px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 1152px; text: "Capture"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 1184px; width: parent.width; text: "Choose your default video and audio quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard {
+                        x: 0px; y: 1228px; width: parent.width;
+                        title: "Resolution"; description: "Choose the output size of your shared screen.";
+                        icon: @image-url("icons/monitor.svg");
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        choices: ["Original monitor resolution", "720p (1280 × 720)", "1080p (1920 × 1080)", "1440p (2560 × 1440)", "4K (3840 × 2160)"];
+                        current-index <=> root.resolution-index;
+                        selected(index) => { root.capture-settings-changed(); }
+                    }
+                    DeviceCard {
+                        x: 0px; y: 1402px; width: parent.width;
+                        title: "Frame rate"; description: "Higher frame rates make motion smoother.";
+                        icon: @image-url("icons/framerate.svg"); choices: ["24 fps", "30 fps", "60 fps", "120 fps"];
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        current-index <=> root.framerate-index;
+                        selected(index) => { root.capture-settings-changed(); }
+                    }
+                    Rectangle {
+                        x: 0px; y: 1576px; width: parent.width; height: 90px;
+                        background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                        Image { x: 24px; y: 28px; width: 28px; height: 28px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
+                        Text { x: 76px; y: 19px; text: "System audio sharing"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                        Text { x: 76px; y: 48px; width: parent.width - 170px; text: "Unavailable in this version. Use the call microphone and mute control."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                        Action {
+                            x: parent.width - 80px; y: 29px; width: 58px; height: 32px;
+                            accelerate-scroll: true;
+                            scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                            enabled: false;
+                            label: "System audio sharing unavailable"; accessible-role: checkbox; accessible-checked: root.capture-audio;
+                            border-radius: 16px; background: root.capture-audio ? Theme.accent : Theme.muted.with-alpha(0.22);
+                            Rectangle { x: root.capture-audio ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: root.capture-audio ? Theme.on-accent : Theme.muted; animate x { duration: 140ms; } }
+                            clicked => { root.capture-audio = !root.capture-audio; root.capture-settings-changed(); }
+                        }
+                    }
+                    DeviceCard {
+                        x: 0px; y: 1682px; width: parent.width;
+                        title: "Bitrate"; description: "Higher bitrates improve detail and use more bandwidth.";
+                        icon: @image-url("icons/bitrate.svg"); choices: ["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "20 Mbps", "40 Mbps"];
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        current-index <=> root.bitrate-index;
+                        selected(index) => { root.capture-settings-changed(); }
+                    }
+                    DeviceCard {
+                        x: 0px; y: 1856px; width: parent.width;
+                        title: "Video codec"; description: "Choose the format used to encode your video.";
+                        icon: @image-url("icons/codec.svg"); choices: ["H.264 (AVC)", "H.265 (HEVC)", "VP9", "AV1"];
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        current-index <=> root.codec-index;
+                        selected(index) => { root.capture-settings-changed(); }
+                    }
+                    SettingsToggle { x: 0px; y: 2030px; width: parent.width; title: "Developer options";
+                        description: "Show stream diagnostics while sharing."; icon: @image-url("icons/codec.svg");
+                        checked <=> root.developer-options; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        edited => { root.capture-settings-changed(); }
+                    }
+                    Text { x: 0px; y: 2140px; width: parent.width; text: root.capture-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 2200px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 2232px; text: "Audio"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 2264px; width: parent.width; text: "Adjust audio quality and check your microphone."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard { x: 0px; y: 2308px; width: parent.width; title: "Audio bitrate"; description: "Choose the quality of outgoing audio.";
+                        icon: @image-url("icons/bitrate.svg"); choices: ["64 kbps", "96 kbps", "128 kbps", "192 kbps", "256 kbps", "320 kbps"];
+                        current-index <=> root.audio-bitrate-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        selected(index) => { root.audio-settings-changed(); }
+                    }
+                    SettingsVolume { x: 0px; y: 2482px; width: parent.width; title: "Input volume"; description: "Adjust your microphone level."; icon: @image-url("icons/microphone.svg");
+                        value <=> root.audio-input-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
+                    }
+                    SettingsVolume { x: 0px; y: 2626px; width: parent.width; title: "Output volume"; description: "Adjust the volume of incoming call audio."; icon: @image-url("icons/audio.svg");
+                        value <=> root.audio-output-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
+                    }
+                    Rectangle { x: 0px; y: 2770px; width: parent.width; height: 138px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                        Image { x: 24px; y: 27px; width: 28px; height: 28px; source: @image-url("icons/microphone.svg"); colorize: Theme.muted; }
+                        Text { x: 76px; y: 19px; text: "Microphone check"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                        Text { x: 76px; y: 48px; width: parent.width - 100px; text: root.microphone-check-status == "" ? "Start the test, then speak to see your input level." : root.microphone-check-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                        Rectangle { x: 76px; y: 102px; width: parent.width - 242px; height: 8px; border-radius: 4px; background: Theme.muted.with-alpha(0.2);
+                            Rectangle { x: 0px; y: 0px; width: parent.width * root.microphone-check-level / 100; height: parent.height; border-radius: 4px; background: Theme.accent; }
+                        }
+                        Action { x: parent.width - 146px; y: 85px; width: 122px; height: 38px; label: root.microphone-check-active ? "Stop test" : "Start test"; border-radius: 8px; background: self.hovered ? Theme.selected : Theme.accent.with-alpha(0.15);
+                            accelerate-scroll: true; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                            Text { width: parent.width; height: parent.height; text: root.microphone-check-active ? "Stop test" : "Start test"; color: Theme.accent; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                            clicked => { root.microphone-check-toggled(); }
+                        }
+                    }
+                    Rectangle { x: 0px; y: 2940px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 2972px; text: "Camera"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 3004px; width: parent.width; text: "Choose your camera and its default video quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard { x: 0px; y: 3048px; width: parent.width; title: "Default camera"; description: "Select the camera to use in calls.";
+                        icon: @image-url("icons/video.svg"); choices: root.cameras; current-index <=> root.camera-index;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; selected(index) => { root.camera-selected(index); }
+                    }
+                    DeviceCard { x: 0px; y: 3222px; width: parent.width; title: "Camera quality"; description: "Choose your outgoing camera resolution.";
+                        icon: @image-url("icons/monitor.svg"); choices: ["360p (640 × 360)", "480p (854 × 480)", "720p (1280 × 720)", "1080p (1920 × 1080)", "4K (3840 × 2160)"];
+                        current-index <=> root.camera-quality-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; selected(index) => { root.capture-settings-changed(); }
+                    }
+                    Rectangle { x: 0px; y: 3430px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 3462px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 3494px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    for title[index] in ["Notification", "Ringtone", "Busy / no answer"]: SettingsSound {
+                        x: 0px; y: 3538px + index * 144px; width: parent.width;
+                        title: title; filename: root.sound-filenames[index]; busy: root.sound-picking;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        choose => { root.sound-choose(index); }
+                    }
+                    Action { x: 0px; y: 3986px; width: 190px; height: 40px; label: "Restore default sounds"; enabled: !root.sound-picking;
+                        accelerate-scroll: true; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        background: self.hovered ? Theme.selected : Theme.surface; border-width: 1px; border-color: Theme.line;
+                        Text { width: parent.width; height: parent.height; text: "Restore default sounds"; color: Theme.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                        clicked => { root.sounds-reset(); }
+                    }
+                    Text { x: 0px; y: 4042px; width: parent.width; text: root.sound-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+
+                }
+            }
+        }
+    }
+    if root.media-open && (root.media-kind == "image" || root.media-fullscreen): MediaViewer {
+        fullscreen: root.media-fullscreen;
+        width: parent.width; height: parent.height;
+        filename: root.media-filename; kind: root.media-kind; frame: root.media-frame;
+        playing: root.media-playing; loading: root.media-loading; error: root.media-error;
+        duration: root.media-duration; position: root.media-position; time: root.media-time;
+        volume <=> root.media-volume;
+        toggle => { root.media-toggle(); }
+        seek(value) => { root.media-seek(value); }
+        volume-edited => { root.media-volume-edited(); }
+        dismissed => { if root.media-fullscreen { root.media-fullscreen-toggled(ChatAudio.path); } else { root.media-dismissed(); } }
+    }
+    if root.call-open: StartCallDialog {
+        width: parent.width; height: parent.height; sidebar-width: sidebar.width;
+        contacts: root.call-contacts; search <=> root.call-search;
+        selected-id: root.call-selected-id; selected-name: root.call-selected-name;
+        can-call: root.call-can-start; status: root.call-status;
+        searched(value) => { root.call-searched(value); }
+        selected(id) => { root.call-selected(id); }
+        call(id) => { root.call-requested(id); }
+        dismissed => { root.call-open = false; }
+    }
+    if root.chat-friend-open: AddFriendDialog {
+        width: parent.width; height: parent.height; error: root.chat-friend-error;
+        submit(value, by-link) => { root.chat-add-friend(value, by-link); }
+        clear-error => { root.chat-friend-error = ""; }
+        dismissed => { root.chat-friend-open = false; }
+    }
+
+    if root.profile-color-dialog: ProfileColorDialog {
+        width: parent.width; height: parent.height; gradient: root.profile-style == 1;
+        primary: root.profile-draft-primary; secondary: root.profile-draft-secondary;
+        primary-hex <=> root.profile-draft-primary-hex; secondary-hex <=> root.profile-draft-secondary-hex;
+        error: root.profile-color-error;
+        color-edited(index, value) => { root.profile-color-edited(index, value); }
+        channel-edited(index, channel, value) => { root.profile-channel-edited(index, channel, value); }
+        applied => { root.profile-colors-applied(); }
+        dismissed => { root.profile-color-dialog = false; }
+    }
+    if root.profile-account-dialog != "": ProfileAccountDialog {
+        width: parent.width; height: parent.height; action: root.profile-account-dialog; email: root.profile-email; error: root.profile-account-error;
+        dismissed => { root.profile-account-dialog = ""; }
+        save-email(value) => { root.profile-email-edited(value); }
+        sign-out => { root.login-signed-out(); }
+    }
+
+    if root.login-visible && !root.register-visible: LoginPage {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        identifier <=> root.login-identifier; password <=> root.login-password;
+        remember <=> root.login-remember; reveal <=> root.login-reveal;
+        busy: root.login-busy; status: root.login-status;
+        submitted => { root.login-submitted(); }
+        recovery => { root.login-recovery(); }
+        signup => { root.login-signup(); }
+    }
+    if root.login-visible && root.register-visible: RegisterPage {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        username <=> root.register-username;
+        password <=> root.register-password;
+        reveal <=> root.register-reveal;
+        busy: root.login-busy; status: root.login-status;
+        submitted => { root.register-submitted(); }
+        back => { root.register-back(); }
+    }
+
+}

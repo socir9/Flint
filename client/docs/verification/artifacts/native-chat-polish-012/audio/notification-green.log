@@ -1,9 +1,0 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.47s
-     Running unittests rust/lib.rs (/build/debug/deps/orbitchat-6308fe9430858eed)
-
-running 2 tests
-test media::pipeline::playback_tests::notification_produces_finite_nonzero_pcm_without_physical_output ... ok
-test media::pipeline::playback_tests::notification_synthetic_output_never_resolves_a_physical_device ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 108 filtered out; finished in 0.50s
-

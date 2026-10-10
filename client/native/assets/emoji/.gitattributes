@@ -1,2 +1,0 @@
-# Keep pinned upstream artwork intact; whitespace is part of its recorded bytes.
-*.svg -whitespace

@@ -1,0 +1,4 @@
+[target.x86_64-pc-windows-msvc]
+# LiveKit's reviewed Windows WebRTC archive uses the static MSVC runtime.
+# Keep Rust and C++ bridge CRT selection consistent; never bypass linker checks.
+rustflags = ["-C", "target-feature=+crt-static"]

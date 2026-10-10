@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"check\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--example\",\"app-sounds-preview\",\"--example\",\"login-preview\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-10T20:53:59.526Z",
+  "finished": "2026-10-10T20:55:47.910Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

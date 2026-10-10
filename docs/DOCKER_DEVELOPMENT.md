@@ -1,3 +1,8 @@
 # Docker development
 
-Copy `.env.example` to `.env` and choose a unique `COMPOSE_PROJECT_NAME` and ports per worktree (for example `orbitchat-backend`/8100 and `orbitchat-client`/8200). Run `./scripts/doctor.ps1`, `./scripts/dev-up.ps1`, and `./scripts/test-all.ps1`. `compose.yaml` uses persistent development volumes; test/e2e overlays use isolated project names and disposable volumes. Services use internal DNS. Bind host ports to 127.0.0.1. `compose.production.example.yaml` is educational only: production needs managed secrets, TLS/DNS, backups, monitoring, TURN and firewall/UDP design.
+Keep an existing `.env`; copy `.env.example` only when configuration is absent.
+Choose a unique Compose project/ports for each worktree. Use `scripts/doctor.ps1`,
+`scripts/dev-up.ps1` and `scripts/test-all.ps1` (Linux: corresponding `.sh`).
+`compose.yaml` retains development volumes; `compose.test.yaml` isolates tests.
+The retired client E2E overlay has been removed. Services use internal DNS and
+host ports bind to 127.0.0.1. Production examples retain their existing scope.

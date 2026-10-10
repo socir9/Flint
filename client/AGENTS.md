@@ -1,16 +1,16 @@
-# Client ownership
+# Replacement client ownership
 
-Own `client/**`, client CI and client coordination documentation. Rust/Slint is
-the canonical application. Preserve backend/shared contract/service fixture
-boundaries and extend the existing native verification/packaging paths.
+Own `client/**`, replacement client CI and client coordination documentation.
+No runtime/framework has been selected. Read `../docs/NEW_CLIENT.md` and the
+root agent guide before implementing. Use existing contracts and backend.
+Record necessary contract requests in
+`../docs/coordination/client-contract-requests.md` before backend changes.
 
-Tests are local and headless. Use owned synthetic sources/private containers;
-never launch visible host GUIs or access host camera, microphone, audio, screen,
-notifications, X11, Wayland or PipeWire. Set `DISABLE_TELEMETRY=1`. Preserve
-historical artifacts, unrelated processes/worktrees and credentials. Never
-force-push, rewrite shared history or merge to main.
+Use headless tests and owned synthetic fixtures; set `DISABLE_TELEMETRY=1`.
+Do not access host camera, microphone, audio, screen, notifications or display
+sockets, or launch visible host GUIs. Keep credentials outside the repository.
+Do not revive the previous client build/release pipelines implicitly.
 
-Run applicable tests and include structured Test Evidence with exact commands,
-platform, process exits, artifacts and limitations. Do not treat self-reported
-PASS, an upload or a routing contract as platform/hardware/portal acceptance.
-No production or hosted validation is authorized for PR #121.
+Report actual process exits and structured Test Evidence, including Windows,
+Linux and limitations. Do not force-push, rewrite history, delete worktrees
+or merge to main.
