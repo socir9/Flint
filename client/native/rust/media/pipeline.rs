@@ -926,6 +926,7 @@ impl MicTest {
         if synthetic {
             source.set_property("is-live", true);
             source.set_property("volume", 0.1f64);
+            source.set_property("samplesperbuffer", 480i32);
         }
         let sink = if synthetic {
             element("fakesink")?
@@ -949,6 +950,10 @@ impl MicTest {
         cancel: Option<tokio_util::sync::CancellationToken>,
         noise_suppression: bool,
     ) -> Result<Self, String> {
+        // Local monitoring uses the same device periods as a call. Defaults on
+        // platform endpoints can otherwise add hundreds of milliseconds here.
+        super::audio::configure_latency(&source, 20_000);
+        super::audio::configure_latency(&sink, 30_000);
         let pipeline = gst::Pipeline::new();
         let input_gain = element("volume")?;
         let output_gain = element("volume")?;
@@ -962,6 +967,12 @@ impl MicTest {
         let tee = element("tee")?;
         let output_queue = element("queue")?;
         let meter_queue = element("queue")?;
+        for queue in [&output_queue, &meter_queue] {
+            queue.set_property("max-size-buffers", 2u32);
+            queue.set_property("max-size-bytes", 0u32);
+            queue.set_property("max-size-time", 20_000_000u64);
+            queue.set_property_from_str("leaky", "downstream");
+        }
         let pcm_caps = gst::Caps::builder("audio/x-raw")
             .field("format", "S16LE")
             .field("layout", "interleaved")
@@ -974,7 +985,9 @@ impl MicTest {
             .is_live(true)
             .format(gst::Format::Time)
             .do_timestamp(false)
-            .max_bytes(480 * 2 * 10)
+            .max_bytes(480 * 2 * 2)
+            .max_buffers(2)
+            .max_time(gst::ClockTime::from_mseconds(20))
             .block(false)
             .build();
         processed_source.set_leaky_type(app::AppLeakyType::Downstream);
@@ -1024,19 +1037,26 @@ impl MicTest {
                         )
                         .map_err(|_| gst::FlowError::Error)?
                     {
-                        let bytes: Vec<_> = packet
-                            .pcm
-                            .iter()
-                            .flat_map(|sample| sample.to_le_bytes())
-                            .collect();
-                        let mut output = gst::Buffer::from_mut_slice(bytes);
-                        let writable = output.get_mut().ok_or(gst::FlowError::Error)?;
-                        writable.set_pts(gst::ClockTime::from_nseconds(packet.pts_ns));
-                        writable.set_duration(gst::ClockTime::from_nseconds(packet.duration_ns));
-                        if packet.discontinuity {
-                            writable.set_flags(gst::BufferFlags::DISCONT);
+                        // Device packets can contain several DSP frames. Submit
+                        // individual 10 ms frames so queue bounds describe time,
+                        // and retain the original capture PTS for each frame.
+                        let frame_duration = packet.duration_ns / (packet.pcm.len() / 480) as u64;
+                        for (index, frame) in packet.pcm.as_chunks::<480>().0.iter().enumerate() {
+                            let bytes: Vec<_> = frame
+                                .iter()
+                                .flat_map(|sample| sample.to_le_bytes())
+                                .collect();
+                            let mut output = gst::Buffer::from_mut_slice(bytes);
+                            let writable = output.get_mut().ok_or(gst::FlowError::Error)?;
+                            writable.set_pts(gst::ClockTime::from_nseconds(
+                                packet.pts_ns + index as u64 * 10_000_000,
+                            ));
+                            writable.set_duration(gst::ClockTime::from_nseconds(frame_duration));
+                            if packet.discontinuity && index == 0 {
+                                writable.set_flags(gst::BufferFlags::DISCONT);
+                            }
+                            processed.push_buffer(output)?;
                         }
-                        processed.push_buffer(output)?;
                     }
                     Ok(gst::FlowSuccess::Ok)
                 })

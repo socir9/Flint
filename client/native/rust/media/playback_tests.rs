@@ -305,6 +305,82 @@ fn playback_error_classification_never_echoes_private_decoder_text() {
 }
 
 #[test]
+fn microphone_monitor_default_capture_delivers_ten_ms_pcm() {
+    initialize().unwrap();
+    let monitor = MicTest::start(true, None, None).unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(4);
+    let output = monitor
+        .pipeline
+        .iterate_sinks()
+        .into_iter()
+        .flatten()
+        .find(|sink| {
+            sink.factory()
+                .is_some_and(|factory| factory.name() == "fakesink")
+        })
+        .unwrap();
+    let pad = output.static_pad("sink").unwrap();
+    let probe = pad
+        .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            if let Some(gst::PadProbeData::Buffer(buffer)) = &info.data {
+                let _ = sent.try_send(buffer.duration());
+            }
+            gst::PadProbeReturn::Ok
+        })
+        .unwrap();
+    let duration = received
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap()
+        .unwrap();
+    pad.remove_probe(probe);
+    assert_eq!(
+        duration,
+        gst::ClockTime::from_mseconds(10),
+        "The default monitor batched several DSP frames before rendering"
+    );
+}
+
+#[test]
+fn microphone_monitor_drops_stale_audio_after_output_stall() {
+    initialize().unwrap();
+    let source = element("audiotestsrc").unwrap();
+    source.set_property("is-live", true);
+    source.set_property("samplesperbuffer", 480i32);
+    let output = app::AppSink::builder().sync(false).build();
+    let (sent, received) = std::sync::mpsc::sync_channel(4);
+    let mut stalled = false;
+    output.set_callbacks(
+        app::AppSinkCallbacks::builder()
+            .new_sample(move |sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                if !stalled {
+                    stalled = true;
+                    std::thread::sleep(Duration::from_millis(200));
+                } else {
+                    let age = sink
+                        .current_running_time()
+                        .unwrap()
+                        .saturating_sub(sample.buffer().unwrap().pts().unwrap());
+                    let _ = sent.try_send(age);
+                }
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    let monitor = MicTest::start_pipeline(source, output.upcast(), 1., 1., None, false).unwrap();
+    let age = received.recv_timeout(Duration::from_secs(2)).unwrap();
+    drop(monitor);
+    println!(
+        "MONITOR_RECOVERY {}",
+        serde_json::json!({"physical_devices":false,"output_stall_ms":200,"next_pcm_age_ms":age.nseconds() as f64/1_000_000.})
+    );
+    assert!(
+        age <= gst::ClockTime::from_mseconds(60),
+        "Monitor replayed stale audio after a render stall: {age}"
+    );
+}
+
+#[test]
 fn microphone_monitor_noise_setting_changes_actual_meter_and_rendered_pcm() {
     initialize().unwrap();
     let source = element("audiotestsrc").unwrap();

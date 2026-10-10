@@ -126,6 +126,38 @@ impl Event {
     }
 }
 
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn emit(events: &mpsc::Sender<Event>, event: Event, cancel: &CancellationToken) -> bool {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => false,
+        result = events.send(event) => result.is_ok(),
+    }
+}
+
+async fn send(socket: &mut Socket, message: Message, cancel: &CancellationToken) -> bool {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => false,
+        result = tokio::time::timeout(Duration::from_secs(5), socket.send(message)) => matches!(result, Ok(Ok(()))),
+    }
+}
+
+fn retry_delay(attempt: u32) -> Duration {
+    Duration::from_millis(250 * 2u64.pow(attempt.saturating_sub(1).min(6)))
+}
+
+async fn reconnect_wait(attempt: &mut u32, cancel: &CancellationToken, minimum: Duration) -> bool {
+    *attempt = attempt.saturating_add(1);
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(retry_delay(*attempt).max(minimum)) => true,
+    }
+}
+
 pub async fn run(
     api: Arc<ApiClient>,
     cancel: CancellationToken,
@@ -135,11 +167,58 @@ pub async fn run(
     let epoch = api.epoch();
     let mut sequencer = Sequencer::default();
     let mut attempt = 0u32;
+    let mut renew = false;
     while !cancel.is_cancelled() && api.epoch() == epoch {
-        let token = match api.realtime_token(attempt > 0).await {
-            Ok(token) => token,
-            Err(_) => break,
+        if !emit(
+            &events,
+            Event::State(
+                epoch,
+                if attempt == 0 {
+                    "connecting"
+                } else {
+                    "reconnecting"
+                }
+                .into(),
+            ),
+            &cancel,
+        )
+        .await
+        {
+            return;
+        }
+        // Transport loss does not invalidate fresh credentials. Only expiry or
+        // the server's explicit authentication rejection needs an auth round trip.
+        let token = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return,
+            value = api.realtime_token(renew) => value,
         };
+        let token = match token {
+            Ok(token) => {
+                renew = false;
+                token
+            }
+            Err(error) => {
+                if api.epoch() != epoch
+                    || matches!(error.code.as_str(), "unauthenticated" | "cancelled")
+                    || matches!(error.status, 401 | 403)
+                {
+                    break;
+                }
+                if !(error.status == 0 || error.status == 429 || error.status >= 500) {
+                    break;
+                }
+                // A temporary refresh outage must not permanently stop realtime.
+                let minimum = Duration::from_secs(error.retry_after_seconds.unwrap_or(0).min(300));
+                if !reconnect_wait(&mut attempt, &cancel, minimum).await {
+                    return;
+                }
+                continue;
+            }
+        };
+        if api.epoch() != epoch {
+            break;
+        }
         let mut url = api.endpoints.realtime.clone();
         url.query_pairs_mut()
             .append_pair("after", &sequencer.cursor().to_string());
@@ -157,65 +236,105 @@ pub async fn run(
         request
             .headers_mut()
             .insert("Origin", HeaderValue::from_static("orbitchat://app"));
-        let _ = events
-            .send(Event::State(
-                epoch,
-                if attempt == 0 {
-                    "connecting"
-                } else {
-                    "reconnecting"
-                }
-                .into(),
-            ))
-            .await;
         let config = WebSocketConfig::default()
             .max_message_size(Some(1024 * 1024))
             .max_frame_size(Some(256 * 1024));
-        let connection = tokio::select! {_=cancel.cancelled()=>break,value=tokio::time::timeout(Duration::from_secs(15),tokio_tungstenite::connect_async_with_config(request,Some(config),false))=>value};
-        if let Ok(Ok((mut socket, _))) = connection {
-            let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
-            heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {
-                    _=cancel.cancelled()=>{let _=tokio::time::timeout(Duration::from_secs(1),socket.close(None)).await;return},
-                    _=heartbeat.tick()=>{if socket.send(Message::Text(json!({"op":"heartbeat","request_id":Uuid::new_v4()}).to_string().into())).await.is_err(){break}},
-                    command=commands.recv()=>{match command{Some(mut value)=>{value["request_id"]=Uuid::new_v4().to_string().into();if socket.send(Message::Text(value.to_string().into())).await.is_err(){break}},None=>return}},
-                    frame=socket.next()=>{
-                        match frame{
-                            Some(Ok(Message::Text(text)))=>{
-                                let Ok(event)=serde_json::from_str::<Envelope>(&text)else{continue};
-                                let decision=sequencer.process(&event);
-                                if decision==Decision::Invalid{continue}
-                                if event.kind=="connection.resync_required"{if let Some(current)=event.data.get("current_sequence").and_then(Value::as_u64){sequencer.reset(current);}let _=events.send(Event::Resync(epoch)).await;break}
-                                match decision{
-                                    Decision::Apply=>{
-                                        if event.kind=="connection.ready"{attempt=0;if let Some(seconds)=event.data.get("heartbeat_interval_seconds").and_then(Value::as_u64){heartbeat=tokio::time::interval(Duration::from_secs(seconds.clamp(5,60)));heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);}let _=events.send(Event::State(epoch,"connected".into())).await;}
-                                        let durable=event.sequence>0;
-                                        if events.send(Event::Envelope(epoch,event)).await.is_err(){return}
-                                        if durable&&socket.send(Message::Text(json!({"op":"ack","sequence":sequencer.cursor(),"request_id":Uuid::new_v4()}).to_string().into())).await.is_err(){break}
-                                    },
-                                    Decision::Gap{..}=>{let _=events.send(Event::Resync(epoch)).await;break},
-                                    Decision::Duplicate|Decision::Invalid=>{},
-                                }
-                            },
-                            Some(Ok(Message::Ping(value)))=>{if socket.send(Message::Pong(value)).await.is_err(){break}},
-                            Some(Ok(Message::Close(_)))|Some(Err(_))|None=>break,
-                            _=>{},
+        let connection = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return,
+            // Disable Nagle for small interactive typing, ACK and presence frames.
+            value = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async_with_config(request, Some(config), true)) => value,
+        };
+        match connection {
+            Ok(Ok((mut socket, _))) => {
+                let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
+                heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                // A successful upgrade without connection.ready is not a ready
+                // session. After readiness, allow three server heartbeat periods.
+                let mut silence = Duration::from_secs(15);
+                let watchdog = tokio::time::sleep(silence);
+                tokio::pin!(watchdog);
+                loop {
+                    tokio::select! {
+                        _ = cancel.cancelled() => {
+                            let _ = tokio::time::timeout(Duration::from_secs(1), socket.close(None)).await;
+                            return;
+                        },
+                        _ = &mut watchdog => break,
+                        _ = heartbeat.tick() => {
+                            if !send(&mut socket, Message::Text(json!({"op":"heartbeat","request_id":Uuid::new_v4()}).to_string().into()), &cancel).await { break; }
+                        },
+                        command = commands.recv() => {
+                            let Some(mut value) = command else { return; };
+                            value["request_id"] = Uuid::new_v4().to_string().into();
+                            if !send(&mut socket, Message::Text(value.to_string().into()), &cancel).await { break; }
+                        },
+                        frame = socket.next() => {
+                            match frame {
+                                Some(Ok(Message::Text(text))) => {
+                                    let Ok(event) = serde_json::from_str::<Envelope>(&text) else { continue; };
+                                    let decision = sequencer.process(&event);
+                                    if decision == Decision::Invalid { continue; }
+                                    watchdog.as_mut().reset(tokio::time::Instant::now() + silence);
+                                    if event.kind == "connection.resync_required" {
+                                        if let Some(current) = event.data.get("current_sequence").and_then(Value::as_u64) { sequencer.reset(current); }
+                                        if !emit(&events, Event::Resync(epoch), &cancel).await { return; }
+                                        break;
+                                    }
+                                    match decision {
+                                        Decision::Apply => {
+                                            if event.kind == "connection.ready" {
+                                                attempt = 0;
+                                                let seconds = event.data.get("heartbeat_interval_seconds").and_then(Value::as_u64).unwrap_or(20).clamp(5, 120);
+                                                heartbeat = tokio::time::interval(Duration::from_secs(seconds));
+                                                heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                                                silence = Duration::from_secs(seconds * 3);
+                                                watchdog.as_mut().reset(tokio::time::Instant::now() + silence);
+                                                if !emit(&events, Event::State(epoch, "connected".into()), &cancel).await { return; }
+                                            }
+                                            let durable = event.sequence > 0;
+                                            if !emit(&events, Event::Envelope(epoch, event), &cancel).await { return; }
+                                            if durable && !send(&mut socket, Message::Text(json!({"op":"ack","sequence":sequencer.cursor(),"request_id":Uuid::new_v4()}).to_string().into()), &cancel).await { break; }
+                                        },
+                                        Decision::Gap { .. } => {
+                                            if !emit(&events, Event::Resync(epoch), &cancel).await { return; }
+                                            break;
+                                        },
+                                        Decision::Duplicate | Decision::Invalid => {},
+                                    }
+                                },
+                                Some(Ok(Message::Ping(value))) => {
+                                    if !send(&mut socket, Message::Pong(value), &cancel).await { break; }
+                                },
+                                Some(Ok(Message::Close(frame))) => {
+                                    if frame.is_some_and(|frame| u16::from(frame.code) == 4401) { renew = true; }
+                                    break;
+                                },
+                                Some(Err(_)) | None => break,
+                                _ => {},
+                            }
                         }
                     }
-                }
-                if api.epoch() != epoch {
-                    return;
+                    if api.epoch() != epoch {
+                        return;
+                    }
                 }
             }
+            Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response)))
+                if response.status() == 401 =>
+            {
+                renew = true;
+            }
+            _ => {}
         }
-        attempt = attempt.saturating_add(1);
-        let delay = Duration::from_millis(250 * 2u64.pow(attempt.min(6)));
-        tokio::select! {_=cancel.cancelled()=>break,_=tokio::time::sleep(delay)=>{}}
+        if !emit(&events, Event::State(epoch, "reconnecting".into()), &cancel).await {
+            return;
+        }
+        if !reconnect_wait(&mut attempt, &cancel, Duration::ZERO).await {
+            return;
+        }
     }
-    let _ = events
-        .send(Event::State(epoch, "disconnected".into()))
-        .await;
+    let _ = emit(&events, Event::State(epoch, "disconnected".into()), &cancel).await;
 }
 
 #[cfg(test)]

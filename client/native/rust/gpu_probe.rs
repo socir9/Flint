@@ -27,7 +27,7 @@ impl Platform for GpuPlatform {
     }
 }
 
-pub fn run(path: &str, vendor: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run(path: &str, vendor: &str, scene: &str) -> Result<(), Box<dyn std::error::Error>> {
     if !["amd", "intel", "cpu", "any"].contains(&vendor) {
         return Err("GPU vendor must be amd, intel, cpu or any".into());
     }
@@ -73,6 +73,11 @@ pub fn run(path: &str, vendor: &str) -> Result<(), Box<dyn std::error::Error>> {
     slint::platform::set_platform(Box::new(GpuPlatform(window.clone())))?;
     let app = crate::OrbitChat::new()?;
     crate::headless::seed(&app);
+    if scene == "emoji" {
+        crate::ux_scenes::apply(&app, scene);
+    } else if scene != "chat" {
+        return Err("GPU probe scene must be chat or emoji".into());
+    }
     app.show()?;
     window.window.dispatch_event(WindowEvent::Resized {
         size: slint::LogicalSize::new(1280., 800.),
@@ -147,6 +152,28 @@ pub fn run(path: &str, vendor: &str) -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(|pixel| [pixel[0], pixel[1], pixel[2]])
         .collect();
+    // This region contains the fixture's message text, excluding its avatars,
+    // navigation and controls. A monochrome fallback cannot satisfy this oracle.
+    let emoji_color_pixels = (100..350)
+        .flat_map(|y| (440..1050).map(move |x| (x, y)))
+        .filter(|(x, y)| {
+            let offset = (y * 1280 + x) * 4;
+            pixels[offset] > 180 && pixels[offset + 1] > 100 && pixels[offset + 2] < 90
+        })
+        .count();
+    if scene == "emoji" && emoji_color_pixels < 30 {
+        return Err("Message emoji rendered without their original colors".into());
+    }
+    let heart_color_pixels = (145..175)
+        .flat_map(|y| (488..516).map(move |x| (x, y)))
+        .filter(|(x, y)| {
+            let offset = (y * 1280 + x) * 4;
+            pixels[offset] > 170 && pixels[offset + 1] < 100 && pixels[offset + 2] < 140
+        })
+        .count();
+    if scene == "emoji" && heart_color_pixels < 20 {
+        return Err("The heart emoji was rendered by the monochrome text face".into());
+    }
     if colors.len() < 100 {
         return Err("GPU scene did not render the expected UI detail".into());
     }
@@ -164,7 +191,8 @@ pub fn run(path: &str, vendor: &str) -> Result<(), Box<dyn std::error::Error>> {
         "actual_hardware":info.device_type != wgpu::DeviceType::Cpu,
         "experimental_adapter_opt_in":experimental_adapter,
         "driver":info.driver,"driver_info":info.driver_info,
-        "rendered_pixels":1280*800,"unique_colors":colors.len(),"result":"PASS"})
+        "rendered_pixels":1280*800,"unique_colors":colors.len(),"scene":scene,
+        "emoji_color_pixels":emoji_color_pixels,"heart_color_pixels":heart_color_pixels,"result":"PASS"})
     );
     Ok(())
 }

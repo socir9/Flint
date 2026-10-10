@@ -25,6 +25,19 @@ pub struct ParticipantStatus {
     pub local: bool,
 }
 
+pub(super) fn remote_audio_stream(track: RtcAudioTrack) -> NativeAudioStream {
+    NativeAudioStream::with_options(
+        track,
+        48_000,
+        1,
+        NativeAudioStreamOptions {
+            // This is application staging after WebRTC's adaptive NetEq, not
+            // the network jitter buffer. Keep recent 10 ms frames after a stall.
+            queue_size_frames: Some(3),
+        },
+    )
+}
+
 fn sdk_error_category(error: &livekit::RoomError) -> &'static str {
     use livekit::{RoomError, rtc_engine::EngineError};
     match error {
@@ -296,14 +309,7 @@ impl Call {
                     ..
                 } = &event
                 {
-                    let mut stream = NativeAudioStream::with_options(
-                        audio.rtc_track(),
-                        48000,
-                        1,
-                        NativeAudioStreamOptions {
-                            queue_size_frames: Some(10),
-                        },
-                    );
+                    let mut stream = remote_audio_stream(audio.rtc_track());
                     let stop = track_cancel
                         .clone()
                         .unwrap_or_else(|| receiver_cancel.child_token());
@@ -704,6 +710,120 @@ mod media_session_tests {
             "Coalesced mute/unmute left native transmission disabled"
         );
         call.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+    async fn owned_receive_stall_keeps_recent_audio_instead_of_a_hundred_ms_backlog() {
+        use futures_util::FutureExt;
+        let token = owned_token("ORBITCHAT_MEDIA_TEST_RECEIVER_TOKEN");
+        let mut options = RoomOptions::default();
+        options.join_retries = 0;
+        let (receiver, mut events) =
+            Room::connect(&token.server_url, &token.participant_token, options)
+                .await
+                .unwrap();
+        let sender = Call::join_synthetic(
+            owned_token("ORBITCHAT_MEDIA_TEST_TOKEN"),
+            false,
+            Arc::new(|_| {}),
+            &Preferences {
+                noise_suppression: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut stream = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Some(RoomEvent::TrackSubscribed {
+                    track: RemoteTrack::Audio(track),
+                    ..
+                }) = events.recv().await
+                {
+                    break remote_audio_stream(track.rtc_track());
+                }
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if stream
+                    .next()
+                    .await
+                    .unwrap()
+                    .data
+                    .iter()
+                    .any(|sample| sample.unsigned_abs() > 100)
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        // Keep the decoder running while the application cannot poll its stream.
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let mut queued_samples = 0;
+        for _ in 0..20 {
+            let Some(Some(frame)) = stream.next().now_or_never() else {
+                break;
+            };
+            queued_samples += frame.data.len();
+        }
+        sender.close().await.unwrap();
+        receiver.close().await.unwrap();
+        let queued_ms = queued_samples as f64 / 48.;
+        println!(
+            "VOICE_RECEIVE_BACKLOG {}",
+            serde_json::json!({"physical_devices":false,"consumer_stall_ms":250,"queued_pcm_ms":queued_ms})
+        );
+        assert!(
+            queued_ms <= 40.,
+            "Decoded audio retained {queued_ms} ms after an application stall"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an explicitly owned loopback LiveKit fixture; no physical devices"]
+    async fn owned_repeated_voice_join_leave() {
+        let mut samples = Vec::new();
+        for _ in 0..3 {
+            let started = std::time::Instant::now();
+            let call = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                Call::join_synthetic(
+                    owned_token("ORBITCHAT_MEDIA_TEST_TOKEN"),
+                    false,
+                    Arc::new(|_| {}),
+                    &Preferences {
+                        noise_suppression: false,
+                        ..Default::default()
+                    },
+                ),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let join_ms = started.elapsed().as_secs_f64() * 1000.;
+            let microphone = call.microphone_track().unwrap();
+            assert!(!microphone.is_muted());
+            call.mute(true).unwrap();
+            assert!(microphone.is_muted());
+            call.mute(false).unwrap();
+            assert!(microphone.is_enabled());
+            let started = std::time::Instant::now();
+            tokio::time::timeout(std::time::Duration::from_secs(5), call.close())
+                .await
+                .unwrap()
+                .unwrap();
+            samples.push(serde_json::json!({"join_ms":join_ms,"leave_ms":started.elapsed().as_secs_f64()*1000.}));
+        }
+        println!(
+            "VOICE_JOIN_LEAVE {}",
+            serde_json::json!({"physical_devices":false,"scope":"owned_sfu_synthetic_capture_publication_and_cleanup","samples":samples})
+        );
     }
 
     #[tokio::test]

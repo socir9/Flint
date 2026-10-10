@@ -98,7 +98,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
     // SAFETY: no platform, UI, runtime or worker has been created at this point.
     let _fonts = if needs_fonts {
-        Some(unsafe { fonts::prepare_before_threads()? })
+        let color_glyphs = cfg!(feature = "gpu")
+            && (args.is_empty()
+                || args.first().is_some_and(|arg| arg == "--gpu-probe")
+                || args.windows(2).any(|pair| pair == ["--renderer", "gpu"]));
+        Some(unsafe { fonts::prepare_before_threads(color_glyphs)? })
     } else {
         None
     };
@@ -171,6 +175,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return gpu_probe::run(
             args.get(1).ok_or("--gpu-probe needs a PNG path")?,
             args.get(2).map(String::as_str).unwrap_or("any"),
+            args.get(3).map(String::as_str).unwrap_or("chat"),
         );
     }
     if args.first().map(String::as_str) == Some("--verify-ui") {

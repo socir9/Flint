@@ -19,4 +19,11 @@ The process/export inventory documents the resolved Cargo graph. It is not an in
 
 The color emoji picker bundles 601 Noto Emoji 2D SVG artworks from googlefonts/noto-emoji revision e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e, under Apache-2.0, with Unicode17.0 catalog metadata under Unicode-3.0. Artwork notices, both licenses, source URLs and individual hashes are included under licenses/NotoEmojiArtwork. No emoji asset is fetched by the application at runtime.
 
+Message text also embeds a derivative of Noto Color Emoji from the same pinned revision, under
+the SIL Open Font License 1.1. Its font, license and SHA-256 provenance are in
+`assets/fonts/NotoColorEmoji*`. The modified family is OrbitChat Color Emoji;
+ASCII cmap entries are removed so ordinary text uses Inter. The reproducible
+transformation is `scripts/prepare-color-emoji.py`. FemtoVG/WGPU uses its color glyphs; the software
+renderer retains Noto Emoji outlines because it does not render bitmap fonts.
+
 The incoming-call sound is the operator-provided audio track converted to PCM WAV. Its provenance is recorded under licenses/OrbitChatSounds; no third-party authorship or public license for the supplied recording is asserted. The notification chime is generated specifically for OrbitChat.

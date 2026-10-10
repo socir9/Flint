@@ -93,7 +93,7 @@ pub fn bind(app: &OrbitChat) {
             if !app.get_authenticated()
                 || !app.get_can_send()
                 || context != (app.get_session_key(), app.get_scope_id())
-                || !app.get_dialog_title().is_empty()
+                || (!app.get_dialog_title().is_empty() && app.get_dialog_kind() != "search")
                 || (app.get_media_open() && !app.get_media_inline())
                 || app.get_settings_open()
                 || app.get_emoji_open()

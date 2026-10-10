@@ -23,6 +23,8 @@ struct Fixture {
     connections: Arc<AtomicUsize>,
     acknowledgements: Arc<AtomicUsize>,
     reject_refresh: Arc<std::sync::atomic::AtomicBool>,
+    stall_refresh: Arc<std::sync::atomic::AtomicBool>,
+    fail_refresh_once: Arc<std::sync::atomic::AtomicBool>,
 }
 async fn login() -> (HeaderMap, Json<Value>) {
     let mut headers = HeaderMap::new();
@@ -44,6 +46,15 @@ async fn refresh(State(state): State<Fixture>, headers: HeaderMap) -> (StatusCod
         "Refresh needs the scoped cookie"
     );
     state.refreshes.fetch_add(1, Ordering::SeqCst);
+    if state.stall_refresh.load(Ordering::SeqCst) {
+        std::future::pending::<()>().await;
+    }
+    if state.fail_refresh_once.swap(false, Ordering::SeqCst) {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":{"code":"unavailable"}})),
+        );
+    }
     if state.reject_refresh.load(Ordering::SeqCst) {
         return (
             StatusCode::UNAUTHORIZED,
@@ -197,10 +208,215 @@ async fn realtime_reconnect_replays_cursor_deduplicates_acks_and_cancels() {
         .unwrap()
         .unwrap();
     assert_eq!(state.connections.load(Ordering::SeqCst), 2);
-    assert_eq!(state.refreshes.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        state.refreshes.load(Ordering::SeqCst),
+        0,
+        "A transport reconnect with a fresh credential must not add an auth round trip"
+    );
     assert!(state.acknowledgements.load(Ordering::SeqCst) >= 1);
     server.abort();
 }
+#[tokio::test]
+async fn realtime_cancel_does_not_wait_for_a_stalled_credential_refresh() {
+    use orbitchat::network::realtime;
+    let (mut client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    state.stall_refresh.store(true, Ordering::SeqCst);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    client.endpoints.realtime = format!("ws://{}/", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let rejection = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            Router::new().fallback(|| async { StatusCode::UNAUTHORIZED }),
+        )
+        .await
+        .unwrap();
+    });
+    let (events, _receiver) = tokio::sync::mpsc::channel(16);
+    let (_commands, incoming) = tokio::sync::mpsc::channel(16);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(realtime::run(
+        Arc::new(client),
+        cancel.clone(),
+        events,
+        incoming,
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while state.refreshes.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    cancel.cancel();
+    let mut worker = worker;
+    let result = tokio::time::timeout(std::time::Duration::from_millis(250), &mut worker).await;
+    worker.abort();
+    server.abort();
+    rejection.abort();
+    assert!(
+        result.is_ok(),
+        "Cancellation waited for a stalled refresh request"
+    );
+}
+
+#[tokio::test]
+async fn realtime_cancel_does_not_wait_for_a_full_ui_event_queue() {
+    use orbitchat::network::realtime;
+    let (client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let (events, _receiver) = tokio::sync::mpsc::channel(1);
+    let (_commands, incoming) = tokio::sync::mpsc::channel(16);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let mut worker = tokio::spawn(realtime::run(
+        Arc::new(client),
+        cancel.clone(),
+        events,
+        incoming,
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while state.connections.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    cancel.cancel();
+    let result = tokio::time::timeout(std::time::Duration::from_millis(250), &mut worker).await;
+    worker.abort();
+    server.abort();
+    assert!(
+        result.is_ok(),
+        "Cancellation waited for the UI to drain its event queue"
+    );
+}
+#[tokio::test]
+async fn realtime_recovers_from_a_temporary_refresh_failure_after_server_rejection() {
+    use orbitchat::network::realtime;
+    let (mut client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    state.fail_refresh_once.store(true, Ordering::SeqCst);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    client.endpoints.realtime = format!("ws://{}/", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let router = Router::new().fallback(get(|headers: HeaderMap, upgrade: axum::extract::WebSocketUpgrade| async move {
+        use axum::response::IntoResponse;
+        if headers["sec-websocket-protocol"].to_str().unwrap().contains("fixture-old") {
+            return upgrade.protocols(["orbitchat.v1"]).on_upgrade(|mut socket| async move {
+                let _ = socket.send(axum::extract::ws::Message::Close(Some(axum::extract::ws::CloseFrame {
+                    code: 4401,
+                    reason: "token_expired".into(),
+                }))).await;
+            }).into_response();
+        }
+        upgrade.protocols(["orbitchat.v1"]).on_upgrade(|mut socket| async move {
+            let ready = json!({"version":1,"event_id":uuid::Uuid::new_v4(),"type":"connection.ready","sequence":0,"occurred_at":"2026-10-04T00:00:00Z","data":{}});
+            let _ = socket.send(axum::extract::ws::Message::Text(ready.to_string().into())).await;
+            while socket.recv().await.is_some() {}
+        })
+    }));
+    let websocket = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let (events, mut receiver) = tokio::sync::mpsc::channel(16);
+    let (_commands, incoming) = tokio::sync::mpsc::channel(16);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(realtime::run(
+        Arc::new(client),
+        cancel.clone(),
+        events,
+        incoming,
+    ));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while let Some(event) = receiver.recv().await {
+            if matches!(event, realtime::Event::State(_, state) if state == "connected") {
+                return true;
+            }
+        }
+        false
+    })
+    .await;
+    cancel.cancel();
+    worker.await.unwrap();
+    server.abort();
+    websocket.abort();
+    assert_eq!(
+        result,
+        Ok(true),
+        "Temporary refresh failure permanently stopped realtime"
+    );
+    assert_eq!(state.refreshes.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn realtime_reconnects_a_silent_connection_without_refreshing_fresh_credentials() {
+    use orbitchat::network::realtime;
+    let (mut client, state, _, server) = fixture().await;
+    client
+        .authenticate("fixture", "fixture", None)
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    client.endpoints.realtime = format!("ws://{}/", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let router = Router::new().fallback(get(|upgrade: axum::extract::WebSocketUpgrade| async move {
+        upgrade.protocols(["orbitchat.v1"]).on_upgrade(|mut socket| async move {
+            let ready = json!({"version":1,"event_id":uuid::Uuid::new_v4(),"type":"connection.ready","sequence":0,"occurred_at":"2026-10-04T00:00:00Z","data":{"heartbeat_interval_seconds":5}});
+            let _ = socket.send(axum::extract::ws::Message::Text(ready.to_string().into())).await;
+            // Keep TCP open but never send the server heartbeats promised above.
+            while socket.recv().await.is_some() {}
+        })
+    }));
+    let websocket = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let (events, mut receiver) = tokio::sync::mpsc::channel(16);
+    let (_commands, incoming) = tokio::sync::mpsc::channel(16);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(realtime::run(
+        Arc::new(client),
+        cancel.clone(),
+        events,
+        incoming,
+    ));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(18), async {
+        let mut connections = 0;
+        while let Some(event) = receiver.recv().await {
+            if matches!(event, realtime::Event::State(_, state) if state == "connected") {
+                connections += 1;
+                if connections == 2 {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+    .await;
+    cancel.cancel();
+    worker.await.unwrap();
+    server.abort();
+    websocket.abort();
+    assert_eq!(
+        result,
+        Ok(true),
+        "Realtime kept displaying a silent connection as connected"
+    );
+    assert_eq!(state.refreshes.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test]
 async fn concurrent_401_requests_refresh_once_and_preserve_cookie_path() {
     let (client, state, _, server) = fixture().await;

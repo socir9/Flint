@@ -1,5 +1,38 @@
 # Client coordination
 
+## 2026-10-10 — Local voice and realtime latency/stability fixes
+
+Native receive staging now retains three 10 ms decoded frames; actual owned-SFU
+regression measured backlog reduction from 100 to 30 ms after a consumer stall.
+Microphone monitoring uses bounded queues and timestamped 10 ms frames, reducing
+the next PCM's measured age from 192.4 to 12.2 ms after a 200 ms output stall.
+Realtime reuses fresh credentials, retries temporary refresh failures, observes
+silence/readiness/write deadlines and cancels even with a stalled refresh or full
+UI event queue. First transport retry waits 250 ms; small WebSocket writes use
+TCP_NODELAY. Backend/shared contracts are unchanged.
+
+Local Linux: 314 workspace tests passed; 11 additional owned-SFU/latency cases
+passed, leaving six unrelated fixture cases not run. Actual private backend/API
+call start/accept, received PCM and call end passed; strict Clippy and formatting
+passed. Steady-state timing varied, so no ordinary-talk or physical latency
+improvement is claimed. Public-server checks were blocked by the environment's
+HTTPS proxy; Windows/physical devices and GitHub CI were not run. Changes remain
+local. [Test evidence](../../client/docs/verification/voice-network-2026-10-10.md).
+
+## 2026-10-10 — Local chat menu, search and emoji fixes
+
+Current integration base `8a072c0`: compact message actions track the clicked
+row, local Copy avoids another popup, and source text stays in an anchored panel.
+Search is inline with an interactive composer; account/scope changes dismiss it.
+Reaction artwork retains its colors and default WGPU text uses a pinned color
+emoji face, including hearts, with Inter fallback for ordinary text. Backend and
+shared contracts are unchanged. Local Linux workspace: 218 Rust tests passed,
+4 platform-fixture tests ignored; strict Clippy, formatting, tooling and actual
+offscreen WGPU color checks passed. Windows/media/package acceptance was not run.
+GitHub CI was not invoked, as requested. Changes are local, without publication.
+Structured commands, artifacts, earlier failures and renderer/platform limitations:
+[test evidence](../../client/docs/verification/chat-menu-search-emoji-2026-10-10.md).
+
 ## 2026-10-09 — chat search, emoji, sounds and attachment policy 0.1.12
 
 Grouped message actions now have nonoverlapping hit areas at the supported text
