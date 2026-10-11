@@ -1,5 +1,12 @@
 //! ScreenShare's authenticated transport and signed update protocol.
 pub mod diagnostics;
 pub mod network;
-pub mod rtc;
 pub mod process;
+pub mod rtc;
+
+pub mod media_stats;
+pub mod video_policy;
+
+pub mod audio_devices;
+
+pub mod capture_sources;
