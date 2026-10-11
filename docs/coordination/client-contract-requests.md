@@ -40,3 +40,25 @@ adding destructive account operations. Existing avatar, password, reaction,
 community and history APIs should be consumed rather than duplicated.
 
 Evidence: [integration audit](../verification/integration-audit-2026-10-11.md).
+
+## 2026-10-11 — decoder capability attributes for native video
+
+Implemented additive `POST /media/token.video_receive_codecs`: optional, unique,
+maximum five values from `h264`, `h265`, `av1`, `vp8`, `vp9`. The current room
+contract forbids publishing data; therefore clients cannot reliably exchange
+capabilities using LiveKit data packets. Native video publication needs the
+receiver's actual SDK decoder capabilities before choosing HEVC/AV1 or H.264
+fallback. The backend signs these declarations into participant attributes
+(`orbitchat_video_receive_codecs`) without changing media grants, authorization,
+permissions, database schema, or realtime v1. This is a capability declaration,
+not an authorization credential or proof that decoding has succeeded.
+
+Old requests remain valid. New clients retry the legacy request after an older
+backend returns `422 validation_failed`. Without capability attributes they only
+allow explicitly requested H.264 using ordinary SDP negotiation; advanced codecs
+fail with an update/select-H.264 message. No SDP text rewriting is used.
+
+Acceptance: strict schema unit tests, generated OpenAPI contract test, legacy
+backend client regression, and scoped-token integration against isolated
+PostgreSQL/Redis verify the signed attributes and unchanged `canPublishData=false`
+and publish-source grants. See [implementation evidence](../verification/native-codecs-p1-2026-10-11.md).

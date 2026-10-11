@@ -9581,6 +9581,21 @@ components:
           maxItems: 4
           title: Publish Sources
           description: Exact LiveKit track sources requested; empty creates a subscribe-only token
+        video_receive_codecs:
+          anyOf:
+          - items:
+              type: string
+              enum:
+              - h264
+              - h265
+              - av1
+              - vp8
+              - vp9
+            type: array
+            maxItems: 5
+          - type: 'null'
+          title: Video Receive Codecs
+          description: Optional native decoder capabilities, relayed in scoped LiveKit attributes
       additionalProperties: false
       type: object
       required:
