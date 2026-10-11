@@ -463,8 +463,7 @@ mod tests {
 
     #[test]
     fn preferences_round_trip_and_preserve_disconnected_devices() {
-        let path =
-            std::env::temp_dir().join(format!("shareview-devices-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("flint-devices-{}.json", std::process::id()));
         let saved = Preferences {
             monitor: "DP-1".into(),
             microphone: "usb-mic".into(),

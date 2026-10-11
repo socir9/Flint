@@ -120,7 +120,7 @@ fn save(source: &Path, target: &Path) -> Result<(), String> {
         .unwrap_or_else(|| Path::new("."));
     let (temporary, mut file) = loop {
         let path = directory.join(format!(
-            ".shareview-download-{}-{}.tmp",
+            ".flint-download-{}-{}.tmp",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -226,8 +226,7 @@ mod tests {
     use super::*;
     #[test]
     fn saves_attachment_bytes_and_preserves_source() {
-        let folder =
-            std::env::temp_dir().join(format!("shareview-save-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("flint-save-test-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let source = folder.join("source.mp4");
         let target = folder.join("saved.mp4");

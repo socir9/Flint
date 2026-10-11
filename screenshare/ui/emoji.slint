@@ -1,0 +1,78 @@
+import { Theme, Action, ThemedScroll } from "widgets.slint";
+
+export struct EmojiEntry { glyph: string, name: string, icon: image, colored: bool }
+export global EmojiPicker {
+    in-out property <string> query;
+    in-out property <int> category: 1;
+    in-out property <int> tone;
+    in-out property <[EmojiEntry]> results;
+    in-out property <[EmojiEntry]> symbols;
+    in-out property <[EmojiEntry]> tones;
+    callback refresh();
+    callback used(string);
+}
+
+export component EmojiIcon inherits Rectangle {
+    in property <EmojiEntry> entry;
+    in property <length> glyph-size: 26px;
+    if root.entry.colored: Image {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: root.glyph-size; height: root.glyph-size; source: root.entry.icon; image-fit: contain;
+    }
+    if !root.entry.colored: Text {
+        width: parent.width; height: parent.height; text: root.entry.glyph; color: Theme.text;
+        font-family: "Flint Text Emoji"; font-size: root.glyph-size; horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+export component EmojiPanel inherits Rectangle {
+    callback chosen(string);
+    callback dismissed();
+    private property <string> hovered-name;
+    private property <string> hovered-glyph;
+    private property <EmojiEntry> hovered-entry;
+    private property <[string]> names: ["Recent", "Smileys", "People", "Nature", "Food", "Activities", "Travel", "Objects", "Symbols", "Flags"];
+    border-radius: 14px; border-width: 1px; border-color: Theme.line; background: Theme.surface;
+    forward-focus: search;
+    init => { search.focus(); EmojiPicker.refresh(); }
+    TouchArea { }
+    Text { x: 16px; y: 13px; text: "Emoji"; color: Theme.text; font-size: 17px; font-weight: 600; }
+    Action { x: parent.width - 40px; y: 7px; width: 30px; height: 30px; label: "Close emoji picker"; background: self.hovered ? Theme.selected : transparent;
+        Image { x: 7px; y: 7px; width: 16px; height: 16px; source: @image-url("icons/close.svg"); colorize: Theme.muted; }
+        clicked => { root.dismissed(); }
+    }
+    Rectangle { x: 12px; y: 44px; width: parent.width - 68px; height: 36px; border-radius: 8px; background: Theme.background; border-width: 1px; border-color: search.has-focus ? Theme.accent : Theme.line;
+        Text { x: 10px; height: parent.height; text: "Search emojis or :shortcodes:"; font-size: 12px; color: Theme.muted; vertical-alignment: center; visible: EmojiPicker.query == ""; }
+        search := TextInput { x: 10px; width: parent.width - 20px; height: parent.height; text <=> EmojiPicker.query; single-line: true; font-size: 12px; color: Theme.text; text-cursor-width: 1.5px;
+            selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent; vertical-alignment: center; accessible-label: "Search emojis";
+            edited => { grid.content-y = 0px; EmojiPicker.refresh(); }
+            accepted => { if EmojiPicker.results.length > 0 { root.chosen(EmojiPicker.results[0].glyph); } }
+            key-pressed(event) => { if event.text == Key.Escape { root.dismissed(); return accept; } reject }
+        }
+    }
+    Action { x: parent.width - 48px; y: 44px; width: 36px; height: 36px; label: "Change skin tone"; background: self.hovered ? Theme.selected : Theme.background;
+        EmojiIcon { width: parent.width; height: parent.height; entry: EmojiPicker.tones[EmojiPicker.tone]; glyph-size: 23px; }
+        clicked => { EmojiPicker.tone = mod(EmojiPicker.tone + 1, 6); EmojiPicker.refresh(); }
+    }
+    HorizontalLayout { x: 12px; y: 87px; width: parent.width - 24px; height: 34px; spacing: 2px;
+        for symbol[index] in EmojiPicker.symbols: Action { label: root.names[index]; background: EmojiPicker.category == index && EmojiPicker.query == "" ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.07) : transparent;
+            EmojiIcon { width: parent.width; height: parent.height; entry: symbol; glyph-size: 19px; }
+            clicked => { EmojiPicker.category = index; EmojiPicker.query = ""; grid.content-y = 0px; EmojiPicker.refresh(); }
+        }
+    }
+    Text { x: 16px; y: 131px; text: EmojiPicker.query == "" ? root.names[EmojiPicker.category] : "Search results"; color: Theme.muted; font-size: 12px; font-weight: 600; }
+    grid := ThemedScroll { x: 12px; y: 153px; width: parent.width - 24px; height: parent.height - 214px;
+        content-height: ceil(EmojiPicker.results.length / 8) * 44px;
+        for item[index] in EmojiPicker.results: Action {
+            x: mod(index, 8) * (grid.width - 8px) / 8; y: floor(index / 8) * 44px; width: (grid.width - 8px) / 8; height: 44px;
+            label: item.name; background: self.hovered || self.focused ? Theme.selected : transparent;
+            changed hovered => { if self.hovered { root.hovered-name = item.name; root.hovered-glyph = item.glyph; root.hovered-entry = item; } }
+            EmojiIcon { width: parent.width; height: parent.height; entry: item; }
+            clicked => { root.chosen(item.glyph); }
+        }
+    }
+    if EmojiPicker.results.length == 0: Text { x: 20px; y: 164px; width: parent.width - 40px; height: parent.height - 240px; text: EmojiPicker.query == "" ? "Your recently used emojis will appear here." : "No emojis found. Try another search."; wrap: word-wrap; color: Theme.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    Rectangle { x: 12px; y: parent.height - 53px; width: parent.width - 24px; height: 1px; background: Theme.line; }
+    EmojiIcon { x: 16px; y: parent.height - 43px; width: 32px; height: 34px; entry: root.hovered-entry; glyph-size: 25px; }
+    Text { x: 55px; y: parent.height - 43px; width: parent.width - 70px; height: 34px; text: root.hovered-name != "" ? ":" + root.hovered-name + ":" : "Choose an emoji · type :name: in chat"; color: Theme.muted; font-size: 11px; overflow: elide; vertical-alignment: center; }
+}

@@ -34,11 +34,12 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         ("Audio bitrate dropdown", -2000.0, 500.0, 450.0),
         ("Input volume slider", -2200.0, 500.0, 410.0),
         ("Output volume slider", -2400.0, 500.0, 410.0),
-        ("Microphone check button", -2500.0, 815.0, 410.0),
-        ("Camera dropdown", -2650.0, 500.0, 540.0),
-        ("Notification sound button", -3200.0, 380.0, 468.0),
-        ("Ringtone sound button", -3250.0, 380.0, 562.0),
-        ("Busy sound button", -3300.0, 380.0, 656.0),
+        ("App volume slider", -2468.0, 500.0, 432.0),
+        ("Microphone check button", -2644.0, 815.0, 410.0),
+        ("Camera dropdown", -2794.0, 500.0, 540.0),
+        ("Notification sound button", -3344.0, 380.0, 468.0),
+        ("Ringtone sound button", -3394.0, 380.0, 562.0),
+        ("Busy sound button", -3444.0, 380.0, 656.0),
     ] {
         app.set_settings_scroll_position(offset);
         app.window()

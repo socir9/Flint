@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"python\",\"screenshare/scripts/package-runtime.py\",\"zip-windows\",\"--input\",\"screenshare/artifacts/release-0.2.1/windows-runtime\",\"--output\",\"screenshare/artifacts/release-0.2.1/OrbitChat-Rust-0.2.1-native-runtime-windows-x86_64.zip\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T14:10:16.007Z",
+  "finished": "2026-10-11T14:10:38.984Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

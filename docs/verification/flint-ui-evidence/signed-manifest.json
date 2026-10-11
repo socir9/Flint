@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/flint-ui-task/sign-manifest.py\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T14:17:36.683Z",
+  "finished": "2026-10-11T14:17:42.115Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -17,6 +17,8 @@ pub mod audio;
 pub mod capture_settings;
 #[path = "downloads.rs"]
 pub mod downloads;
+#[path = "emoji.rs"]
+pub mod emoji;
 #[path = "media.rs"]
 pub mod media;
 pub use capture_settings::CaptureSettings;
@@ -392,33 +394,33 @@ impl DemoBackend {
                 "alex",
                 false,
                 "yo can you share your screen real quick?",
-                "12:14 PM",
+                "12:14",
             ),
-            ("alex", true, "sure, one sec", "12:15 PM"),
-            ("alex", false, "i need to see that too", "12:15 PM"),
-            ("alex", true, "sharing now", "12:16 PM"),
-            ("alex", false, "looks good", "12:17 PM"),
-            ("alex", false, "can you zoom in a bit?", "12:17 PM"),
+            ("alex", true, "sure, one sec", "12:15"),
+            ("alex", false, "i need to see that too", "12:15"),
+            ("alex", true, "sharing now", "12:16"),
+            ("alex", false, "looks good", "12:17"),
+            ("alex", false, "can you zoom in a bit?", "12:17"),
             (
                 "mika",
                 false,
                 "Hey! Are you free for a quick walkthrough?",
-                "11:42 AM",
+                "11:42",
             ),
             (
                 "mika",
                 true,
                 "Absolutely. Send me what you're working on.",
-                "11:43 AM",
+                "11:43",
             ),
-            ("ren", false, "The new design looks great 👀", "10:30 AM"),
+            ("ren", false, "The new design looks great 👀", "10:30"),
             (
                 "ren",
                 true,
                 "Thanks! I'll show you the latest version.",
-                "10:32 AM",
+                "10:32",
             ),
-            ("kai", false, "Let's catch up later today.", "9:18 AM"),
+            ("kai", false, "Let's catch up later today.", "09:18"),
         ];
         let messages = samples
             .into_iter()
@@ -647,8 +649,9 @@ impl ChatBackend for DemoBackend {
             FriendRequest::Username(value) => value.trim(),
             FriendRequest::Link(value) => value
                 .trim()
-                .strip_prefix("shareview://friend/")
-                .ok_or("Use a friend link like shareview://friend/alex.")?,
+                .strip_prefix("flint://friend/")
+                .or_else(|| value.trim().strip_prefix("shareview://friend/"))
+                .ok_or("Use a friend link like flint://friend/alex.")?,
         };
         if username.is_empty()
             || username.len() > 40
@@ -702,7 +705,25 @@ impl ChatBackend for DemoBackend {
     }
 }
 fn now_label() -> String {
-    chrono::Local::now().format("%I:%M %p").to_string()
+    chrono::Local::now().format("%H:%M").to_string()
+}
+
+#[cfg(test)]
+mod clock_format_regression {
+    #[test]
+    fn chat_clock_and_demo_history_use_24_hour_labels() {
+        let label = super::now_label();
+        assert_eq!(label.len(), 5, "chat time must be HH:MM, without AM/PM");
+        assert!(chrono::NaiveTime::parse_from_str(&label, "%H:%M").is_ok());
+        use super::ChatBackend;
+        let backend = super::DemoBackend::new();
+        for contact in backend.contacts() {
+            for message in backend.messages(&contact.id) {
+                assert_eq!(message.time.len(), 5, "demo history must also use HH:MM");
+                assert!(chrono::NaiveTime::parse_from_str(&message.time, "%H:%M").is_ok());
+            }
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -715,6 +736,7 @@ struct Draft {
     previous: Option<(String, Option<Attachment>)>,
 }
 pub struct ChatController {
+    avatars: std::cell::OnceCell<[slint::Image; 4]>,
     backend: Box<dyn ChatBackend>,
     ringing_started: Option<Instant>,
     active: String,
@@ -736,6 +758,7 @@ impl ChatController {
             .map(|c| c.id.clone())
             .unwrap_or_default();
         Self {
+            avatars: std::cell::OnceCell::new(),
             backend,
             ringing_started: None,
             active,
@@ -982,12 +1005,14 @@ impl ChatController {
         app.set_chat_sending(self.backend.is_sending(&self.active));
         app.set_chat_transferring(self.backend.transfers_active(&self.active));
         app.set_chat_can_discard(self.backend.can_discard_send(&self.active));
-        let avatars = [
-            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/alex.svg")).unwrap(),
-            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/mika.svg")).unwrap(),
-            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/ren.svg")).unwrap(),
-            slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/kai.svg")).unwrap(),
-        ];
+        let avatars = self.avatars.get_or_init(|| {
+            [
+                slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/alex.svg")).unwrap(),
+                slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/mika.svg")).unwrap(),
+                slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/ren.svg")).unwrap(),
+                slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/kai.svg")).unwrap(),
+            ]
+        });
         let contacts = self.backend.contacts();
         let active = contacts.iter().find(|c| c.id == self.active);
         app.set_chat_contacts(ModelRc::new(VecModel::from(
@@ -1053,6 +1078,12 @@ impl ChatController {
                         )),
                         id: m.id,
                         author: m.author.into(),
+                        emoji_only: m.attachment.is_none() && emoji::is_emoji_only(&m.body),
+                        emoji_images: if m.attachment.is_none() {
+                            emoji::message_images(&m.body)
+                        } else {
+                            ModelRc::default()
+                        },
                         body: m.body.into(),
                         time: m.time.into(),
                         outgoing: m.outgoing,
@@ -1212,6 +1243,7 @@ pub fn setup(app: &AppWindow) -> ChatRuntime {
     setup_with_backend(app, Box::new(DemoBackend::new()))
 }
 pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> ChatRuntime {
+    emoji::setup(app);
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
     let weak = app.as_weak();
@@ -1587,7 +1619,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     app.on_chat_send_message(move |text| {
         if let Some(app) = weak.upgrade() {
             let mut s = shared.borrow_mut();
-            if let Err(e) = s.send(&text) {
+            if let Err(e) = s.send(&emoji::expand_shortcodes(
+                &text,
+                app.global::<crate::EmojiPicker>().get_tone(),
+            )) {
                 s.status = e;
             }
             s.publish(&app);
@@ -1602,10 +1637,26 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     app.on_chat_edit_message(move |id| {
         if let Some(app) = weak.upgrade() {
             let mut s = shared.borrow_mut();
-            if let Err(e) = s.begin_edit(id) {
-                s.status = e;
-            }
+            let opened = match s.begin_edit(id) {
+                Ok(()) => true,
+                Err(e) => {
+                    s.status = e;
+                    false
+                }
+            };
             s.publish(&app);
+            if opened {
+                let weak = app.as_weak();
+                let conversation = s.active.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    if let Some(app) = weak.upgrade() {
+                        if app.get_chat_editing() && app.get_chat_active_id() == conversation {
+                            app.set_chat_select_edit_text(true);
+                            app.set_chat_focus_revision(app.get_chat_focus_revision() + 1);
+                        }
+                    }
+                });
+            }
         }
     });
     let weak = app.as_weak();
@@ -2120,7 +2171,7 @@ mod tests {
         );
         assert_eq!(
             backend
-                .add_friend(FriendRequest::Link("shareview://friend/mika".into()))
+                .add_friend(FriendRequest::Link("flint://friend/mika".into()))
                 .unwrap(),
             "mika"
         );
@@ -2138,8 +2189,8 @@ mod tests {
         }
         for value in [
             "https://invalid",
-            "shareview://friend/",
-            "shareview://friend/alex/other",
+            "flint://friend/",
+            "flint://friend/alex/other",
         ] {
             assert!(backend
                 .add_friend(FriendRequest::Link(value.into()))
@@ -2164,7 +2215,7 @@ mod tests {
             conversation: "mika".into(),
             author: "mika".into(),
             body: "new message".into(),
-            time: "12:20 PM".into(),
+            time: "12:20".into(),
             outgoing: false,
             edited: false,
             attachment: None,
@@ -2238,7 +2289,7 @@ mod tests {
             conversation: "alex".into(),
             author: "alex".into(),
             body: "hello".into(),
-            time: "12:30 PM".into(),
+            time: "12:30".into(),
             outgoing: false,
             edited: false,
             attachment: None,
@@ -2268,8 +2319,7 @@ mod tests {
     }
     #[test]
     fn attachment_only_message_and_missing_file_validation() {
-        let path =
-            std::env::temp_dir().join(format!("shareview-chat-test-{}.txt", std::process::id()));
+        let path = std::env::temp_dir().join(format!("flint-chat-test-{}.txt", std::process::id()));
         std::fs::write(&path, "example attachment").unwrap();
         let mut s = controller();
         s.draft().attachment = Some(Attachment::from_path(path.clone()).unwrap());

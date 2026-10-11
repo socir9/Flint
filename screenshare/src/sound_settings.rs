@@ -226,8 +226,7 @@ mod tests {
     use super::*;
     #[test]
     fn sound_preferences_persist_reset_and_fall_back_for_missing_files() {
-        let folder =
-            std::env::temp_dir().join(format!("shareview-sound-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("flint-sound-test-{}", std::process::id()));
         let file = folder.join("sounds.json");
         let ring = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ring.mp3");
         let settings = [None, Some(ring.clone()), Some(folder.join("missing.mp3"))];

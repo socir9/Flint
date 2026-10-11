@@ -1,3 +1,5 @@
+#[path = "support/outputs.rs"]
+mod preview_outputs;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{
@@ -18,7 +20,7 @@ pub mod login;
 #[path = "../src/profile.rs"]
 pub mod profile;
 fn config_dir() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("shareview-login-check-{}", std::process::id()))
+    std::env::temp_dir().join(format!("flint-login-check-{}", std::process::id()))
 }
 struct Rejected;
 impl login::LoginBackend for Rejected {
@@ -62,6 +64,7 @@ fn pump(ms: u64) {
 fn render(window: &MinimalSoftwareWindow, path: impl AsRef<std::path::Path>) {
     let size = window.window().size();
     let mut pixels = vec![slint::Rgb8Pixel::default(); size.width as usize * size.height as usize];
+    window.window().request_redraw();
     window.draw_if_needed(|r| {
         r.render(&mut pixels, size.width as usize);
     });
@@ -69,16 +72,13 @@ fn render(window: &MinimalSoftwareWindow, path: impl AsRef<std::path::Path>) {
     for pixel in pixels {
         output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
     }
-    std::fs::write(path, output).unwrap();
+    preview_outputs::save(path, &output).unwrap();
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::var_os("SHAREVIEW_LOGIN_NATIVE").is_some() {
+    if std::env::var_os("FLINT_LOGIN_NATIVE").is_some() {
         let app = AppWindow::new()?;
-        let _runtime = login::setup(
-            &app,
-            std::env::temp_dir().join("shareview-login-native.json"),
-        );
+        let _runtime = login::setup(&app, std::env::temp_dir().join("flint-login-native.json"));
         app.window()
             .set_size(slint::LogicalSize::new(1200.0, 800.0));
         app.show()?;
@@ -107,7 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
     let app = AppWindow::new()?;
-    let folder = std::env::temp_dir().join(format!("shareview-login-check-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("flint-login-check-{}", std::process::id()));
     if folder.exists() {
         std::fs::remove_dir_all(&folder)?;
     }

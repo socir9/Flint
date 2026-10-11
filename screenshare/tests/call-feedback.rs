@@ -1,0 +1,44 @@
+use slint::{
+    platform::{
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        Platform, WindowAdapter,
+    },
+    ComponentHandle,
+};
+use std::rc::Rc;
+slint::include_modules!();
+struct Headless(Rc<MinimalSoftwareWindow>);
+impl Platform for Headless {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.0.clone())
+    }
+}
+fn snapshot(window: &MinimalSoftwareWindow) -> Vec<slint::Rgb8Pixel> {
+    window.window().request_redraw();
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 960 * 740];
+    window.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, 960);
+    });
+    pixels
+}
+#[test]
+fn active_call_renders_operation_errors() -> Result<(), Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let app = AppWindow::new()?;
+    window.set_size(slint::LogicalSize::new(960.0, 740.0));
+    app.set_page(0);
+    app.set_call_active(true);
+    app.set_call_connected(true);
+    app.show()?;
+    let normal = snapshot(&window);
+    app.set_calling_feedback("Screen sharing failed. Retry the operation.".into());
+    let error = snapshot(&window);
+    assert!(normal != error, "call failures must be visible to the user");
+    app.set_calling_feedback("".into());
+    assert!(
+        normal == snapshot(&window),
+        "clearing an error restores the call UI"
+    );
+    Ok(())
+}

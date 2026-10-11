@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"test\",\"--offline\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--test\",\"emoji-rendering\",\"software_renderer_shows_colored_picker_and_emoji_messages\",\"--\",\"--nocapture\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T13:09:42.330Z",
+  "finished": "2026-10-11T13:10:12.082Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

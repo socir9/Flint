@@ -1,8 +1,8 @@
 # Compatibility package identity is required by already-installed signed helpers.
 pkgname=orbitchat-rust
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
-pkgdesc='ScreenShare native desktop chat client'
+pkgdesc='Flint native desktop chat client'
 arch=('x86_64')
 url='https://github.com/socir9/OrbitChat'
 license=('custom')
