@@ -1,4 +1,4 @@
-"""Build the compatibility pacman artifact from an owned staged runtime.
+"""Build the Flint pacman artifact from an owned staged runtime.
 
 Run as an unprivileged user in the Arch build container; never changes host
 ownership, contacts a feed, signs metadata, or runs a graphical application.
@@ -40,7 +40,7 @@ def main():
         checksums = "sha256sums=(" + " ".join("'" + hashlib.sha256((stage / name).read_bytes()).hexdigest() + "'" for name in names) + ")"
         (stage / "PKGBUILD").write_text(template.replace("sha256sums=()", checksums))
         subprocess.run(["makepkg", "--noconfirm", "--nodeps"], cwd=stage, check=True)
-        packages = list(stage.glob("orbitchat-rust-*.pkg.tar.zst"))
+        packages = list(stage.glob("flint-chat-*.pkg.tar.zst"))
         if len(packages) != 1:
             raise SystemExit("Expected exactly one native package")
         artifact = args.output / packages[0].name

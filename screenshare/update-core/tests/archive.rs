@@ -99,6 +99,9 @@ fn tar_entry(path: &str, kind: tar::EntryType) -> Vec<u8> {
 }
 #[test]
 fn pacman_archive_rejects_hooks_other_packages_and_links() {
+    for path in ["usr/bin/flint", "usr/bin/flint-update", "usr/share/applications/flint.desktop", "usr/share/flint-chat/build-identity.json"] {
+        assert!(archive::inspect(Cursor::new(tar_entry(path, tar::EntryType::Regular)), Distribution::LinuxPacman).is_ok());
+    }
     assert!(
         archive::inspect(
             Cursor::new(tar_entry(
@@ -120,6 +123,8 @@ fn pacman_archive_rejects_hooks_other_packages_and_links() {
         (".INSTALL", tar::EntryType::Regular),
         ("usr/bin/other", tar::EntryType::Regular),
         ("usr/share/orbitchat-rust/other", tar::EntryType::Regular),
+        ("usr/share/flint-chat/other", tar::EntryType::Regular),
+        ("usr/bin/flint", tar::EntryType::Symlink),
         ("usr/bin/orbitchat-rust", tar::EntryType::Symlink),
         ("usr/bin/orbitchat-rust", tar::EntryType::Link),
     ] {

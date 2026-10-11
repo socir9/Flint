@@ -1,7 +1,9 @@
-# Compatibility package identity is required by already-installed signed helpers.
-pkgname=orbitchat-rust
-pkgver=0.2.1
-pkgrel=1
+pkgname=flint-chat
+pkgver=0.2.4
+pkgrel=2
+provides=("orbitchat-rust=$pkgver")
+conflicts=('orbitchat-rust')
+replaces=('orbitchat-rust')
 pkgdesc='Flint native desktop chat client'
 arch=('x86_64')
 url='https://github.com/socir9/OrbitChat'
@@ -13,12 +15,16 @@ source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.d
 sha256sums=()
 
 package() {
+  install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/flint"
+  install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/flint-update"
+  # Regular-file aliases keep existing updater/profile identities compatible.
   install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/orbitchat-rust"
   install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/orbitchat-update"
+  install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/flint-chat/build-identity.json"
   install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/orbitchat-rust/build-identity.json"
-  install -Dm644 "$srcdir/screenshare.desktop" "$pkgdir/usr/share/applications/orbitchat-rust.desktop"
-  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/orbitchat-rust/LICENSE"
-  install -Dm644 "$srcdir/THIRD-PARTY-NOTICES.md" "$pkgdir/usr/share/licenses/orbitchat-rust/THIRD-PARTY-NOTICES.md"
-  mkdir -p "$pkgdir/usr/share/licenses/orbitchat-rust"
-  cp -r "$srcdir/licenses" "$pkgdir/usr/share/licenses/orbitchat-rust/dependencies"
+  install -Dm644 "$srcdir/screenshare.desktop" "$pkgdir/usr/share/applications/flint.desktop"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/flint-chat/LICENSE"
+  install -Dm644 "$srcdir/THIRD-PARTY-NOTICES.md" "$pkgdir/usr/share/licenses/flint-chat/THIRD-PARTY-NOTICES.md"
+  mkdir -p "$pkgdir/usr/share/licenses/flint-chat"
+  cp -r "$srcdir/licenses" "$pkgdir/usr/share/licenses/flint-chat/dependencies"
 }

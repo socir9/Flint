@@ -241,14 +241,21 @@ pub(crate) fn scan<R: Read + Seek>(
                         | "usr/share/applications"
                         | "usr/share/licenses"
                         | "usr/share/orbitchat-rust"
+                        | "usr/share/flint-chat"
                 ) || matches!(
                     path,
                     "usr/bin/orbitchat-rust"
+                        | "usr/bin/flint"
+                        | "usr/bin/flint-update"
                         | "usr/bin/orbitchat-update"
                         | "usr/share/applications/orbitchat-rust.desktop"
+                        | "usr/share/applications/flint.desktop"
                         | "usr/share/licenses/orbitchat-rust"
+                        | "usr/share/licenses/flint-chat"
                         | "usr/share/orbitchat-rust/build-identity.json"
-                ) || path.starts_with("usr/share/licenses/orbitchat-rust/");
+                        | "usr/share/flint-chat/build-identity.json"
+                ) || path.starts_with("usr/share/licenses/orbitchat-rust/")
+                    || path.starts_with("usr/share/licenses/flint-chat/");
                 if !allowed {
                     return Err(archive_error(
                         "Pacman package writes outside OrbitChat's owned paths",

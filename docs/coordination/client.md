@@ -135,3 +135,11 @@ Final signed APK installed on the connected Samsung; visual checks only.
 
 See [structured evidence](../verification/flint-android-ui-2026-10-11.md).
 No desktop/backend/contracts/infra/production feed change.
+
+## 2026-10-11 - Flint Arch identity
+
+Package flint-chat, command flint, menu Flint. Official numerical flint stays
+independent. Known-name helper migration/rollback and bounded archive validation
+retain compatibility/profile identities. Real owned pacman fixture passed.
+One manual name transition; existing signed 0.2.4 feed retained.
+[Evidence](../verification/flint-arch-name-2026-10-11.md).

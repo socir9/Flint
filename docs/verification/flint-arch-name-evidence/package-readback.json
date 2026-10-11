@@ -1,0 +1,9 @@
+{
+  "package": "flint-chat",
+  "version": "0.2.4-2",
+  "command": "flint",
+  "desktop_name": "Flint",
+  "filename": "flint-chat-0.2.4-2-x86_64.pkg.tar.zst",
+  "size": 64959155,
+  "sha256": "fe58a1ae5778a67b137a36d433addd2fbcaddbb5549f0da865db9173831bf37b"
+}
