@@ -147,7 +147,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let (sender, receiver) = mpsc::channel();
     let weak = app.as_weak();
     let pending = busy.clone();
-    app.on_chat_download_attachment(move |id| {
+    let download = move |id, index: i32| {
         let Some(app) = weak.upgrade() else {
             return;
         };
@@ -163,12 +163,25 @@ pub fn setup(app: &AppWindow) -> Runtime {
             app.set_chat_status("This attachment is no longer available.".into());
             return;
         };
-        if message.attachment_path.is_empty() {
-            app.invoke_chat_fetch_attachment(id);
+        let (path, name) = if index == 0 {
+            (message.attachment_path.clone(), message.attachment.clone())
+        } else {
+            let Some(file) = message
+                .extra_attachments
+                .iter()
+                .find(|file| file.index == index)
+            else {
+                app.set_chat_status("Attachment unavailable.".into());
+                return;
+            };
+            (file.path, file.name)
+        };
+        if path.is_empty() {
+            app.invoke_chat_fetch_attachment_at(id, index);
             return;
         }
-        let path = PathBuf::from(message.attachment_path.as_str());
-        let name = message.attachment.to_string();
+        let path = PathBuf::from(path.as_str());
+        let name = name.to_string();
         let conversation = app.get_chat_active_id().to_string();
         pending.set(true);
         app.set_chat_status("Choose where to save the attachment…".into());
@@ -180,7 +193,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
             });
             let _ = sender.send((conversation, result));
         });
-    });
+    };
+    let first = download.clone();
+    app.on_chat_download_attachment(move |id| first(id, 0));
+    app.on_chat_download_attachment_at(download);
     let weak = app.as_weak();
     let timer = slint::Timer::default();
     timer.start(

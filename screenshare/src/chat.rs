@@ -29,9 +29,13 @@ pub struct StreamDiagnostics {
     pub packets_lost: Option<u64>,
     pub bitrate_bps: Option<u64>,
     pub frames_per_second: Option<f32>,
+    pub native: Option<screenshare::media_stats::MediaStats>,
 }
 impl StreamDiagnostics {
     fn label(&self) -> String {
+        if let Some(native) = &self.native {
+            return native.label();
+        }
         let number = |n: Option<u64>| n.map(|v| v.to_string()).unwrap_or("—".into());
         format!(
             "Ping: {} ms · Packets: {} · Lost: {}\nBitrate: {} · FPS: {}",
@@ -124,14 +128,20 @@ pub struct Message {
 #[derive(Clone, Debug)]
 pub enum ChatEvent {
     Reset,
+    OlderPage {
+        conversation: String,
+        messages: Vec<Message>,
+    },
     Snapshot {
         contacts: Vec<Contact>,
         messages: Vec<Message>,
     },
     Failure(String),
+    TransferProgress(String),
     AttachmentReady {
         conversation: String,
         id: i32,
+        index: i32,
     },
     EditFailed {
         conversation: String,
@@ -210,7 +220,62 @@ fn call_duration(seconds: u64) -> String {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Reaction {
+    pub emoji: String,
+    pub count: i32,
+    pub own: bool,
+}
 pub trait ChatBackend {
+    fn load_older(&mut self, _conversation: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn has_older(&self, _conversation: &str) -> bool {
+        false
+    }
+    fn load_latest(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn attachments(&self, conversation: &str, id: i32) -> Vec<Attachment> {
+        self.messages(conversation)
+            .into_iter()
+            .find(|m| m.id == id)
+            .and_then(|m| m.attachment)
+            .into_iter()
+            .collect()
+    }
+    fn send_many(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        files: Vec<Attachment>,
+    ) -> Result<(), String> {
+        if files.len() > 1 {
+            return Err("This adapter supports one attachment.".into());
+        }
+        self.send(conversation, body, files.into_iter().next())
+    }
+    fn pending_extras(&self, _conversation: &str) -> Vec<Attachment> {
+        vec![]
+    }
+    fn cancel_send(&mut self, _conversation: &str) -> Result<(), String> {
+        Err("No active upload.".into())
+    }
+    fn reactions(&self, _conversation: &str, _id: i32) -> Vec<Reaction> {
+        vec![]
+    }
+    fn toggle_reaction(
+        &mut self,
+        _conversation: &str,
+        _id: i32,
+        _emoji: &str,
+    ) -> Result<(), String> {
+        Err("Reactions are unavailable in this adapter.".into())
+    }
+
+    fn transfers_active(&self, conversation: &str) -> bool {
+        self.is_sending(conversation)
+    }
     fn is_sending(&self, _conversation: &str) -> bool {
         false
     }
@@ -469,11 +534,19 @@ impl ChatBackend for DemoBackend {
                 self.contacts.clear();
                 self.messages.clear();
             }
+            ChatEvent::OlderPage { messages, .. } => {
+                for message in messages {
+                    if !self.messages.iter().any(|m| m.id == message.id) {
+                        self.messages.insert(0, message);
+                    }
+                }
+            }
             ChatEvent::Snapshot { contacts, messages } => {
                 self.contacts = contacts;
                 self.messages = messages;
             }
             ChatEvent::Failure(_)
+            | ChatEvent::TransferProgress(_)
             | ChatEvent::SendFailed { .. }
             | ChatEvent::EditFailed { .. }
             | ChatEvent::CaptureFailed(_)
@@ -636,6 +709,8 @@ fn now_label() -> String {
 struct Draft {
     text: String,
     attachment: Option<Attachment>,
+    extra: Vec<Attachment>,
+    previous_extra: Vec<Attachment>,
     editing: Option<i32>,
     previous: Option<(String, Option<Attachment>)>,
 }
@@ -645,6 +720,7 @@ pub struct ChatController {
     active: String,
     drafts: HashMap<String, Draft>,
     revision: i32,
+    prepend_revision: i32,
     picker_busy: bool,
     status: String,
     picker_timer: slint::Timer,
@@ -665,6 +741,7 @@ impl ChatController {
             active,
             drafts: HashMap::new(),
             revision: 0,
+            prepend_revision: 0,
             picker_busy: false,
             status: String::new(),
             picker_timer: slint::Timer::default(),
@@ -698,6 +775,7 @@ impl ChatController {
             .ok_or("Only your own messages can be edited.")?;
         self.cancel_edit();
         let draft = self.draft();
+        draft.previous_extra = std::mem::take(&mut draft.extra);
         draft.previous = Some((draft.text.clone(), draft.attachment.take()));
         draft.text = message.body;
         draft.editing = Some(id);
@@ -710,6 +788,7 @@ impl ChatController {
             let (text, attachment) = draft.previous.take().unwrap_or_default();
             draft.text = text;
             draft.attachment = attachment;
+            draft.extra = std::mem::take(&mut draft.previous_extra);
         }
     }
     fn send(&mut self, text: &str) -> Result<(), String> {
@@ -728,7 +807,15 @@ impl ChatController {
                     );
                 }
             }
-            self.backend.send(&self.active, text, draft.attachment)?;
+            let files = draft
+                .attachment
+                .into_iter()
+                .chain(draft.extra)
+                .collect::<Vec<_>>();
+            if files.iter().any(|file| !file.path.is_file()) {
+                return Err("An attached file is no longer available.".into());
+            }
+            self.backend.send_many(&self.active, text, files)?;
             *self.draft() = Draft::default();
             self.status.clear();
             self.revision += 1;
@@ -787,7 +874,14 @@ impl ChatController {
     }
     fn receive(&mut self, event: ChatEvent) -> Result<(), String> {
         match &event {
+            ChatEvent::OlderPage { conversation, .. } if conversation == &self.active => {
+                self.prepend_revision += 1;
+            }
             ChatEvent::AttachmentReady { .. } | ChatEvent::CallEnded { .. } => {
+                return Ok(());
+            }
+            ChatEvent::TransferProgress(label) => {
+                self.status = label.clone();
                 return Ok(());
             }
             ChatEvent::CaptureFailed(error) => {
@@ -803,6 +897,7 @@ impl ChatController {
                 let draft = self.drafts.entry(conversation.clone()).or_default();
                 if draft.editing.is_none() {
                     draft.previous = Some((draft.text.clone(), draft.attachment.take()));
+                    draft.previous_extra = std::mem::take(&mut draft.extra);
                     draft.editing = Some(*id);
                     draft.text = body.clone();
                 }
@@ -827,8 +922,10 @@ impl ChatController {
                 attachment,
                 error,
             } => {
+                let extras = self.backend.pending_extras(conversation);
                 let draft = self.drafts.entry(conversation.clone()).or_default();
                 if draft.text.is_empty() && draft.attachment.is_none() {
+                    draft.extra = extras;
                     draft.text = body.clone();
                     draft.attachment = attachment.clone();
                 }
@@ -872,6 +969,7 @@ impl ChatController {
                 let (text, attachment) = draft.previous.take().unwrap_or_default();
                 draft.text = text;
                 draft.attachment = attachment;
+                draft.extra = std::mem::take(&mut draft.previous_extra);
                 draft.editing = None;
             }
         }
@@ -882,6 +980,7 @@ impl ChatController {
     }
     fn publish(&self, app: &AppWindow) {
         app.set_chat_sending(self.backend.is_sending(&self.active));
+        app.set_chat_transferring(self.backend.transfers_active(&self.active));
         app.set_chat_can_discard(self.backend.can_discard_send(&self.active));
         let avatars = [
             slint::Image::load_from_svg_data(include_bytes!("../ui/avatars/alex.svg")).unwrap(),
@@ -927,6 +1026,31 @@ impl ChatController {
                         .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
                     previous = Some((m.outgoing, m.time.clone()));
                     ChatMessage {
+                        extra_attachments: ModelRc::new(VecModel::from(
+                            self.backend
+                                .attachments(&m.conversation, m.id)
+                                .into_iter()
+                                .enumerate()
+                                .skip(1)
+                                .map(|(index, a)| crate::ChatAttachment {
+                                    index: index as i32,
+                                    name: a.name.clone().into(),
+                                    size: a.size_label().into(),
+                                    path: a.path.to_string_lossy().into_owned().into(),
+                                })
+                                .collect::<Vec<_>>(),
+                        )),
+                        reactions: ModelRc::new(VecModel::from(
+                            self.backend
+                                .reactions(&m.conversation, m.id)
+                                .into_iter()
+                                .map(|r| crate::ChatReaction {
+                                    emoji: r.emoji.into(),
+                                    count: r.count,
+                                    own: r.own,
+                                })
+                                .collect::<Vec<_>>(),
+                        )),
                         id: m.id,
                         author: m.author.into(),
                         body: m.body.into(),
@@ -969,13 +1093,24 @@ impl ChatController {
         app.set_chat_attachment(
             draft
                 .attachment
-                .map(|a| format!("{} · {}", a.name, a.size_label()))
+                .map(|a| {
+                    let mut labels = vec![format!("{} · {}", a.name, a.size_label())];
+                    labels.extend(
+                        draft
+                            .extra
+                            .iter()
+                            .map(|a| format!("{} · {}", a.name, a.size_label())),
+                    );
+                    labels.join("; ")
+                })
                 .unwrap_or_default()
                 .into(),
         );
         app.set_chat_picking_attachment(self.picker_busy);
         app.set_chat_status(self.status.clone().into());
         app.set_chat_scroll_revision(self.revision);
+        app.set_chat_prepend_revision(self.prepend_revision);
+        app.set_chat_has_older(self.backend.has_older(&self.active));
     }
 }
 
@@ -1362,6 +1497,39 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         }
     });
     let weak = app.as_weak();
+    let older_state = state.clone();
+    app.on_chat_load_older(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let mut state = older_state.borrow_mut();
+        let active = state.active.clone();
+        if let Err(error) = state.backend.load_older(&active) {
+            state.status = error;
+            state.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
+    let latest_state = state.clone();
+    app.on_chat_load_latest(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let mut state = latest_state.borrow_mut();
+        if let Err(error) = state.backend.load_latest() {
+            state.status = error;
+        }
+        state.revision += 1;
+        state.publish(&app);
+    });
+    let weak = app.as_weak();
+    let reactions_state = state.clone();
+    app.on_chat_toggle_reaction(move |id, emoji| {
+        let Some(app) = weak.upgrade() else { return };
+        let mut state = reactions_state.borrow_mut();
+        let active = state.active.clone();
+        if let Err(error) = state.backend.toggle_reaction(&active, id, emoji.as_str()) {
+            state.status = error;
+            state.publish(&app);
+        }
+    });
+    let weak = app.as_weak();
     let shared = state.clone();
     app.on_chat_add_contact(move |name| {
         if let Some(app) = weak.upgrade() {
@@ -1466,6 +1634,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         if let Some(app) = weak.upgrade() {
             let mut s = shared.borrow_mut();
             s.draft().attachment = None;
+            s.draft().extra.clear();
             s.publish(&app);
         }
     });
@@ -1509,7 +1678,14 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                                 if let Some((_, previous_attachment)) = draft.previous.as_mut() {
                                     *previous_attachment = Some(a);
                                 } else {
-                                    draft.attachment = Some(a);
+                                    if draft.attachment.is_none() {
+                                        draft.attachment = Some(a);
+                                    } else if draft.extra.len() < 9 {
+                                        draft.extra.push(a);
+                                    } else {
+                                        s.status =
+                                            "A message can have at most 10 attachments.".into();
+                                    }
                                 }
                             }
                             Ok(None) => {}
@@ -1520,6 +1696,19 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 }
             },
         );
+    });
+    let cancel_state = state.clone();
+    let cancel_app = app.as_weak();
+    app.on_chat_cancel_send(move || {
+        let Some(app) = cancel_app.upgrade() else {
+            return;
+        };
+        let mut state = cancel_state.borrow_mut();
+        let active = state.active.clone();
+        if let Err(error) = state.backend.cancel_send(&active) {
+            state.status = error;
+        }
+        state.publish(&app);
     });
     let discard_state = state.clone();
     let weak_discard = app.as_weak();
@@ -1551,10 +1740,15 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             let mut updated = false;
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
-                if let ChatEvent::AttachmentReady { conversation, id } = &event {
+                if let ChatEvent::AttachmentReady {
+                    conversation,
+                    id,
+                    index,
+                } = &event
+                {
                     state.publish(&app);
                     if conversation == &state.active {
-                        app.invoke_chat_download_attachment(*id);
+                        app.invoke_chat_download_attachment_at(*id, *index);
                     } else {
                         state.status =
                             "Attachment is ready. Return to its conversation to save it.".into();
@@ -1589,11 +1783,21 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             }
             if updated
                 || app.get_chat_sending() != state.backend.is_sending(&state.active)
+                || app.get_chat_transferring() != state.backend.transfers_active(&state.active)
                 || app.get_chat_can_discard() != state.backend.can_discard_send(&state.active)
             {
                 state.publish(&app);
             }
             if app.get_call_active() {
+                if app.get_call_remote_sharing() && !app.get_call_sharing() {
+                    app.set_call_stream_diagnostics(
+                        state
+                            .backend
+                            .stream_diagnostics(&app.get_call_peer().id)
+                            .label()
+                            .into(),
+                    );
+                }
                 if app.get_call_sharing() {
                     let frame = state
                         .backend
@@ -1608,13 +1812,26 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                             .into()
                     });
                     app.set_call_local_preview(frame);
-                    app.set_call_stream_diagnostics(
-                        state
-                            .backend
-                            .stream_diagnostics(&app.get_call_peer().id)
-                            .label()
+                    let diagnostics = state.backend.stream_diagnostics(&app.get_call_peer().id);
+                    if let Some(native) = &diagnostics.native {
+                        app.set_call_share_summary(
+                            format!(
+                                "{} · {}{}",
+                                native.status,
+                                native
+                                    .codec
+                                    .as_deref()
+                                    .unwrap_or("codec awaiting verification"),
+                                native
+                                    .fallback
+                                    .as_ref()
+                                    .map(|reason| format!(" · {reason}"))
+                                    .unwrap_or_default()
+                            )
                             .into(),
-                    );
+                        );
+                    }
+                    app.set_call_stream_diagnostics(diagnostics.label().into());
                 }
                 if let Some(snapshot) = state.backend.call_snapshot(&app.get_call_peer().id) {
                     if snapshot.connected && !app.get_call_connected() {
@@ -1788,6 +2005,7 @@ mod tests {
         let mut backend = DemoBackend::new();
         backend.start_call("alex").unwrap();
         let audio = AudioSettings {
+            microphone: "fixture-mic".into(),
             bitrate_bps: 192_000,
             input_volume: 35.0,
             output_volume: 60.0,
@@ -1811,6 +2029,7 @@ mod tests {
     fn stream_diagnostics_report_measured_or_unavailable_values() {
         assert!(StreamDiagnostics::default().label().contains("Ping: —"));
         let stats = StreamDiagnostics {
+            native: None,
             ping_ms: Some(25),
             packets_sent: Some(2000),
             packets_lost: Some(2),

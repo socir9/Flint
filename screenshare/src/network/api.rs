@@ -1185,13 +1185,35 @@ impl ApiClient {
         kind: &str,
         sources: &[&str],
     ) -> Result<MediaToken, ApiError> {
-        let token: MediaToken = self
-            .mutate(
-                Method::POST,
-                "media/token",
-                Some(json!({"resource_type":kind,"resource_id":id,"publish_sources":sources})),
-            )
-            .await?;
+        self.media_token_with_codecs(id, kind, sources, None).await
+    }
+    pub async fn media_token_with_codecs(
+        &self,
+        id: Uuid,
+        kind: &str,
+        sources: &[&str],
+        codecs: Option<&[String]>,
+    ) -> Result<MediaToken, ApiError> {
+        let mut request = json!({"resource_type":kind,"resource_id":id,"publish_sources":sources});
+        if let Some(codecs) = codecs {
+            request["video_receive_codecs"] = json!(codecs);
+        }
+        let token: MediaToken = match self
+            .mutate(Method::POST, "media/token", Some(request))
+            .await
+        {
+            Err(error)
+                if codecs.is_some() && error.status == 422 && error.code == "validation_failed" =>
+            {
+                self.mutate(
+                    Method::POST,
+                    "media/token",
+                    Some(json!({"resource_type":kind,"resource_id":id,"publish_sources":sources})),
+                )
+                .await?
+            }
+            result => result?,
+        };
         let url = Url::parse(&token.server_url)
             .map_err(|_| ApiError::local("media_origin", "Invalid media origin"))?;
         if url.origin() != self.endpoints.media_origin.origin()
@@ -1566,6 +1588,42 @@ mod session_boundary_tests {
         assert_eq!(upload.await.unwrap().err().unwrap().code, "cancelled");
         assert_eq!(complete.load(Ordering::SeqCst), 0);
         assert_eq!(api.access_token().await.unwrap(), "synthetic-new-session");
+        server.abort();
+    }
+}
+
+#[cfg(test)]
+mod codec_contract_tests {
+    use super::*;
+    use crate::network::vault::MemoryVault;
+    use axum::{routing::post, Router};
+    use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+
+    #[tokio::test]
+    async fn old_backend_rejects_optional_capabilities_then_legacy_token_stays_origin_checked() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let observed = attempts.clone();
+        let scope = Uuid::new_v4();
+        let app = Router::new().route("/api/v1/media/token", post(move |axum::Json(body): axum::Json<Value>| {
+            let observed = observed.clone();
+            async move {
+                observed.fetch_add(1, Ordering::SeqCst);
+                if body.get("video_receive_codecs").is_some() {
+                    (StatusCode::UNPROCESSABLE_ENTITY, axum::Json(json!({"error":{"code":"validation_failed"}})))
+                } else {
+                    assert_eq!(body["publish_sources"], json!(["screen_share"]));
+                    (StatusCode::CREATED, axum::Json(json!({"server_url":format!("ws://{address}"),"participant_token":"fixture-token-not-a-jwt","room_name":"fixture","resource_id":scope,"resource_type":"direct_call","publish_sources":["screen_share"]})))
+                }
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let api = ApiClient::new(Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(), Arc::new(MemoryVault::default())).unwrap();
+        let token = api.media_token_with_codecs(scope, "direct_call", &["screen_share"], Some(&["h264".into(), "av1".into()])).await.unwrap();
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(token.resource_id, scope);
+        assert_eq!(token.server_url, format!("ws://{address}"));
         server.abort();
     }
 }

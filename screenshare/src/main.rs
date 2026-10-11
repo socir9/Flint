@@ -139,6 +139,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    let weak = app.as_weak();
+    let extra_hub = hub.clone();
+    app.on_chat_fetch_attachment_at(move |id, index| {
+        if let Some(app) = weak.upgrade() {
+            match extra_hub.request_download_at(app.get_chat_active_id().as_str(), id, index) {
+                Ok(()) => app.set_chat_status("Downloading attachment…".into()),
+                Err(error) => app.set_chat_status(error.into()),
+            }
+        }
+    });
     let sounds = call_sounds::settings::setup(&app, config_dir().join("screenshare/sounds.json"));
     notifications::setup(&app, sounds.preferences.clone());
     let _call_sounds = call_sounds::setup_with_preferences(&app, sounds.preferences.clone());
@@ -170,20 +180,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let weak = weak.clone();
         let hub = profile_hub.clone();
         let epoch = hub.api.epoch();
-        profile_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(400), move || {
-            if hub.api.epoch() != epoch || !hub.session_alive() { return; }
-            if let Err(error) = hub.update_profile(serde_json::json!({"display_name":name.as_str()})) {
-                if let Some(app) = weak.upgrade() {
-                    app.set_profile_feedback(error.into());
+        profile_timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(400),
+            move || {
+                if hub.api.epoch() != epoch || !hub.session_alive() {
+                    return;
                 }
-            }
-        });
+                if let Err(error) =
+                    hub.update_profile(serde_json::json!({"display_name":name.as_str()}))
+                {
+                    if let Some(app) = weak.upgrade() {
+                        app.set_profile_feedback(error.into());
+                    }
+                }
+            },
+        );
     });
     let weak = app.as_weak();
     let profile_hub = hub.clone();
     app.on_profile_sync_presence(move |status| {
         if let Err(error) = profile_hub.update_presence(status) {
-            if let Some(app) = weak.upgrade() { app.set_profile_feedback(error.into()); }
+            if let Some(app) = weak.upgrade() {
+                app.set_profile_feedback(error.into());
+            }
         }
     });
     let weak = app.as_weak();
@@ -202,6 +222,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::sync::Arc::new(backend::AuthAdapter(hub.clone())),
     );
     let session_timer = slint::Timer::default();
+    let mut next_device_check = std::time::Instant::now();
     let weak = app.as_weak();
     let session_hub = hub.clone();
     session_timer.start(
@@ -213,7 +234,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.invoke_login_signed_out();
             }
             if let Some(rtc) = session_hub.rtc() {
-                rtc.set_muted(app.get_call_muted());
+                if let Err(error) = rtc.set_muted(app.get_call_muted()) {
+                    app.set_calling_feedback(error.into());
+                    app.set_call_muted(rtc.is_muted());
+                }
+                if std::time::Instant::now() >= next_device_check {
+                    next_device_check =
+                        std::time::Instant::now() + std::time::Duration::from_secs(2);
+                    let device = app.get_microphone_preferred_id();
+                    if let Err(error) = rtc.select_microphone(device.as_str()) {
+                        app.set_calling_feedback(error.into());
+                    }
+                    let audio_status = rtc.audio_status.lock().unwrap().clone();
+                    if !audio_status.is_empty() {
+                        app.set_device_status(audio_status.into());
+                    }
+                }
                 if let Some(frame) = rtc.remote.lock().unwrap().clone() {
                     app.set_call_remote_frame(backend::frame_image(frame));
                 }

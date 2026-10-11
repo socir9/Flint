@@ -181,6 +181,7 @@ fn discover_cameras() -> Vec<Device> {
         .collect()
 }
 
+#[cfg(test)]
 fn microphones(value: &Value) -> Vec<Device> {
     let Some(sources) = value.as_array() else {
         return vec![];
@@ -273,16 +274,25 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
     let weak = app.as_weak();
     std::thread::spawn(move || {
         let cameras = discover_cameras();
-        // This transport captures the entire desktop and uses the OS default
-        // microphone. Do not advertise narrower/device-specific consent.
-        let monitors = vec![Device {
-            id: String::new(),
-            label: "Entire desktop (all displays)".into(),
-        }];
-        let microphones = vec![Device {
-            id: String::new(),
-            label: "System default microphone".into(),
-        }];
+        let mut monitors = screenshare::capture_sources::monitors()
+            .into_iter()
+            .map(|s| Device {
+                id: s.id,
+                label: s.name,
+            })
+            .collect::<Vec<_>>();
+        monitors.extend(
+            screenshare::capture_sources::windows()
+                .into_iter()
+                .map(|(id, label)| Device { id, label }),
+        );
+        let microphones = screenshare::audio_devices::inputs()
+            .into_iter()
+            .map(|device| Device {
+                id: device.id,
+                label: device.name,
+            })
+            .collect::<Vec<_>>();
         let monitor_count = monitors.len();
         let microphone_count = microphones.len();
         let _ = slint::invoke_from_event_loop(move || {
@@ -299,10 +309,16 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
             )));
             app.set_camera_index(camera_index);
             state.cameras = cameras;
-            let (monitors, monitor_index) =
-                with_defaults(monitors, "", "Entire desktop (all displays)");
-            let (microphones, microphone_index) =
-                with_defaults(microphones, "", "System default microphone");
+            let (monitors, monitor_index) = with_defaults(
+                monitors,
+                &state.preferences.monitor,
+                "Entire desktop (all displays)",
+            );
+            let (microphones, microphone_index) = with_defaults(
+                microphones,
+                &state.preferences.microphone,
+                "System default microphone",
+            );
             app.set_monitors(model(&monitors));
             app.set_microphones(model(&microphones));
             app.set_monitor_ids(ModelRc::new(VecModel::from(
@@ -319,13 +335,14 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
             )));
             app.set_monitor_index(monitor_index);
             app.set_microphone_index(microphone_index);
+            app.set_microphone_preferred_id(state.preferences.microphone.clone().into());
             state.monitors = monitors;
             state.microphones = microphones;
             app.set_devices_loading(false);
             let message = match (monitor_count, microphone_count) {
                 (0, 0) => "No devices found. Check your desktop and audio services, then refresh.",
                 (0, _) => "No monitors found. Refresh after connecting a display.",
-                (_, 0) => "No microphones found. Connect one and make sure pactl is installed.",
+                (_, 0) => "No microphones found. Connect one and check system audio permissions.",
                 _ => "",
             };
             app.set_device_status(message.into());
@@ -361,7 +378,8 @@ pub fn setup(app: &AppWindow) {
                 if app.get_microphone_check_active() {
                     app.invoke_microphone_check_toggled();
                 }
-                state.preferences.microphone = id;
+                state.preferences.microphone = id.clone();
+                app.set_microphone_preferred_id(id.into());
             } else {
                 state.preferences.monitor = id;
             }

@@ -8,7 +8,7 @@ use libwebrtc::{
     video_stream::native::NativeVideoStream,
 };
 use livekit::{
-    options::{TrackPublishOptions, VideoEncoding},
+    options::TrackPublishOptions,
     track::{LocalAudioTrack, LocalTrack, LocalVideoTrack, RemoteTrack, TrackSource},
     PlatformAudio, Room, RoomEvent, RoomOptions,
 };
@@ -28,20 +28,30 @@ pub struct Frame {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
+#[derive(Clone)]
 pub struct VideoSettings {
+    #[cfg(feature = "synthetic-media-tests")]
+    pub synthetic: bool,
     pub device: String,
     pub resolution: String,
     pub frame_rate: u64,
     pub bitrate_bps: u64,
+    pub codec: crate::video_policy::Codec,
     pub camera: bool,
     pub request_cancel: CancellationToken,
     pub request_id: u64,
+}
+struct CaptureRun {
+    cancel: CancellationToken,
+    sid: livekit::id::TrackSid,
+    id: u64,
+    done: tokio::sync::oneshot::Receiver<()>,
 }
 pub struct Rtc {
     room: Arc<Room>,
     audio: Mutex<Option<PlatformAudio>>,
     mic: Mutex<Option<LocalAudioTrack>>,
-    capture: tokio::sync::Mutex<Option<(CancellationToken, livekit::id::TrackSid, u64)>>,
+    capture: tokio::sync::Mutex<Option<CaptureRun>>,
     capture_permit: Mutex<Option<CancellationToken>>,
     capture_generation: AtomicU64,
     cancel: CancellationToken,
@@ -50,9 +60,15 @@ pub struct Rtc {
     pub remote_sharing: AtomicBool,
     pub connected: AtomicBool,
     pub frames_sent: AtomicU64,
+    pub frames_captured: AtomicU64,
+    pub frames_dropped: AtomicU64,
     pub frames_received: AtomicU64,
     pub error: Mutex<String>,
     muted: AtomicBool,
+    input_device: Mutex<String>,
+    pub audio_status: Mutex<String>,
+    pub stats: Mutex<crate::media_stats::MediaStats>,
+    pub receive_stats: Mutex<crate::media_stats::MediaStats>,
 }
 fn dimensions(value: &str) -> (u32, u32) {
     value
@@ -90,6 +106,16 @@ impl Rtc {
         microphone: bool,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
+        Self::connect_with_microphone(url, token, microphone, "", 128_000, cancel).await
+    }
+    pub async fn connect_with_microphone(
+        url: &str,
+        token: &str,
+        microphone: bool,
+        device: &str,
+        bitrate: u64,
+        cancel: CancellationToken,
+    ) -> Result<Arc<Self>, String> {
         let audio = if microphone {
             Some(
                 PlatformAudio::new()
@@ -115,11 +141,33 @@ impl Rtc {
             remote_sharing: AtomicBool::new(false),
             connected: AtomicBool::new(true),
             frames_sent: AtomicU64::new(0),
+            frames_captured: AtomicU64::new(0),
+            frames_dropped: AtomicU64::new(0),
             frames_received: AtomicU64::new(0),
             error: Mutex::new(String::new()),
             muted: AtomicBool::new(false),
+            input_device: Mutex::new(String::new()),
+            audio_status: Mutex::new(String::new()),
+            stats: Mutex::new(Default::default()),
+            receive_stats: Mutex::new(Default::default()),
         });
         if let Some(audio) = audio {
+            if !device.is_empty() {
+                let devices: Vec<_> = audio.recording_devices().collect();
+                let selected = devices
+                    .iter()
+                    .find(|d| d.id.as_str() == device)
+                    .or_else(|| devices.first())
+                    .ok_or("No microphone available.")?;
+                audio
+                    .set_recording_device(&selected.id)
+                    .map_err(|_| "Could not select microphone before publication.")?;
+                *rtc.input_device.lock().unwrap() = selected.id.as_str().into();
+                if selected.id.as_str() != device {
+                    *rtc.audio_status.lock().unwrap() =
+                        "Selected microphone unavailable; using the first SDK input.".into();
+                }
+            }
             let track =
                 LocalAudioTrack::create_audio_track("ScreenShare microphone", audio.rtc_source());
             let publication = match publication_while_consented(
@@ -128,6 +176,9 @@ impl Rtc {
                     LocalTrack::Audio(track.clone()),
                     TrackPublishOptions {
                         source: TrackSource::Microphone,
+                        audio_encoding: Some(livekit::options::AudioEncoding {
+                            max_bitrate: bitrate.clamp(64_000, 320_000),
+                        }),
                         ..Default::default()
                     },
                 ),
@@ -169,6 +220,8 @@ impl Rtc {
                         let stop = stop.clone();
                         tokio::spawn(async move {
                             let mut stream = NativeVideoStream::new(track.rtc_track());
+                            let mut sampler = crate::media_stats::Sampler::default();
+                            let mut next_stats = std::time::Instant::now();
                             loop {
                                 let frame = tokio::select! { _=stop.cancelled()=>break,frame=stream.next()=>match frame {Some(frame)=>frame,None=>break} };
                                 let Some(rtc) = weak.upgrade() else { break };
@@ -192,6 +245,14 @@ impl Rtc {
                                     rgba,
                                 });
                                 rtc.frames_received.fetch_add(1, Ordering::Relaxed);
+                                if std::time::Instant::now() >= next_stats {
+                                    next_stats = std::time::Instant::now() + Duration::from_secs(1);
+                                    let reports = tokio::select! { _=stop.cancelled()=>break, r=tokio::time::timeout(Duration::from_secs(2),track.get_stats())=>r };
+                                    if let Ok(Ok(reports)) = reports {
+                                        *rtc.receive_stats.lock().unwrap() =
+                                            sampler.received(&reports);
+                                    }
+                                }
                             }
                             stream.close();
                         });
@@ -202,6 +263,9 @@ impl Rtc {
                     } => {
                         rtc.remote_sharing.store(false, Ordering::Release);
                         *rtc.remote.lock().unwrap() = None;
+                    }
+                    RoomEvent::TrackSubscriptionFailed { .. } => {
+                        *rtc.error.lock().unwrap()="Video subscription failed. The receiver may not support the published codec. Ask the sender to select H.264.".into();
                     }
                     RoomEvent::Reconnecting => {
                         rtc.connected.store(false, Ordering::Release);
@@ -226,17 +290,75 @@ impl Rtc {
         });
         Ok(rtc)
     }
-    pub fn set_muted(&self, muted: bool) {
-        if self.muted.swap(muted, Ordering::AcqRel) == muted {
-            return;
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Acquire)
+    }
+    pub fn set_muted(&self, muted: bool) -> Result<(), String> {
+        if self.is_muted() == muted {
+            return Ok(());
         }
-        if let Some(audio) = self.audio.lock().unwrap().as_ref() {
-            let _ = if muted {
-                audio.stop_recording()
-            } else {
-                audio.start_recording()
-            };
+        let audio = self.audio.lock().unwrap();
+        let Some(audio) = audio.as_ref() else {
+            return Ok(());
+        };
+        if muted {
+            // Cut the published track even if the device refuses to stop.
+            if let Some(track) = self.mic.lock().unwrap().as_ref() {
+                track.mute();
+            }
+            self.muted.store(true, Ordering::Release);
+            if audio.stop_recording().is_err() {
+                let error =
+                    "Published microphone is muted, but the recording device could not stop."
+                        .to_string();
+                *self.audio_status.lock().unwrap() = error.clone();
+                return Err(error);
+            }
+        } else {
+            audio.start_recording().map_err(|_| {
+                let error =
+                    "Could not start microphone; published track remains muted.".to_string();
+                *self.audio_status.lock().unwrap() = error.clone();
+                error
+            })?;
+            if let Some(track) = self.mic.lock().unwrap().as_ref() {
+                track.unmute();
+            }
+            self.muted.store(false, Ordering::Release);
         }
+        Ok(())
+    }
+    pub fn select_microphone(&self, wanted: &str) -> Result<(), String> {
+        let audio = self.audio.lock().unwrap();
+        let Some(audio) = audio.as_ref() else {
+            return Ok(());
+        };
+        let devices: Vec<_> = audio
+            .recording_devices()
+            .map(|d| crate::audio_devices::InputDevice {
+                id: d.id.as_str().into(),
+                name: d.name,
+            })
+            .collect();
+        let Some((selected, fallback)) = crate::audio_devices::selection(wanted, &devices) else {
+            return Err("No microphone available. Reconnect a device.".into());
+        };
+        let mut current = self.input_device.lock().unwrap();
+        if *current == selected.id {
+            return Ok(());
+        }
+        let id = livekit::RecordingDeviceId::from_unchecked_guid(&selected.id);
+        let result = audio.switch_recording_device(&id);
+        // SDK hot-swap may restart recording even when the track was muted.
+        if self.muted.load(Ordering::Acquire) {
+            let _ = audio.stop_recording();
+        }
+        result.map_err(|_| {
+            "Could not switch microphone. Check permissions and reconnect the device."
+        })?;
+        *current = selected.id.clone();
+        *self.audio_status.lock().unwrap()=if fallback {"Selected microphone disconnected; using the first available SDK input. It will be restored after reconnect."}else{"Microphone selected by SDK device ID."}.into();
+        Ok(())
     }
     pub fn capture_request(&self) -> (CancellationToken, u64) {
         let mut permit = self.capture_permit.lock().unwrap();
@@ -270,12 +392,6 @@ impl Rtc {
         {
             return Err("Capture request was cancelled.".into());
         }
-        if !settings.camera && !settings.device.is_empty() {
-            return Err(
-                "This build shares the entire desktop. Select Entire desktop before sharing."
-                    .into(),
-            );
-        }
         self.stop_video_before(settings.request_id.saturating_sub(1))
             .await;
         if settings.request_cancel.is_cancelled()
@@ -283,11 +399,83 @@ impl Rtc {
         {
             return Err("Capture request was cancelled.".into());
         }
-        let (width, height) = dimensions(&settings.resolution);
+        let factory = livekit::rtc_engine::lk_runtime::LkRuntime::instance();
+        let capabilities = factory
+            .pc_factory()
+            .get_rtp_sender_capabilities(libwebrtc::MediaType::Video);
+        let send: Vec<_> = crate::video_policy::Codec::ALL
+            .into_iter()
+            .filter(|codec| {
+                capabilities
+                    .codecs
+                    .iter()
+                    .any(|c| c.mime_type.eq_ignore_ascii_case(codec.mime()))
+            })
+            .collect();
+        drop(factory);
+        let peers = self.room.remote_participants();
+        let mut receivers = Vec::new();
+        for peer in peers.values() {
+            let attributes = peer.attributes();
+            if let Some(value) = attributes.get("orbitchat_video_receive_codecs") {
+                receivers.push(
+                    value
+                        .split(',')
+                        .filter_map(|c| match c {
+                            "h264" => Some(crate::video_policy::Codec::H264),
+                            "h265" => Some(crate::video_policy::Codec::Hevc),
+                            "av1" => Some(crate::video_policy::Codec::Av1),
+                            _ => None,
+                        })
+                        .collect(),
+                );
+            } else if settings.codec == crate::video_policy::Codec::H264
+                && send.contains(&settings.codec)
+            {
+                // Legacy peer: ordinary H.264 SDP negotiation is retained. This
+                // is not used as proof for an advanced-codec fallback.
+                receivers.push(vec![crate::video_policy::Codec::H264]);
+            } else {
+                return Err("Receiver has not advertised codec capabilities. Update the receiver/server, or select H.264 explicitly.".into());
+            }
+        }
+        let (codec, fallback) = crate::video_policy::choose(settings.codec, &send, &receivers)?;
+        #[cfg(feature = "synthetic-media-tests")]
+        let synthetic = settings.synthetic;
+        #[cfg(not(feature = "synthetic-media-tests"))]
+        let synthetic = false;
+        let geometry = if !synthetic && !settings.camera && !settings.device.starts_with("window:")
+        {
+            let monitors = crate::capture_sources::monitors();
+            Some(if settings.device.is_empty() {
+                crate::capture_sources::union(&monitors).ok_or(
+                    "No active monitor geometry available. Check permissions and refresh sources.",
+                )?
+            } else {
+                monitors
+                    .iter()
+                    .find(|s| s.id == settings.device)
+                    .ok_or("Selected monitor disconnected. Refresh sources.")?
+                    .rect
+            })
+        } else {
+            None
+        };
+        let (width, height) = if settings.resolution == "source" {
+            geometry
+                .map(|r| dimensions(&format!("{}x{}", r.width, r.height)))
+                .unwrap_or((1280, 720))
+        } else {
+            dimensions(&settings.resolution)
+        };
         let fps = settings.frame_rate.clamp(1, 120);
         let mut command = crate::process::command("ffmpeg");
         command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
-        if settings.camera {
+        if synthetic {
+            command
+                .args(["-re", "-f", "lavfi", "-i"])
+                .arg(format!("testsrc2=size={width}x{height}:rate={fps}"));
+        } else if settings.camera {
             #[cfg(windows)]
             {
                 if settings.device.is_empty() {
@@ -315,8 +503,32 @@ impl Rtc {
             {
                 command
                     .args(["-f", "gdigrab", "-framerate"])
-                    .arg(fps.to_string())
-                    .args(["-i", "desktop"]);
+                    .arg(fps.to_string());
+                if settings.device.starts_with("window:") {
+                    crate::capture_sources::window_id(&settings.device)?;
+                    let windows = crate::capture_sources::windows();
+                    let (_, title) = windows
+                        .iter()
+                        .find(|(id, _)| id == &settings.device)
+                        .ok_or("Selected window unavailable. Refresh sources.")?;
+                    if windows.iter().filter(|(_, name)| name == title).count() != 1 {
+                        return Err("Window title is ambiguous. Choose a monitor instead.".into());
+                    }
+                    command.arg("-i").arg(format!("title={title}"));
+                } else {
+                    command
+                        .arg("-offset_x")
+                        .arg(geometry.unwrap().x.to_string())
+                        .arg("-offset_y")
+                        .arg(geometry.unwrap().y.to_string())
+                        .arg("-video_size")
+                        .arg(format!(
+                            "{}x{}",
+                            geometry.unwrap().width,
+                            geometry.unwrap().height
+                        ))
+                        .args(["-i", "desktop"]);
+                }
             }
             #[cfg(target_os = "linux")]
             {
@@ -327,9 +539,25 @@ impl Rtc {
                     .map_err(|_| "No desktop session is available for screen capture.")?;
                 command
                     .args(["-f", "x11grab", "-framerate"])
-                    .arg(fps.to_string())
-                    .arg("-i")
-                    .arg(display);
+                    .arg(fps.to_string());
+                if settings.device.starts_with("window:") {
+                    let id = crate::capture_sources::window_id(&settings.device)?;
+                    if !crate::capture_sources::windows()
+                        .iter()
+                        .any(|(id, _)| id == &settings.device)
+                    {
+                        return Err("Selected window unavailable. Refresh sources.".into());
+                    }
+                    command.arg("-window_id").arg(id.to_string());
+                    command.arg("-i").arg(display);
+                } else {
+                    let rect = geometry.unwrap();
+                    command
+                        .arg("-video_size")
+                        .arg(format!("{}x{}", rect.width, rect.height))
+                        .arg("-i")
+                        .arg(format!("{display}+{},{}", rect.x, rect.y));
+                }
             }
         }
         command.arg("-vf").arg(format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
@@ -348,20 +576,15 @@ impl Rtc {
             &settings.request_cancel,
             &mut child,
             self.room.local_participant().publish_track(
-                LocalTrack::Video(track),
-                TrackPublishOptions {
-                    source: if settings.camera {
-                        TrackSource::Camera
-                    } else {
-                        TrackSource::Screenshare
-                    },
-                    video_encoding: Some(VideoEncoding {
-                        max_bitrate: settings.bitrate_bps.max(2_000_000),
-                        max_framerate: fps as f64,
-                    }),
-                    simulcast: false,
-                    ..Default::default()
-                },
+                LocalTrack::Video(track.clone()),
+                crate::video_policy::publish_options(
+                    codec,
+                    width,
+                    height,
+                    fps,
+                    settings.bitrate_bps,
+                    settings.camera,
+                ),
             ),
         )
         .await?
@@ -387,12 +610,132 @@ impl Rtc {
                 .await;
             return Err("Capture request was cancelled.".into());
         }
-        *capture = Some((stop.clone(), publication.sid(), request_id));
+        let (done, finished) = tokio::sync::oneshot::channel();
+        *capture = Some(CaptureRun {
+            cancel: stop.clone(),
+            sid: publication.sid(),
+            id: request_id,
+            done: finished,
+        });
         drop(capture);
+        *self.stats.lock().unwrap() = crate::media_stats::MediaStats {
+            status: "Waiting for encoded RTP frames".into(),
+            fallback: fallback.map(str::to_owned),
+            ..Default::default()
+        };
+        self.error.lock().unwrap().clear();
+        if !synthetic && !settings.camera {
+            if let Some(original) = geometry {
+                let monitor_stop = stop.clone();
+                let weak = Arc::downgrade(self);
+                let selector = settings.device.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(Duration::from_secs(2));
+                    loop {
+                        tokio::select! { _=monitor_stop.cancelled()=>break, _=interval.tick()=>{} }
+                        let selected = selector.clone();
+                        let current = tokio::select! {
+                            _=monitor_stop.cancelled()=>break,
+                            r=tokio::task::spawn_blocking(move || {
+                                let monitors = crate::capture_sources::monitors();
+                                if selected.is_empty() { crate::capture_sources::union(&monitors) }
+                                else { monitors.iter().find(|s| s.id == selected).map(|s| s.rect) }
+                            })=>r.ok().flatten()
+                        };
+                        if current != Some(original) {
+                            if let Some(rtc) = weak.upgrade() {
+                                if rtc.capture_generation.load(Ordering::Acquire) == request_id {
+                                    *rtc.error.lock().unwrap() = "Display geometry changed or source disconnected. Sharing stopped; refresh sources and start again.".into();
+                                }
+                            }
+                            monitor_stop.cancel();
+                            break;
+                        }
+                    }
+                });
+            }
+        }
+        let weak_stats = Arc::downgrade(self);
+        let stats_stop = stop.clone();
+        tokio::spawn(async move {
+            let mut sampler = crate::media_stats::Sampler::default();
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            let started = std::time::Instant::now();
+            let mut previous: Option<(std::time::Instant, u64, u64)> = None;
+            let mut last_progress = started;
+            let mut frames = 0;
+            loop {
+                tokio::select! {_=stats_stop.cancelled()=>break,_=interval.tick()=>{}}
+                let Some(rtc) = weak_stats.upgrade() else {
+                    break;
+                };
+                let reports = tokio::select! {_=stats_stop.cancelled()=>break,r=tokio::time::timeout(Duration::from_secs(2),track.get_stats())=>r};
+                if let Ok(Ok(reports)) = reports {
+                    let mut sample = sampler.sample(&reports);
+                    let now = std::time::Instant::now();
+                    let sent = rtc.frames_captured.load(Ordering::Relaxed);
+                    let received = rtc.frames_received.load(Ordering::Relaxed);
+                    if let Some((time, captured, decoded)) = previous {
+                        let elapsed = now.duration_since(time).as_secs_f32();
+                        if elapsed > 0.0 {
+                            sample.capture_fps =
+                                Some(sent.saturating_sub(captured) as f32 / elapsed);
+                            sample.receive_fps =
+                                Some(received.saturating_sub(decoded) as f32 / elapsed);
+                        }
+                    }
+                    previous = Some((now, sent, received));
+                    if !rtc.connected.load(Ordering::Acquire) {
+                        last_progress = now;
+                    }
+                    if sample.frames_encoded > frames {
+                        last_progress = now;
+                        frames = sample.frames_encoded;
+                    }
+                    let mismatch = sample.frames_encoded > 0
+                        && sample
+                            .codec
+                            .as_ref()
+                            .is_some_and(|c| !c.eq_ignore_ascii_case(codec.mime()));
+                    sample.status = if frames > 0 {
+                        "Sending encoded video"
+                    } else {
+                        "Waiting for encoded RTP frames"
+                    }
+                    .into();
+                    sample.fallback = fallback.map(str::to_owned);
+                    sample.dropped = rtc.frames_dropped.load(Ordering::Relaxed);
+                    *rtc.stats.lock().unwrap() = sample;
+                    if mismatch
+                        || (rtc.connected.load(Ordering::Acquire)
+                            && now.duration_since(last_progress) > Duration::from_secs(10))
+                    {
+                        *rtc.error.lock().unwrap()=if mismatch {"Negotiated codec differs from the requested publication; sharing stopped."}else{"No encoded video progress for 10 seconds; sharing stopped. Check codec and encoder availability."}.into();
+                        stats_stop.cancel();
+                        break;
+                    }
+                } else {
+                    *rtc.stats.lock().unwrap() = crate::media_stats::MediaStats {
+                        status: "Video statistics unavailable; codec cannot be verified".into(),
+                        ..Default::default()
+                    };
+                    if std::time::Instant::now().duration_since(last_progress)
+                        > Duration::from_secs(10)
+                    {
+                        *rtc.error.lock().unwrap() =
+                            "Could not verify encoded video for 10 seconds; sharing stopped."
+                                .into();
+                        stats_stop.cancel();
+                        break;
+                    }
+                }
+            }
+        });
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
             let frame_bytes = (width as usize) * (height as usize) * 3 / 2;
             let mut bytes = vec![0; frame_bytes];
+            let mut preview_due = std::time::Instant::now();
             loop {
                 let read = tokio::select! {biased;_=stop.cancelled()=>break,result=output.read_exact(&mut bytes)=>result};
                 if read.is_err() {
@@ -411,6 +754,7 @@ impl Rtc {
                 {
                     break;
                 }
+                rtc.frames_captured.fetch_add(1, Ordering::Relaxed);
                 let mut buffer = I420Buffer::new(width, height);
                 let y_len = (width as usize) * (height as usize);
                 let uv = y_len / 4;
@@ -418,19 +762,26 @@ impl Rtc {
                 y.copy_from_slice(&bytes[..y_len]);
                 u.copy_from_slice(&bytes[y_len..y_len + uv]);
                 v.copy_from_slice(&bytes[y_len + uv..]);
-                let mut rgba = vec![0; y_len * 4];
-                buffer.to_argb(
-                    VideoFormatType::RGBA,
-                    &mut rgba,
-                    width * 4,
-                    width as i32,
-                    height as i32,
-                );
-                *rtc.local.lock().unwrap() = Some(Frame {
-                    width,
-                    height,
-                    rgba,
-                });
+                if std::time::Instant::now() >= preview_due {
+                    preview_due = std::time::Instant::now() + Duration::from_millis(50);
+                    let preview_width = width.min(640);
+                    let preview_height =
+                        ((height as u64 * preview_width as u64 / width as u64) as u32).max(2) & !1;
+                    let preview = buffer.scale(preview_width as i32, preview_height as i32);
+                    let mut rgba = vec![0; preview_width as usize * preview_height as usize * 4];
+                    preview.to_argb(
+                        VideoFormatType::RGBA,
+                        &mut rgba,
+                        preview_width * 4,
+                        preview_width as i32,
+                        preview_height as i32,
+                    );
+                    *rtc.local.lock().unwrap() = Some(Frame {
+                        width: preview_width,
+                        height: preview_height,
+                        rgba,
+                    });
+                }
                 let mut frame = VideoFrame::new(VideoRotation::VideoRotation0, buffer);
                 frame.timestamp_us = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -438,25 +789,36 @@ impl Rtc {
                     .as_micros() as i64;
                 if source.capture_frame(&frame) {
                     rtc.frames_sent.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    rtc.frames_dropped.fetch_add(1, Ordering::Relaxed);
                 }
             }
             let _ = child.kill().await;
             let _ = child.wait().await;
+            let _ = done.send(());
+            if let Some(rtc) = weak.upgrade() {
+                rtc.stop_video_before(request_id).await;
+            }
         });
         Ok(())
     }
     pub async fn stop_video_before(&self, before: u64) {
         let old = {
             let mut capture = self.capture.lock().await;
-            if capture.as_ref().is_some_and(|(_, _, id)| *id <= before) {
+            if capture.as_ref().is_some_and(|run| run.id <= before) {
                 capture.take()
             } else {
                 None
             }
         };
-        if let Some((cancel, sid, _)) = old {
-            cancel.cancel();
-            let _ = self.room.local_participant().unpublish_track(&sid).await;
+        if let Some(run) = old {
+            run.cancel.cancel();
+            let _ = tokio::time::timeout(Duration::from_secs(3), run.done).await;
+            let _ = self
+                .room
+                .local_participant()
+                .unpublish_track(&run.sid)
+                .await;
         }
     }
     pub async fn stop_video(&self) {

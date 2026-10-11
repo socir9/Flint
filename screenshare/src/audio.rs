@@ -2,8 +2,6 @@
 use crate::AppWindow;
 use slint::{ComponentHandle, Model};
 use std::{
-    io::Read,
-    process::{Child, Stdio},
     sync::{mpsc, Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -12,19 +10,17 @@ use std::{
 struct State {
     generation: u64,
     running: bool,
-    child: Option<Child>,
+    cancel: Option<tokio_util::sync::CancellationToken>,
 }
 fn stop(state: &Arc<Mutex<State>>) {
     let mut state = state.lock().unwrap();
     state.running = false;
     state.generation += 1;
-    if let Some(mut child) = state.child.take() {
-        std::thread::spawn(move || {
-            let _ = child.kill();
-            let _ = child.wait();
-        });
+    if let Some(cancel) = state.cancel.take() {
+        cancel.cancel();
     }
 }
+#[cfg(test)]
 fn rms(bytes: &[u8]) -> f32 {
     let mut count = 0;
     let sum = bytes
@@ -79,30 +75,31 @@ pub fn setup(app: &AppWindow) -> Runtime {
             app.set_microphone_check_active(false); app.set_microphone_check_level(0.0); app.set_microphone_check_status("Microphone test stopped.".into()); return;
         }
         let device = app.get_microphone_ids().row_data(app.get_microphone_index().max(0) as usize).unwrap_or_default().to_string();
-        let device = if device.is_empty() { "default".to_string() } else { device };
-        let mut state = shared.lock().unwrap(); state.running = true; let generation = state.generation; drop(state);
-        app.set_microphone_check_active(true); app.set_microphone_check_level(0.0); app.set_microphone_check_status("Listening… Speak to check your microphone.".into());
-        let sender = sender.clone(); let state = shared.clone();
-        std::thread::spawn(move || {
-            let mut child = match crate::process::command("ffmpeg").args(["-v", "error", "-nostdin", "-f", "pulse", "-i", &device, "-ac", "1", "-ar", "48000", "-t", "15", "-f", "f32le", "pipe:1"])
-                .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
-                Ok(child) => child,
-                Err(_) => { let _ = sender.send(Event::Failed(generation, "Microphone check requires FFmpeg with PulseAudio support.".into())); return; }
-            };
-            let mut output = child.stdout.take().unwrap();
-            { let mut state = state.lock().unwrap(); if state.generation != generation || !state.running { let _ = child.kill(); let _ = child.wait(); return; } state.child = Some(child); }
-            let mut samples = vec![0; 3840 * 4];
-            while output.read_exact(&mut samples).is_ok() {
-                if state.lock().unwrap().generation != generation { break; }
-                if matches!(sender.try_send(Event::Level(generation, rms(&samples))), Err(mpsc::TrySendError::Disconnected(_))) { break; }
-            }
-            let mut state = state.lock().unwrap();
-            if state.generation == generation {
-                if let Some(mut child) = state.child.take() { let status = child.wait();
-                    let message = if status.is_ok_and(|s| s.success()) { "Microphone test finished." } else { "Could not read this microphone. Check the selected device and its permissions." };
-                    let _ = sender.try_send(Event::Failed(generation, message.into()));
-                }
-            }
+        if app.get_call_active(){app.set_microphone_check_status("End the call before testing a microphone.".into());return;}
+        let mut shared_state=shared.lock().unwrap();shared_state.running=true;let generation=shared_state.generation;
+        let cancel=tokio_util::sync::CancellationToken::new();shared_state.cancel=Some(cancel.clone());drop(shared_state);
+        app.set_microphone_check_active(true);app.set_microphone_check_status("Listening through the call audio runtime…".into());
+        let sender=sender.clone();
+        std::thread::spawn(move||{
+            let result=(||->Result<(),String>{
+                let audio=livekit::PlatformAudio::new().map_err(|_|"Audio device initialization failed.")?;
+                if !device.is_empty(){let selected=audio.recording_devices().find(|d|d.id.as_str()==device).ok_or("Selected microphone unavailable. Refresh devices.")?;audio.set_recording_device(&selected.id).map_err(|_|"Could not select microphone.")?;}
+                let track=livekit::track::LocalAudioTrack::create_audio_track("microphone-test",audio.rtc_source());
+                let mut stream=libwebrtc::audio_stream::native::NativeAudioStream::new(track.rtc_track(),48_000,1);
+                audio.start_recording().map_err(|_|"Microphone permission or device initialization failed.")?;
+                let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_|"Could not start microphone test worker.")?;
+                runtime.block_on(async {
+                    use futures_util::StreamExt;
+                    loop {
+                        let frame=tokio::select!{_=cancel.cancelled()=>break,frame=stream.next()=>match frame {Some(frame)=>frame,None=>break}};
+                        let energy=frame.data.iter().map(|sample|{let value=*sample as f64/32768.0;value*value}).sum::<f64>();
+                        let level=(energy/frame.data.len().max(1) as f64).sqrt() as f32;
+                        if matches!(sender.try_send(Event::Level(generation,level)),Err(mpsc::TrySendError::Disconnected(_))){break;}
+                    }
+                });
+                stream.close();let _=audio.stop_recording();Ok(())
+            })();
+            let _=sender.try_send(Event::Failed(generation,result.err().unwrap_or_else(||"Microphone test finished.".into())));
         });
     });
     let weak = app.as_weak();
@@ -121,7 +118,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 last_level = Instant::now();
             }
             if app.get_microphone_check_active()
-                && (app.get_page() != 2 || started.elapsed() > Duration::from_secs(16))
+                && (app.get_call_active() || app.get_page() != 2 || started.elapsed() > Duration::from_secs(16))
             {
                 stop(&shared);
                 app.set_microphone_check_active(false);
@@ -134,7 +131,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     Event::Level(token, level)
                         if token == generation && app.get_microphone_check_active() =>
                     {
-                        app.set_microphone_check_level(meter(level, app.get_audio_input_volume()));
+                        app.set_microphone_check_level(meter(level, 100.0));
                         last_level = Instant::now();
                     }
                     Event::Failed(token, error)
