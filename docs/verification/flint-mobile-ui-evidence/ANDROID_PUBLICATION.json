@@ -1,0 +1,8 @@
+{
+  "result": "PASS",
+  "release": "0.2.2",
+  "apk_bytes": 59339466,
+  "sha256": "b83161025076b565256fb0b65c8551466dc6b1a4816ae1d2ab9232b8cb29f9ca",
+  "owner": "root:root",
+  "existing_backend_unchanged": true
+}
