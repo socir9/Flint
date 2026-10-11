@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "native_version": "0.2.3",
+  "android_version": "0.2.2",
+  "name": "Flint",
+  "installer_url": "https://ghostdrive.zapto.org/native/installers/0.2.3/Flint-Setup-0.2.3-x86_64.exe",
+  "installer_sha256": "b3be031de6dd2ef21d6011a29e4e92b2d15d33818da863ef685cd97aba2a1f19",
+  "installer_bytes": 165806120,
+  "download_url": "https://ghostdrive.zapto.org/native/downloads/0.2.3/",
+  "owner": "root:root",
+  "link_count": 1,
+  "existing_releases_preserved": true
+}

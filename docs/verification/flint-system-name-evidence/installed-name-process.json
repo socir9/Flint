@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"pwsh\",\"-NoProfile\",\"-File\",\".codex/flint-name-task/rename-installed-metadata.ps1\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T18:00:47.599Z",
+  "finished": "2026-10-11T18:00:50.899Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}
