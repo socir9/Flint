@@ -521,6 +521,7 @@ pub fn setup_account(
                 let mut state = shared.borrow_mut();
                 state.profile.status = status;
                 state.commit(&app);
+                app.invoke_profile_sync_presence(status);
             }
         }
     });

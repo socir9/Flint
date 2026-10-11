@@ -51,6 +51,7 @@ impl StreamDiagnostics {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Presence {
     Online,
+    Away,
     Busy,
     Offline,
     Unknown,
@@ -59,6 +60,7 @@ impl Presence {
     fn label(&self) -> &'static str {
         match self {
             Self::Online => "online",
+            Self::Away => "away",
             Self::Busy => "busy",
             Self::Offline => "offline",
             Self::Unknown => "unknown",
@@ -155,6 +157,10 @@ pub enum ChatEvent {
     PresenceChanged {
         contact_id: String,
         presence: Presence,
+    },
+    UnreadChanged {
+        contact_id: String,
+        unread: usize,
     },
     ContactUpsert(Contact),
 }
@@ -515,6 +521,11 @@ impl ChatBackend for DemoBackend {
                     *existing = contact;
                 } else {
                     self.contacts.push(contact);
+                }
+            }
+            ChatEvent::UnreadChanged { contact_id, unread } => {
+                if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+                    contact.unread = unread;
                 }
             }
         }

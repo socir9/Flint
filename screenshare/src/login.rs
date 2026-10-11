@@ -22,6 +22,7 @@ pub trait LoginBackend: Send + Sync {
     }
     fn set_remember(&self, _remember: bool) {}
     fn logout(&self) {}
+    fn poll_feedback(&self) -> Option<String> { None }
     fn current_name(&self) -> Option<String> {
         None
     }
@@ -372,6 +373,9 @@ pub fn setup_with_backend(
                         Err(error) => app.set_login_status(error.into()),
                     },
                 }
+            }
+            if let Some(feedback) = backend.poll_feedback() {
+                app.set_login_status(feedback.into());
             }
         },
     );

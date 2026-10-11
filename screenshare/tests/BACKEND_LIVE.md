@@ -1,7 +1,7 @@
 # Disposable two-account acceptance
 
 `backend-live.rs` uses the actual network client and in-memory fixture vault.
-It never falls back to the production endpoints. Both service tests are
+It never falls back to the production endpoints. Service tests are
 ignored by default and fail before any network request unless
 `SCREENSHARE_TEST_DISPOSABLE=1` and all three explicit service URLs are loopback.
 Accounts are unique synthetic identities, passwords stay in memory and no
@@ -60,20 +60,48 @@ shared DM. It also verifies scoped media sources and call start/accept/end.
 
 The native PCM test connects two real LiveKit SDK rooms using scoped tokens,
 publishes two `NativeAudioSource`s, and requires each peer to receive at least
-ten nonzero decoded PCM frames. Native sources use the default Synthetic ADM;
+ten nonzero decoded PCM frames in each direction, closes both transports, and
+rejoins the same conversation with fresh scoped grants to repeat the exchange.
+Native sources use the default Synthetic ADM;
 the test never constructs `PlatformAudio` or opens a host microphone/speaker.
 This is real SFU/ICE/audio transport evidence if executed successfully, not
 physical microphone, sound output, GUI call controls or screen capture evidence.
 
+The additional `expired_access_mutations_and_logout` test requires explicit
+`SCREENSHARE_TEST_SHORT_TTL=1`, `ORBITCHAT_ACCESS_TOKEN_TTL_SECONDS=60` and
+`ORBITCHAT_TOKEN_CLOCK_SKEW_SECONDS=0` on the disposable API. It waits 65 seconds,
+then checks actual profile PATCH, message PATCH/DELETE and session revocation
+after expired-access logout. Its outer deadline is 180 seconds. These settings
+are test-only.
+
+`backend_restart_replays_and_reconnects` requires an existing, empty owned
+directory in `SCREENSHARE_TEST_RESTART_DIRECTORY`. The test writes
+`stop-requested`; the parent stops only its disposable API and writes `stopped`.
+After the test writes `outage-observed`, the parent starts the same API, waits
+for readiness and writes `started`. Each handshake is bounded to 60 seconds;
+the complete test is bounded to 180 seconds. It checks real outage errors,
+same-nonce deduplication, preserved PostgreSQL history and WS reconnect/replay.
+The signal files contain no credentials. Never point this controller at a
+production container, database or directory.
+
 `backend-preview` constructs the supplied Slint component with the real
 AuthAdapter/ChatAdapter and an owned temporary profile/MemoryVault. It checks
-login, history, UI send, independent peer API readback, logout/reset and a
+login, canonical unread, peer edit, UI send/edit/delete, independent peer API
+readback, deleted-history relogin, unread peer deletion, logout/reset and a
 different account's empty contacts/messages/drafts. That fixture uses a third
 unrelated synthetic account because both participants in one shared DM are
 legitimately authorized to its history. It renders pixels in memory only and
 never configures notifications/sounds or invokes picker/media/device callbacks.
 
-Both tests have bounded outer deadlines. Real backend acceptance, native PCM,
+The service tests have bounded outer deadlines. Real backend acceptance, native PCM,
 Windows/Linux runtime and hosted CI results must be recorded separately by the
 parent's structured Test Evidence report. Compilation or the default ignored
 test run does not establish acceptance.
+
+The 2026-10-11 Linux execution is recorded in the
+[integration audit](../../docs/verification/integration-audit-2026-10-11.md).
+The pinned LiveKit native WS transport ignores NO_PROXY; the owned loopback PCM
+fixture used a process-scoped empty HTTP_PROXY/http_proxy, while retaining the
+parent proxy configuration and HTTPS/CA settings. This is not production proxy
+acceptance or a change to application transport policy; all fixture service
+origins are validated as loopback before connecting.

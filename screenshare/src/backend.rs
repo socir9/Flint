@@ -200,9 +200,14 @@ pub struct Hub {
     commands: tokio::sync::mpsc::Sender<(u64, Command)>,
     remember: Arc<AtomicBool>,
     realtime_stop: Mutex<Option<CancellationToken>>,
+    realtime_commands: Mutex<Option<tokio::sync::mpsc::Sender<Value>>>,
+    desired_presence: Mutex<&'static str>,
+    logout_feedback: Mutex<Option<String>>,
     call: Mutex<Option<CallState>>,
     files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
     presence: Mutex<HashMap<Uuid, Presence>>,
+    peers: Mutex<HashMap<Uuid, Uuid>>,
+    refresh_pending: AtomicBool,
     pub profile: PathBuf,
     work: AtomicUsize,
     generation: AtomicU64,
@@ -250,9 +255,14 @@ impl Hub {
             commands,
             remember,
             realtime_stop: Mutex::new(None),
+            realtime_commands: Mutex::new(None),
+            desired_presence: Mutex::new("online"),
+            logout_feedback: Mutex::new(None),
             call: Mutex::new(None),
             files: Mutex::new(HashMap::new()),
             presence: Mutex::new(HashMap::new()),
+            peers: Mutex::new(HashMap::new()),
+            refresh_pending: AtomicBool::new(false),
             profile,
             work: AtomicUsize::new(0),
             generation: AtomicU64::new(0),
@@ -391,7 +401,7 @@ impl Hub {
                             .into(),
                     ),
                 ));
-                let _ = self.commands.try_send((epoch, Command::Refresh));
+                self.request_refresh(epoch);
             }
             events.push_back((epoch, event));
         }
@@ -408,8 +418,33 @@ impl Hub {
                 "Network queue is busy. Try again shortly.".into()
             })
     }
+    fn request_refresh(&self, epoch: u64) {
+        if epoch != self.api.epoch() || self.refresh_pending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if self.commands.try_send((epoch, Command::Refresh)).is_err() {
+            self.refresh_pending.store(false, Ordering::Release);
+        }
+    }
     pub fn update_profile(&self, patch: Value) -> Result<(), String> {
         self.queue(Command::Profile(patch))
+    }
+    pub fn update_presence(&self, selection: i32) -> Result<(), String> {
+        let status = match selection {
+            // The backend derives offline from disconnect; a connected user
+            // choosing the UI's Offline option must publish invisible.
+            0 => "online", 1 => "idle", 2 => "dnd", 3 => "invisible",
+            _ => return Err("Invalid presence selection.".into()),
+        };
+        if !self.session_alive() {
+            return Err("Sign in before changing your status.".into());
+        }
+        let commands = self.realtime_commands.lock().unwrap();
+        let commands = commands.as_ref().ok_or("Presence connection is unavailable.")?;
+        commands.try_send(json!({"op":"presence.update","status":status}))
+            .map_err(|_| "Presence queue is busy. Try again shortly.")?;
+        *self.desired_presence.lock().unwrap() = status;
+        Ok(())
     }
     pub fn discard_pending_send(&self, conversation: &str) -> Result<(), String> {
         let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
@@ -580,11 +615,16 @@ impl Hub {
         if let Some(cancel) = self.realtime_stop.lock().unwrap().take() {
             cancel.cancel();
         }
+        *self.realtime_commands.lock().unwrap() = None;
+        *self.desired_presence.lock().unwrap() = "online";
+        *self.logout_feedback.lock().unwrap() = None;
         *self.user.lock().unwrap() = None;
         *self.identities.lock().unwrap() = Identities::default();
         self.files.lock().unwrap().clear();
         self.events.lock().unwrap().clear();
         self.presence.lock().unwrap().clear();
+        self.peers.lock().unwrap().clear();
+        self.refresh_pending.store(false, Ordering::Release);
         self.pending.lock().unwrap().clear();
         for (_, cancel) in self.downloads.lock().unwrap().drain() {
             cancel.cancel();
@@ -599,12 +639,12 @@ impl Hub {
         let epoch = self.api.epoch();
         self.authenticated_epoch.store(epoch, Ordering::Release);
         self.emit(epoch, ChatEvent::Reset);
-        let _ = self.commands.try_send((epoch, Command::Refresh));
+        self.request_refresh(epoch);
         let stop = CancellationToken::new();
         *self.realtime_stop.lock().unwrap() = Some(stop.clone());
         let (events, mut receiver) = tokio::sync::mpsc::channel(128);
         let (commands, command_receiver) = tokio::sync::mpsc::channel(32);
-        let _ = commands.try_send(json!({"op":"presence.update","status":"online"}));
+        *self.realtime_commands.lock().unwrap() = Some(commands.clone());
         let api = Arc::new(self.api.scoped(epoch));
         self.runtime
             .spawn(realtime::run(api, stop.clone(), events, command_receiver));
@@ -620,10 +660,16 @@ impl Hub {
                     realtime::Event::Envelope(_, envelope) => {
                         if let Err(error) = hub.remote_event(epoch, &envelope).await {
                             hub.emit(epoch, ChatEvent::Failure(error));
+                            hub.request_refresh(epoch);
                         }
                     }
                     realtime::Event::Resync(_) => {
-                        let _ = hub.commands.try_send((epoch, Command::Refresh));
+                        hub.request_refresh(epoch);
+                    }
+                    realtime::Event::State(_, state) if state == "connected" => {
+                        let status = *hub.desired_presence.lock().unwrap();
+                        let _ = _keep_commands.try_send(json!({"op":"presence.update","status":status}));
+                        hub.request_refresh(epoch);
                     }
                     realtime::Event::State(_, state)
                         if state == "unauthenticated" || state == "session_expired" =>
@@ -670,10 +716,12 @@ impl Hub {
         let mut contacts = Vec::new();
         let mut messages = Vec::new();
         let mut history_remote = Vec::new();
+        let mut peers = HashMap::new();
         for conversation in conversations.items {
             let Some(peer) = conversation.participants.iter().find(|p| p.id != user.id) else {
                 continue;
             };
+            peers.insert(conversation.id, peer.id);
             contacts.push(Contact {
                 id: conversation.id.to_string(),
                 name: peer.display_name.clone(),
@@ -696,11 +744,30 @@ impl Hub {
                 .map_err(|e| e.to_string())?;
             for message in history.items.into_iter().rev() {
                 if message.is_deleted || message.deleted_at.is_some() {
+                    // Canonical tombstones must also suppress old creation
+                    // events replayed concurrently with this snapshot.
+                    self.delete_message(epoch, message.id, message.direct_conversation_id)?;
                     continue;
+                }
+                let newer_than_cache = self.remote_messages.lock().unwrap()
+                    .get(&message.id).is_some_and(|cached| {
+                        message.updated_at.unwrap_or(message.created_at)
+                            > cached.updated_at.unwrap_or(cached.created_at)
+                    });
+                if newer_than_cache {
+                    self.upsert_message(epoch, message.clone())?;
                 }
                 messages.push(self.message(epoch, message.clone())?);
                 history_remote.push(message);
             }
+            let read: Value = api
+                .get(&format!("direct-conversations/{}/read-state", conversation.id))
+                .await
+                .map_err(|e| e.to_string())?;
+            contacts.last_mut().unwrap().unread = read["unread_count"]
+                .as_u64()
+                .and_then(|count| usize::try_from(count).ok())
+                .ok_or("Invalid unread response.")?;
         }
         let revisions = self.revisions.lock().unwrap();
         revisions.reconcile(start, &mut messages, &self.identities.lock().unwrap());
@@ -723,6 +790,10 @@ impl Hub {
                 .and_then(|(server, _)| remote.get(server))
                 .map(|m| m.created_at)
         });
+        if epoch != self.api.epoch() {
+            return Err("Account changed.".into());
+        }
+        *self.peers.lock().unwrap() = peers;
         self.emit(epoch, ChatEvent::Snapshot { contacts, messages });
         Ok(())
     }
@@ -789,6 +860,12 @@ impl Hub {
         {
             return Ok(());
         }
+        if self.remote_messages.lock().unwrap().get(&remote.id).is_some_and(|previous| {
+            previous.updated_at.unwrap_or(previous.created_at)
+                > remote.updated_at.unwrap_or(remote.created_at)
+        }) {
+            return Ok(());
+        }
         let message = self.message(epoch, remote.clone())?;
         self.remote_messages
             .lock()
@@ -849,12 +926,32 @@ impl Hub {
         match envelope.kind.as_str() {
             "message.created" | "message.updated" => {
                 let value = envelope.data.get("message").unwrap_or(&envelope.data);
-                let message: models::Message = serde_json::from_value(value.clone())
-                    .map_err(|_| "Invalid realtime message.")?;
+                let message: models::Message = if envelope.kind == "message.updated"
+                    && envelope.data.get("message_id").is_some()
+                {
+                    let id = envelope.data["message_id"].as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .ok_or("Invalid realtime message identifier.")?;
+                    if self.revisions.lock().unwrap().updates.get(&id)
+                        .is_some_and(|(_, message)| message.is_none()) {
+                        return Ok(());
+                    }
+                    self.api.scoped(epoch).get(&format!("messages/{id}")).await
+                        .map_err(|e| e.to_string())?
+                } else {
+                    serde_json::from_value(value.clone()).map_err(|_| "Invalid realtime message.")?
+                };
                 if message.is_deleted || message.deleted_at.is_some() {
                     self.delete_message(epoch, message.id, message.direct_conversation_id)?;
                 } else {
+                    let incoming_new = envelope.kind == "message.created"
+                        && message.author_id != self.current_user().map(|user| user.id)
+                        && !self.remote_messages.lock().unwrap().contains_key(&message.id);
+                    let scope = message.direct_conversation_id;
                     self.upsert_message(epoch, message)?;
+                    if incoming_new {
+                        if let Some(scope) = scope { self.sync_unread(epoch, scope).await?; }
+                    }
                 }
             }
             "message.deleted" => {
@@ -870,8 +967,20 @@ impl Hub {
                         .get("direct_conversation_id")
                         .or_else(|| envelope.data.get("conversation_id"))
                         .and_then(Value::as_str)
-                        .and_then(|value| Uuid::parse_str(value).ok());
+                        .and_then(|value| Uuid::parse_str(value).ok())
+                        .or_else(|| {
+                            let identities = self.identities.lock().unwrap();
+                            identities.by_server.get(&id)
+                                .and_then(|ui| identities.by_ui.get(ui).map(|(_, scope)| *scope))
+                        });
                     self.delete_message(epoch, id, scope)?;
+                    if let Some(scope) = scope {
+                        self.sync_unread(epoch, scope).await?;
+                    } else {
+                        // This event has no scope in realtime v1. A message
+                        // outside the loaded page can still change unread.
+                        self.request_refresh(epoch);
+                    }
                 }
             }
             "presence.changed" => {
@@ -880,12 +989,27 @@ impl Hub {
                     .and_then(|s| Uuid::parse_str(s).ok())
                 {
                     let status = match envelope.data["status"].as_str().unwrap_or("offline") {
-                        "online" | "idle" => Presence::Online,
+                        "online" => Presence::Online,
+                        "idle" => Presence::Away,
                         "dnd" | "busy" => Presence::Busy,
                         _ => Presence::Offline,
                     };
-                    self.presence.lock().unwrap().insert(id, status);
-                    let _ = self.commands.try_send((epoch, Command::Refresh));
+                    self.presence.lock().unwrap().insert(id, status.clone());
+                    for (conversation, peer) in self.peers.lock().unwrap().iter() {
+                        if *peer == id {
+                            self.emit(epoch, ChatEvent::PresenceChanged {
+                                contact_id: conversation.to_string(), presence: status.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+            "read_state.updated" if envelope.data["user_id"].as_str()
+                == self.current_user().map(|user| user.id.to_string()).as_deref() => {
+                if let Some(scope) = envelope.data["scope"].as_str()
+                    .and_then(|scope| scope.strip_prefix("d:"))
+                    .and_then(|scope| Uuid::parse_str(scope).ok()) {
+                    self.sync_unread(epoch, scope).await?;
                 }
             }
             "call.state_changed" => {
@@ -903,11 +1027,22 @@ impl Hub {
             "friend.request.accepted"
             | "friend.removed"
             | "conversation.created"
-            | "conversation.updated" => {
-                let _ = self.commands.try_send((epoch, Command::Refresh));
+            | "conversation.updated"
+            | "user.profile_updated" => {
+                self.request_refresh(epoch);
             }
             _ => {}
         }
+        Ok(())
+    }
+    async fn sync_unread(&self, epoch: u64, conversation: Uuid) -> Result<(), String> {
+        let read: Value = self.api.scoped(epoch)
+            .get(&format!("direct-conversations/{conversation}/read-state"))
+            .await.map_err(|e| e.to_string())?;
+        let unread = read["unread_count"].as_u64()
+            .and_then(|count| usize::try_from(count).ok())
+            .ok_or("Invalid unread response.")?;
+        self.emit(epoch, ChatEvent::UnreadChanged { contact_id: conversation.to_string(), unread });
         Ok(())
     }
     fn accept_call(self: &Arc<Self>, epoch: u64, call: models::DirectCall) {
@@ -1020,7 +1155,10 @@ impl Hub {
         let _busy = Busy(&self.work);
         match command {
             Command::User(_) => return Err("Invalid nested command.".into()),
-            Command::Refresh => self.snapshot(epoch).await?,
+            Command::Refresh => {
+                self.refresh_pending.store(false, Ordering::Release);
+                self.snapshot(epoch).await?;
+            }
             Command::Send {
                 conversation,
                 body,
@@ -1106,14 +1244,17 @@ impl Hub {
                 self.delete_message(epoch, id, Some(conversation))?;
             }
             Command::Read { conversation, id } => {
-                let _: Value = api
-                    .mutate(
+                let result = api
+                    .mutate::<Value>(
                         Method::PUT,
                         &format!("direct-conversations/{conversation}/read-state"),
                         Some(json!({"last_read_message_id":id})),
                     )
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    .await;
+                // Restore the canonical counter on failure and include any new
+                // messages that arrived after the requested read cursor.
+                self.sync_unread(epoch, conversation).await?;
+                result.map_err(|e| e.to_string())?;
             }
             Command::AddFriend(request) => {
                 let username = match request {
@@ -1299,9 +1440,26 @@ impl LoginBackend for AuthAdapter {
         let api = self.0.api.scoped(self.0.api.epoch());
         self.0.clear_local();
         let hub = self.0.clone();
+        let generation = hub.generation.load(Ordering::Acquire);
+        hub.work.fetch_add(1, Ordering::AcqRel);
         hub.runtime.clone().spawn(async move {
-            let _ = api.logout(false).await;
+            struct Busy(Arc<Hub>);
+            impl Drop for Busy {
+                fn drop(&mut self) { self.0.work.fetch_sub(1, Ordering::AcqRel); }
+            }
+            let _busy = Busy(hub.clone());
+            if let Err(error) = api.logout(false).await {
+                if error.code != "cancelled"
+                    && hub.generation.load(Ordering::Acquire) == generation
+                    && hub.current_user().is_none()
+                {
+                    *hub.logout_feedback.lock().unwrap() = Some(error.to_string());
+                }
+            }
         });
+    }
+    fn poll_feedback(&self) -> Option<String> {
+        self.0.logout_feedback.lock().unwrap().take()
     }
     fn current_name(&self) -> Option<String> {
         self.0.current_user().map(|u| u.display_name)
@@ -1356,25 +1514,7 @@ impl ChatBackend for ChatAdapter {
                 self.messages.clear();
             }
             ChatEvent::Snapshot { contacts, messages } => {
-                self.contacts = contacts
-                    .into_iter()
-                    .map(|mut contact| {
-                        if let Some(previous) =
-                            self.contacts.iter().find(|old| old.id == contact.id)
-                        {
-                            contact.unread = previous.unread;
-                        } else {
-                            contact.unread = self
-                                .messages
-                                .iter()
-                                .filter(|message| {
-                                    message.conversation == contact.id && !message.outgoing
-                                })
-                                .count();
-                        }
-                        contact
-                    })
-                    .collect();
+                self.contacts = contacts;
                 self.messages = messages;
             }
             ChatEvent::ContactUpsert(contact) => {
@@ -1415,6 +1555,11 @@ impl ChatBackend for ChatAdapter {
                     contact.presence = presence;
                 }
             }
+            ChatEvent::UnreadChanged { contact_id, unread } => {
+                if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+                    contact.unread = unread;
+                }
+            }
             ChatEvent::Failure(_)
             | ChatEvent::SendFailed { .. }
             | ChatEvent::EditFailed { .. }
@@ -1435,11 +1580,10 @@ impl ChatBackend for ChatAdapter {
             .collect()
     }
     fn mark_read(&mut self, conversation: &str) {
-        if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == conversation) {
+        if let Some(contact) = self.contacts.iter().find(|c| c.id == conversation) {
             if contact.unread == 0 {
                 return;
             }
-            contact.unread = 0;
         }
         if let Some(message) = self
             .messages
@@ -1455,10 +1599,17 @@ impl ChatBackend for ChatAdapter {
                     .unwrap()
                     .server(message.id, scope)
                 {
-                    let _ = self.hub.queue(Command::Read {
+                    match self.hub.queue(Command::Read {
                         conversation: scope,
                         id,
-                    });
+                    }) {
+                        Ok(()) => {
+                            if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == conversation) {
+                                contact.unread = 0;
+                            }
+                        }
+                        Err(error) => self.hub.emit(self.hub.api.epoch(), ChatEvent::Failure(error)),
+                    }
                 }
             }
         }
@@ -1744,6 +1895,161 @@ mod tests {
     }
 
     #[test]
+    fn compact_realtime_edit_loads_canonical_message_and_keeps_tombstones() {
+        use axum::{routing::get, Router};
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let hub = fixture_hub(directory.path().into(), &format!("http://{address}/api/v1/"));
+        let runtime = hub.runtime.clone();
+        runtime.block_on(async {
+            let scope = Uuid::new_v4();
+            let id = Uuid::new_v4();
+            hub.upsert_message(0, fixture_message(scope, id, "before edit")).unwrap();
+            let mut edited = fixture_message(scope, id, "edited by peer");
+            edited.updated_at = Some("2026-10-10T12:01:00Z".parse().unwrap());
+            let app = Router::new().route("/api/v1/messages/{id}", get(move || {
+                let edited = edited.clone();
+                async move { axum::Json(edited) }
+            }));
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+            let event = realtime::Envelope {
+                version: 1, event_id: Uuid::new_v4(), kind: "message.updated".into(), sequence: 1,
+                occurred_at: "2026-10-10T12:01:00Z".into(),
+                data: json!({"message_id":id,"content":"edited by peer","edited_at":"2026-10-10T12:01:00Z"}),
+            };
+            hub.remote_event(0, &event).await.unwrap();
+            assert_eq!(hub.remote_messages.lock().unwrap()[&id].content.as_deref(), Some("edited by peer"));
+            hub.delete_message(0, id, Some(scope)).unwrap();
+            hub.remote_event(0, &event).await.unwrap();
+            assert!(!hub.remote_messages.lock().unwrap().contains_key(&id));
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn snapshot_restores_server_unread_and_presence_does_not_reload_history() {
+        use axum::{routing::get, Router};
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let hub = fixture_hub(directory.path().into(), &format!("http://{address}/api/v1/"));
+        let runtime = hub.runtime.clone();
+        runtime.block_on(async {
+            let scope = Uuid::new_v4();
+            let peer = Uuid::new_v4();
+            let deleted_id = Uuid::new_v4();
+            let old_creation = fixture_message(scope, deleted_id, "historical deleted content");
+            let mut tombstone = old_creation.clone();
+            tombstone.content = None;
+            tombstone.deleted_at = Some("2026-10-10T12:01:00Z".parse().unwrap());
+            let conversations = json!({"items":[{"id":scope,"participants":[hub.current_user().unwrap(),{"id":peer,"username":"peer","display_name":"Peer","avatar_storage_id":null}],"last_activity_at":"2026-10-10T12:00:00Z"}]});
+            let app = Router::new()
+                .route("/api/v1/direct-conversations", get(move || {
+                    let conversations = conversations.clone();
+                    async move { axum::Json(conversations) }
+                }))
+                .route("/api/v1/friends", get(|| async { axum::Json(json!({"items":[]})) }))
+                .route("/api/v1/direct-conversations/{id}/messages", get(move || {
+                    let tombstone = tombstone.clone();
+                    async move { axum::Json(json!({"items":[tombstone]})) }
+                }))
+                .route("/api/v1/direct-conversations/{id}/read-state", get(|| async { axum::Json(json!({"unread_count":7,"last_read_message_id":null})) }));
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+            hub.snapshot(0).await.unwrap();
+            let mut adapter = ChatAdapter::new(hub.clone());
+            for event in adapter.poll_events() { adapter.apply_event(event).unwrap(); }
+            assert_eq!(adapter.contacts()[0].unread, 7);
+            hub.upsert_message(0, old_creation).unwrap();
+            assert!(!hub.remote_messages.lock().unwrap().contains_key(&deleted_id));
+            assert!(!adapter.poll_events().iter().any(|event| matches!(event, ChatEvent::MessageUpsert(_))));
+            let presence = realtime::Envelope {
+                version: 1, event_id: Uuid::new_v4(), kind: "presence.changed".into(), sequence: 0,
+                occurred_at: "2026-10-10T12:01:00Z".into(), data: json!({"user_id":peer,"status":"dnd"}),
+            };
+            hub.remote_event(0, &presence).await.unwrap();
+            let events = adapter.poll_events();
+            assert!(events.iter().any(|event| matches!(event, ChatEvent::PresenceChanged {contact_id, presence:Presence::Busy} if contact_id == &scope.to_string())));
+            for event in events { adapter.apply_event(event).unwrap(); }
+            assert_eq!(adapter.contacts()[0].presence, Presence::Busy);
+            assert_eq!(adapter.contacts()[0].unread, 7);
+            let mut away = presence.clone();
+            away.data["status"] = json!("idle");
+            hub.remote_event(0, &away).await.unwrap();
+            for event in adapter.poll_events() { adapter.apply_event(event).unwrap(); }
+            assert_eq!(adapter.contacts()[0].presence, Presence::Away);
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn stale_edit_response_cannot_replace_a_newer_realtime_revision() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
+        let id = Uuid::new_v4();
+        let mut latest = fixture_message(Uuid::new_v4(), id, "latest edit");
+        latest.updated_at = Some("2026-10-10T12:02:00Z".parse().unwrap());
+        hub.upsert_message(0, latest.clone()).unwrap();
+        let mut stale = latest;
+        stale.content = Some("late HTTP response".into());
+        stale.updated_at = Some("2026-10-10T12:01:00Z".parse().unwrap());
+        hub.upsert_message(0, stale).unwrap();
+        assert_eq!(hub.remote_messages.lock().unwrap()[&id].content.as_deref(), Some("latest edit"));
+    }
+
+    #[test]
+    fn presence_selection_uses_valid_commands_and_resets_on_logout() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
+        let (commands, mut receiver) = tokio::sync::mpsc::channel(8);
+        *hub.realtime_commands.lock().unwrap() = Some(commands);
+        for (selection, expected) in [(0,"online"),(1,"idle"),(2,"dnd"),(3,"invisible")] {
+            hub.update_presence(selection).unwrap();
+            assert_eq!(receiver.try_recv().unwrap()["status"], expected);
+            assert_eq!(*hub.desired_presence.lock().unwrap(), expected);
+        }
+        assert!(hub.update_presence(4).is_err());
+        hub.clear_local();
+        assert!(hub.update_presence(0).is_err());
+        assert_eq!(*hub.desired_presence.lock().unwrap(), "online");
+    }
+
+    #[test]
+    fn rejected_read_queue_keeps_the_unread_counter() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
+        let scope = Uuid::new_v4();
+        let mut adapter = ChatAdapter::new(hub.clone());
+        adapter.contacts.push(Contact { id:scope.to_string(), name:"Peer".into(), presence:Presence::Unknown, avatar:0, unread:1 });
+        adapter.messages.push(hub.message(0, fixture_message(scope, Uuid::new_v4(), "unread")).unwrap());
+        let reserved = hub.runtime.block_on(hub.commands.reserve_many(64)).unwrap();
+        adapter.mark_read(&scope.to_string());
+        assert_eq!(adapter.contacts()[0].unread, 1);
+        assert!(adapter.poll_events().iter().any(|event| matches!(event, ChatEvent::Failure(_))));
+        drop(reserved);
+    }
+
+    #[test]
+    fn auth_adapter_reports_unconfirmed_logout_after_clearing_the_ui_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
+        let adapter = AuthAdapter(hub.clone());
+        adapter.logout();
+        assert!(hub.current_user().is_none());
+        hub.runtime.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                while hub.pending_work() { tokio::task::yield_now().await; }
+            }).await.unwrap();
+        });
+        assert!(adapter.poll_feedback().unwrap().contains("Signed out locally"));
+        assert!(adapter.poll_feedback().is_none());
+    }
+
+    #[test]
     fn pending_send_is_one_operation_until_retry_or_explicit_discard() {
         let mut pending = HashMap::new();
         let conversation = Uuid::new_v4();
@@ -1877,6 +2183,7 @@ mod tests {
             let app = Router::new()
                 .route("/api/v1/direct-conversations", get(move || {let value=conversations.clone();async move {axum::Json(value)}}))
                 .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
+                .route("/api/v1/direct-conversations/{id}/read-state", get(|| async {axum::Json(json!({"unread_count":0,"last_read_message_id":null}))}))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || {let entered=history_entered.clone();let release=history_release.clone();async move {entered.notify_one();release.notified().await;axum::Json(json!({"items":[]}))}}))
                 .route("/api/v1/media/direct-calls/{id}", post(move |axum::Json(body): axum::Json<Value>| {let observed=end_observed.clone();let count=count.clone();async move {count.fetch_add(1,Ordering::AcqRel);assert_eq!(body["action"],"end");observed.notify_one();axum::Json(json!({"conversation_id":scope,"call_id":call_id,"caller_id":Uuid::nil(),"state":"ended","expires_at":"2026-10-10T12:10:00Z"}))}}));
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
@@ -1932,6 +2239,7 @@ mod tests {
             let app = Router::new()
                 .route("/api/v1/direct-conversations", get(move || { let value=conversations.clone(); async move {axum::Json(value)} }))
                 .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
+                .route("/api/v1/direct-conversations/{id}/read-state", get(|| async {axum::Json(json!({"unread_count":7,"last_read_message_id":null}))}))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || { let value=history.clone(); let entered=history_entered.clone(); let release=history_release.clone(); async move { entered.notify_one(); release.notified().await; axum::Json(value) } }));
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             let server = tokio::spawn(async move {axum::serve(listener, app).await.unwrap();});
