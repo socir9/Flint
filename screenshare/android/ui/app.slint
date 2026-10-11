@@ -3,7 +3,7 @@ import { CustomThemeCard, CustomThemeDialog } from "custom-theme.slint";
 import "../../ui/fonts/FlintTextEmoji.ttf";
 import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard } from "widgets.slint";
 import { ChatPanel, ChatContact, ChatMessage, ChatReaction, ChatAttachment, AddFriendDialog } from "chat.slint";
-import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog } from "profile.slint";
+import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, ProfileRendering } from "profile.slint";
 import { CallingScreen } from "calling.slint";
 import { StartCallDialog } from "call.slint";
 import { MediaViewer, ChatAudio } from "media.slint";
@@ -11,7 +11,7 @@ import { SettingsToggle, SettingsVolume, SettingsSound } from "settings.slint";
 import { UpdatesPage } from "updates.slint";
 import { LoginPage, RegisterPage } from "login.slint";
 import { EmojiPicker, EmojiEntry } from "emoji.slint";
-export { CustomTheme, Theme, ChatAudio, EmojiPicker, EmojiEntry }
+export { CustomTheme, Theme, ChatAudio, EmojiPicker, EmojiEntry, ProfileRendering }
 
 export component AppWindow inherits Window {
     title: "Flint";
@@ -365,6 +365,7 @@ export component AppWindow inherits Window {
             account-action(value) => { root.profile-account-error = ""; root.profile-account-dialog = value; }
         }
         if root.page == 2: settings-scroll := ThemedScroll {
+            wheel-scale: 1;
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             content-height: root.settings-content-height;
             content-y <=> root.settings-scroll-position;
@@ -528,7 +529,7 @@ export component AppWindow inherits Window {
                     Text { x: 0px; y: 3866px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
                     Text { x: 0px; y: 3898px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     for title[index] in ["Notification", "Ringtone", "Busy / no answer"]: SettingsSound {
-                        x: 0px; y: 3682px + index * 144px; width: parent.width;
+                        x: 0px; y: 3942px + index * 144px; width: parent.width;
                         title: title; filename: root.sound-filenames[index]; busy: root.sound-picking;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         choose => { root.sound-choose(index); }

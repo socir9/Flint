@@ -1,7 +1,8 @@
 param(
     [string]$Sdk=$env:ANDROID_SDK_ROOT,
     [string]$NdkVersion='27.2.12479018',
-    [string]$TargetDirectory=$env:CARGO_TARGET_DIR
+    [string]$TargetDirectory=$env:CARGO_TARGET_DIR,
+    [switch]$UiPreview
 )
 $ErrorActionPreference='Stop'
 if (-not $Sdk) { throw 'Set ANDROID_SDK_ROOT or pass -Sdk.' }
@@ -22,8 +23,10 @@ $env:CARGO_INCREMENTAL='0'
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$linker
 $env:CC_aarch64_linux_android=$linker
 $env:AR_aarch64_linux_android=Join-Path $toolchain 'llvm-ar.exe'
-& cargo rustc --offline --locked --manifest-path (Join-Path $project 'Cargo.toml') --target aarch64-linux-android --release --lib -- -C link-arg=-Wl,-z,max-page-size=16384
+$previewArguments=if($UiPreview){@('--features','ui-preview')}else{@()}
+& cargo rustc --offline --locked --manifest-path (Join-Path $project 'Cargo.toml') --target aarch64-linux-android --release --lib @previewArguments -- -C link-arg=-Wl,-z,max-page-size=16384
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$destination=Join-Path $project 'platform/app/src/main/jniLibs/arm64-v8a'
+$nativeSource=if($UiPreview){'uiPreview'}else{'main'}
+$destination=Join-Path $project "platform/app/src/$nativeSource/jniLibs/arm64-v8a"
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'aarch64-linux-android/release/libflint_android.so') -Destination $destination

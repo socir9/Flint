@@ -86,7 +86,7 @@ component MessageRow inherits Rectangle {
     callback toggle-reaction(int,string);
     private property <bool> compact-grouped: root.message.grouped && root.message.attachment == "";
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
-    height: max(44px, bubble.height + (root.compact-grouped ? 0px : 26px)) + 40px + root.message.extra-attachments.length * 36px;
+    height: max(44px, bubble.height + (root.compact-grouped ? 0px : 26px)) + (root.message.reactions.length > 0 ? 36px : 4px) + root.message.extra-attachments.length * 36px;
     measure := Text { color: Theme.text; visible: false; text: root.message.body; font-size: 16px; font-family: "sans-serif"; }
     if !root.message.outgoing && !root.compact-grouped: Avatar { x: 6px; y: 0px; image: root.avatar; }
     message-header := HorizontalLayout {
@@ -157,16 +157,13 @@ component MessageRow inherits Rectangle {
         }
     }
     HorizontalLayout {
+        visible: root.message.reactions.length > 0;
         x: bubble.x; y: bubble.y + bubble.height + 4px + root.message.extra-attachments.length * 36px; height: 30px; spacing: 4px; alignment: start;
         for reaction in root.message.reactions: Action {
             width: 62px; height: 28px; label: reaction.emoji + " " + reaction.count;
             border-radius: 8px; background: reaction.own ? Theme.selected : Theme.surface;
             Text {width:parent.width;height:parent.height;text:reaction.emoji + " " + reaction.count;color:Theme.text;horizontal-alignment:center;vertical-alignment:center;}
             clicked => {root.toggle-reaction(root.message.id,reaction.emoji);}
-        }
-        Action {width:32px;height:28px;label:"Add emoji reaction";background:Theme.surface;border-radius:8px;
-            Text {width:parent.width;height:parent.height;text:"+";color:Theme.muted;horizontal-alignment:center;vertical-alignment:center;}
-            clicked=>{emoji-picker.show();}
         }
     }
     emoji-picker := PopupWindow {x:bubble.x;y:bubble.y + bubble.height + 32px;width:312px;height:48px;
@@ -180,13 +177,20 @@ component MessageRow inherits Rectangle {
     options := PopupWindow {
         x: max(0px, min(root.width - self.width, message-header.x + menu-button.x + menu-button.width / 2 - (root.message.outgoing ? self.width - 28px : 28px)));
         y: message-header.y + message-header.height + 4px; width: 212px;
-        height: (root.message.outgoing ? 146px : 100px) + (root.message.attachment-path != "" ? 44px : 0px) + 8px;
+        height: (root.message.outgoing ? 146px : 100px) + (root.message.attachment-path != "" ? 44px : 0px) + 52px;
         close-policy: close-on-click-outside;
         Rectangle {
             x: 0px; y: 8px; width: parent.width; height: parent.height - 8px;
             background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
             VerticalLayout {
                 padding: 7px; spacing: 0px;
+                Action {
+                    label: "Add emoji reaction"; height: 44px;
+                    background: self.hovered ? Theme.selected : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/smile.svg"); colorize: Theme.muted; }
+                    Text { x: 48px; height: parent.height; text: "Add reaction"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { options.close(); emoji-picker.show(); }
+                }
                 if root.message.outgoing: Action {
                     label: "Edit message"; height: 44px;
                     background: self.hovered ? Theme.selected : transparent;
@@ -260,9 +264,16 @@ export component ChatPanel inherits Rectangle {
     callback load-latest();
     private property <length> previous-height:0px;
     private property <bool> preserve-anchor;
+    private property <bool> follow-tail: true;
     changed prepend-revision => {root.preserve-anchor=true;}
-    changed scroll-position => {if root.has-older && root.scroll-position>=-24px {root.load-older();}}
-    in-out property <bool> at-bottom: history.content-y <= -history.max-scroll + 2px;
+    changed scroll-position => {
+        root.follow-tail = root.scroll-position <= -history.max-scroll + 24px;
+        // Publish explicitly: the parent's two-way default otherwise overrides
+        // the child's initial at-bottom binding on the phone.
+        root.at-bottom = root.follow-tail;
+        if root.has-older && root.scroll-position>=-24px {root.load-older();}
+    }
+    in-out property <bool> at-bottom: root.follow-tail;
     callback select-contact(string);
     callback request-add-friend();
     callback send-message(string);
@@ -285,8 +296,11 @@ export component ChatPanel inherits Rectangle {
     in-out property <length> scroll-position: 0px;
     out property <length> scroll-range: history.max-scroll;
     callback scroll-range-changed(length);
-    changed scroll-range => {root.scroll-range-changed(root.scroll-range);}
-    changed scroll-revision => { root.scroll-position = -history.max-scroll; }
+    changed scroll-range => {
+        if root.follow-tail && !root.preserve-anchor { root.scroll-position = -history.max-scroll; }
+        root.scroll-range-changed(root.scroll-range);
+    }
+    changed scroll-revision => { root.follow-tail = true; root.at-bottom = true; root.scroll-position = -history.max-scroll; }
     public function focus-composer() { composer.focus(); }
     function send() {
         if !root.sending && (root.editing || root.draft != "" || root.pending-attachment != "") { root.send-message(root.draft); composer.focus(); }
@@ -330,6 +344,7 @@ export component ChatPanel inherits Rectangle {
         content-y <=> root.scroll-position;
         changed content-height => {
             if root.preserve-anchor {root.scroll-position=root.scroll-position - (self.content-height - root.previous-height);root.preserve-anchor=false;}
+            else if root.follow-tail { root.scroll-position = -history.max-scroll; }
             root.previous-height=self.content-height;
         }
         message-list := VerticalLayout {
@@ -356,6 +371,13 @@ export component ChatPanel inherits Rectangle {
                 toggle-reaction(id,emoji) => {root.toggle-reaction(id,emoji);}
             }
         }
+    }
+    if !root.at-bottom: Action {
+        x: parent.width - 184px; y: history.y + history.height - 42px;
+        width: 152px; height: 32px; label: "Jump to latest messages";
+        background: Theme.surface; border-width: 1px; border-color: Theme.line;
+        Text { width: parent.width; height: parent.height; text: "Latest messages ↓"; color: Theme.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+        clicked => { root.follow-tail = true; root.scroll-position = -history.max-scroll; }
     }
     if root.messages.length == 0: Rectangle {
         x: 24px; y: 220px; width: parent.width - 48px; height: 130px;

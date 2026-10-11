@@ -71,6 +71,14 @@ fn save_devices(app: &AppWindow) {
 }
 
 pub fn run() -> Result<(), slint::PlatformError> {
+    #[cfg(feature = "ui-preview")]
+    return crate::ui_preview::run();
+    #[cfg(not(feature = "ui-preview"))]
+    run_authenticated()
+}
+
+#[cfg(not(feature = "ui-preview"))]
+fn run_authenticated() -> Result<(), slint::PlatformError> {
     let app = AppWindow::new()?;
     APP.get_or_init(|| Mutex::new(None))
         .lock()
