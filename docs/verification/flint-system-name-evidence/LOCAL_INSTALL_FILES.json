@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "folder": "I:\\Flint-instalacja-0.2.3",
+  "files": {
+    "Flint-Setup-0.2.3-x86_64.exe": "b3be031de6dd2ef21d6011a29e4e92b2d15d33818da863ef685cd97aba2a1f19",
+    "flint-0.2.3-1-x86_64.pkg.tar.zst": "5854c2977cef5f5f1d932e52e282ab04d882b169e077e679a03d1146eaea82bb",
+    "Flint-0.2.2-arm64.apk": "b83161025076b565256fb0b65c8551466dc6b1a4816ae1d2ab9232b8cb29f9ca"
+  },
+  "extra_binary_bytes": 0
+}

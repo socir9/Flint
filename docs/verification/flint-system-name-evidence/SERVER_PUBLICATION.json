@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "release": "0.2.3",
+  "pr": 161,
+  "merge_commit": "95ea32228dc40056b86b7e565f104aac7c1506bb",
+  "bundle": "/home/scr/flint-bundle-0.2.3-361b08d9-20261011",
+  "publication": {
+    "manifest_sha256": "2d932b09bae4fc18e4dbd042b4ee246f6577d153fb33c048bb7b5459ed73b180",
+    "previous_sha256": "ba7da55ca7570629cffd3e8c9fd7ae3ce188eebfa77227da49b76e7ab8fac16b",
+    "previous_version": "0.2.2",
+    "rollback_renewal_supplied": false,
+    "status": "activated",
+    "version": "0.2.3"
+  },
+  "feed_owner": "root:root",
+  "rollback_0.2.2_retained": true,
+  "rollback_0.1.14_retained": true
+}
