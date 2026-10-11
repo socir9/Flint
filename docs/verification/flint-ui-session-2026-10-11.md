@@ -254,6 +254,59 @@ and screenshare/docs/UI_SESSION_UPDATE.md. Production is not changed.
       "source": "self-reported",
       "artifact": "none",
       "reason": "Owner requested only bounded compilation and focused verification."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\",\"screenshare/scripts/build-windows-installer.py\",\"--package\",\"screenshare/artifacts/release-0.2.4/OrbitChat-Rust-0.2.4-native-runtime-windows-x86_64.zip\",\"--public-trust\",\"screenshare/update-core/update-trust.json\",\"--authority-tool\",\"I:/orbi chat/screenshare/target/release/orbitchat-release.exe\",\"--output\",\"screenshare/artifacts/release-0.2.4/windows-installer\",\"--source-sha\",\"769485725a5cffd8ceebfc6f8cf188c4e84c9818\"]",
+      "environment": "Existing private Authenticode/Ed25519 publisher; real Inno compiler, no installer execution or production upload",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/flint-ui-session-evidence/installer-build.json",
+      "reason": "Initial installer compiler callback lacked the approved certificate thumbprint environment. Corrected invocation passed in a new output directory; failed output is preserved."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\",\"screenshare/scripts/build-windows-installer.py\",\"--package\",\"screenshare/artifacts/release-0.2.4/OrbitChat-Rust-0.2.4-native-runtime-windows-x86_64.zip\",\"--public-trust\",\"screenshare/update-core/update-trust.json\",\"--authority-tool\",\"I:/orbi chat/screenshare/target/release/orbitchat-release.exe\",\"--output\",\"screenshare/artifacts/release-0.2.4/windows-installer-final\",\"--source-sha\",\"769485725a5cffd8ceebfc6f8cf188c4e84c9818\"]",
+      "environment": "Existing private Authenticode/Ed25519 publisher; real Inno compiler, no installer execution or production upload",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/flint-ui-session-evidence/installer-build-v2.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/ui-polish-task/sign-manifest.py\"]",
+      "environment": "Existing private Authenticode/Ed25519 publisher; real Inno compiler, no installer execution or production upload",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/flint-ui-session-evidence/native-signing.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions complete platform suites",
+      "environment": "GitHub; integration protected=false verified through authenticated branch API",
+      "result": "SKIPPED",
+      "source": "self-reported",
+      "artifact": "this report",
+      "reason": "Owner requested bounded checks only; skip-ci commit markers avoid optional complete suites. No required control or branch protection is bypassed."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions complete platform suites",
+      "environment": "GitHub; integration protected=false verified through authenticated branch API",
+      "result": "SKIPPED",
+      "source": "self-reported",
+      "artifact": "this report",
+      "reason": "Owner requested bounded checks only; skip-ci commit markers avoid optional complete suites. No required control or branch protection is bypassed."
     }
   ],
   "limitations": [
@@ -265,3 +318,12 @@ and screenshare/docs/UI_SESSION_UPDATE.md. Production is not changed.
   ]
 }
 ```
+
+## Prepared delivery
+
+Implementation commit: 769485725a5cffd8ceebfc6f8cf188c4e84c9818.
+Signed native Windows ZIP, signed Windows Setup/uninstaller, Arch package and
+verified Ed25519 metadata are prepared locally. No production upload/activation.
+Manifest expires 2026-11-10 18:39:31 UTC; regenerate if activating later.
+See release-artifacts.json for exact SHA-256 values. The failed initial installer
+output stays separate; use windows-installer-final/OrbitChat-Setup-0.2.4-x86_64.exe.
