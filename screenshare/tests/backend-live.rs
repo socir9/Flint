@@ -222,6 +222,94 @@ impl Realtime {
     }
 }
 
+async fn await_control(directory: &std::path::Path, name: &str) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !directory.join(name).is_file() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.map_err(|_| "Disposable backend restart controller did not respond")?;
+    Ok(())
+}
+
+/// The parent owns stopping/starting the explicitly disposable API. The signal
+/// files contain no account data and are never used for a production endpoint.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires an owned disposable backend and restart controller"]
+async fn backend_restart_replays_and_reconnects() -> TestResult {
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let directory = std::path::PathBuf::from(std::env::var("SCREENSHARE_TEST_RESTART_DIRECTORY")?);
+        if !directory.is_dir() { return Err("Restart control directory must already exist".into()); }
+        let Accounts { alice, bob, conversation } = accounts().await?;
+        let mut realtime = Realtime::new(bob.clone());
+        realtime.ready().await?;
+        let before = alice.send_message(Scope::Conversation(conversation), "before owned restart", Uuid::new_v4(), None, &[]).await?;
+        realtime.message_created(before.id).await?;
+        tokio::fs::write(directory.join("stop-requested"), b"ready").await?;
+        await_control(&directory, "stopped").await?;
+        let nonce = Uuid::new_v4();
+        let unavailable = alice.send_message(Scope::Conversation(conversation), "after owned restart", nonce, None, &[]).await;
+        assert!(unavailable.is_err(), "Stopped API unexpectedly accepted a message");
+        tokio::fs::write(directory.join("outage-observed"), b"observed").await?;
+        await_control(&directory, "started").await?;
+        let after = alice.send_message(Scope::Conversation(conversation), "after owned restart", nonce, None, &[]).await?;
+        realtime.message_created(after.id).await?;
+        let retry = alice.send_message(Scope::Conversation(conversation), "after owned restart", nonce, None, &[]).await?;
+        assert_eq!(after.id, retry.id);
+        let history: Page<Message> = bob.get(&format!("direct-conversations/{conversation}/messages")).await?;
+        assert_eq!(history.items.iter().filter(|message| message.id == after.id).count(), 1);
+        assert!(history.items.iter().any(|message| message.id == before.id));
+        realtime.cancel.cancel();
+        (&mut realtime.worker).await?;
+        alice.logout(false).await?;
+        bob.logout(false).await?;
+        println!("PASS: owned API outage/restart, same-nonce retry, preserved history and production realtime reconnect/replay.");
+        Ok::<(), Box<dyn Error + Send + Sync>>(())
+    }).await.map_err(|_| "Backend restart acceptance exceeded its deadline")?
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable API with 60-second access TTL and zero clock skew"]
+async fn expired_access_mutations_and_logout() -> TestResult {
+    tokio::time::timeout(Duration::from_secs(180), expired_access_case())
+        .await
+        .map_err(|_| "Expired-access acceptance exceeded its deadline")?
+}
+
+async fn expired_access_case() -> TestResult {
+    if std::env::var("SCREENSHARE_TEST_SHORT_TTL").as_deref() != Ok("1") {
+        return Err("Explicit disposable short-TTL fixture flag required".into());
+    }
+    let endpoints = fixture_endpoints()?;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let name = format!("expiry_{}", &suffix[..16]);
+    let password = format!("Fixture-only!{}#9x", Uuid::new_v4().simple());
+    let logout = ApiClient::new(endpoints.clone(), Arc::new(MemoryVault::default()))?;
+    logout.authenticate(&name, &password, Some("Expiry fixture")).await?;
+    let observer = ApiClient::new(endpoints, Arc::new(MemoryVault::default()))?;
+    observer.authenticate(&name, &password, None).await?;
+    let before: Value = observer.get("auth/sessions").await?;
+    assert_eq!(before["items"].as_array().unwrap().len(), 2);
+    let Accounts { alice, bob, conversation } = accounts().await?;
+    let message = bob.send_message(Scope::Conversation(conversation), "expiry mutation fixture", Uuid::new_v4(), None, &[]).await?;
+    tokio::time::sleep(Duration::from_secs(65)).await;
+    let profile: Value = alice.mutate(Method::PATCH, "users/me", Some(json!({"display_name":"Renewed fixture"}))).await?;
+    assert_eq!(profile["display_name"], "Renewed fixture");
+    let edited: Message = bob.mutate(Method::PATCH, &format!("messages/{}", message.id), Some(json!({"content":"renewed edit"}))).await?;
+    assert_eq!(edited.content.as_deref(), Some("renewed edit"));
+    let _: Value = bob.mutate(Method::DELETE, &format!("messages/{}", message.id), None).await?;
+    let deleted: Message = bob.get(&format!("messages/{}", message.id)).await?;
+    assert!(deleted.deleted_at.is_some());
+    logout.logout(false).await?;
+    let after: Value = observer.get("auth/sessions").await?;
+    assert_eq!(after["items"].as_array().unwrap().len(), 1,
+        "Expired logout must revoke the server session, not only local state");
+    observer.logout(false).await?;
+    alice.logout(false).await?;
+    bob.logout(false).await?;
+    println!("PASS: actual expired JWTs, profile/message mutations, cookie rotation and expired-access server logout revocation.");
+    Ok(())
+}
+
 async fn backend_contract() -> TestResult {
     let Accounts {
         alice,
@@ -230,6 +318,19 @@ async fn backend_contract() -> TestResult {
     } = accounts().await?;
     let mut realtime = Realtime::new(bob.clone());
     realtime.ready().await?;
+    let mut alice_realtime = Realtime::new(alice.clone());
+    alice_realtime.ready().await?;
+    let bob_user: screenshare::network::models::User = bob.get("users/me").await?;
+    realtime._commands.send(json!({"op":"presence.update","status":"dnd"})).await?;
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while let Some(event) = alice_realtime.events.recv().await {
+            if matches!(event, Event::Envelope(_, ref envelope)
+                if envelope.kind == "presence.changed"
+                && envelope.data["user_id"] == bob_user.id.to_string()
+                && envelope.data["status"] == "dnd") { return Ok::<(), Box<dyn Error + Send + Sync>>(()); }
+        }
+        Err("Peer presence connection closed".into())
+    }).await.map_err(|_| "Peer did not receive the real dnd presence event")??;
     let scope = Scope::Conversation(conversation);
     let nonce = Uuid::new_v4();
     let created = alice
@@ -474,6 +575,24 @@ async fn backend_contract() -> TestResult {
         deleted.deleted_at.is_some() && deleted.content.is_none(),
         "Deleted message did not become a tombstone"
     );
+    let racing = alice.send_message(scope, "concurrent edit/delete fixture", Uuid::new_v4(), None, &[]).await?;
+    let racing_path = format!("messages/{}", racing.id);
+    let (edit_result, delete_result) = tokio::join!(
+        alice.mutate::<Message>(Method::PATCH, &racing_path, Some(json!({"content":"concurrent edit"}))),
+        alice.mutate::<Value>(Method::DELETE, &racing_path, None),
+    );
+    delete_result?;
+    if let Err(error) = edit_result { assert!(matches!(error.status, 404 | 409)); }
+    let final_message: Message = bob.get(&racing_path).await?;
+    assert!(final_message.deleted_at.is_some() && final_message.content.is_none(), "Concurrent edit resurrected deleted content");
+    let mut latencies = Vec::new();
+    for _ in 0..20 {
+        let start = std::time::Instant::now();
+        let _: screenshare::network::models::User = alice.get("users/me").await?;
+        latencies.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    latencies.sort_by(f64::total_cmp);
+    println!("Local users/me latency, 20 sequential authenticated requests: p50={:.2}ms p95={:.2}ms max={:.2}ms", latencies[9], latencies[18], latencies[19]);
     realtime.cancel.cancel();
     alice.logout(true).await?;
     bob.logout(true).await?;
@@ -572,6 +691,10 @@ async fn native_pcm() -> TestResult {
         bob,
         conversation,
     } = accounts().await?;
+    // Rejoin the same conversation with fresh scoped grants after a complete
+    // transport close. This tests restoration, without pretending to exercise
+    // the physical microphone or recovery after an SFU crash.
+    for _ in 0..2 {
     let first = alice
         .media_token(conversation, "direct_call", &["microphone"])
         .await?;
@@ -643,16 +766,17 @@ async fn native_pcm() -> TestResult {
     result?;
     close_a.map_err(|_| "Synthetic A room did not close")?;
     close_b.map_err(|_| "Synthetic B room did not close")?;
+    }
     alice.logout(true).await?;
     bob.logout(true).await?;
-    println!("PASS: two scoped LiveKit native peers each received >=10 nonzero synthetic PCM frames; no PlatformAudio or host device access.");
+    println!("PASS: two scoped LiveKit native peers each received >=10 nonzero synthetic PCM frames both before and after close/rejoin of the same conversation; no PlatformAudio or host device access.");
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "Requires OWN loopback services plus reachable LiveKit RTC TCP/UDP; synthetic PCM only"]
 async fn two_account_native_pcm() -> TestResult {
-    tokio::time::timeout(Duration::from_secs(120), native_pcm())
+    tokio::time::timeout(Duration::from_secs(180), native_pcm())
         .await
         .map_err(|_| "Native PCM acceptance exceeded its deadline")?
 }

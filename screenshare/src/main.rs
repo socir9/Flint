@@ -160,17 +160,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .join("profile.json"),
                 Some(&user),
             );
+            app.invoke_profile_sync_presence(app.get_profile_status());
         }
     });
     let weak = app.as_weak();
     let profile_hub = hub.clone();
+    let profile_timer = std::rc::Rc::new(slint::Timer::default());
     app.on_profile_sync_name(move |name| {
-        if let Err(error) =
-            profile_hub.update_profile(serde_json::json!({"display_name":name.as_str()}))
-        {
-            if let Some(app) = weak.upgrade() {
-                app.set_profile_feedback(error.into());
+        let weak = weak.clone();
+        let hub = profile_hub.clone();
+        let epoch = hub.api.epoch();
+        profile_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(400), move || {
+            if hub.api.epoch() != epoch || !hub.session_alive() { return; }
+            if let Err(error) = hub.update_profile(serde_json::json!({"display_name":name.as_str()})) {
+                if let Some(app) = weak.upgrade() {
+                    app.set_profile_feedback(error.into());
+                }
             }
+        });
+    });
+    let weak = app.as_weak();
+    let profile_hub = hub.clone();
+    app.on_profile_sync_presence(move |status| {
+        if let Err(error) = profile_hub.update_presence(status) {
+            if let Some(app) = weak.upgrade() { app.set_profile_feedback(error.into()); }
         }
     });
     let weak = app.as_weak();

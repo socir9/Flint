@@ -33,6 +33,7 @@ export component AppWindow inherits Window {
     callback session-ready();
     callback session-cleared();
     callback profile-sync-name(string);
+    callback profile-sync-presence(int);
     in property <bool> login-demo;
     in property <bool> register-visible;
     in-out property <string> register-username;

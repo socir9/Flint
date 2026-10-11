@@ -203,6 +203,14 @@ impl Rtc {
                         rtc.remote_sharing.store(false, Ordering::Release);
                         *rtc.remote.lock().unwrap() = None;
                     }
+                    RoomEvent::Reconnecting => {
+                        rtc.connected.store(false, Ordering::Release);
+                        *rtc.error.lock().unwrap() = "Reconnecting the media connection.".into();
+                    }
+                    RoomEvent::Reconnected => {
+                        rtc.connected.store(true, Ordering::Release);
+                        rtc.error.lock().unwrap().clear();
+                    }
                     RoomEvent::Disconnected { .. } => {
                         rtc.connected.store(false, Ordering::Release);
                         *rtc.error.lock().unwrap() = "The media connection closed.".into();

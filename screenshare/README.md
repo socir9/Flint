@@ -22,7 +22,9 @@ cargo build --workspace --locked --release --manifest-path screenshare/Cargo.tom
 ```
 
 Windows needs MSVC/C++ tooling and static CRT (root `.cargo/config.toml`). Linux
-needs C++/Clang, pkg-config, D-Bus and GLib development libraries. Media tools
+needs Clang 21 or newer for the pinned native WebRTC SDK, pkg-config, D-Bus,
+GLib, Fontconfig, XKB, X11, ALSA and OpenSSL development libraries. FFmpeg is
+also required for synthetic media tests and sound-file validation. Media tools
 are bundled on Windows and provided by the Arch FFmpeg dependency. Slint uses
 winit/software, without Qt.
 

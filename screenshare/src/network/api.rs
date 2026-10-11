@@ -583,6 +583,20 @@ impl ApiClient {
     }
     pub async fn logout(&self, all: bool) -> Result<(), ApiError> {
         let epoch = self.operation_epoch()?;
+        // Logout also requires a valid access token. Refresh before capturing
+        // credentials, then erase local secrets even if revocation is unavailable.
+        if let Err(error) = self.scoped(epoch).realtime_token(false).await {
+            if error.code == "cancelled" {
+                return Err(error);
+            }
+            if self.epoch() == epoch {
+                self.invalidate_epoch(Some(epoch)).await?;
+            }
+            return Err(ApiError::local(
+                "logout",
+                "Signed out locally; server revocation could not be confirmed",
+            ));
+        }
         let url = self
             .endpoints
             .api
@@ -619,7 +633,7 @@ impl ApiClient {
                 "Signed out locally; server revocation could not be confirmed",
             )
         })?;
-        if !response.status().is_success() && response.status() != StatusCode::UNAUTHORIZED {
+        if !response.status().is_success() {
             return Err(ApiError::local(
                 "logout",
                 "Signed out locally; server revocation was rejected",
@@ -650,9 +664,9 @@ impl ApiClient {
         let result = self
             .raw_json(method.clone(), path, body.clone(), nonce, epoch, JSON_LIMIT)
             .await;
-        if result.as_ref().is_err_and(|e: &ApiError| e.status == 401)
-            && (method == Method::GET || nonce.is_some())
-        {
+        // An explicit auth rejection happens before the backend mutation. Retry
+        // once after single-flight renewal, never after an ambiguous transport/5xx failure.
+        if result.as_ref().is_err_and(|e: &ApiError| e.status == 401) {
             self.refresh(epoch, token).await?;
             self.raw_json(method, path, body, nonce, epoch, JSON_LIMIT)
                 .await
@@ -1235,6 +1249,124 @@ mod session_boundary_tests {
     async fn replace_session(api: &ApiClient, token: &str) {
         api.invalidate_epoch(None).await.unwrap();
         api.state.lock().await.token = Some(SecretString::from(token.to_owned()));
+    }
+
+    #[tokio::test]
+    async fn concurrent_mutations_refresh_once_after_a_rejected_access_token() {
+        use axum::{routing::any, routing::post, Router};
+        let refreshes = Arc::new(AtomicU64::new(0));
+        let mutations = Arc::new(AtomicU64::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let refreshed = refreshes.clone();
+        let applied = mutations.clone();
+        let app = Router::new()
+            .route("/api/v1/auth/refresh", post(move || {
+                let refreshes = refreshed.clone();
+                async move {
+                    refreshes.fetch_add(1, Ordering::SeqCst);
+                    axum::Json(json!({"access_token":"synthetic-renewed-session", "expires_in":900, "session":{}}))
+                }
+            }))
+            .route("/api/v1/mutation", any(move |headers: axum::http::HeaderMap| {
+                let mutations = applied.clone();
+                async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer synthetic-renewed-session") {
+                        return (StatusCode::UNAUTHORIZED, axum::Json(json!({"error":{"code":"invalid_access_token"}})));
+                    }
+                    mutations.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::OK, axum::Json(json!({"applied":true})))
+                }
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            Arc::new(MemoryVault::default()),
+        ).unwrap();
+        replace_session(&api, "synthetic-expired-session").await;
+        let results = futures_util::future::join_all(
+            [Method::PATCH, Method::DELETE, Method::PUT, Method::POST]
+                .into_iter().map(|method| api.mutate::<Value>(method, "mutation", None)),
+        ).await;
+        for result in results { assert_eq!(result.unwrap()["applied"], true); }
+        assert_eq!(refreshes.load(Ordering::SeqCst), 1);
+        assert_eq!(mutations.load(Ordering::SeqCst), 4);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn mutation_server_failure_is_not_automatically_replayed() {
+        use axum::{routing::post, Router};
+        let attempts = Arc::new(AtomicU64::new(0));
+        let observed = attempts.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route("/api/v1/mutation", post(move || {
+            let attempts = observed.clone();
+            async move {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error":{"code":"unavailable"}})))
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            Arc::new(MemoryVault::default()),
+        ).unwrap();
+        replace_session(&api, "synthetic-session").await;
+        assert_eq!(api.mutate::<Value>(Method::POST, "mutation", None).await.unwrap_err().status, 503);
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn logout_refreshes_expired_access_before_revoking_the_session() {
+        use axum::{routing::post, Router};
+        let revocations = Arc::new(AtomicU64::new(0));
+        let observed = revocations.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/api/v1/auth/refresh", post(|| async {
+                axum::Json(json!({"access_token":"synthetic-renewed-session", "expires_in":900, "session":{}}))
+            }))
+            .route("/api/v1/auth/logout", post(move |headers: axum::http::HeaderMap| {
+                let revocations = observed.clone();
+                async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer synthetic-renewed-session") {
+                        revocations.fetch_add(1, Ordering::SeqCst);
+                        StatusCode::NO_CONTENT
+                    } else { StatusCode::UNAUTHORIZED }
+                }
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            Arc::new(MemoryVault::default()),
+        ).unwrap();
+        replace_session(&api, "synthetic-expired-session").await;
+        api.state.lock().await.access_expires = Some(chrono::Utc::now() - chrono::Duration::seconds(1));
+        api.logout(false).await.unwrap();
+        assert_eq!(revocations.load(Ordering::SeqCst), 1);
+        assert_eq!(api.access_token().await.unwrap_err().code, "unauthenticated");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn logout_reports_unconfirmed_revocation_but_still_clears_local_session() {
+        use axum::{routing::post, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route("/api/v1/auth/logout", post(|| async { StatusCode::UNAUTHORIZED }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            Arc::new(MemoryVault::default()),
+        ).unwrap();
+        replace_session(&api, "synthetic-rejected-session").await;
+        assert_eq!(api.logout(false).await.unwrap_err().code, "logout");
+        assert_eq!(api.access_token().await.unwrap_err().code, "unauthenticated");
+        server.abort();
     }
 
     #[tokio::test]
