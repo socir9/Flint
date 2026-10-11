@@ -22,6 +22,8 @@ pub mod profile;
 pub mod rtc;
 mod theme_maker;
 pub mod updates;
+#[cfg(feature = "ui-preview")]
+mod ui_preview;
 pub mod video_policy;
 pub(crate) fn config_dir() -> PathBuf {
     PathBuf::from(native::request("files", "").expect("Android private storage unavailable"))

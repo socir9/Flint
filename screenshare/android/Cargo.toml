@@ -1,6 +1,6 @@
 [package]
 name = "flint-android"
-version = "0.2.2"
+version = "0.2.4"
 edition = "2021"
 build = "build.rs"
 autobins = false
@@ -38,6 +38,7 @@ slint-build = "=1.18.1"
 
 [features]
 synthetic-media-tests = []
+ui-preview = [] # Separate phone visual fixture, never the production APK.
 
 [profile.release]
 opt-level = 2

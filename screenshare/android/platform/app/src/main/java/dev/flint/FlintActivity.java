@@ -76,6 +76,7 @@ public class FlintActivity extends NativeActivity {
         try {
             if(action.startsWith("rtc"))return rtc.request(action,payload);
             switch(action) {
+                case "package": return getPackageName();
                 case "sessionRead": return sessions.read();
                 case "sessionWrite": sessions.write(payload);return "OK";
                 case "sessionClear": sessions.clear();return "OK";

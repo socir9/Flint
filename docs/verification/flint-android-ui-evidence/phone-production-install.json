@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"I:/ACLib/.tools/sdk/platform-tools/adb.exe\",\"install\",\"-r\",\"screenshare/artifacts/android-ui-0.2.4/final/Flint-0.2.4-arm64.apk\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T19:00:59.863Z",
+  "finished": "2026-10-11T19:01:01.990Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

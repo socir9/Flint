@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"pwsh\",\"-NoProfile\",\"-File\",\"I:/orbi chat/.codex/flint-mobile-task/sign-apk.ps1\",\"-InputApk\",\"screenshare/android/platform/app/build/outputs/apk/release/app-release-unsigned.apk\",\"-OutputApk\",\"screenshare/artifacts/android-ui-0.2.4/final/Flint-0.2.4-arm64.apk\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T18:59:35.036Z",
+  "finished": "2026-10-11T18:59:36.641Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

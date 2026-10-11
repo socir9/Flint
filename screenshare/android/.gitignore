@@ -5,5 +5,6 @@
 /platform/build/
 /platform/local.properties
 /platform/app/src/main/jniLibs/
+/platform/app/src/uiPreview/jniLibs/
 *.jks
 *.keystore

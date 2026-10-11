@@ -123,3 +123,15 @@ GNOME Keyring is an optional Arch dependency. No backend/contracts/Android chang
 
 See [structured evidence](../verification/flint-ui-session-2026-10-11.md) and
 [operator instructions](../../screenshare/docs/UI_SESSION_UPDATE.md).
+
+## 2026-10-11 — Android UI polish, 0.2.4
+
+Port desktop UI/session fixes while retaining the supplied phone layout, touch
+gestures and system/IME insets. Mobile at-bottom publishes explicit changes to
+avoid its parent two-way default masking the real scroll position. Android
+Keystore and production shared adapters remain unchanged. Separate compile-time
+phone preview has synthetic data, distinct package/files/JNI and no backend Hub.
+Final signed APK installed on the connected Samsung; visual checks only.
+
+See [structured evidence](../verification/flint-android-ui-2026-10-11.md).
+No desktop/backend/contracts/infra/production feed change.
