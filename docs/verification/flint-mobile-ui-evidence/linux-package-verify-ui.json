@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"/build/flint-release-0.2.2/arch-runtime/orbitchat-rust\",\"--verify-ui\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T17:01:42.427Z",
+  "finished": "2026-10-11T17:01:42.770Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -2,7 +2,7 @@
 use crate::AppWindow;
 use serde_json::{json, Value};
 use slint::ComponentHandle;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 use std::process::Command;
 use std::{
     cell::RefCell,
@@ -170,6 +170,11 @@ enum Picked {
     Image(PathBuf),
 }
 fn dialog(args: &[String], fallback: &[String]) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (args, fallback);
+        return crate::native::pick("image/*").map(|p| p.map(|p| p.to_string_lossy().into_owned()));
+    }
     #[cfg(windows)]
     {
         let _ = (args, fallback);
@@ -179,7 +184,7 @@ fn dialog(args: &[String], fallback: &[String]) -> Result<Option<String>, String
             .pick_file()
             .map(|p| p.to_string_lossy().into_owned()));
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         let output = Command::new("zenity")
             .args(args)

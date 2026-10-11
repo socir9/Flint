@@ -1,0 +1,215 @@
+package dev.flint
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import io.livekit.android.LiveKit
+import io.livekit.android.RoomOptions
+import io.livekit.android.room.participant.AudioTrackPublishDefaults
+import io.livekit.android.room.participant.VideoTrackPublishDefaults
+import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoEncoding
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.*
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
+import livekit.org.webrtc.VideoFrame
+import livekit.org.webrtc.VideoSink
+import livekit.org.webrtc.DefaultVideoDecoderFactory
+import livekit.org.webrtc.DefaultVideoEncoderFactory
+import livekit.org.webrtc.EglBase
+
+/** Credentials remain in memory, and every command is scoped to one Rust call id. */
+class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var room: Room? = null
+    @Volatile private var id = ""
+    @Volatile private var connected = false
+    @Volatile private var remoteVideo = false
+    @Volatile private var error = ""
+    @Volatile private var frame: ByteArray? = null
+    private var video: VideoTrack? = null
+    private val lastFrame = AtomicLong(0)
+    private var generation = 0L
+    private val connectionEpoch = AtomicLong(0)
+    private var eventJob: Job? = null
+    @Volatile private var senderStats = "{}"
+    @Volatile private var receiverStats = "{}"
+    @Volatile private var fallback = ""
+    private var lastStats = 0L
+
+    fun codecs(): String {
+        val probe = LiveKit.create(activity.applicationContext)
+        val egl = EglBase.create()
+        return try {
+            org.json.JSONArray(DefaultVideoDecoderFactory(egl.eglBaseContext).supportedCodecs
+                .map { it.name.lowercase() }.distinct()).toString()
+        } finally { egl.release(); probe.release() }
+    }
+    fun request(action: String, payload: String): String {
+        if (action == "rtcCodecs") return codecs()
+        if (action == "rtcState") return if (payload != id) "{}" else JSONObject()
+            .put("connected", connected).put("remoteVideo", remoteVideo).put("error", error)
+            .put("sender", JSONObject(senderStats)).put("receiver", JSONObject(receiverStats)).put("fallback", fallback).toString().also {
+                if(System.nanoTime()-lastStats > 1_000_000_000) {
+                    lastStats=System.nanoTime(); val current=room
+                    current?.getPublisherRTCStats { report -> if(room === current) senderStats=stats(report,true) }
+                    current?.getSubscriberRTCStats { report -> if(room === current) receiverStats=stats(report,false) }
+                }
+            }
+        val data = if (payload.startsWith("{")) JSONObject(payload) else JSONObject().put("id", payload)
+        val commandId = data.getString("id")
+        if (action == "rtcConnect") {
+            if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 75) }
+                return "ERROR:Allow microphone access, then reconnect the call."
+            }
+            val epoch = connectionEpoch.incrementAndGet()
+            id = commandId
+            scope.launch {
+                if (epoch != connectionEpoch.get()) return@launch
+                close()
+                id = commandId; error = ""
+                val next = LiveKit.create(activity.applicationContext, options = RoomOptions(
+                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",128000)),
+                    videoTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false),
+                    screenShareTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false)))
+                room = next
+                eventJob = scope.launch {
+                    next.events.collect { event ->
+                        if (room !== next) return@collect
+                        when (event) {
+                            is RoomEvent.TrackSubscribed -> if (event.track is VideoTrack) {
+                                video?.removeRenderer(this@RealtimeBridge)
+                                video = event.track as VideoTrack
+                                video?.addRenderer(this@RealtimeBridge); remoteVideo = true
+                            }
+                            is RoomEvent.TrackUnsubscribed -> if (event.track === video) {
+                                video?.removeRenderer(this@RealtimeBridge); video = null; remoteVideo = false; frame = null
+                            }
+                            is RoomEvent.Disconnected -> { connected = false; remoteVideo = false; frame = null }
+                            else -> Unit
+                        }
+                    }
+                }
+                try {
+                    next.connect(data.getString("url"), data.getString("token"))
+                    if (room !== next || id != commandId || epoch != connectionEpoch.get()) { next.disconnect(); return@launch }
+                    next.localParticipant.setMicrophoneEnabled(data.optBoolean("microphone", true))
+                    connected = true
+                } catch (_: Exception) {
+                    if (room === next) { error = "Android media connection failed. Reconnect the call."; connected = false }
+                    next.disconnect()
+                }
+            }
+            return "OK"
+        }
+        if (id != commandId) return "ERROR:Call is no longer active."
+        if (action == "rtcClose") connectionEpoch.incrementAndGet()
+        if (action == "rtcVideo" && data.optBoolean("camera") &&
+            activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), 74) }
+            return "ERROR:Allow camera access, then tap Camera again."
+        }
+        if(action == "rtcVideo") {
+            val current=room ?: return "ERROR:Wait for the media connection."
+            val egl=EglBase.create()
+            val send=try { DefaultVideoEncoderFactory(egl.eglBaseContext,true,true).supportedCodecs.map{it.name.lowercase()} }
+                finally { egl.release() }
+            val requested=data.getString("codec")
+            val receivers=current.remoteParticipants.values.map { peer ->
+                peer.attributes["orbitchat_video_receive_codecs"]?.split(',') ?: if(requested=="h264") listOf("h264") else emptyList()
+            }
+            fun common(codec:String)=receivers.isNotEmpty() && codec in send && receivers.all{codec in it}
+            val selected=if(common(requested)) requested else if(common("h264")) "h264" else return "ERROR:No confirmed common codec. Select H.264 or update the receiver."
+            fallback=if(selected!=requested) "Requested codec unavailable; using H.264." else ""
+            data.put("selectedCodec",selected)
+        }
+        scope.launch {
+            if (id != commandId) return@launch
+            try {
+                val current = room ?: return@launch
+                when(action) {
+                    "rtcClose" -> close()
+                    "rtcMute" -> current.localParticipant.setMicrophoneEnabled(!data.getBoolean("muted"))
+                    "rtcVideo" -> {
+                        generation = data.getLong("generation")
+                        val camera=data.getBoolean("camera")
+                        val dimensions=data.getString("resolution").split('x').mapNotNull{it.toIntOrNull()}
+                        val fps=data.getInt("fps").coerceIn(1,120)
+                        val width=dimensions.getOrNull(0) ?: if(camera)1280 else 0
+                        val height=dimensions.getOrNull(1) ?: if(camera)720 else 0
+                        val capture=LocalVideoTrackOptions(isScreencast=!camera,
+                            deviceId=data.optString("device").takeIf{camera&&it.isNotEmpty()},
+                            captureParams=VideoCaptureParameter(width,height,fps,width!=0))
+                        val publish=VideoTrackPublishDefaults(videoCodec=data.getString("selectedCodec"),simulcast=false,
+                            videoEncoding=VideoEncoding(data.optInt("bitrate").takeIf{it>0} ?: 5000000,fps))
+                        if(camera){current.localParticipant.videoTrackCaptureDefaults=capture;current.localParticipant.videoTrackPublishDefaults=publish}
+                        else {current.localParticipant.screenShareTrackCaptureDefaults=capture;current.localParticipant.screenShareTrackPublishDefaults=publish}
+                        if (data.getBoolean("camera")) current.localParticipant.setCameraEnabled(true)
+                        else activity.requestRtcShare(commandId, generation)
+                    }
+                    "rtcVideoStop" -> {
+                        generation++
+                        current.localParticipant.setCameraEnabled(false)
+                        current.localParticipant.setScreenShareEnabled(false)
+                    }
+                }
+            } catch (_: Exception) { if(id == commandId) error = "Android media action failed. Retry after checking permissions." }
+        }
+        return "OK"
+    }
+    fun screenResult(callId: String, request: Long, result: Int, data: Intent?) {
+        scope.launch {
+            if (callId != id || request != generation) return@launch
+            if (result != Activity.RESULT_OK || data == null) { error = "Screen sharing permission declined."; return@launch }
+            try { room?.localParticipant?.setScreenShareEnabled(true, ScreenCaptureParams(data)) }
+            catch (_: Exception) { error = "Screen sharing could not start." }
+        }
+    }
+    fun frame(): ByteArray? = frame
+    private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
+        val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
+        val values=out.members;val codec=report.statsMap[values["codecId"] as? String]?.members?.get("mimeType")
+        val result=JSONObject()
+        if(codec is String)result.put("codec",codec)
+        for(key in arrayOf("framesPerSecond","framesEncoded","framesDecoded","frameWidth","frameHeight","packetsSent","packetsLost","jitter","encoderImplementation","decoderImplementation","powerEfficientEncoder")) {
+            val value=values[key];if(value is Number||value is Boolean||value is String)result.put(key,value)
+        }
+        return result.toString()
+    }
+    override fun onFrame(input: VideoFrame) {
+        val now = System.nanoTime()
+        if (now - lastFrame.get() < 100_000_000 || !lastFrame.compareAndSet(lastFrame.get(), now)) return
+        val buffer = input.buffer.toI420() ?: return
+        try {
+            val output = ByteArray(480 * 270 * 4)
+            for (y in 0 until 270) for (x in 0 until 480) {
+                val sx = x * buffer.width / 480; val sy = y * buffer.height / 270
+                val yy = (buffer.dataY.get(sy * buffer.strideY + sx).toInt() and 255) - 16
+                val u = (buffer.dataU.get(sy / 2 * buffer.strideU + sx / 2).toInt() and 255) - 128
+                val v = (buffer.dataV.get(sy / 2 * buffer.strideV + sx / 2).toInt() and 255) - 128
+                val i = (y * 480 + x) * 4
+                output[i] = ((298 * yy + 409 * v + 128) shr 8).coerceIn(0,255).toByte()
+                output[i+1] = ((298 * yy - 100 * u - 208 * v + 128) shr 8).coerceIn(0,255).toByte()
+                output[i+2] = ((298 * yy + 516 * u + 128) shr 8).coerceIn(0,255).toByte()
+                output[i+3] = 255.toByte()
+            }
+            frame = output
+        } finally { buffer.release() }
+    }
+    fun close() {
+        eventJob?.cancel(); eventJob = null
+        video?.removeRenderer(this); video = null
+        room?.disconnect(); room?.release(); room = null
+        connected = false; remoteVideo = false; frame = null; id = ""; generation++
+        senderStats="{}";receiverStats="{}";fallback=""
+    }
+    fun destroy() { close(); scope.cancel() }
+}

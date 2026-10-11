@@ -1,0 +1,51 @@
+import { Theme, Action } from "widgets.slint";
+
+export component UpdatesPage inherits Rectangle {
+    in property <bool> scanning;
+    in property <bool> ready;
+    in property <bool> restarting;
+    callback install();
+    in property <string> status;
+    callback scan();
+    private property <bool> compact: self.width < 660px;
+    Rectangle {
+        x: 32px; y: 44px; width: parent.width - 64px; height: 72px;
+        Rectangle { x: 0px; y: 0px; width: 72px; height: 72px; border-radius: 36px; background: Theme.accent.with-alpha(0.18);
+            Image { x: 18px; y: 18px; width: 36px; height: 36px; source: @image-url("icons/updates.svg"); colorize: Theme.accent; }
+        }
+        Text { x: 98px; y: 5px; width: parent.width - 98px; text: "Updates"; color: Theme.text; font-size: 30px; font-weight: 600; }
+        Text { x: 98px; y: 47px; width: parent.width - 98px; text: "Keep your app up to date."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+    }
+    card := Rectangle {
+        x: 32px; y: 168px; width: parent.width - 64px; height: root.compact ? 198px : 124px;
+        background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.line;
+        Rectangle { x: 24px; y: root.compact ? 20px : 26px; width: 72px; height: 72px; border-radius: 36px; background: Theme.accent.with-alpha(0.18);
+            Image { x: 18px; y: 18px; width: 36px; height: 36px; source: @image-url("icons/search.svg"); colorize: Theme.accent; }
+        }
+        Text { x: 120px; y: root.compact ? 20px : 26px; width: parent.width - (root.compact ? 144px : 374px); height: 72px; text: "Scan for updates"; color: Theme.text; font-size: 18px; font-weight: 600; wrap: word-wrap; vertical-alignment: center; }
+        Action { x: root.compact ? 24px : parent.width - 246px; y: root.compact ? 118px : 33px; width: root.compact ? parent.width - 48px : 222px; height: 58px;
+            label: root.scanning ? "Scanning for updates" : "Scan for updates"; enabled: !root.scanning;
+            border-radius: 16px; background: !self.enabled ? Theme.accent.with-alpha(0.5) : self.down ? Theme.accent.darker(12%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+            HorizontalLayout { x: 0px; y: (parent.height - self.height) / 2; width: parent.width; height: 22px; padding-left: 20px; padding-right: 20px; spacing: 10px; alignment: center;
+                Image { width: 22px; height: 22px; source: @image-url("icons/refresh.svg"); colorize: Theme.on-accent; }
+                Text { text: root.scanning ? "Working…" : root.ready ? "Install update" : "Scan for updates"; color: Theme.on-accent; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            }
+            clicked => { if root.ready { root.install(); } else { root.scan(); } }
+        }
+    }
+    if root.status != "": Text { x: 36px; y: card.y + card.height + 18px; width: parent.width - 72px; text: root.status; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+    Rectangle {
+        x: 32px; y: parent.height - self.height - 24px;
+        width: parent.width - 64px; height: 98px;
+        Text {
+            x: 0px; y: 0px; width: parent.width; height: 18px;
+            text: "Credits:"; color: Theme.muted; font-size: 12px; font-weight: 600;
+        }
+        Text {
+            x: 0px; y: 24px; width: parent.width; height: 74px;
+            text: "gui designer - blender\nbackend - socir\nlead developer - blender, socir\nfront end app - chatgpt\n(special thanks to astra, 6.1 sol <3 and 6 luna)";
+            color: Theme.muted.with-alpha(0.75); font-size: 11px;
+            wrap: word-wrap; vertical-alignment: top;
+        }
+    }
+}

@@ -266,6 +266,9 @@ fn publish(app: &AppWindow, recent: &[String]) {
     ))));
 }
 pub fn setup(app: &AppWindow) {
+    #[cfg(target_os = "android")]
+    let folder = crate::config_dir();
+    #[cfg(not(target_os = "android"))]
     let folder = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {

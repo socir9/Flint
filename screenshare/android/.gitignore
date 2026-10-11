@@ -1,0 +1,9 @@
+/target/
+/artifacts/
+/platform/.gradle/
+/platform/app/build/
+/platform/build/
+/platform/local.properties
+/platform/app/src/main/jniLibs/
+*.jks
+*.keystore

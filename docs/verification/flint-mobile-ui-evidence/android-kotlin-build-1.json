@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"powershell.exe\",\"-NoProfile\",\"-Command\",\"& C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat -p screenshare/android/platform --no-daemon :app:compileDebugKotlin\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T15:07:32.940Z",
+  "finished": "2026-10-11T15:09:14.729Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -1,0 +1,205 @@
+import { Theme, Action } from "widgets.slint";
+import { ChatContact } from "chat.slint";
+import { ProfileAvatar } from "profile.slint";
+
+component CallControl inherits Action {
+    in property <image> icon;
+    in property <bool> selected;
+    in property <bool> danger;
+    width: 64px; height: 64px; border-radius: 32px;
+    background: danger ? (self.hovered ? #ff5866 : #f63749) : selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.08) : Theme.surface;
+    border-width: 1px; border-color: selected ? Theme.accent : danger ? transparent : Theme.line;
+    Image { x: (parent.width - 26px) / 2; y: (parent.height - 26px) / 2; width: 26px; height: 26px; source: root.icon; colorize: root.danger ? #ffffff : root.selected ? Theme.accent : Theme.text; }
+
+}
+component VolumeFader inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in-out property <float> value: 100;
+    callback edited();
+    forward-focus: keys;
+    accessible-role: slider; accessible-label: label;
+    Image { x: (parent.width - 22px) / 2; y: 0px; width: 22px; height: 22px; source: root.icon; colorize: Theme.text; }
+    track := Rectangle {
+        x: (parent.width - 10px) / 2; y: 42px; width: 10px; height: parent.height - 54px; border-radius: 5px; background: Theme.muted.with-alpha(0.3);
+        Rectangle { x: 0px; y: parent.height * (1 - root.value / 100); width: parent.width; height: parent.height - self.y; border-radius: 5px; background: Theme.accent; }
+        Rectangle { x: -4px; y: (parent.height - 18px) * (1 - root.value / 100); width: 18px; height: 18px; border-radius: 9px; background: Theme.text; border-width: 1px; border-color: keys.has-focus ? Theme.accent : Theme.line; }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.RightArrow { root.value = min(100, root.value + 5); root.edited(); return accept; }
+            if event.text == Key.DownArrow || event.text == Key.LeftArrow { root.value = max(0, root.value - 5); root.edited(); return accept; }
+            reject
+        }
+    }
+    TouchArea { x: 0px; y: track.y - 9px; width: parent.width; height: track.height + 18px; mouse-cursor: pointer;
+        pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus(); root.value = round(max(0, min(100, 100 * (1 - (self.mouse-y - 9px) / track.height)))); root.edited(); } EventResult.accept }
+        moved => { if self.pressed { root.value = round(max(0, min(100, 100 * (1 - (self.mouse-y - 9px) / track.height)))); root.edited(); } }
+    }
+}
+
+export component CallingScreen inherits Rectangle {
+    in property <ChatContact> contact;
+    in property <float> wave-phase;
+    in property <bool> connected;
+    in property <string> duration: "00:00";
+    in property <bool> remote-sharing;
+    in property <string> screen-error;
+    in property <image> remote-frame;
+    in property <bool> fullscreen;
+    in-out property <bool> volumes-open;
+    in-out property <float> screen-volume: 100;
+    in-out property <float> voice-volume: 100;
+    callback fullscreen-toggled();
+    callback volumes-changed();
+    in-out property <bool> muted;
+    in-out property <bool> camera;
+    in-out property <bool> sharing;
+    in property <string> feedback;
+    callback ended();
+    callback sharing-toggled();
+    callback camera-toggled();
+    in property <image> local-preview;
+    in property <string> preview-status;
+    in property <bool> developer-options;
+    in property <string> diagnostics;
+    in property <string> share-summary;
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.fullscreen { root.fullscreen-toggled(); return accept; }
+            if event.text == Key.Escape && root.volumes-open { root.volumes-open = false; return accept; }
+            reject
+        }
+    group := Rectangle {
+        x: (parent.width - self.width) / 2; y: max(24px, (parent.height - self.height) / 2);
+        width: min(440px, parent.width - 40px); height: 360px; visible: !root.remote-sharing && !root.sharing;
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: 0px; width: min(300px, parent.width); height: 92px;
+            border-radius: 46px; border-width: 1px; border-color: Theme.accent.brighter(25%); clip: true;
+            background: @linear-gradient(110deg, Theme.accent, Theme.matugen ? Theme.accent.darker(25%) : #532bd4);
+            ProfileAvatar { x: 12px; y: 10px; width: 72px; height: 72px; picture: root.contact.avatar;
+                status: root.contact.presence == "online" ? 0 : root.contact.presence == "away" ? 1 : root.contact.presence == "busy" ? 2 : 3;
+            }
+            Text { x: 104px; y: 0px; width: parent.width - 124px; height: parent.height; text: root.contact.name; color: #ffffff; font-size: 26px; vertical-alignment: center; overflow: elide; }
+        }
+        Text { x: 0px; y: 118px; width: parent.width; height: 32px; text: root.connected ? root.duration : "Calling…"; color: Theme.muted; font-size: 21px; horizontal-alignment: center; vertical-alignment: center; }
+        wave := Path {
+            visible: !root.connected;
+            x: (parent.width - self.width) / 2; y: 174px; width: min(270px, parent.width - 40px); height: 60px;
+            viewbox-width: 300; viewbox-height: 64; stroke: Theme.accent; stroke-width: 5px; fill: transparent;
+            private property <angle> phase: root.wave-phase * 360deg;
+            MoveTo { x: 0; y: 32 + 16 * sin(-wave.phase); }
+            CubicTo { x: 37.5; y: 32 + 16 * sin(67.5deg - wave.phase);
+                control-1-x: 12.5; control-1-y: 32 + 16 * sin(0.0deg - wave.phase) + 6.2832 * cos(0.0deg - wave.phase);
+                control-2-x: 25.0; control-2-y: 32 + 16 * sin(67.5deg - wave.phase) - 6.2832 * cos(67.5deg - wave.phase);
+            }
+            CubicTo { x: 75.0; y: 32 + 16 * sin(135.0deg - wave.phase);
+                control-1-x: 50.0; control-1-y: 32 + 16 * sin(67.5deg - wave.phase) + 6.2832 * cos(67.5deg - wave.phase);
+                control-2-x: 62.5; control-2-y: 32 + 16 * sin(135.0deg - wave.phase) - 6.2832 * cos(135.0deg - wave.phase);
+            }
+            CubicTo { x: 112.5; y: 32 + 16 * sin(202.5deg - wave.phase);
+                control-1-x: 87.5; control-1-y: 32 + 16 * sin(135.0deg - wave.phase) + 6.2832 * cos(135.0deg - wave.phase);
+                control-2-x: 100.0; control-2-y: 32 + 16 * sin(202.5deg - wave.phase) - 6.2832 * cos(202.5deg - wave.phase);
+            }
+            CubicTo { x: 150.0; y: 32 + 16 * sin(270.0deg - wave.phase);
+                control-1-x: 125.0; control-1-y: 32 + 16 * sin(202.5deg - wave.phase) + 6.2832 * cos(202.5deg - wave.phase);
+                control-2-x: 137.5; control-2-y: 32 + 16 * sin(270.0deg - wave.phase) - 6.2832 * cos(270.0deg - wave.phase);
+            }
+            CubicTo { x: 187.5; y: 32 + 16 * sin(337.5deg - wave.phase);
+                control-1-x: 162.5; control-1-y: 32 + 16 * sin(270.0deg - wave.phase) + 6.2832 * cos(270.0deg - wave.phase);
+                control-2-x: 175.0; control-2-y: 32 + 16 * sin(337.5deg - wave.phase) - 6.2832 * cos(337.5deg - wave.phase);
+            }
+            CubicTo { x: 225.0; y: 32 + 16 * sin(405.0deg - wave.phase);
+                control-1-x: 200.0; control-1-y: 32 + 16 * sin(337.5deg - wave.phase) + 6.2832 * cos(337.5deg - wave.phase);
+                control-2-x: 212.5; control-2-y: 32 + 16 * sin(405.0deg - wave.phase) - 6.2832 * cos(405.0deg - wave.phase);
+            }
+            CubicTo { x: 262.5; y: 32 + 16 * sin(472.5deg - wave.phase);
+                control-1-x: 237.5; control-1-y: 32 + 16 * sin(405.0deg - wave.phase) + 6.2832 * cos(405.0deg - wave.phase);
+                control-2-x: 250.0; control-2-y: 32 + 16 * sin(472.5deg - wave.phase) - 6.2832 * cos(472.5deg - wave.phase);
+            }
+            CubicTo { x: 300.0; y: 32 + 16 * sin(540.0deg - wave.phase);
+                control-1-x: 275.0; control-1-y: 32 + 16 * sin(472.5deg - wave.phase) + 6.2832 * cos(472.5deg - wave.phase);
+                control-2-x: 287.5; control-2-y: 32 + 16 * sin(540.0deg - wave.phase) - 6.2832 * cos(540.0deg - wave.phase);
+            }
+        }
+    }
+    if root.remote-sharing: Rectangle {
+        Image {width:parent.width;height:parent.height;source:root.remote-frame;image-fit:contain;}
+        x: root.fullscreen ? 0px : 24px; y: root.fullscreen ? 0px : 24px;
+        width: parent.width - (root.fullscreen ? 0px : root.volumes-open ? 160px : 48px);
+        height: parent.height - (root.fullscreen ? 0px : 202px);
+        background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.accent.with-alpha(0.65);
+        Image { x: (parent.width - 48px) / 2; y: max(20px, (parent.height - 112px) / 2); width: 48px; height: 48px; source: @image-url("icons/monitor.svg"); colorize: Theme.muted; }
+        Text { x: 24px; y: max(80px, parent.height / 2 + 8px); width: parent.width - 48px; text: root.screen-error; color: Theme.text; font-size: 17px; horizontal-alignment: center; wrap: word-wrap; }
+        if root.sharing && !root.fullscreen: Rectangle {
+            x: 16px; y: parent.height - self.height - 16px; width: min(240px, parent.width - 32px); height: 150px;
+            background: Theme.background; border-radius: 10px; border-width: 1px; border-color: Theme.accent; clip: true;
+            Image { x: 0px; y: 24px; width: parent.width; height: parent.height - 24px; source: root.local-preview; image-fit: contain; }
+            Text { x: 10px; y: 5px; width: parent.width - 20px; text: "Your screen"; color: Theme.text; font-size: 11px; font-weight: 600; }
+            if root.preview-status != "": Text { x: 12px; y: 30px; width: parent.width - 24px; height: parent.height - 42px; text: root.preview-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if root.developer-options && (root.sharing || root.remote-sharing): Rectangle {
+            x: 12px; y: 12px; width: min(450px, parent.width - 24px); height: 92px;
+            background: Theme.background.with-alpha(0.94); border-radius: 8px; border-width: 1px; border-color: Theme.line;
+            Text { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text: root.diagnostics + "\n" + root.share-summary; color: Theme.text; font-size: 11px; wrap: word-wrap; overflow: elide; }
+        }
+        Action { x: parent.width - 54px; y: parent.height - 54px; width: 40px; height: 40px; border-radius: 20px; label: root.fullscreen ? "Exit fullscreen" : "Fullscreen screen share"; background: self.hovered ? Theme.selected : Theme.background;
+            Image { x: 10px; y: 10px; width: 20px; height: 20px; source: root.fullscreen ? @image-url("icons/reduce.svg") : @image-url("icons/expand.svg"); colorize: Theme.text; }
+            clicked => { root.fullscreen-toggled(); }
+        }
+    }
+    if root.sharing && !root.remote-sharing: Rectangle {
+        x: 24px; y: 24px; width: parent.width - (root.volumes-open ? 100px : 48px); height: parent.height - 202px;
+        background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.accent.with-alpha(0.65); clip: true;
+        Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: root.local-preview; image-fit: contain; }
+        if root.preview-status != "": Text { x: 24px; width: parent.width - 48px; height: parent.height; text: root.preview-status; color: Theme.muted; font-size: 16px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+        if root.developer-options: Rectangle { x: 12px; y: 12px; width: min(450px, parent.width - 24px); height: 92px; background: Theme.background.with-alpha(0.94); border-radius: 8px; border-width: 1px; border-color: Theme.line;
+            Text { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text: root.diagnostics + "\n" + root.share-summary; color: Theme.text; font-size: 11px; wrap: word-wrap; overflow: elide; }
+        }
+    }
+    if root.sharing && !root.remote-sharing: Rectangle { x: (parent.width - self.width) / 2; y: parent.height - 160px; width: min(360px, parent.width - 48px); height: 48px;
+        background: Theme.surface; border-radius: 24px; border-width: 1px; border-color: Theme.line;
+        Image { x: 16px; y: 13px; width: 22px; height: 22px; source: @image-url("icons/monitor.svg"); colorize: Theme.accent; }
+        Text { x: 50px; width: parent.width - 66px; height: parent.height; text: "Your screen · " + root.duration; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+    }
+    if root.remote-sharing && !root.fullscreen: Rectangle {
+        x: (parent.width - self.width) / 2; y: parent.height - 160px; width: min(360px, parent.width - 48px); height: 48px;
+        border-radius: 24px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+        ProfileAvatar { x: 6px; y: 4px; width: 40px; height: 40px; picture: root.contact.avatar; status: 0; }
+        Text { x: 56px; y: 5px; width: 64px; text: root.contact.name; color: Theme.text; font-size: 14px; overflow: elide; }
+        Text { x: 56px; y: 26px; width: 64px; text: root.duration; color: Theme.muted; font-size: 10px; }
+        Rectangle { x: 130px; y: 12px; width: 1px; height: 24px; background: Theme.line; }
+        Image { x: 146px; y: 13px; width: 22px; height: 22px; source: @image-url("icons/monitor.svg"); colorize: Theme.muted; }
+        Text { x: 180px; width: parent.width - 194px; height: parent.height; text: "Sharing their screen"; color: Theme.muted; font-size: 12px; vertical-alignment: center; overflow: elide; }
+    }
+        controls := Rectangle {
+            x: (parent.width - self.width) / 2; y: root.remote-sharing || root.sharing ? parent.height - 88px : min(group.y + 288px, parent.height - 80px); visible: !root.fullscreen; width: min(344px, parent.width - 24px); height: 64px;
+            CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: 0px; y: 0px; icon: @image-url("icons/microphone.svg"); label: root.muted ? "Unmute microphone" : "Mute microphone"; selected: root.muted;
+                clicked => { root.muted = !root.muted;  }
+            }
+            CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: controls.width / 5; y: 0px; icon: root.camera ? @image-url("icons/video.svg") : @image-url("icons/video-off.svg"); label: root.camera ? "Turn camera off" : "Turn camera on"; selected: root.camera;
+                clicked => { root.camera-toggled(); }
+            }
+            CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: controls.width * 2 / 5; y: 0px; icon: @image-url("icons/monitor.svg"); label: root.sharing ? "Stop sharing screen" : "Share screen"; selected: root.sharing;
+                clicked => { root.sharing-toggled(); }
+            }
+            CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: controls.width * 3 / 5; y: 0px; icon: @image-url("icons/more.svg"); label: "Audio volume controls"; selected: root.volumes-open;
+                clicked => { root.volumes-open = !root.volumes-open; }
+            }
+            CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: controls.width * 4 / 5; y: 0px; icon: @image-url("icons/hangup.svg"); label: "End call"; danger: true; clicked => { root.ended(); } }
+        }
+    if root.volumes-open && !root.fullscreen: Rectangle {
+        x: parent.width - self.width - 12px; y: root.remote-sharing || root.sharing ? 48px : group.y + 170px;
+        width: root.remote-sharing ? 100px : 46px; height: root.remote-sharing || root.sharing ? parent.height - 250px : min(220px, parent.height - 200px);
+        if root.remote-sharing: Rectangle { x: 49px; y: 42px; width: 1px; height: parent.height - 42px; background: Theme.line; }
+        if root.remote-sharing: VolumeFader { x: 0px; y: 0px; width: 46px; height: parent.height; label: "Screen share sound"; icon: @image-url("icons/monitor.svg"); value <=> root.screen-volume; edited => { root.volumes-changed(); } }
+        VolumeFader { x: root.remote-sharing ? 54px : 0px; y: 0px; width: 46px; height: parent.height; label: "Other person's voice"; icon: @image-url("icons/user.svg"); value <=> root.voice-volume; edited => { root.volumes-changed(); } }
+    }
+    if root.feedback != "": Rectangle {
+        x: 24px; y: 24px; width: min(520px, parent.width - 48px); height: max(48px, feedback-text.preferred-height + 24px);
+        background: Theme.background.with-alpha(0.96); border-radius: 10px; border-width: 1px; border-color: Theme.line;
+        feedback-text := Text { x: 12px; y: 12px; width: parent.width - 24px; text: root.feedback; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+    }
+    }
+}

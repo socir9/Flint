@@ -1,0 +1,16 @@
+{
+  "result": "PASS",
+  "real_backend": true,
+  "exact_phone_message_peer_readback": true,
+  "signed_apk_update_preserved_data": true,
+  "fresh_session_force_stop_restore": true,
+  "native_rtc_join_after_one_time_microphone_consent": true,
+  "mute_and_hangup_executed": true,
+  "call_ended_server_readback": true,
+  "clock_24_hour_local": true,
+  "phone_api": 37,
+  "limitations": [
+    "Peer accepted over authenticated realtime/API; no second media receiver or recorded microphone content.",
+    "Physical camera/screenshare and sustained encoder/decoder performance not run."
+  ]
+}

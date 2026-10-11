@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"build\",\"--offline\",\"--locked\",\"--manifest-path\",\"screenshare/android/preview/Cargo.toml\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T15:58:46.015Z",
+  "finished": "2026-10-11T15:59:21.531Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -1,0 +1,47 @@
+[package]
+name = "flint-android"
+version = "0.2.2"
+edition = "2021"
+build = "build.rs"
+autobins = false
+autoexamples = false
+autotests = false
+
+[workspace]
+
+[lib]
+name = "flint_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "process"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "cookies", "json", "multipart", "stream", "blocking"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", features = ["sink"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+secrecy = { version = "0.10", features = ["serde"] }
+sha2 = "0.10"
+tempfile = "3"
+percent-encoding = "2"
+semver = "=1.0.28"
+
+jni = "0.21"
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "backend-android-activity-06", "renderer-software", "image-default-formats"] }
+
+[build-dependencies]
+slint-build = "=1.18.1"
+
+[features]
+synthetic-media-tests = []
+
+[profile.release]
+opt-level = 2
+strip = "debuginfo"
+debug = 0
+lto = false
+incremental = false

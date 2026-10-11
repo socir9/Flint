@@ -1,3 +1,5 @@
+import { CustomTheme } from "theme-data.slint";
+
 export global Theme {
     in-out property <bool> light: false;
     in-out property <bool> matugen: false;
@@ -7,14 +9,14 @@ export global Theme {
     in-out property <color> custom-muted: #919baa;
     in-out property <color> custom-accent: #3066b8;
     in-out property <color> custom-on-accent: #ffffff;
-    out property <color> background: matugen ? custom-background : light ? #f5f6f8 : #121417;
-    out property <color> surface: matugen ? custom-surface : light ? #ffffff : #191b1f;
-    out property <color> text: matugen ? custom-text : light ? #202733 : #d8deea;
-    out property <color> muted: matugen ? custom-muted : light ? #606c7d : #919baa;
-    out property <color> accent: matugen ? custom-accent : #3066b8;
-    out property <color> on-accent: matugen ? custom-on-accent : #ffffff;
-    out property <color> line: light && !matugen ? #e0e4ea : #272c34;
-    out property <color> selected: accent.with-alpha(0.26);
+    out property <color> background: CustomTheme.active ? CustomTheme.palette[1] : matugen ? custom-background : light ? #f5f6f8 : #121417;
+    out property <color> surface: CustomTheme.active ? CustomTheme.palette[2] : matugen ? custom-surface : light ? #ffffff : #191b1f;
+    out property <color> text: CustomTheme.active ? CustomTheme.palette[3] : matugen ? custom-text : light ? #202733 : #d8deea;
+    out property <color> muted: CustomTheme.active ? CustomTheme.palette[3].with-alpha(0.65) : matugen ? custom-muted : light ? #606c7d : #919baa;
+    out property <color> accent: CustomTheme.active ? CustomTheme.palette[0] : matugen ? custom-accent : #3066b8;
+    out property <color> on-accent: CustomTheme.active ? CustomTheme.on-accent : matugen ? custom-on-accent : #ffffff;
+    out property <color> line: CustomTheme.active ? CustomTheme.palette[3].with-alpha(0.18) : light && !matugen ? #e0e4ea : #272c34;
+    out property <color> selected: CustomTheme.active ? CustomTheme.palette[4].with-alpha(0.26) : accent.with-alpha(0.26);
 }
 
 export component Action inherits Rectangle {

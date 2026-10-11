@@ -84,3 +84,17 @@ Headless checks disable symbols/incremental copies and reuse caches; previews
 write no snapshots by default. GitHub Actions/CI are skipped at the owner's
 request. See [structured evidence](../verification/flint-ui-2026-10-11.md) for
 actual commands, failed intermediate attempts, platform limits and publication.
+
+
+## 2026-10-11 — Flint Android and palette update, 0.2.2
+
+Owner explicitly enables Android and connected-phone acceptance. Client ownership
+includes `screenshare/android/**`. Supplied phone UI uses the existing production
+Rust adapters, Android Keystore and native Android LiveKit bridge. Desktop adds
+supplied custom palettes; 24-hour time is retained and Android uses local time.
+No backend/contract/infra or hosted-CI change; shared legacy profile/update names
+stay compatible. ARM64 APK has its own stable signer and HTTPS update path.
+
+[Structured evidence](../verification/flint-mobile-ui-2026-10-11.md) records actual
+Windows/Linux/phone results, retained failures, bounded storage and remaining
+physical/background/encoder acceptance. GitHub Actions/CI are skipped as requested.

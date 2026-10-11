@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"screenshare/android/scripts/device-checks.py\",\"--adb\",\"I:/ACLib/.tools/sdk/platform-tools/adb.exe\",\"--output\",\"screenshare/artifacts/flint-mobile-0.2.2/android-instrumentation-status.json\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T16:43:33.502Z",
+  "finished": "2026-10-11T16:43:40.969Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

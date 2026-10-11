@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"I:/orbi chat/screenshare/target/debug/examples/theme-preview.exe\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T15:31:35.490Z",
+  "finished": "2026-10-11T15:31:37.118Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

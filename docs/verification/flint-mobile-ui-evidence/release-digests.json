@@ -1,0 +1,18 @@
+{
+  "Flint-0.2.2-arm64.apk": {
+    "bytes": 59339466,
+    "sha256": "b83161025076b565256fb0b65c8551466dc6b1a4816ae1d2ab9232b8cb29f9ca"
+  },
+  "OrbitChat-Rust-0.2.2-native-runtime-windows-x86_64.zip": {
+    "bytes": 167090929,
+    "sha256": "217a421981b0464f0b618c24562ab3bb0e92b263b3e1917a3cd197b44f678934"
+  },
+  "arch-package/orbitchat-rust-0.2.2-1-x86_64.pkg.tar.zst": {
+    "bytes": 32509765,
+    "sha256": "3aa1a48fb9ab0d6255c83085976ae5857a04249727cceec97242e72ffefde556"
+  },
+  "native-update-manifest.json": {
+    "bytes": 988,
+    "sha256": "ba7da55ca7570629cffd3e8c9fd7ae3ce188eebfa77227da49b76e7ab8fac16b"
+  }
+}

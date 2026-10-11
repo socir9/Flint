@@ -1,0 +1,10 @@
+[package]
+name = "flint-mobile-layout-check"
+version = "0.2.2"
+edition = "2021"
+build = "build.rs"
+[workspace]
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "backend-winit", "image-default-formats"] }
+[build-dependencies]
+slint-build = "=1.18.1"

@@ -81,11 +81,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!app.get_developer_options());
     assert_eq!(app.get_audio_input_volume(), 100.0);
     assert_eq!(app.get_resolution_index(), 2);
-    app.set_settings_scroll_position(-1700.0);
+    app.set_settings_scroll_position(-1960.0);
     render(&window, "/tmp/flint-settings-developer.ppm");
     click(&app, 857.0, 407.0);
     assert!(app.get_developer_options());
-    app.set_settings_scroll_position(-2200.0);
+    app.set_settings_scroll_position(-2460.0);
     render(&window, "/tmp/flint-settings-audio.ppm");
     click(&app, 606.0, 409.0);
     assert_eq!(
@@ -115,10 +115,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(app.get_audio_input_volume(), 100.0);
     assert_eq!(app.get_audio_output_volume(), 60.0);
     assert_eq!(app.get_camera_quality_index(), 3);
-    app.set_settings_scroll_position(-2844.0);
+    app.set_settings_scroll_position(-3104.0);
     render(&window, "/tmp/flint-settings-camera.ppm");
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
-    app.set_settings_scroll_position(-3044.0);
+    app.set_settings_scroll_position(-3304.0);
     render(&window, "/tmp/flint-settings-camera-small.ppm");
     if std::env::var_os("FLINT_DEVICE_ACCEPTANCE").is_some() {
         app.set_microphone_ids(slint::ModelRc::new(slint::VecModel::from(vec![
