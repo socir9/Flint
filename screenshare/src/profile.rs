@@ -1,7 +1,102 @@
 //! Local profile preferences. Account authentication remains a backend hook.
-use crate::AppWindow;
+use crate::{AppWindow, ProfileRendering};
 use serde_json::{json, Value};
 use slint::ComponentHandle;
+
+// Center-crop before masking so rectangular photos keep their proportions.
+fn circle_picture(image: slint::Image) -> slint::Image {
+    let Some(source) = image.to_rgba8() else {
+        return slint::Image::default();
+    };
+    let side = source.width().min(source.height());
+    if side == 0 {
+        return slint::Image::default();
+    }
+    let size = side.min(256);
+    let mut output = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(size, size);
+    let offset_x = (source.width() - side) / 2;
+    let offset_y = (source.height() - side) / 2;
+    for (index, pixel) in output.make_mut_slice().iter_mut().enumerate() {
+        let x = index as u32 % size;
+        let y = index as u32 / size;
+        *pixel = source.as_slice()
+            [((offset_y + y * side / size) * source.width() + offset_x + x * side / size) as usize];
+        pixel.a = (pixel.a as f32 * circle_coverage(x, y, size)).round() as u8;
+    }
+    slint::Image::from_rgba8(output)
+}
+
+fn circle_coverage(x: u32, y: u32, size: u32) -> f32 {
+    let radius = size as f32 / 2.0;
+    let dx = x as f32 + 0.5 - radius;
+    let dy = y as f32 + 0.5 - radius;
+    (radius + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)
+}
+
+fn circle_swatch(primary: slint::Color, secondary: slint::Color) -> slint::Image {
+    let size = 64;
+    let mut output = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(size, size);
+    for (index, pixel) in output.make_mut_slice().iter_mut().enumerate() {
+        let x = index as u32 % size;
+        let y = index as u32 / size;
+        let color = primary.mix(&secondary, (x + y) as f32 / (2 * (size - 1)) as f32);
+        *pixel = slint::Rgba8Pixel {
+            r: color.red(),
+            g: color.green(),
+            b: color.blue(),
+            a: (color.alpha() as f32 * circle_coverage(x, y, size)).round() as u8,
+        };
+    }
+    slint::Image::from_rgba8(output)
+}
+
+fn pill_background(
+    image: slint::Image,
+    primary: slint::Color,
+    secondary: slint::Color,
+    width: f32,
+    height: f32,
+) -> slint::Image {
+    let width = (width.round() as u32).clamp(1, 1024);
+    let height = (height.round() as u32).clamp(1, 256);
+    let source = image
+        .to_rgba8()
+        .filter(|source| source.width() > 0 && source.height() > 0);
+    let mut output = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
+    let radius = height.min(width) as f32 / 2.0;
+    for (index, pixel) in output.make_mut_slice().iter_mut().enumerate() {
+        let x = index as u32 % width;
+        let y = index as u32 / width;
+        if let Some(source) = &source {
+            let scale =
+                (source.width() as f32 / width as f32).min(source.height() as f32 / height as f32);
+            let sx =
+                ((source.width() as f32 - width as f32 * scale) / 2.0 + x as f32 * scale) as u32;
+            let sy =
+                ((source.height() as f32 - height as f32 * scale) / 2.0 + y as f32 * scale) as u32;
+            *pixel = source.as_slice()[(sy.min(source.height() - 1) * source.width()
+                + sx.min(source.width() - 1)) as usize];
+            pixel.r = (pixel.r as f32 * 0.624) as u8;
+            pixel.g = (pixel.g as f32 * 0.624) as u8;
+            pixel.b = (pixel.b as f32 * 0.624) as u8;
+        } else {
+            let color = primary.mix(
+                &secondary,
+                (x as f32 / width as f32 * 0.8 + y as f32 / height as f32 * 0.2).clamp(0.0, 1.0),
+            );
+            *pixel = slint::Rgba8Pixel {
+                r: color.red(),
+                g: color.green(),
+                b: color.blue(),
+                a: color.alpha(),
+            };
+        }
+        let center = (x as f32 + 0.5).clamp(radius, width as f32 - radius);
+        let distance = (x as f32 + 0.5 - center).hypot(y as f32 + 0.5 - radius);
+        pixel.a = (pixel.a as f32 * (radius - 0.5 - distance).clamp(0.0, 1.0)).round() as u8;
+    }
+    slint::Image::from_rgba8(output)
+}
 #[cfg(not(any(windows, target_os = "android")))]
 use std::process::Command;
 use std::{
@@ -332,6 +427,9 @@ pub fn setup_account(
     path: PathBuf,
     user: Option<&screenshare::network::models::User>,
 ) {
+    app.global::<ProfileRendering>().on_circle(circle_picture);
+    app.global::<ProfileRendering>().on_swatch(circle_swatch);
+    app.global::<ProfileRendering>().on_pill(pill_background);
     let mut profile = load(&path);
     if let Some(user) = user {
         profile.name = user.display_name.clone();

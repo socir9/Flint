@@ -46,6 +46,46 @@ fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
     )));
     app.show()?;
     draw(&window);
+    assert!(
+        (app.get_chat_scroll_position() + app.get_chat_scroll_range()).abs() < 2.0,
+        "new conversation must open at the bottom"
+    );
+    app.set_chat_messages(ModelRc::new(VecModel::from(
+        (10..41).map(message).collect::<Vec<_>>(),
+    )));
+    draw(&window);
+    assert!(
+        (app.get_chat_scroll_position() + app.get_chat_scroll_range()).abs() < 2.0,
+        "incoming message must follow the bottom"
+    );
+    app.set_chat_scroll_position(-200.0);
+    draw(&window);
+    app.set_chat_messages(ModelRc::new(VecModel::from(
+        (10..42).map(message).collect::<Vec<_>>(),
+    )));
+    draw(&window);
+    assert!(
+        (app.get_chat_scroll_position() + 200.0).abs() < 2.0,
+        "incoming message must preserve the reader's position"
+    );
+    app.set_chat_scroll_revision(1);
+    draw(&window);
+    assert!(
+        (app.get_chat_scroll_position() + app.get_chat_scroll_range()).abs() < 2.0,
+        "own send must jump to the latest message"
+    );
+    let mut expanded = (10..42).map(message).collect::<Vec<_>>();
+    expanded.last_mut().unwrap().body = "Late media/error layout growth\n".repeat(8).into();
+    app.set_chat_messages(ModelRc::new(VecModel::from(expanded)));
+    draw(&window);
+    assert!(
+        (app.get_chat_scroll_position() + app.get_chat_scroll_range()).abs() < 2.0,
+        "late height changes must follow the bottom"
+    );
+    app.set_chat_messages(ModelRc::new(VecModel::from(
+        (10..40).map(message).collect::<Vec<_>>(),
+    )));
+    draw(&window);
     app.set_chat_scroll_position(-200.0);
     draw(&window);
     let before = app.get_chat_scroll_range();

@@ -176,14 +176,11 @@ pub fn setup_with_backend(
         app.set_login_status("Signing you in…".into());
         let backend = backend.clone();
         let sender = sender.clone();
-        let path = path.clone();
         std::thread::spawn(move || {
             let result = backend.restore_session(&identifier, &session);
-            if result.is_err() {
-                if let Err(error) = save_preferences(&path, true, &identifier, None) {
-                    eprintln!("Could not clear saved session: {error}");
-                }
-            }
+            // A locked/starting Linux keyring or an offline backend is temporary.
+            // Keep the nonsecret vault marker so the next start can retry. The
+            // authenticated adapter erases expired/revoked credentials itself.
             let _ = sender.send(Event::Restored(result));
         });
     }

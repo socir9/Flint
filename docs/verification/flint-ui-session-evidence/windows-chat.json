@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"I:/orbi chat/screenshare/target/release/deps/chat_history_scroll-257f1ff2eb5be6d2.exe\",\"--nocapture\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T18:29:49.488Z",
+  "finished": "2026-10-11T18:29:50.061Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

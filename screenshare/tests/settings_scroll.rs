@@ -37,9 +37,9 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         ("App volume slider", -2468.0, 500.0, 432.0),
         ("Microphone check button", -2644.0, 815.0, 410.0),
         ("Camera dropdown", -2794.0, 500.0, 540.0),
-        ("Notification sound button", -3344.0, 380.0, 468.0),
-        ("Ringtone sound button", -3394.0, 380.0, 562.0),
-        ("Busy sound button", -3444.0, 380.0, 656.0),
+        ("Notification sound button", -3604.0, 380.0, 468.0),
+        ("Ringtone sound button", -3654.0, 380.0, 562.0),
+        ("Busy sound button", -3704.0, 380.0, 656.0),
     ] {
         app.set_settings_scroll_position(offset);
         app.window()
@@ -51,6 +51,10 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         let actual = app.get_settings_scroll_position();
         let step = actual - offset;
         let expected_step = *wheel_step.get_or_insert(step);
+        assert_eq!(
+            step, -10.0,
+            "Settings must use precise pixel deltas without amplification"
+        );
         assert!(
             step < 0.0,
             "{name}: wheel must move immediately (offset={offset}, actual={actual}, range={})",

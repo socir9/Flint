@@ -97,7 +97,8 @@ export component LoginPage inherits Rectangle {
         options := Rectangle {
             x: 40px; y: root.compact ? 290px : 354px; width: parent.width - 80px; height: 28px;
             Action { x: 0px; y: 0px; width: 152px; height: 28px; label: "Remember me"; enabled: !root.busy; accessible-role: checkbox; accessible-checked: root.remember;
-                Rectangle { x: 0px; y: 2px; width: 24px; height: 24px; border-radius: 5px; background: root.remember ? Theme.accent : Theme.surface; border-width: 1px; border-color: root.remember ? Theme.accent : Theme.line;
+                border-width: 0px; background: transparent;
+                Rectangle { x: 0px; y: 2px; width: 24px; height: 24px; border-radius: 5px; background: root.remember ? Theme.accent : Theme.surface; border-width: parent.focused ? 2px : 1px; border-color: parent.focused ? Theme.text : root.remember ? Theme.accent : Theme.line;
                     Image { x: 4px; y: 4px; width: 16px; height: 16px; source: @image-url("icons/check.svg"); colorize: Theme.on-accent; visible: root.remember; }
                 }
                 Text { x: 36px; y: 0px; height: parent.height; text: "Remember me"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
