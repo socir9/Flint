@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Flint
-Keywords=Flint;chat;messenger;OrbitChat;
+Keywords=Flint;chat;messenger;
 Comment=Desktop chat and screen sharing
-Exec=/usr/bin/orbitchat-rust
+Exec=/usr/bin/flint
 Icon=applications-internet
 Terminal=false
 Categories=Network;InstantMessaging;

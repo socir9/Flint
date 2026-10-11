@@ -181,7 +181,8 @@ fn package_version(file: &mut std::fs::File, release: &VerifiedRelease) -> Resul
         let (base, revision) = version
             .rsplit_once('-')
             .ok_or_else(|| Error::new("package", "Missing pacman revision"))?;
-        if one("pkgname")? != "orbitchat-rust"
+        let package_name = one("pkgname")?;
+        if !matches!(package_name, "flint-chat" | "orbitchat-rust")
             || one("arch")? != "x86_64"
             || base != release.payload().release_version.to_string()
             || revision.is_empty()
@@ -191,6 +192,13 @@ fn package_version(file: &mut std::fs::File, release: &VerifiedRelease) -> Resul
                 "package",
                 "Pacman package identity/version disagrees with signed metadata",
             ));
+        }
+        if package_name == "flint-chat"
+            && ["usr/bin/flint", "usr/bin/flint-update"]
+                .iter()
+                .any(|required| !inventory.files.iter().any(|file| file.path == *required))
+        {
+            return Err(Error::new("package", "Flint entrypoints are missing"));
         }
         return Ok(());
     }

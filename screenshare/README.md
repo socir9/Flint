@@ -46,8 +46,10 @@ HEVC. Native gain, Wayland portal capture and system audio remain unavailable. P
 recovery, avatar upload, account deletion and voice recordings are absent from
 this supplied UI; their backend contracts remain available.
 
-Legacy `orbitchat.exe`, `orbitchat-rust`, pacman and feed archive identities are
-retained for installed signed updaters. Windows also supplies a byte-identical
+Arch uses package `flint-chat`, command `flint` and the Flint menu entry.
+The official Arch `flint` numerical library remains independent. Compatibility
+executables/profile/vault identities are retained for existing installed updaters.
+Windows keeps its legacy signed executable and feed archive identities. Windows also supplies a byte-identical
 signed `Flint.exe` and compatibility `ScreenShare.exe`; UI/desktop branding is Flint. Existing accounts, the OS-vault identity and the `screenshare/` preference
 directory are retained.
 

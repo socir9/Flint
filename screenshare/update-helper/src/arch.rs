@@ -11,20 +11,23 @@ impl Manager for Pacman {
             Command::new("/usr/bin/pacman").args(["-Qoq", "--", "/usr/bin/orbitchat-rust"]),
             Duration::from_secs(30),
         )?;
-        if String::from_utf8_lossy(&owner).trim() != "orbitchat-rust" {
+        let owner = std::str::from_utf8(&owner)
+            .map_err(|_| Error::new("package", "Invalid package owner output"))?
+            .trim();
+        if !matches!(owner, "flint-chat" | "orbitchat-rust") {
             return Err(Error::new(
                 "package",
-                "Native executable is not owned by orbitchat-rust",
+                "Native executable is not owned by a supported Flint package",
             ));
         }
         let bytes = crate::process::output(
-            Command::new("/usr/bin/pacman").args(["-Q", "--", "orbitchat-rust"]),
+            Command::new("/usr/bin/pacman").args(["-Q", "--", owner]),
             Duration::from_secs(30),
         )?;
         let text = std::str::from_utf8(&bytes)
             .map_err(|_| Error::new("package", "Invalid package manager output"))?;
         let fields: Vec<_> = text.split_whitespace().collect();
-        if fields.len() != 2 || fields[0] != "orbitchat-rust" {
+        if fields.len() != 2 || fields[0] != owner {
             return Err(Error::new(
                 "package",
                 "Unexpected installed package identity",
@@ -38,17 +41,62 @@ impl Manager for Pacman {
             .map_err(|_| Error::new("package", "Unsupported installed package version"))
     }
     fn install(&mut self, package: &Path) -> Result<()> {
+        let target = crate::process::output(
+            Command::new("/usr/bin/pacman").args(["-Qqp", "--"]).arg(package),
+            Duration::from_secs(30),
+        )?;
+        let target = std::str::from_utf8(&target)
+            .map_err(|_| Error::new("package", "Invalid package identity"))?
+            .trim();
+        let counterpart = match target {
+            "flint-chat" => "orbitchat-rust",
+            "orbitchat-rust" => "flint-chat",
+            _ => return Err(Error::new("package", "Unsupported native package identity")),
+        };
+        let replacing = crate::process::output(
+            Command::new("/usr/bin/pacman").args(["-Qq", "--", counterpart]),
+            Duration::from_secs(30),
+        ).is_ok_and(|name| String::from_utf8_lossy(&name).trim() == counterpart);
+        let mut command = Command::new("/usr/bin/pacman");
+        command.args(["-U", "--noconfirm", "--noprogressbar"]);
+        if replacing {
+            // Answer only the package-conflict question for the signed native
+            // name transition; dependencies, signatures and locking stay native.
+            command.arg("--ask=4");
+        }
         // Preserve dependency/signature/lock policy. Once mutation starts, wait.
         crate::process::output_wait(
-            Command::new("/usr/bin/pacman")
-                .args(["-U", "--noconfirm", "--noprogressbar", "--"])
-                .arg(package),
+            command.arg("--").arg(package),
         )?;
         Ok(())
     }
     fn health(&mut self, version: &semver::Version) -> Result<()> {
         crate::process::package_health(Path::new("/usr/bin"), version)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires an explicitly owned disposable Arch package database"]
+    fn owned_flint_package_migration_and_rollback() {
+        assert_eq!(std::env::var("FLINT_OWNED_PACKAGE_MIGRATION").as_deref(), Ok("1"));
+        assert!(Path::new("/.dockerenv").exists());
+        let mut manager = Pacman;
+        let previous = Path::new("/tmp/flint-owned-migration/previous.pkg.tar.zst");
+        let next = Path::new("/tmp/flint-owned-migration/next.pkg.tar.zst");
+        manager.install(next).unwrap();
+        assert_eq!(manager.installed().unwrap(), semver::Version::new(0, 2, 4));
+        assert!(crate::process::output(Command::new("pacman").args(["-Qq", "flint-chat"]), Duration::from_secs(5)).is_ok());
+        let legacy = crate::process::output(Command::new("pacman").args(["-Qq", "orbitchat-rust"]), Duration::from_secs(5)).unwrap_or_default();
+        // Pacman can resolve a virtual provides name to flint-chat.
+        assert_ne!(String::from_utf8_lossy(&legacy).trim(), "orbitchat-rust");
+        manager.install(previous).unwrap();
+        assert_eq!(manager.installed().unwrap(), semver::Version::new(0, 2, 4));
+        manager.install(next).unwrap();
+        assert_eq!(manager.installed().unwrap(), semver::Version::new(0, 2, 4));
     }
 }
 pub struct LifecyclePacman {

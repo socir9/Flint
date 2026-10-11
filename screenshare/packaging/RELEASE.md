@@ -1,12 +1,14 @@
-# Flint 0.2.3 update artifacts
+# Flint update artifacts
 
-The product is Flint. The signed update protocol retains `OrbitChat`
-identity, `orbitchat.exe` / `/usr/bin/orbitchat-rust`, `orbitchat-update` and Arch
-package name `orbitchat-rust` so existing 0.1.14 clients can install the new UI.
-The Windows `Flint.exe`, `orbitchat.exe` and legacy `ScreenShare.exe` entrypoints contain
-identical signed bytes and display Flint. Staging aliases use hardlinks to avoid
-duplicate executable storage. Linux
-retains only its compatibility executable/desktop paths; its display is Flint.
+The product is Flint. Arch uses package `flint-chat`, executable `/usr/bin/flint`
+and desktop entry `flint.desktop`. `flint` is already the official Arch numerical
+library, so the package name must remain distinct. The package provides, conflicts
+with and replaces `orbitchat-rust`; regular compatibility executables and unchanged
+profile/vault identities let the existing updater continue working. Only those
+two native package identities are accepted by the helper and archive validators.
+
+Windows retains its existing signed update identities. `Flint.exe`, `orbitchat.exe`
+and legacy `ScreenShare.exe` contain identical signed bytes and display Flint.
 `native-install.json` retains the exact reviewed owned-file schema.
 
 The restored Inno wrapper creates a Flint Start menu shortcut and Installed Apps

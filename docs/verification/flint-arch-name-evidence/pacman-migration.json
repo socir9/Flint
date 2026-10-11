@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/flint-arch-name-task/migrate.py\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T19:50:42.496Z",
+  "finished": "2026-10-11T19:50:43.315Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

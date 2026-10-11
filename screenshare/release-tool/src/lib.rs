@@ -287,7 +287,9 @@ fn package(
         for entry in tar.entries()? {
             let entry = entry?;
             let name = entry.path()?.to_string_lossy().into_owned();
-            if name == "usr/share/orbitchat-rust/build-identity.json" || name == ".PKGINFO" {
+            if name == "usr/share/orbitchat-rust/build-identity.json"
+                || name == "usr/share/flint-chat/build-identity.json"
+                || name == ".PKGINFO" {
                 let mut bytes = Vec::new();
                 entry.take(65537).read_to_end(&mut bytes)?;
                 if bytes.len() > 65536 {
@@ -296,6 +298,9 @@ fn package(
                 if name == ".PKGINFO" {
                     pkginfo = Some(bytes);
                 } else {
+                    if identity.as_ref().is_some_and(|prior| prior != &bytes) {
+                        return Err(error("Conflicting Arch build identities"));
+                    }
                     identity = Some(bytes);
                 }
             }
@@ -316,7 +321,7 @@ fn package(
             .lines()
             .filter_map(|line| line.strip_prefix("pkgver = "))
             .collect();
-        if names != ["orbitchat-rust"]
+        if (names != ["orbitchat-rust"] && names != ["flint-chat"])
             || versions.len() != 1
             || versions[0].rsplit_once('-').map(|(value, _)| value)
                 != Some(version.to_string().as_str())
