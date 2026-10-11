@@ -1,0 +1,25 @@
+{
+  "base": "b93ea5e3206a7e15c15ea009634c4a5c6f568cfe",
+  "reference_zip_sha256": "b6494d4eb457deac7e86055ee9f7c0ad69e3502bdd6b8363c88a6d51d6bbc2a6",
+  "files": {
+    "screenshare/Cargo.lock": "5fbd660966028b72db2f19c50fd2883a92fa22e52afdfb80bf7bf387e28ad4ed",
+    "screenshare/Cargo.toml": "c1443999512b1834613986c582998e138e1bf42261ee764bc44cdfb29af56356",
+    "screenshare/packaging/PKGBUILD": "bc46d7c5635f1fe8d5941268862ce8a4144329f8574fd1145f53eb6c9c8b05e6",
+    "screenshare/release-tool/Cargo.toml": "0f3b9aa9069b4ef63b428ef4a43a7ac7acf0aa9880b5a8069bcd5c885039e212",
+    "screenshare/src/backend.rs": "361e0c7c6aaf361c21e2b50fec6753fef56ef87beafe535d8a0219b5884f8b13",
+    "screenshare/src/login.rs": "6686097e73b7af676c8a935f6e3985888492930829e79ac24c894fe547458630",
+    "screenshare/src/network/api.rs": "f1d9d0392a3e05b3825fbc7eb5b1666726bad870fc3dc11d91ec5abb2deb3eeb",
+    "screenshare/src/profile.rs": "c708f1f6f884b5d54eb4f08522e7ecfec2df2792fe876fb476c1157f40f7a187",
+    "screenshare/tests/chat-history-scroll.rs": "c1ee34677fe8bc23347b3e9dc1fcbe2475fa382bda8823992750c1a0d9b81db6",
+    "screenshare/tests/settings_scroll.rs": "99f4b66258e16257fa02aa361a348a13a51d5f28fd272e070c05fd8b908d0ddc",
+    "screenshare/ui/app.slint": "6ead39b428adce7d99ee89507b5f68f2580dfedc71e1dafb886e0ea59d3aecb4",
+    "screenshare/ui/chat.slint": "4cbdb684bd4867542a2a57640330a92e5a3a0e3d922d926ee4bff8b9e51ff123",
+    "screenshare/ui/login.slint": "230688e9171f7a66754acd5a9f34cd2d44b5b4bd534bcfa2960c2d0727c7737f",
+    "screenshare/ui/media.slint": "632e06635edbc55a687733699479dfacd5145e07ab7dc322a406cd1c580d3c95",
+    "screenshare/ui/profile.slint": "a3d843c13fb9eee1c88c9beb0819a4b021926085e49d8939adfa6022a4de2371",
+    "screenshare/ui/widgets.slint": "8956b55a76fa9d90f58ae20e4b02eb31a5e60572ea063012bbc95869c7cbef68",
+    "screenshare/update-core/Cargo.toml": "f023ac594c519e3fd0bdf7f6c16ca5648674508878b5b2bc4bdf70f670664cd8",
+    "screenshare/update-helper/Cargo.toml": "965d563b4b8401e8fd4fe83b72d82cc265ca5756ddac4f5139bf352403aea934",
+    "screenshare/examples/ui-polish-preview.rs": "575f9b9cc2355800e098672d156e09167e3bd7d55c9a35997c367b19631a7d6d"
+  }
+}

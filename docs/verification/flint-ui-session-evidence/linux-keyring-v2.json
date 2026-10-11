@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/ui-polish-task/linux-keyring-only.py\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T18:36:56.067Z",
+  "finished": "2026-10-11T18:36:57.641Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

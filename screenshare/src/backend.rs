@@ -913,8 +913,11 @@ impl Hub {
             time: {
                 #[cfg(target_os = "android")]
                 {
-                    crate::native::request("formatTime", &message.created_at.timestamp_millis().to_string())
-                        .unwrap_or_else(|_| message.created_at.format("%H:%M").to_string())
+                    crate::native::request(
+                        "formatTime",
+                        &message.created_at.timestamp_millis().to_string(),
+                    )
+                    .unwrap_or_else(|_| message.created_at.format("%H:%M").to_string())
                 }
                 #[cfg(not(target_os = "android"))]
                 {
@@ -1678,7 +1681,17 @@ impl LoginBackend for AuthAdapter {
             .runtime
             .block_on(self.0.api.restore())
             .map_err(|e| e.to_string())?
-            .ok_or("Saved sign-in is unavailable. Sign in again.")?;
+            .ok_or_else(|| {
+                self.0.runtime.block_on(async {
+                    self.0
+                        .api
+                        .persistence_error
+                        .lock()
+                        .await
+                        .clone()
+                        .unwrap_or_else(|| "Saved sign-in is unavailable. Sign in again.".into())
+                })
+            })?;
         self.0.authenticated(user);
         Ok(())
     }

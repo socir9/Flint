@@ -1,6 +1,6 @@
 # Flint
 
-Flint 0.2.3 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.4 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 
@@ -10,6 +10,12 @@ history/presence/read state, send/retry/discard/edit/delete, streamed attachment
 call signaling and native LiveKit transport, explicit video capture and signed
 updates. Downloads are requested explicitly and length/SHA256 verified before
 the save dialog. Login preferences contain no password or session credential.
+
+On Linux, Remember me requires an unlocked Secret Service provider (GNOME
+Keyring, or a compatible desktop wallet) on the desktop session D-Bus. Temporary
+keyring/network failures retain the nonsecret restart marker; expired/revoked
+sessions are cleared by the authenticated API. Refresh cookies stay exclusively
+in the system vault. No plaintext credential fallback is used.
 
 Default API: `https://ghostdrive.zapto.org/api/v1/`. Configurable audited endpoints
 are defined in `src/network/endpoints.rs`; never distribute server secrets.

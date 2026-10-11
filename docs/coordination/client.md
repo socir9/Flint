@@ -111,3 +111,15 @@ stopping its process. Existing signed Android 0.2.2 already labels itself Flint
 and uses the normal production HTTPS API. No backend/contracts/CI edits.
 
 See [structured evidence](../verification/flint-system-name-2026-10-11.md).
+
+## 2026-10-11 — bounded Flint UI/session polish, 0.2.4
+
+Retain the supplied Flint GUI and existing authenticated backend adapters.
+Fix login checkbox, message action spacing, sticky chat/history anchoring,
+software-rendered circular profile assets, Settings overlap/access and excessive
+wheel amplification. Temporary keyring/network failures no longer erase the
+nonsecret restoration marker. Secure vault/backend validation remain unchanged;
+GNOME Keyring is an optional Arch dependency. No backend/contracts/Android changes.
+
+See [structured evidence](../verification/flint-ui-session-2026-10-11.md) and
+[operator instructions](../../screenshare/docs/UI_SESSION_UPDATE.md).

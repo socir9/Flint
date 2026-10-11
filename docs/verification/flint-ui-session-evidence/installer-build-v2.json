@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"screenshare/scripts/build-windows-installer.py\",\"--package\",\"screenshare/artifacts/release-0.2.4/OrbitChat-Rust-0.2.4-native-runtime-windows-x86_64.zip\",\"--public-trust\",\"screenshare/update-core/update-trust.json\",\"--authority-tool\",\"I:/orbi chat/screenshare/target/release/orbitchat-release.exe\",\"--output\",\"screenshare/artifacts/release-0.2.4/windows-installer-final\",\"--source-sha\",\"769485725a5cffd8ceebfc6f8cf188c4e84c9818\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T18:39:51.369Z",
+  "finished": "2026-10-11T18:40:30.103Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

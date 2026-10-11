@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/ui-polish-task/linux-check.py\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T18:23:50.775Z",
+  "finished": "2026-10-11T18:27:27.136Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

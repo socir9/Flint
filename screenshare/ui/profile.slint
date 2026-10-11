@@ -1,5 +1,11 @@
 import { Theme, Action, ThemedScroll } from "widgets.slint";
 
+// The software renderer clips rectangles only; use alpha masks for circles.
+export global ProfileRendering {
+    pure callback circle(image) -> image;
+    pure callback swatch(color, color) -> image;
+    pure callback pill(image, color, color, float, float) -> image;
+}
 export component ProfileInput inherits TextInput {
     color: Theme.text; selection-background-color: Theme.accent;
     selection-foreground-color: Theme.on-accent; text-cursor-width: 1.5px;
@@ -13,7 +19,7 @@ export component ProfileAvatar inherits Rectangle {
     Rectangle {
         width: parent.width; height: parent.height; border-radius: self.width / 2; clip: true;
         background: Theme.selected;
-        Image { width: parent.width; height: parent.height; source: root.picture; image-fit: cover; visible: root.has-picture; }
+        Image { width: parent.width; height: parent.height; source: ProfileRendering.circle(root.picture); image-fit: contain; visible: root.has-picture; }
         Text { width: parent.width; height: parent.height; text: root.initial; color: Theme.text; font-size: parent.width / 2.5; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; visible: !root.has-picture; }
     }
     Rectangle {
@@ -37,11 +43,11 @@ export component ProfilePill inherits Action {
     in property <bool> compact: false;
     in property <bool> custom-background: true;
     border-radius: self.height / 2; border-width: 1px; border-color: custom-background ? primary.brighter(25%) : self.hovered ? Theme.accent : Theme.line; clip: true;
-    background: !custom-background ? (self.hovered ? Theme.selected : Theme.surface) : style == 0 ? primary : @linear-gradient(110deg, primary, secondary);
-    if root.style == 2 && root.custom-background: Rectangle {
-        width: parent.width; height: parent.height; border-radius: parent.height / 2; clip: true;
-        Image { width: parent.width; height: parent.height; source: root.background-picture; image-fit: cover; }
-        Rectangle { width: parent.width; height: parent.height; background: #00000060; }
+    background: !custom-background ? (self.hovered ? Theme.selected : Theme.surface) : style == 0 ? primary : transparent;
+    if root.style != 0 && root.custom-background: Image {
+        width: parent.width; height: parent.height;
+        source: ProfileRendering.pill(root.style == 2 ? root.background-picture : @image-url(""), root.primary, root.secondary, self.width / 1px, self.height / 1px);
+        image-fit: fill;
     }
     ProfileAvatar { x: 12px; y: (parent.height - self.height) / 2; width: root.compact ? 42px : 54px; height: self.width; picture: root.picture; initial: root.initial; has-picture: root.has-picture; status: root.status; }
     Text { x: root.compact ? 66px : 82px; y: root.compact ? 12px : 0px; width: parent.width - self.x - (root.compact ? 30px : 20px); height: root.compact ? 24px : parent.height; text: root.name; color: root.custom-background ? #f5f7ff : Theme.text; font-size: root.compact ? 14px : 20px; font-weight: 600; vertical-alignment: center; overflow: elide; }
@@ -95,6 +101,7 @@ export component ProfilePage inherits Rectangle {
     changed stacked => { root.scroll-y = 0px; }
     scroller := ThemedScroll {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
+        wheel-scale: 1;
         content-height: panels.height + 24px; content-y <=> root.scroll-y;
         panels := Rectangle {
             x: 24px; y: 0px; width: parent.width - 48px;
@@ -136,8 +143,9 @@ export component ProfilePage inherits Rectangle {
                     x: 18px; y: 120px; width: parent.width - 36px; height: 44px;
                     for color[index] in [Theme.accent, #7444e5, #f154ca, #ff9235, #06d6a0, #00aadf, #a140e8]: Action {
                         x: index * parent.width / 8; y: 3px; width: min(38px, parent.width / 8 - 7px); height: self.width; border-radius: self.width / 2; clip: true; label: "Profile color " + (index + 1);
-                        background: root.style == 0 ? color : @linear-gradient(135deg, color, color.brighter(45%));
-                        border-width: root.palette == index ? 2px : 0px; border-color: Theme.text;
+                        background: transparent;
+                        Image { width: parent.width; height: parent.height; source: ProfileRendering.swatch(color, root.style == 0 ? color : color.brighter(45%)); }
+                        Rectangle { width: parent.width; height: parent.height; border-radius: self.width / 2; border-width: root.palette == index || parent.focused ? 2px : 0px; border-color: parent.focused ? Theme.accent : Theme.text; }
                         accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll;
                         clicked => { root.select-palette(index); }
                     }

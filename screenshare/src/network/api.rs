@@ -1627,3 +1627,76 @@ mod codec_contract_tests {
         server.abort();
     }
 }
+
+#[cfg(test)]
+mod restoration_tests {
+    use super::*;
+    use crate::network::vault::MemoryVault;
+    use axum::{
+        routing::{get, post},
+        Router,
+    };
+
+    #[tokio::test]
+    async fn remembered_session_refreshes_and_revocation_and_expiry_clear_the_vault() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let revoked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = revoked.clone();
+        let expires = chrono::Utc::now() + chrono::Duration::hours(1);
+        let app = Router::new()
+            .route("/api/v1/auth/refresh", post(move |headers: axum::http::HeaderMap| {
+                let observed = observed.clone();
+                async move {
+                    assert!(headers.get("cookie").unwrap().to_str().unwrap().contains("orbitchat_refresh=owned-fixture"));
+                    if observed.load(Ordering::Acquire) {
+                        (StatusCode::UNAUTHORIZED, axum::Json(json!({"error":{"code":"session_revoked"}})))
+                    } else {
+                        (StatusCode::OK, axum::Json(json!({"access_token":"owned-new-access", "expires_in":900, "session":{"expires_at":expires}})))
+                    }
+                }
+            }))
+            .route("/api/v1/users/me", get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers.get("authorization").unwrap(), "Bearer owned-new-access");
+                axum::Json(json!({"id":Uuid::nil(),"username":"fixture","display_name":"Fixture","avatar_storage_id":null}))
+            }));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let vault = Arc::new(MemoryVault::default());
+        let encoded = serde_json::to_string(&SavedSession {
+            cookies: HashMap::from([(
+                "orbitchat_refresh".into(),
+                "orbitchat_refresh=owned-fixture; Path=/api/v1/auth".into(),
+            )]),
+            expires,
+        })
+        .unwrap();
+        vault.write(&encoded).unwrap();
+        let make = || {
+            ApiClient::new(
+                Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+                vault.clone(),
+            )
+            .unwrap()
+        };
+        assert_eq!(make().restore().await.unwrap().unwrap().username, "fixture");
+        assert!(
+            !vault.read().unwrap().unwrap().contains("owned-new-access"),
+            "access token stays in memory"
+        );
+        revoked.store(true, Ordering::Release);
+        assert!(make().restore().await.unwrap().is_none());
+        assert!(vault.read().unwrap().is_none());
+        let expired = SavedSession {
+            cookies: HashMap::new(),
+            expires: chrono::Utc::now() - chrono::Duration::seconds(1),
+        };
+        vault
+            .write(&serde_json::to_string(&expired).unwrap())
+            .unwrap();
+        assert!(make().restore().await.unwrap().is_none());
+        assert!(vault.read().unwrap().is_none());
+        server.abort();
+    }
+}
