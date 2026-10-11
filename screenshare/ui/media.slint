@@ -47,7 +47,7 @@ export component MediaSlider inherits Rectangle {
         }
     }
     TouchArea { mouse-cursor: pointer; enabled: root.enabled;
-        scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + event.delta-y)); return accept; } EventResult.reject }
+        scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + event.delta-y * 4)); return accept; } EventResult.reject }
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 keys.focus(); root.dragging = true;
@@ -86,7 +86,7 @@ export component InlineAudio inherits Rectangle {
     }
     Text { x: 58px; y: 65px; width: parent.width - 176px; text: root.active ? (ChatAudio.loading ? "Loading…" : ChatAudio.error != "" ? "Playback unavailable" : ChatAudio.time) : "Play audio"; color: Theme.muted; font-size: 10px; overflow: elide; }
     Image { x: parent.width - 108px; y: 63px; width: 16px; height: 16px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
-    MediaSlider { x: parent.width - 89px; y: 57px; width: 80px; label: "Audio volume"; value <=> ChatAudio.volume; edited(value) => { ChatAudio.volume-edited(); } }
+    MediaSlider { x: parent.width - 89px; y: 57px; width: 80px; live-update: true; label: "Audio volume"; value <=> ChatAudio.volume; edited(value) => { ChatAudio.volume-edited(); } }
     if root.active && ChatAudio.error != "": Text { x: 8px; y: 96px; width: parent.width - 16px; height: 32px; text: ChatAudio.error; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
     height: root.active && ChatAudio.error != "" ? 132px : 96px;
 }
@@ -121,7 +121,7 @@ export component InlineVideo inherits Rectangle {
     }
     Text { x: 43px; y: 189px; width: max(30px, parent.width - 174px); height: 30px; text: root.active ? ChatAudio.time : "Play video"; color: Theme.muted; font-size: 10px; vertical-alignment: center; overflow: elide; }
     Image { x: parent.width - 124px; y: 196px; width: 16px; height: 16px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
-    MediaSlider { x: parent.width - 105px; y: 190px; width: 68px; label: "Video volume"; value <=> ChatAudio.volume; edited(value) => { ChatAudio.volume-edited(); } }
+    MediaSlider { x: parent.width - 105px; y: 190px; width: 68px; live-update: true; label: "Video volume"; value <=> ChatAudio.volume; edited(value) => { ChatAudio.volume-edited(); } }
     Action { x: parent.width - 34px; y: 187px; width: 32px; height: 32px; border-radius: 8px; label: "Fullscreen video"; background: self.hovered ? Theme.selected : transparent;
         Image { x: 7px; y: 7px; width: 18px; height: 18px; source: @image-url("icons/expand.svg"); colorize: Theme.text; }
         clicked => { ChatAudio.fullscreen-toggled(root.path); }
@@ -180,7 +180,7 @@ export component MediaViewer inherits Rectangle {
             }
             Text { x: 56px; y: 34px; width: parent.width - 242px; height: 42px; text: root.time; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
             Image { x: parent.width - 156px; y: 46px; width: 20px; height: 20px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
-            MediaSlider { x: parent.width - 128px; y: 41px; width: 128px; value <=> root.volume; label: "Media volume"; edited(value) => { root.volume-edited(); } }
+            MediaSlider { x: parent.width - 128px; y: 41px; width: 128px; live-update: true; value <=> root.volume; label: "Media volume"; edited(value) => { root.volume-edited(); } }
         }
     }
     }

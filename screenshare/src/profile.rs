@@ -430,6 +430,7 @@ pub fn setup_account(
     app.global::<ProfileRendering>().on_circle(circle_picture);
     app.global::<ProfileRendering>().on_swatch(circle_swatch);
     app.global::<ProfileRendering>().on_pill(pill_background);
+    app.global::<ProfileRendering>().set_ready(true);
     let mut profile = load(&path);
     if let Some(user) = user {
         profile.name = user.display_name.clone();

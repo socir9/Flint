@@ -721,24 +721,16 @@ fn now_label() -> String {
     if let Ok(value) = crate::native::request("clock", "") {
         return value;
     }
-    chrono::Local::now().format("%H:%M").to_string()
+    chrono::Local::now().format("%I:%M %p").to_string()
 }
 
 #[cfg(test)]
 mod clock_format_regression {
     #[test]
-    fn chat_clock_and_demo_history_use_24_hour_labels() {
+    fn chat_clock_uses_the_reference_twelve_hour_label() {
         let label = super::now_label();
-        assert_eq!(label.len(), 5, "chat time must be HH:MM, without AM/PM");
-        assert!(chrono::NaiveTime::parse_from_str(&label, "%H:%M").is_ok());
-        use super::ChatBackend;
-        let backend = super::DemoBackend::new();
-        for contact in backend.contacts() {
-            for message in backend.messages(&contact.id) {
-                assert_eq!(message.time.len(), 5, "demo history must also use HH:MM");
-                assert!(chrono::NaiveTime::parse_from_str(&message.time, "%H:%M").is_ok());
-            }
-        }
+        assert!(chrono::NaiveTime::parse_from_str(&label, "%I:%M %p").is_ok());
+        assert!(label.ends_with("AM") || label.ends_with("PM"));
     }
 }
 
@@ -1747,14 +1739,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                                 if let Some((_, previous_attachment)) = draft.previous.as_mut() {
                                     *previous_attachment = Some(a);
                                 } else {
-                                    if draft.attachment.is_none() {
-                                        draft.attachment = Some(a);
-                                    } else if draft.extra.len() < 9 {
-                                        draft.extra.push(a);
-                                    } else {
-                                        s.status =
-                                            "A message can have at most 10 attachments.".into();
-                                    }
+                                    // The supplied composer owns one attachment: choosing
+                                    // another replaces it rather than sending hidden extras.
+                                    draft.attachment = Some(a);
+                                    draft.extra.clear();
                                 }
                             }
                             Ok(None) => {}

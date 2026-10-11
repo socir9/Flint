@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--user\",\"1000:1000\",\"-v\",\"/workspace:/workspace\",\"-v\",\"/etc/ssl/certs/ca-certificates.crt:/run/combined-ca.pem:ro\",\"-e\",\"SSL_CERT_FILE=/run/combined-ca.pem\",\"-e\",\"CARGO_HTTP_CAINFO=/run/combined-ca.pem\",\"-e\",\"CARGO_BUILD_JOBS=4\",\"-e\",\"CC=clang-21\",\"-e\",\"CXX=clang++-21\",\"flint-ui-tests\",\"cargo\",\"check\",\"--locked\",\"--all-targets\",\"--manifest-path\",\"screenshare/Cargo.toml\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T20:33:07.637Z",
+  "finished": "2026-10-11T20:35:20.550Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -143,3 +143,10 @@ independent. Known-name helper migration/rollback and bounded archive validation
 retain compatibility/profile identities. Real owned pacman fixture passed.
 One manual name transition; existing signed 0.2.4 feed retained.
 [Evidence](../verification/flint-arch-name-2026-10-11.md).
+
+## 2026-10-11 — Uploaded Flint ZIP UI parity
+
+Restored desktop/Android reference UI while retaining production adapters and contracts.
+90 layout comparisons, 120 native regressions and isolated real API/chat adapter
+scenario passed on Linux. Windows and physical Android remain unverified.
+[Structured evidence](../../screenshare/docs/FLINT_ZIP_PARITY.md).

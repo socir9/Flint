@@ -125,7 +125,7 @@ export component CallingScreen inherits Rectangle {
         }
     }
     if root.remote-sharing: Rectangle {
-        Image {width:parent.width;height:parent.height;source:root.remote-frame;image-fit:contain;}
+        Image { width: parent.width; height: parent.height; source: root.remote-frame; image-fit: contain; }
         x: root.fullscreen ? 0px : 24px; y: root.fullscreen ? 0px : 24px;
         width: parent.width - (root.fullscreen ? 0px : root.volumes-open ? 160px : 48px);
         height: parent.height - (root.fullscreen ? 0px : 202px);
@@ -139,7 +139,7 @@ export component CallingScreen inherits Rectangle {
             Text { x: 10px; y: 5px; width: parent.width - 20px; text: "Your screen"; color: Theme.text; font-size: 11px; font-weight: 600; }
             if root.preview-status != "": Text { x: 12px; y: 30px; width: parent.width - 24px; height: parent.height - 42px; text: root.preview-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
-        if root.developer-options && (root.sharing || root.remote-sharing): Rectangle {
+        if root.developer-options && root.sharing: Rectangle {
             x: 12px; y: 12px; width: min(450px, parent.width - 24px); height: 92px;
             background: Theme.background.with-alpha(0.94); border-radius: 8px; border-width: 1px; border-color: Theme.line;
             Text { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text: root.diagnostics + "\n" + root.share-summary; color: Theme.text; font-size: 11px; wrap: word-wrap; overflow: elide; }
@@ -196,6 +196,7 @@ export component CallingScreen inherits Rectangle {
         if root.remote-sharing: VolumeFader { x: 0px; y: 0px; width: 46px; height: parent.height; label: "Screen share sound"; icon: @image-url("icons/monitor.svg"); value <=> root.screen-volume; edited => { root.volumes-changed(); } }
         VolumeFader { x: root.remote-sharing ? 54px : 0px; y: 0px; width: 46px; height: parent.height; label: "Other person's voice"; icon: @image-url("icons/user.svg"); value <=> root.voice-volume; edited => { root.volumes-changed(); } }
     }
+    // Real transport failures use the existing feedback property.
     if root.feedback != "": Rectangle {
         x: 24px; y: 24px; width: min(520px, parent.width - 48px); height: max(48px, feedback-text.preferred-height + 24px);
         background: Theme.background.with-alpha(0.96); border-radius: 10px; border-width: 1px; border-color: Theme.line;

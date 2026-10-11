@@ -2,6 +2,7 @@ import { Theme, Action, ThemedScroll } from "widgets.slint";
 
 export struct EmojiEntry { glyph: string, name: string, icon: image, colored: bool }
 export global EmojiPicker {
+    in-out property <bool> image-rendering;
     in-out property <string> query;
     in-out property <int> category: 1;
     in-out property <int> tone;

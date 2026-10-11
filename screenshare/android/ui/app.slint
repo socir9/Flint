@@ -1,5 +1,7 @@
 import { CustomTheme } from "theme-data.slint";
 import { CustomThemeCard, CustomThemeDialog } from "custom-theme.slint";
+import "fonts/TwemojiMozilla.ttf";
+import "fonts/FlintChatEmoji.ttf";
 import "../../ui/fonts/FlintTextEmoji.ttf";
 import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard } from "widgets.slint";
 import { ChatPanel, ChatContact, ChatMessage, ChatReaction, ChatAttachment, AddFriendDialog } from "chat.slint";
@@ -14,6 +16,34 @@ import { EmojiPicker, EmojiEntry } from "emoji.slint";
 export { CustomTheme, Theme, ChatAudio, EmojiPicker, EmojiEntry, ProfileRendering }
 
 export component AppWindow inherits Window {
+    // Server adapter ABI; presentation follows the supplied Flint source.
+    in-out property <length> mobile-safe-top: 24px;
+    in-out property <length> mobile-safe-bottom: 24px;
+    callback session-ready();
+    callback session-cleared();
+    callback profile-sync-name(string);
+    callback profile-sync-presence(int);
+    callback updates-install();
+    in property <bool> updates-ready;
+    in property <bool> updates-restarting;
+    in property <image> call-remote-frame;
+    in-out property <string> microphone-preferred-id;
+    in property <bool> chat-sending;
+    in property <bool> chat-transferring;
+    in property <bool> chat-can-discard;
+    callback chat-discard-send();
+    callback chat-fetch-attachment(int);
+    in-out property <length> chat-scroll-position;
+    out property <length> chat-scroll-range;
+    in property <int> chat-prepend-revision;
+    in property <bool> chat-has-older;
+    callback chat-load-older();
+    callback chat-load-latest();
+    callback chat-download-attachment-at(int,int);
+    callback chat-fetch-attachment-at(int,int);
+    callback chat-cancel-send();
+    callback chat-toggle-reaction(int,string);
+
     title: "Flint";
     icon: @image-url("icons/flint.svg");
     preferred-width: 390px;
@@ -26,8 +56,6 @@ export component AppWindow inherits Window {
     in-out property <bool> mobile-drawer-open;
     in-out property <bool> mobile-emoji-open;
     callback mobile-back();
-    in-out property <length> mobile-safe-top: 24px;
-    in-out property <length> mobile-safe-bottom: 24px;
     callback start-clicked();
     in property <bool> login-visible;
     in-out property <string> login-identifier;
@@ -40,10 +68,6 @@ export component AppWindow inherits Window {
     callback login-recovery();
     callback login-signup();
     callback login-signed-out();
-    callback session-ready();
-    callback session-cleared();
-    callback profile-sync-name(string);
-    callback profile-sync-presence(int);
     in property <bool> login-demo;
     in property <bool> register-visible;
     in-out property <string> register-username;
@@ -52,10 +76,7 @@ export component AppWindow inherits Window {
     callback register-submitted();
     callback register-back();
     callback updates-scan();
-    callback updates-install();
     in property <bool> updates-scanning;
-    in property <bool> updates-ready;
-    in property <bool> updates-restarting;
     in property <string> updates-status;
     in-out property <bool> call-open: false;
     in-out property <string> call-search;
@@ -73,7 +94,6 @@ export component AppWindow inherits Window {
     in property <string> call-duration: "00:00";
     in property <bool> call-remote-sharing: false;
     in property <string> call-screen-error;
-    in property <image> call-remote-frame;
     in-out property <bool> call-muted: false;
     in-out property <bool> call-camera: false;
     in-out property <bool> call-sharing: false;
@@ -118,12 +138,11 @@ export component AppWindow inherits Window {
     in property <string> call-share-summary;
     in-out property <int> resolution-index: 0;
     in-out property <int> framerate-index: 1;
-    in-out property <bool> capture-audio: false;
+    in-out property <bool> capture-audio: true;
     in-out property <int> bitrate-index: 4;
     in-out property <int> codec-index: 0;
     in-out property <string> capture-status: "";
     in property <[string]> monitors: ["System default monitor"];
-    in-out property <string> microphone-preferred-id;
     in property <[string]> microphones: ["System default microphone"];
     in property <[string]> monitor-ids: [""];
     in property <[string]> microphone-ids: [""];
@@ -147,11 +166,6 @@ export component AppWindow inherits Window {
     in property <string> chat-active-name;
     in property <image> chat-active-avatar;
     in-out property <string> chat-draft;
-    in property <bool> chat-sending;
-    in property <bool> chat-transferring;
-    in property <bool> chat-can-discard;
-    callback chat-discard-send();
-    callback chat-fetch-attachment(int);
     in property <bool> chat-editing;
     in property <int> chat-focus-revision;
     in property <bool> chat-select-edit-text;
@@ -159,21 +173,12 @@ export component AppWindow inherits Window {
     in property <string> chat-attachment;
     in property <bool> chat-picking-attachment;
     in-out property <string> chat-status;
-    in-out property <length> chat-scroll-position;
-    out property <length> chat-scroll-range;
     in property <int> chat-scroll-revision;
-    in property <int> chat-prepend-revision;
-    in property <bool> chat-has-older;
-    callback chat-load-older();callback chat-load-latest();
     in-out property <bool> chat-at-bottom: true;
     callback chat-opened();
     callback chat-notification();
     callback chat-open-media(string);
     callback chat-download-attachment(int);
-    callback chat-download-attachment-at(int,int);
-    callback chat-fetch-attachment-at(int,int);
-    callback chat-cancel-send();
-    callback chat-toggle-reaction(int,string);
     in-out property <bool> media-open;
     in property <string> media-filename;
     in property <string> media-kind;
@@ -249,9 +254,6 @@ export component AppWindow inherits Window {
     private property <string> notice: "";
 
 
-    app-area := Rectangle {
-        x:0px; y:root.mobile-safe-top; width:parent.width;
-        height:max(0px, parent.height - root.mobile-safe-top - root.mobile-safe-bottom);
     content := Rectangle {
         visible: !root.login-visible;
         x: 0px; y: root.call-fullscreen ? 0px : 56px; width: parent.width; height: parent.height - self.y;
@@ -259,8 +261,8 @@ export component AppWindow inherits Window {
             width: parent.width; height: parent.height;
             scanning: root.updates-scanning; status: root.updates-status;
             ready: root.updates-ready; restarting: root.updates-restarting;
-            scan => { root.updates-scan(); }
             install => { root.updates-install(); }
+            scan => { root.updates-scan(); }
         }
         if root.page == 0 && !root.call-active: Rectangle {
             x: 24px; width: parent.width - 48px; height: 324px;
@@ -321,14 +323,13 @@ export component AppWindow inherits Window {
             contacts: root.chat-contacts; messages: root.chat-messages; emoji-open <=> root.mobile-emoji-open;
             active-id: root.chat-active-id; active-name: root.chat-active-name; active-avatar: root.chat-active-avatar;
             draft <=> root.chat-draft; editing: root.chat-editing;
-            sending: root.chat-sending; transferring: root.chat-transferring; can-discard: root.chat-can-discard;
-            discard-send => {root.chat-discard-send();}
+            sending: root.chat-sending;
+            prepend-revision: root.chat-prepend-revision; has-older: root.chat-has-older;
+            load-older => { root.chat-load-older(); }
+            scroll-position <=> root.chat-scroll-position;
+            scroll-range-changed(value) => { root.chat-scroll-range = value; }
             focus-revision: root.chat-focus-revision; select-edit-text: root.chat-select-edit-text; cursor-offset: root.chat-cursor-offset;
             pending-attachment: root.chat-attachment; picking-attachment: root.chat-picking-attachment;
-            prepend-revision:root.chat-prepend-revision;has-older:root.chat-has-older;
-            load-older=>{root.chat-load-older();}load-latest=>{root.chat-load-latest();}
-            scroll-position <=> root.chat-scroll-position;
-            scroll-range-changed(value) => {root.chat-scroll-range = value;}
             status <=> root.chat-status; scroll-revision: root.chat-scroll-revision; at-bottom <=> root.chat-at-bottom;
             select-contact(id) => { root.chat-select-contact(id); }
             request-add-friend => { root.chat-friend-error = ""; root.chat-friend-open = true; }
@@ -340,9 +341,6 @@ export component AppWindow inherits Window {
             hide-message(id) => { root.chat-hide-message(id); }
             open-media(path) => { root.chat-open-media(path); }
             download-attachment(id) => { root.chat-download-attachment(id); }
-            download-attachment-at(id,index)=>{root.chat-download-attachment-at(id,index);}
-            cancel-send=>{root.chat-cancel-send();}
-            toggle-reaction(id,emoji) => {root.chat-toggle-reaction(id,emoji);}
             cancel-edit => { root.chat-cancel-edit(); }
             pick-attachment => { root.chat-pick-attachment(); }
             remove-attachment => { root.chat-remove-attachment(); }
@@ -365,7 +363,6 @@ export component AppWindow inherits Window {
             account-action(value) => { root.profile-account-error = ""; root.profile-account-dialog = value; }
         }
         if root.page == 2: settings-scroll := ThemedScroll {
-            wheel-scale: 1;
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             content-height: root.settings-content-height;
             content-y <=> root.settings-scroll-position;
@@ -402,7 +399,7 @@ export component AppWindow inherits Window {
                     Text { x: 0px; y: 878px; width: parent.width; text: "Choose which screen and microphone to use by default."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     DeviceCard {
                         x: 0px; y: 924px; width: parent.width;
-                        title: "Screen or window"; description: "Choose all displays, a monitor, or an available application window.";
+                        title: "Default monitor"; description: "Select the monitor to share by default.";
                         icon: @image-url("icons/monitor.svg"); choices: root.monitors;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         current-index <=> root.monitor-index;
@@ -421,7 +418,7 @@ export component AppWindow inherits Window {
                         accelerate-scroll: true;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         label: "Refresh devices"; background: self.hovered ? Theme.selected : transparent;
-                        Text { x: 0px; y: 260px; width: parent.width; height: parent.height; text: root.devices-loading ? "Finding devices…" : "Refresh devices"; color: Theme.accent; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
+                        Text { x: 0px; y: 0px; width: parent.width; height: parent.height; text: root.devices-loading ? "Finding devices…" : "Refresh devices"; color: Theme.accent; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
                         clicked => { root.refresh-devices(); }
                     }
                     Text { x: 0px; y: 1320px; width: parent.width; text: root.device-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
@@ -448,17 +445,16 @@ export component AppWindow inherits Window {
                     Rectangle {
                         x: 0px; y: 1836px; width: parent.width; height: 90px;
                         background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
-                        Image { x: 24px; y: 288px; width: 28px; height: 28px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
-                        Text { x: 76px; y: 279px; text: "System audio sharing"; color: Theme.text; font-size: 17px; font-weight: 600; }
-                        Text { x: 76px; y: 308px; width: parent.width - 170px; text: "Unavailable in this version. Use the call microphone and mute control."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                        Image { x: 24px; y: 28px; width: 28px; height: 28px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
+                        Text { x: 76px; y: 19px; text: "Capture audio"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                        Text { x: 76px; y: 48px; width: parent.width - 170px; text: "Include your selected microphone."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                         Action {
-                            x: parent.width - 80px; y: 289px; width: 58px; height: 32px;
+                            x: parent.width - 80px; y: 29px; width: 58px; height: 32px;
                             accelerate-scroll: true;
                             scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
-                            enabled: false;
-                            label: "System audio sharing unavailable"; accessible-role: checkbox; accessible-checked: root.capture-audio;
+                            label: "Capture audio"; accessible-role: checkbox; accessible-checked: root.capture-audio;
                             border-radius: 16px; background: root.capture-audio ? Theme.accent : Theme.muted.with-alpha(0.22);
-                            Rectangle { x: root.capture-audio ? 29px : 3px; y: 263px; width: 26px; height: 26px; border-radius: 13px; background: root.capture-audio ? Theme.on-accent : Theme.muted; animate x { duration: 140ms; } }
+                            Rectangle { x: root.capture-audio ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: root.capture-audio ? Theme.on-accent : Theme.muted; animate x { duration: 140ms; } }
                             clicked => { root.capture-audio = !root.capture-audio; root.capture-settings-changed(); }
                         }
                     }
@@ -472,8 +468,8 @@ export component AppWindow inherits Window {
                     }
                     DeviceCard {
                         x: 0px; y: 2116px; width: parent.width;
-                        title: "Video codec"; description: "Request a codec. Runtime checks may require H.264 fallback.";
-                        icon: @image-url("icons/codec.svg"); choices: ["H.264 (AVC)", "H.265 (HEVC)", "AV1"];
+                        title: "Video codec"; description: "Choose the format used to encode your video.";
+                        icon: @image-url("icons/codec.svg"); choices: ["H.264 (AVC)", "H.265 (HEVC)", "VP9", "AV1"];
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         current-index <=> root.codec-index;
                         selected(index) => { root.capture-settings-changed(); }
@@ -487,28 +483,28 @@ export component AppWindow inherits Window {
                     Rectangle { x: 0px; y: 2460px; width: parent.width; height: 1px; background: Theme.line; }
                     Text { x: 0px; y: 2492px; text: "Audio"; color: Theme.text; font-size: 19px; font-weight: 600; }
                     Text { x: 0px; y: 2524px; width: parent.width; text: "Adjust audio quality and check your microphone."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-                    DeviceCard { x: 0px; y: 2568px; width: parent.width; title: "Audio bitrate"; description: "Outgoing Opus bitrate limit. Applies to the next call.";
+                    DeviceCard { x: 0px; y: 2568px; width: parent.width; title: "Audio bitrate"; description: "Choose the quality of outgoing audio.";
                         icon: @image-url("icons/bitrate.svg"); choices: ["64 kbps", "96 kbps", "128 kbps", "192 kbps", "256 kbps", "320 kbps"];
                         current-index <=> root.audio-bitrate-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         selected(index) => { root.audio-settings-changed(); }
                     }
-                    SettingsVolume { x: 0px; y: 2742px; width: parent.width; enabled:false; title: "Input volume"; description: "Native microphone gain unavailable. Use system input volume."; icon: @image-url("icons/microphone.svg");
+                    SettingsVolume { x: 0px; y: 2742px; width: parent.width; title: "Input volume"; description: "Adjust your microphone level."; icon: @image-url("icons/microphone.svg");
                         value <=> root.audio-input-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
                     }
-                    SettingsVolume { x: 0px; y: 2886px; width: parent.width; enabled:false; title: "Output volume"; description: "Native receive gain unavailable. Use system output volume."; icon: @image-url("icons/audio.svg");
+                    SettingsVolume { x: 0px; y: 2886px; width: parent.width; title: "Output volume"; description: "Adjust the volume of incoming call audio."; icon: @image-url("icons/audio.svg");
                         value <=> root.audio-output-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
                     }
                     SettingsVolume { x: 0px; y: 3030px; width: parent.width; title: "App volume"; description: "Adjust notification, ringtone, busy and call-end sounds."; icon: @image-url("icons/audio.svg");
                         value <=> root.app-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.app-volume-changed(); }
                     }
                     Rectangle { x: 0px; y: 3174px; width: parent.width; height: 138px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
-                        Image { x: 24px; y: 287px; width: 28px; height: 28px; source: @image-url("icons/microphone.svg"); colorize: Theme.muted; }
-                        Text { x: 76px; y: 279px; text: "Microphone check"; color: Theme.text; font-size: 17px; font-weight: 600; }
-                        Text { x: 76px; y: 308px; width: parent.width - 100px; text: root.microphone-check-status == "" ? "Start the test, then speak to see your input level." : root.microphone-check-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                        Rectangle { x: 76px; y: 362px; width: parent.width - 242px; height: 8px; border-radius: 4px; background: Theme.muted.with-alpha(0.2);
-                            Rectangle { x: 0px; y: 260px; width: parent.width * root.microphone-check-level / 100; height: parent.height; border-radius: 4px; background: Theme.accent; }
+                        Image { x: 24px; y: 27px; width: 28px; height: 28px; source: @image-url("icons/microphone.svg"); colorize: Theme.muted; }
+                        Text { x: 76px; y: 19px; text: "Microphone check"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                        Text { x: 76px; y: 48px; width: parent.width - 100px; text: root.microphone-check-status == "" ? "Start the test, then speak to see your input level." : root.microphone-check-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                        Rectangle { x: 76px; y: 102px; width: parent.width - 242px; height: 8px; border-radius: 4px; background: Theme.muted.with-alpha(0.2);
+                            Rectangle { x: 0px; y: 0px; width: parent.width * root.microphone-check-level / 100; height: parent.height; border-radius: 4px; background: Theme.accent; }
                         }
-                        Action { x: parent.width - 146px; y: 345px; width: 122px; height: 38px; label: root.microphone-check-active ? "Stop test" : "Start test"; border-radius: 8px; background: self.hovered ? Theme.selected : Theme.accent.with-alpha(0.15);
+                        Action { x: parent.width - 146px; y: 85px; width: 122px; height: 38px; label: root.microphone-check-active ? "Stop test" : "Start test"; border-radius: 8px; background: self.hovered ? Theme.selected : Theme.accent.with-alpha(0.15);
                             accelerate-scroll: true; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                             Text { width: parent.width; height: parent.height; text: root.microphone-check-active ? "Stop test" : "Start test"; color: Theme.accent; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                             clicked => { root.microphone-check-toggled(); }
@@ -563,7 +559,7 @@ export component AppWindow inherits Window {
         visible: !root.login-visible && !root.call-fullscreen;
         background: Theme.surface;
         Action { x: 4px; y: 4px; width: 48px; height: 48px; label: "Open navigation";
-            Image { x: 12px; y: 12px; width: 24px; height: 24px; source: root.mobile-drawer-open ? @image-url("icons/close.svg") : @image-url("icons/menu.svg"); colorize: Theme.text; }
+            Text { width: parent.width; height: parent.height; text: root.mobile-drawer-open ? "×" : "☰"; color: Theme.text; font-size: 26px; horizontal-alignment: center; vertical-alignment: center; }
             clicked => { root.mobile-drawer-open = !root.mobile-drawer-open; }
         }
         Text { x: 62px; height: parent.height; text: root.page == 0 ? "Flint" : root.page == 1 ? "Meetings" : root.page == 2 ? "Settings" : root.page == 3 ? "Profile" : "Updates"; color: Theme.text; font-size: 19px; font-weight: 600; vertical-alignment: center; }
@@ -621,7 +617,6 @@ export component AppWindow inherits Window {
         dismissed => { root.chat-friend-open = false; }
     }
 
-
     if root.profile-color-dialog: ProfileColorDialog {
         width: parent.width; height: parent.height; gradient: root.profile-style == 1;
         primary: root.profile-draft-primary; secondary: root.profile-draft-secondary;
@@ -645,7 +640,7 @@ export component AppWindow inherits Window {
         width: parent.width; height: parent.height; content-width: self.width;
         content-height: max(560px, self.height); mouse-drag-pan-enabled: true;
     if !root.register-visible: LoginPage {
-        x: 0px; y: 0px; width: parent.width; height: max(560px, app-area.height);
+        x: 0px; y: 0px; width: parent.width; height: max(560px, root.height);
         identifier <=> root.login-identifier; password <=> root.login-password;
         remember <=> root.login-remember; reveal <=> root.login-reveal;
         busy: root.login-busy; status: root.login-status;
@@ -654,7 +649,7 @@ export component AppWindow inherits Window {
         signup => { root.login-signup(); }
     }
     if root.register-visible: RegisterPage {
-        x: 0px; y: 0px; width: parent.width; height: max(560px, app-area.height);
+        x: 0px; y: 0px; width: parent.width; height: max(560px, root.height);
         username <=> root.register-username;
         password <=> root.register-password;
         reveal <=> root.register-reveal;
@@ -664,5 +659,4 @@ export component AppWindow inherits Window {
     }
     }
 
-    }
 }

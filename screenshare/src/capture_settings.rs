@@ -6,7 +6,7 @@ pub const FRAMERATES: [u64; 4] = [24, 30, 60, 120];
 pub const BITRATES: [u64; 8] = [
     0, 2_000_000, 4_000_000, 6_000_000, 8_000_000, 12_000_000, 20_000_000, 40_000_000,
 ];
-pub const CODECS: [&str; 3] = ["h264", "hevc", "av1"];
+pub const CODECS: [&str; 4] = ["h264", "hevc", "vp9", "av1"];
 pub const AUDIO_BITRATES: [u64; 6] = [64_000, 96_000, 128_000, 192_000, 256_000, 320_000];
 pub const CAMERA_QUALITIES: [&str; 5] =
     ["640x360", "854x480", "1280x720", "1920x1080", "3840x2160"];
@@ -83,7 +83,7 @@ impl CaptureSettings {
             frame_rate: FRAMERATES[app.get_framerate_index().clamp(0, 3) as usize],
             capture_audio: app.get_capture_audio(),
             bitrate_bps: BITRATES[app.get_bitrate_index().clamp(0, 7) as usize],
-            codec: CODECS[app.get_codec_index().clamp(0, 2) as usize].into(),
+            codec: CODECS[app.get_codec_index().clamp(0, 3) as usize].into(),
             audio: AudioSettings::from_app(app),
         }
     }

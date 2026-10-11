@@ -917,11 +917,15 @@ impl Hub {
                         "formatTime",
                         &message.created_at.timestamp_millis().to_string(),
                     )
-                    .unwrap_or_else(|_| message.created_at.format("%H:%M").to_string())
+                    .unwrap_or_else(|_| message.created_at.format("%I:%M %p").to_string())
                 }
                 #[cfg(not(target_os = "android"))]
                 {
-                    message.created_at.format("%H:%M").to_string()
+                    message
+                        .created_at
+                        .with_timezone(&chrono::Local)
+                        .format("%I:%M %p")
+                        .to_string()
                 }
             },
             outgoing,

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--user\",\"1000:1000\",\"-v\",\"/workspace:/workspace\",\"-v\",\"/etc/ssl/certs/ca-certificates.crt:/run/combined-ca.pem:ro\",\"-e\",\"SSL_CERT_FILE=/run/combined-ca.pem\",\"-e\",\"CARGO_HTTP_CAINFO=/run/combined-ca.pem\",\"-e\",\"CARGO_BUILD_JOBS=4\",\"-e\",\"CARGO_PROFILE_TEST_DEBUG=0\",\"-e\",\"CC=clang-21\",\"-e\",\"CXX=clang++-21\",\"-e\",\"SDL_AUDIODRIVER=dummy\",\"-e\",\"SDL_VIDEODRIVER=dummy\",\"flint-ui-tests\",\"cargo\",\"test\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--features\",\"synthetic-media-tests\",\"--lib\",\"--bin\",\"screenshare\",\"--test\",\"live_volume\",\"--test\",\"settings_scroll\",\"--test\",\"call-feedback\",\"--test\",\"chat-history-scroll\",\"--test\",\"emoji-rendering\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T20:31:23.918Z",
+  "finished": "2026-10-11T20:32:21.123Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

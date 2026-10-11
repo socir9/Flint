@@ -52,8 +52,8 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         let step = actual - offset;
         let expected_step = *wheel_step.get_or_insert(step);
         assert_eq!(
-            step, -10.0,
-            "Settings must use precise pixel deltas without amplification"
+            step, -40.0,
+            "Settings must retain the ZIP wheel multiplier of four"
         );
         assert!(
             step < 0.0,

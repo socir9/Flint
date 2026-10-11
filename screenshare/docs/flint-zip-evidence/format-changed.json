@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"env\",\"CARGO_HOME=/workspace/work/cargo\",\"RUSTUP_HOME=/workspace/work/rustup\",\"PATH=/workspace/work/cargo/bin:/home/agent/.local/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/bin/override:/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/bin:/opt/codex/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/agent/.local/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/bin/fallback\",\"rustfmt\",\"--check\",\"--config\",\"skip_children=true\",\"--edition\",\"2021\",\"screenshare/src/backend.rs\",\"screenshare/src/capture.rs\",\"screenshare/src/capture_settings.rs\",\"screenshare/src/chat.rs\",\"screenshare/src/emoji.rs\",\"screenshare/src/profile.rs\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T20:37:58.298Z",
+  "finished": "2026-10-11T20:37:58.415Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -64,7 +64,7 @@ export component Action inherits Rectangle {
         scroll-event(event) => {
             if (root.accelerate-scroll && event.delta-y != 0) {
                 root.scroll-position = max(-root.scroll-range,
-                    min(0px, root.scroll-position + event.delta-y));
+                    min(0px, root.scroll-position + event.delta-y * 4));
                 return accept;
             }
             EventResult.reject
@@ -103,14 +103,8 @@ export component ThemeChoice inherits Action {
 
 export component ThemedScroll inherits Rectangle {
     in property <length> content-height;
-    // Chat retains its existing speed; Settings opt into unamplified pixel deltas.
-    in property <float> wheel-scale: 4;
-    callback scrolled();
     in-out property <length> content-y <=> viewport.content-y;
     in-out property <length> max-scroll: max(0px, content-height - self.height);
-    changed max-scroll => { if root.wheel-scale == 1 { root.content-y = max(-root.max-scroll, min(0px, root.content-y)); } }
-    forward-focus: scroll-keys;
-    scroll-keys := FocusScope {
     viewport := Flickable {
         // Wheel movement is handled below, without Flickable's smooth fallback.
         interactive: false;
@@ -122,13 +116,12 @@ export component ThemedScroll inherits Rectangle {
         wheel-area := TouchArea {
             // This area moves with the content and must cover its full height.
             x: 0px; y: 0px; width: parent.width; height: max(root.height, root.content-height);
-            pointer-event(event) => { if event.kind == PointerEventKind.down { scroll-keys.focus(); } EventResult.reject }
+            pointer-event(event) => { EventResult.reject }
             scroll-event(event) => {
                 if (event.delta-y != 0) {
                     // Apply one shared wheel multiplier to every Settings section.
                     root.content-y = max(-root.max-scroll,
-                        min(0px, root.content-y + event.delta-y * root.wheel-scale));
-                    root.scrolled();
+                        min(0px, root.content-y + event.delta-y * 4));
                     return accept;
                 }
                 EventResult.reject
@@ -155,26 +148,14 @@ export component ThemedScroll inherits Rectangle {
                         (self.mouse-y - thumb.height / 2) / max(1px, parent.height - thumb.height) * (root.content-height - root.height)));
                     self.initial-y = self.mouse-y;
                     self.initial-scroll = root.content-y;
-                    root.scrolled();
                 }
             }
             moved => {
                 if (self.pressed) {
                     root.content-y = max(root.height - root.content-height, min(0px,
                         self.initial-scroll - (self.mouse-y - self.initial-y) / max(1px, parent.height - thumb.height) * (root.content-height - root.height)));
-                    root.scrolled();
                 }
             }
-        }
-    }
-        key-pressed(event) => {
-            if event.text == Key.PageDown { root.content-y = max(-root.max-scroll, root.content-y - root.height * 0.85); }
-            else if event.text == Key.PageUp { root.content-y = min(0px, root.content-y + root.height * 0.85); }
-            else if event.text == Key.End { root.content-y = -root.max-scroll; }
-            else if event.text == Key.Home { root.content-y = 0px; }
-            else { return reject; }
-            root.scrolled();
-            accept
         }
     }
 }

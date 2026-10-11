@@ -53,8 +53,8 @@ public class FlintActivity extends NativeActivity {
         super.onCreate(state);
         getWindow().setStatusBarColor(0xff121417);
         getWindow().setNavigationBarColor(0xff121417);
-        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(true);
+        getWindow().getDecorView().setSystemUiVisibility(0);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
     }
     @Override public void onBackPressed() { nativeBack(); }
@@ -93,8 +93,8 @@ public class FlintActivity extends NativeActivity {
                     return new JSONObject().put("top",top/density).put("bottom",bottom/density).toString();
                 }
                 case "files": return getFilesDir().getAbsolutePath();
-                case "clock": return new SimpleDateFormat("HH:mm",Locale.ROOT).format(new Date());
-                case "formatTime": return new SimpleDateFormat("HH:mm",Locale.ROOT).format(new Date(Long.parseLong(payload)));
+                case "clock": return new SimpleDateFormat("hh:mm a",Locale.ROOT).format(new Date());
+                case "formatTime": return new SimpleDateFormat("hh:mm a",Locale.ROOT).format(new Date(Long.parseLong(payload)));
                 case "result": { String value=results.get(payload); if(value==null||value.equals("PENDING"))return "PENDING"; results.remove(payload); return value; }
                 case "pick": return picker(payload,null,null);
                 case "save": { JSONObject data=new JSONObject(payload); return picker("application/octet-stream",data.getString("path"),data.getString("name")); }
@@ -116,7 +116,7 @@ public class FlintActivity extends NativeActivity {
                 case "mediaVolume": {float volume=gain(Double.parseDouble(payload));ui(()->{if(media!=null)media.setVolume(volume,volume);});return "OK";}
                 case "mediaStop": ui(this::stopMedia); return "OK";
                 case "mediaState": return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
-                case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)); return "OK";
+                case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)); return "OK";
                 case "lastError": {String value=lastError;lastError="";return value;}
                 case "background": ui(()->moveTaskToBack(true)); return "OK";
                 case "shutdown": ui(()->{stopMicrophone();stopSound();stopMedia();stopService(new Intent(this,CaptureService.class));}); return "OK";

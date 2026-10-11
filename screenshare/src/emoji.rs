@@ -279,6 +279,7 @@ pub fn setup(app: &AppWindow) {
     setup_at(app, folder.join("screenshare/emoji.json"));
 }
 pub fn setup_at(app: &AppWindow, path: PathBuf) {
+    app.global::<EmojiPicker>().set_image_rendering(true);
     let saved = std::fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())

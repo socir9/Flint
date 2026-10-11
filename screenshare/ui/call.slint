@@ -6,7 +6,7 @@ component CallFriend inherits Action {
     in property <ChatContact> contact;
     in property <bool> selected;
     border-radius: self.height / 2;
-    border-width: selected ? 2px : 1px; border-color: selected ? Theme.accent : Theme.line;
+    border-width: selected ? 2px : 1px; border-color: selected ? Theme.accent.with-alpha(0.55) : Theme.line;
     background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.07) : Theme.surface;
     Image { x: 10px; y: (parent.height - 48px) / 2; width: 48px; height: 48px; source: root.contact.avatar; image-fit: contain; }
     Text { x: 68px; y: 15px; width: parent.width - 80px; text: root.contact.name; color: Theme.text; font-size: 14px; overflow: elide; }

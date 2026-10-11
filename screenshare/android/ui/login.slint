@@ -50,7 +50,7 @@ export component RegisterPage inherits Rectangle {
         Text { x: 24px; y: root.compact ? 108px : 148px; width: parent.width - 48px; height: 28px; text: "Connect, meet, and share with Flint."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
         Rectangle { x: 16px; y: root.compact ? 148px : 194px; width: parent.width - 32px; height: root.compact ? 98px : 120px;
             LoginField { x: 0px; y: 0px; width: parent.width; height: root.compact ? 44px : 54px; value <=> root.username; placeholder: "Username"; icon: @image-url("icons/user.svg"); busy: root.busy; submitted => { root.submitted(); } }
-            LoginField { x: 0px; y: root.compact ? 54px : 66px; width: parent.width; height: root.compact ? 44px : 54px; value <=> root.password; placeholder: "Password (at least 12 characters)"; icon: @image-url("icons/lock.svg"); password: true; reveal <=> root.reveal; busy: root.busy; submitted => { root.submitted(); } }
+            LoginField { x: 0px; y: root.compact ? 54px : 66px; width: parent.width; height: root.compact ? 44px : 54px; value <=> root.password; placeholder: "Password (at least 8 characters)"; icon: @image-url("icons/lock.svg"); password: true; reveal <=> root.reveal; busy: root.busy; submitted => { root.submitted(); } }
         }
         Action { x: 16px; y: root.compact ? 266px : 342px; width: parent.width - 32px; height: root.compact ? 48px : 58px; label: "Create account"; enabled: !root.busy;
             border-radius: 13px; background: self.down ? Theme.accent.darker(10%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
@@ -97,8 +97,7 @@ export component LoginPage inherits Rectangle {
         options := Rectangle {
             x: 16px; y: root.compact ? 290px : 354px; width: parent.width - 32px; height: 28px;
             Action { x: 0px; y: 0px; width: 152px; height: 28px; label: "Remember me"; enabled: !root.busy; accessible-role: checkbox; accessible-checked: root.remember;
-                border-width: 0px; background: transparent;
-                Rectangle { x: 0px; y: 2px; width: 24px; height: 24px; border-radius: 5px; background: root.remember ? Theme.accent : Theme.surface; border-width: parent.focused ? 2px : 1px; border-color: parent.focused ? Theme.text : root.remember ? Theme.accent : Theme.line;
+                Rectangle { x: 0px; y: 2px; width: 24px; height: 24px; border-radius: 5px; background: root.remember ? Theme.accent : Theme.surface; border-width: 1px; border-color: root.remember ? Theme.accent : Theme.line;
                     Image { x: 4px; y: 4px; width: 16px; height: 16px; source: @image-url("icons/check.svg"); colorize: Theme.on-accent; visible: root.remember; }
                 }
                 Text { x: 36px; y: 0px; height: parent.height; text: "Remember me"; color: Theme.text; font-size: 12px; vertical-alignment: center; }

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"python3\",\"screenshare/scripts/check-flint-reference.py\",\"/workspace/attachments/a28fa25d-7536-43b1-8b56-3a4d730e3c34/flint-gui.zip\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T20:33:07.473Z",
+  "finished": "2026-10-11T20:33:07.568Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

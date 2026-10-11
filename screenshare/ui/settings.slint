@@ -42,7 +42,6 @@ export component SettingsToggle inherits Rectangle {
 }
 
 export component SettingsVolume inherits Rectangle {
-    in property <bool> enabled:true;
     in property <string> title;
     in property <string> description;
     in property <image> icon;
@@ -55,7 +54,7 @@ export component SettingsVolume inherits Rectangle {
     Text { x: 76px; y: 19px; width: parent.width - 160px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
     Text { x: parent.width - 72px; y: 21px; width: 48px; text: round(root.value) + "%"; color: Theme.accent; font-size: 14px; horizontal-alignment: right; }
     Text { x: 76px; y: 48px; width: parent.width - 100px; text: root.description; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-    MediaSlider { enabled:root.enabled; x: 76px; y: 84px; width: parent.width - 100px; live-update: true; label: root.title; value <=> root.value;
+    MediaSlider { x: 76px; y: 84px; width: parent.width - 100px; live-update: true; label: root.title; value <=> root.value;
         accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
         edited(value) => { root.edited(); }
     }
