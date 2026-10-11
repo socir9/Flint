@@ -1,0 +1,5 @@
+video/h264 send=true receive=true
+video/h265 send=false receive=false
+video/av1 send=true receive=true
+Encoder backends: [Auto, Software, PreEncoded]
+full_120_ms=61.737 preview_20_ms=15.743 checksum=35700

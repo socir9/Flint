@@ -1,0 +1,89 @@
+[final-media-h264]
+pipeline video/h264 · OpenH264 · 1920×1080
+Target: 2948774 bps · Actual: — bps · Local capture/encode/decode FPS: 168.9/—/0.0
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 57
+Software encoder (CPU) · Sending encoded video · Requested codec unavailable at sender or receiver; using H.264.
+steady pipeline video/h264 · OpenH264 · 1920×1080
+Target: 3477578 bps · Actual: 6631520 bps · Local capture/encode/decode FPS: 118.9/56.0/0.0
+RTT: 2 ms · Loss: 0 packets · Jitter: 20.32 ms · Source drops: 57
+Software encoder (CPU) · Sending encoded video · Requested codec unavailable at sender or receiver; using H.264.
+receiver video/h264 · FFmpeg · 1920×1080
+Target: — bps · Actual: 6226545 bps · Local capture/encode/decode FPS: —/—/49.0
+RTT: — ms · Loss: 0 packets · Jitter: 17.00 ms · Source drops: 0
+Hardware acceleration unconfirmed · Receiving video; decode metrics from WebRTC
+pipeline video/av1 · libaom · 1920×1080
+Target: 4685729 bps · Actual: — bps · Local capture/encode/decode FPS: 164.9/—/0.0
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 114
+Software encoder (CPU) · Sending encoded video
+steady pipeline video/av1 · libaom · 1920×1080
+Target: 7090271 bps · Actual: 5888433 bps · Local capture/encode/decode FPS: 119.6/116.7/0.0
+RTT: 1 ms · Loss: 0 packets · Jitter: 3.31 ms · Source drops: 116
+Software encoder (CPU) · Sending encoded video
+receiver video/av1 · dav1d · 1920×1080
+Target: — bps · Actual: 5896422 bps · Local capture/encode/decode FPS: —/—/117.0
+RTT: — ms · Loss: 0 packets · Jitter: 1.00 ms · Source drops: 0
+Hardware acceleration unconfirmed · Receiving video; decode metrics from WebRTC
+Target: — bps · Actual: — bps · Local capture/encode/decode FPS: —/—/—
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 0
+Hardware acceleration unconfirmed ·  receiver_frames=0
+video/h264 · OpenH264 · 1920×1080
+Target: 4347500 bps · Actual: — bps · Local capture/encode/decode FPS: —/—/—
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=81
+video/h264 · OpenH264 · 1920×1080
+Target: 5162680 bps · Actual: 3103411 bps · Local capture/encode/decode FPS: —/88.0/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 5.93 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=169
+video/h264 · OpenH264 · 1920×1080
+Target: 5206205 bps · Actual: 3033231 bps · Local capture/encode/decode FPS: —/93.0/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 5.42 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=261
+video/h264 · OpenH264 · 1920×1080
+Target: 5232524 bps · Actual: 2972629 bps · Local capture/encode/decode FPS: —/78.0/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 4.96 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=339
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.93s
+[final-media-av1-60]
+Codec unconfirmed · Encoder/decoder unknown · Resolution unknown
+Target: — bps · Actual: — bps · Local capture/encode/decode FPS: —/—/—
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 0
+Hardware acceleration unconfirmed ·  receiver_frames=0
+video/av1 · libaom · 1920×1080
+Target: 3500000 bps · Actual: — bps · Local capture/encode/decode FPS: —/—/—
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=55
+video/av1 · libaom · 1920×1080
+Target: 4200000 bps · Actual: 65717 bps · Local capture/encode/decode FPS: —/59.9/—
+RTT: — ms · Loss: 0 packets · Jitter: 0.92 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=116
+video/av1 · libaom · 1920×1080
+Target: 4200000 bps · Actual: 70016 bps · Local capture/encode/decode FPS: —/60.1/—
+RTT: 2 ms · Loss: 0 packets · Jitter: 1.05 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=176
+video/av1 · libaom · 1920×1080
+Target: 4200000 bps · Actual: 66829 bps · Local capture/encode/decode FPS: —/60.1/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 1.64 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=235
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 5.67s
+[final-media-av1-120]
+Codec unconfirmed · Encoder/decoder unknown · Resolution unknown
+Target: — bps · Actual: — bps · Local capture/encode/decode FPS: —/—/—
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 0
+Hardware acceleration unconfirmed ·  receiver_frames=0
+video/av1 · libaom · 1920×1080
+Target: 4402222 bps · Actual: — bps · Local capture/encode/decode FPS: —/—/—
+RTT: — ms · Loss: — packets · Jitter: — ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=113
+video/av1 · libaom · 1920×1080
+Target: 5355626 bps · Actual: 136778 bps · Local capture/encode/decode FPS: —/120.0/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 1.57 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=233
+video/av1 · libaom · 1920×1080
+Target: 5355626 bps · Actual: 136078 bps · Local capture/encode/decode FPS: —/120.0/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 0.40 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=353
+video/av1 · libaom · 1920×1080
+Target: 5355626 bps · Actual: 135215 bps · Local capture/encode/decode FPS: —/119.9/—
+RTT: 1 ms · Loss: 0 packets · Jitter: 0.64 ms · Source drops: 0
+Software encoder (CPU) ·  receiver_frames=473
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 5.74s
