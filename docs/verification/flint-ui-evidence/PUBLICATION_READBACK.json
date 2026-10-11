@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "release": "0.2.1",
+  "pr": 157,
+  "merge_commit": "e2d3614621f73304faa1368cb5cf6712991aff44",
+  "manifest": {
+    "url": "https://ghostdrive.zapto.org/native/native-update-manifest.json",
+    "bytes": 988,
+    "sha256": "9e38eb297f1becb4e58121fa74e7f6a8a46073d7570771c8c358b1de764f7a42",
+    "sha512": "qoy8Wh4JlrQ6QozEbv2cqyxKxfX5pnB/CcAD7bTG/Pm25amk4EXvvP/6iYwo/AabKxUa1pdWN6WS4Ie1lkjpcA=="
+  },
+  "artifacts": {
+    "linux-pacman": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.1/orbitchat-rust-0.2.1-1-x86_64.pkg.tar.zst",
+      "bytes": 32369712,
+      "sha256": "c6e193e2b92b602f3ff703b88697dc7f14893d4a1e5b498c7345142da8ae0847",
+      "sha512": "6GU8ESgxvdtivSbqF5HYtsp11TwUFKwd57d+UWRhzClXVPH3iu9Oysxnk9O9mYg+gRLaXCtyE2gVvFncHhNaWw=="
+    },
+    "windows-zip": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.1/OrbitChat-Rust-0.2.1-native-runtime-windows-x86_64.zip",
+      "bytes": 166822579,
+      "sha256": "ab871aba76dcd791a2d0410c5fdfbda751ba4050374351e2da14ed58c37305cf",
+      "sha512": "WC0MXYC1H9wqmebJDUvbXX53ydAeJVWZLoiNqYwinSKEpERJM2dYRe01QUM4cWq+S9e3Mnj3eSRUkFknNpocew=="
+    }
+  },
+  "rollback": {
+    "0.2.0": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.0/native-update-manifest.json",
+      "bytes": 982,
+      "sha256": "c8651e87d1e0e838cc1f87f834695c89d9557ce602b770c660a3ec42832360a0",
+      "sha512": "jy3uKoySrly81zigUtLCdbFv9sMNyUpPGA471A0ydufYSruvYRxeoTNeijgTXKKIvFlk3gjRWqhi69LXsWlybQ=="
+    },
+    "0.1.14": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.1.14/native-update-manifest.json",
+      "bytes": 986,
+      "sha256": "86bcc5d80989acf752c6a4b66403a777902569f22da2faa6d85dfdb27f7da926",
+      "sha512": "qQvVwi+Sms2aQeS3QGmbpUVbIMvJT8pE2apKheD7YH8k63Bnk6UplP70FEa7sus4QhYvS3FXW9P2IiN8AIB8XA=="
+    }
+  },
+  "backend_readiness": {
+    "status": "ready",
+    "components": {
+      "database": {
+        "status": "ready",
+        "detail": null
+      },
+      "redis": {
+        "status": "ready",
+        "detail": null
+      },
+      "storage": {
+        "status": "ready",
+        "detail": null
+      },
+      "livekit": {
+        "status": "ready",
+        "detail": null
+      }
+    }
+  },
+  "limitations": [
+    "Public HTTPS readback from Windows on local LAN, not an independent internet RTC peer or installed graphical update."
+  ]
+}
