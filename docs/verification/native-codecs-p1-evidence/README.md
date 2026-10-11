@@ -14,3 +14,7 @@ The service fixtures are private disposable containers, never production.
 Results/metrics text is filtered to remove token-bearing failures and noisy
 compiler output. Original full logs remain in task scratch. These are short
 functional tests, not sustained performance acceptance.
+
+`performance-acceptance.json` deliberately records the actual exit-1 numerical
+acceptance check against measured steady encoding FPS. This FAIL is distinct
+from functional encode/decode PASS and is not a sustained test.

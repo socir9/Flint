@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"python3\",\"-c\",\"import re,sys; text=open(sys.argv[1]).read(); fps=re.findall(r\\\"steady pipeline[^\\\\n]*\\\\nTarget:[^\\\\n]*Local capture/encode/decode FPS: [0-9.]+/([0-9.]+)\\\",text); print(\\\"Measured steady encoded FPS:\\\",fps); assert fps and all(float(value)>=119.0 for value in fps), \\\"1080p120 acceptance failed: encoded FPS below target even with 1 FPS tolerance\\\"\",\"docs/verification/native-codecs-p1-evidence/media-metrics.txt\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T12:05:28.469Z",
+  "finished": "2026-10-11T12:05:28.490Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

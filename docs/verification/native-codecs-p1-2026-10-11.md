@@ -280,12 +280,12 @@ fixture i tokeny pozostają poza Git.
       "platform": "Linux",
       "kind": "automated",
       "area": "integration",
-      "command": "1080p120 moving testsrc2 sustained throughput acceptance",
-      "environment": "CPU libwebrtc, short FFmpeg loopback tests",
+      "command": "[\"python3\",\"-c\",\"import re,sys; text=open(sys.argv[1]).read(); fps=re.findall(r\\\"steady pipeline[^\\\\n]*\\\\nTarget:[^\\\\n]*Local capture/encode/decode FPS: [0-9.]+/([0-9.]+)\\\",text); print(\\\"Measured steady encoded FPS:\\\",fps); assert fps and all(float(value)>=119.0 for value in fps), \\\"1080p120 acceptance failed: encoded FPS below target even with 1 FPS tolerance\\\"\",\"docs/verification/native-codecs-p1-evidence/media-metrics.txt\"]",
+      "environment": "Python3 numeric acceptance of actual recorded 1080p120 steady samples: 56.0/116.7 encoded FPS; 1 FPS tolerance",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "native-codecs-p1-evidence/media-metrics.txt",
-      "reason": "Measured encode FPS below stable 120; no sustained real desktop test"
+      "artifact": "native-codecs-p1-evidence/performance-acceptance.json",
+      "reason": "Child exited 1 because samples were below 119 FPS; a short passing sample would still not prove sustained desktop acceptance"
     },
     {
       "platform": "Windows",
@@ -394,7 +394,7 @@ zwolnienie snapshotu (poprawiono kolejność); tokeny lokalnej usługi wygasły
 (odnowiono tylko fixture); lokalne żądanie SDK skierowane przez proxy nie
 połączyło się (wyłączono proxy wyłącznie dla procesu loopback z Cargo offline).
 Backend validation wymaga wyłączenia proxy dla wewnętrznej sieci testowej.
-Nie osłabiono istniejących asercji i nie usunięto testów.
+OpenH264 zgłaszał także ostrzeżenia walidacji timestamp/framerate; pozostają do wyjaśnienia w runtime i pomiarach na sprzęcie. Nie osłabiono istniejących asercji i nie usunięto testów.
 
 ## Sprawdzenie na AMD RX 9060 XT i Intel Arc B580
 
@@ -444,8 +444,10 @@ Nie osłabiono istniejących asercji i nie usunięto testów.
 - `docs/verification/native-codecs-p1-evidence/media-h264-pipeline.json`
 - `docs/verification/native-codecs-p1-evidence/media-metrics.txt`
 - `docs/verification/native-codecs-p1-evidence/packaging.json`
+- `docs/verification/native-codecs-p1-evidence/performance-acceptance.json`
 - `docs/verification/native-codecs-p1-evidence/probe-and-benchmark.txt`
 - `docs/verification/native-codecs-p1-evidence/results.txt`
+- `docs/verification/native-codecs-p1-evidence/stats-final.json`
 - `screenshare/Cargo.toml`
 - `screenshare/examples/native-media-probe.rs`
 - `screenshare/examples/preview-benchmark.rs`
@@ -485,4 +487,8 @@ Nie osłabiono istniejących asercji i nie usunięto testów.
 - `3a3649d` — poprawna etykieta dropped frames nadawania/odbioru.
 - Dokumentacja/evidence: kolejne commity tej gałęzi; patrz `git log`.
 
-PR_LINKS_PLACEHOLDER
+- [PR #155 — kontrakt możliwości dekodera](https://github.com/socir9/OrbitChat/pull/155), draft, do `integration`.
+- [PR #156 — implementacja klienta i P1](https://github.com/socir9/OrbitChat/pull/156), draft, zależy od #155; baza `feat/video-receive-capabilities`. Po scaleniu #155 należy przestawić bazę na `integration`.
+
+Nie scalono PR-ów. Nie uruchamiano wydania. CI nie było źródłem opisanych wyników;
+aktualny status zdalnych workflow należy sprawdzić na PR-ach.
