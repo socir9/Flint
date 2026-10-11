@@ -1,0 +1,2 @@
+# Preserve the pinned upstream license byte-for-byte, including its one trailing space.
+ui/fonts/NotoEmoji-OFL.txt whitespace=-blank-at-eol
