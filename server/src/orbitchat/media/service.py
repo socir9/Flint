@@ -95,6 +95,11 @@ class MediaService:
             participant_name=context.user.display_name,
             publish_sources=source_values,
             attributes={
+                **(
+                    {"orbitchat_video_receive_codecs": ",".join(payload.video_receive_codecs)}
+                    if payload.video_receive_codecs is not None
+                    else {}
+                ),
                 "orbitchat_grant_id": str(grant_id),
                 "orbitchat_user_id": str(context.user.id),
                 "orbitchat_session_id": str(context.session.id),

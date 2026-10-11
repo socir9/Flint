@@ -232,3 +232,16 @@ async def test_media_rate_limit_fails_closed_when_redis_is_unavailable() -> None
         await service._rate_limit(uuid7())
     assert limited.value.status_code == 429
     assert limited.value.headers == {"Retry-After": "1"}
+
+
+def test_native_receive_capabilities_are_optional_bounded_and_strict() -> None:
+    base = {"resource_type": "direct_call", "resource_id": str(uuid7())}
+    assert MediaTokenRequest.model_validate(base).video_receive_codecs is None
+    empty = MediaTokenRequest.model_validate({**base, "video_receive_codecs": []})
+    assert empty.video_receive_codecs == []
+    assert MediaTokenRequest.model_validate(
+        {**base, "video_receive_codecs": ["h264", "av1", "vp9"]}
+    ).video_receive_codecs == ["h264", "av1", "vp9"]
+    for invalid in (["h264", "h264"], ["amf"], ["h264"] * 6, "h264"):
+        with pytest.raises(ValidationError):
+            MediaTokenRequest.model_validate({**base, "video_receive_codecs": invalid})

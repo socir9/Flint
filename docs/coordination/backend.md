@@ -1225,3 +1225,13 @@ for exact local tests and platform limitations.
 ## 2026-10-09 - Native test suite audit
 
 Current integration base 1c256583f3c42f19f41f18e06b89e10ae3aae307 was audited in an isolated chore/native-test-suite-audit branch. See [complete inventory, performance and structured evidence](../../docs/verification/test-suite-audit.md). Retired metadata/docs were removed after caller inspection; historical evidence remains. Full backend pytest retains every unit/integration/contract case. The redundant standalone contract invocation was removed; OpenAPI export/diff remains. Static network tests now run with the locked test image. Per-test PostgreSQL truncation and Redis cleanup are unchanged. Cancelled fixture gates and pin geometry/history oracles have regressions. The canonical schema is unchanged; stale generated OpenAPI client types were refreshed. Backend coverage remains 97.76614756% with the 90% gate. CI/production/hardware/signing acceptance is not inferred from local tests.
+
+## 2026-10-11 — optional native decoder capability declaration
+
+The user authorized a documented backend extension needed for native codec
+negotiation. `/media/token` accepts optional `video_receive_codecs` and signs the
+bounded declaration into participant attributes. Existing requests and media
+permissions are preserved; `canPublishData` remains false. No migrations or
+production data changes. The exported OpenAPI is updated and the isolated scoped
+token integration asserts unchanged grants. See the [contract rationale](client-contract-requests.md)
+and [test evidence](../verification/native-codecs-p1-2026-10-11.md).
