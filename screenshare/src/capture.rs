@@ -26,6 +26,9 @@ fn load(app: &AppWindow, path: &Path) {
     if let Some(value) = value["output_volume"].as_f64() {
         app.set_audio_output_volume(value.clamp(0.0, 100.0) as f32);
     }
+    if let Some(value) = value["app_volume"].as_f64() {
+        app.set_app_volume(value.clamp(0.0, 100.0) as f32);
+    }
     if let Some(index) = CAMERA_QUALITIES
         .iter()
         .position(|v| Some(*v) == value["camera_resolution"].as_str())
@@ -76,6 +79,7 @@ fn save(app: &AppWindow, path: &Path) -> std::io::Result<()> {
         "developer_options": app.get_developer_options(),
         "audio_bitrate_bps": AUDIO_BITRATES[app.get_audio_bitrate_index().clamp(0, 5) as usize],
         "input_volume": app.get_audio_input_volume().clamp(0.0, 100.0),
+        "app_volume": app.get_app_volume().clamp(0.0, 100.0),
         "output_volume": app.get_audio_output_volume().clamp(0.0, 100.0),
         "camera_resolution": CAMERA_QUALITIES[app.get_camera_quality_index().clamp(0, 4) as usize],
     });
@@ -91,6 +95,20 @@ pub fn setup(app: &AppWindow) {
     let path = config_dir().join("screenshare/capture.json");
     load(app, &path);
     app.set_capture_audio(false);
+    let weak = app.as_weak();
+    let volume_path = path.clone();
+    app.on_app_volume_changed(move || {
+        let Some(app) = weak.upgrade() else { return };
+        app.set_app_volume(app.get_app_volume().clamp(0.0, 100.0));
+        app.invoke_app_sound_volume_changed();
+        app.set_capture_status(
+            match save(&app, &volume_path) {
+                Ok(()) => "App volume saved.",
+                Err(_) => "Could not save app volume.",
+            }
+            .into(),
+        );
+    });
     let weak = app.as_weak();
     app.on_capture_settings_changed(move || {
         let Some(app) = weak.upgrade() else { return };

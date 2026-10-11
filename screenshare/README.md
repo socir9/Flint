@@ -1,6 +1,6 @@
-# ScreenShare
+# Flint
 
-ScreenShare 0.2.0 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.1 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 
@@ -33,14 +33,36 @@ See [backend acceptance](tests/BACKEND_LIVE.md),
 [integration evidence](../docs/verification/screenshare-integration-2026-10-10.md).
 `--build-info`, `--verify-ui`, `--verify-media` probes access no host GUI/devices.
 
-Capture supports the entire desktop on Windows/X11. Individual monitors are
-unavailable; microphone uses the OS default. Wayland portal capture, system audio,
-simultaneous camera/screen and advanced device/codec/receive-gain controls remain
-incomplete. Physical media acceptance is NOT RUN. Communities, links, blocks,
+Windows/X11 source selectors and SDK microphone device IDs are retained.
+Outgoing H.264/HEVC/AV1 selection is checked against sender/receiver capabilities;
+the currently pinned runtime supports H.264 and AV1 and falls back to H.264 for
+HEVC. Native gain, Wayland portal capture and system audio remain unavailable. Physical media acceptance is NOT RUN. Communities, links, blocks,
 recovery, avatar upload, account deletion and voice recordings are absent from
 this supplied UI; their backend contracts remain available.
 
 Legacy `orbitchat.exe`, `orbitchat-rust`, pacman and feed archive identities are
 retained for installed signed updaters. Windows also supplies a byte-identical
-signed `ScreenShare.exe`; UI/desktop branding is ScreenShare. Existing accounts
-remain on the backend; a fresh login may be needed in the new local profile.
+signed `ScreenShare.exe`; UI/desktop branding is Flint. Existing accounts, the OS-vault identity and the `screenshare/` preference
+directory are retained.
+
+Flint adds the supplied logo, searchable Unicode emoji with tones/recents,
+shortcodes and cursor-aware insertion, editing focus/selection, independent
+App volume and percentage sliders. All chat timestamps use `HH:MM`. Picker and
+emoji-only messages render the supplied artwork as cached SVG images; mixed
+text and the composer use the outline fallback with ordinary text spacing.
+No Qt/Skia renderer dependency is added. Playback volume commits on release
+to avoid restarting video decoders throughout a drag.
+
+Efficient local checks reuse an explicit target directory and disable debug
+symbols/incremental copies before Cargo starts:
+
+```sh
+python screenshare/scripts/headless-checks.py --target-dir <existing-target> --evidence-dir screenshare/artifacts/flint-ui-evidence workspace -- cargo test --offline --locked --workspace --manifest-path screenshare/Cargo.toml --lib --bins --tests --features synthetic-media-tests
+```
+
+Release/LTO is reserved for shipped binaries. Headless previews render in memory
+and write snapshots only with `--snapshots <owned-directory>`; raw PPMs can then
+be compressed to PNG. Native preview flags are removed and SDL uses dummy
+drivers. Physical microphone checks are excluded from this headless command.
+No caches, prior logs, release packages or other worktrees are cleaned.
+See [Flint evidence](../docs/verification/flint-ui-2026-10-11.md).

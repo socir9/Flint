@@ -22,7 +22,9 @@ pub trait LoginBackend: Send + Sync {
     }
     fn set_remember(&self, _remember: bool) {}
     fn logout(&self) {}
-    fn poll_feedback(&self) -> Option<String> { None }
+    fn poll_feedback(&self) -> Option<String> {
+        None
+    }
     fn current_name(&self) -> Option<String> {
         None
     }
@@ -37,10 +39,12 @@ impl LoginBackend for Demo {
     }
     fn remembered_session(&self, _: &str) -> Option<String> {
         // This marker restores local demo access; it is not online authentication.
-        Some("shareview-local-demo-v1".into())
+        Some("flint-local-demo-v1".into())
     }
     fn restore_session(&self, identifier: &str, session: &str) -> Result<(), String> {
-        if !identifier.trim().is_empty() && session == "shareview-local-demo-v1" {
+        if !identifier.trim().is_empty()
+            && (session == "flint-local-demo-v1" || session == "shareview-local-demo-v1")
+        {
             Ok(())
         } else {
             Err("Saved sign-in expired. Please log in again.".into())
@@ -319,7 +323,12 @@ pub fn setup_with_backend(
         }
         let username = app.get_register_username().trim().to_owned();
         let password = app.get_register_password().to_string();
-        let validation=if app.get_login_demo(){validate_registration(&username,&password)}else{screenshare::network::api::validate_registration_input(&username,&password,&username).map_err(|e|e.to_string())};
+        let validation = if app.get_login_demo() {
+            validate_registration(&username, &password)
+        } else {
+            screenshare::network::api::validate_registration_input(&username, &password, &username)
+                .map_err(|e| e.to_string())
+        };
         if let Err(error) = validation {
             app.set_login_status(error.into());
             return;

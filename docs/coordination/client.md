@@ -60,3 +60,27 @@ coverage, full MinIO uploads and actual Arch installation remain unverified or
 blocked. System audio and Wayland portal capture remain explicitly unavailable.
 Detailed changes, measurements, regressions and operator steps are in the
 [implementation report](../verification/native-codecs-p1-2026-10-11.md).
+
+
+## 2026-10-11 — Flint GUI update, 0.2.1
+
+Desktop-only three-way port from the supplied `flint-gui.zip`: preserve the
+existing authenticated backend adapters, vault/session boundaries, history,
+reactions, multiple attachments and native codec policy. Display branding is
+Flint; crate, installed executables, update trust and profile identities remain
+compatible. Chat timestamps use 24-hour `HH:MM`. Emoji use cached SVG artwork
+and a renamed outline fallback because the existing software renderer cannot
+render the supplied COLR glyphs. Editing focus, app volume and live settings
+sliders are connected; playback volume retains release-only updates.
+
+The server lacked the already-reviewed PR155 media request field and rejected
+the P1 client declaration. Only those two merged Python files were staged into
+an image derived from the actual running API, with its original image retained.
+Activation verified zero LiveKit participants, API readiness, the field's
+presence, and unchanged LiveKit/PostgreSQL/MinIO/Redis container IDs. No local
+backend, contracts, migrations, shared CI or production secrets are changed.
+
+Headless checks disable symbols/incremental copies and reuse caches; previews
+write no snapshots by default. GitHub Actions/CI are skipped at the owner's
+request. See [structured evidence](../verification/flint-ui-2026-10-11.md) for
+actual commands, failed intermediate attempts, platform limits and publication.

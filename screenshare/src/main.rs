@@ -90,7 +90,9 @@ fn read_palette(path: &std::path::Path) -> Result<[slint::Color; 6], String> {
 }
 
 fn palette_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("SHAREVIEW_THEME") {
+    if let Some(path) =
+        std::env::var_os("FLINT_THEME").or_else(|| std::env::var_os("SHAREVIEW_THEME"))
+    {
         return path.into();
     }
     let system_palette = config_dir().join("gtk-4.0/dank-colors.css");
@@ -313,8 +315,7 @@ mod tests {
 
     #[test]
     fn palette_requires_all_six_valid_colors() {
-        let path =
-            std::env::temp_dir().join(format!("shareview-palette-{}.conf", std::process::id()));
+        let path = std::env::temp_dir().join(format!("flint-palette-{}.conf", std::process::id()));
         std::fs::write(&path, "background=#121417\nsurface=#191b1f\ntext=#d8deea\nmuted=#919baa\naccent=#3066b8\non_accent=#ffffff\n").unwrap();
         let colors = read_palette(&path).unwrap();
         assert_eq!(colors[4], slint::Color::from_rgb_u8(0x30, 0x66, 0xb8));

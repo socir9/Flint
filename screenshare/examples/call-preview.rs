@@ -1,3 +1,5 @@
+#[path = "support/outputs.rs"]
+mod preview_outputs;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{
@@ -28,8 +30,9 @@ fn render(
     width: usize,
     height: usize,
     path: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut pixels = vec![slint::Rgb8Pixel::default(); width * height];
+    window.window().request_redraw();
     window.draw_if_needed(|renderer| {
         renderer.render(&mut pixels, width);
     });
@@ -37,8 +40,8 @@ fn render(
     for pixel in pixels {
         data.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
     }
-    std::fs::write(path, data)?;
-    Ok(())
+    preview_outputs::save(path, &data)?;
+    Ok(data)
 }
 fn click(app: &AppWindow, x: f32, y: f32) {
     let position = slint::LogicalPosition::new(x, y);
@@ -56,11 +59,11 @@ fn click(app: &AppWindow, x: f32, y: f32) {
         });
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::var_os("SHAREVIEW_CALL_NATIVE").is_some() {
+    if std::env::var_os("FLINT_CALL_NATIVE").is_some() {
         let app = AppWindow::new()?;
         let _runtime = chat::setup(&app);
         app.invoke_start_clicked();
-        let share = std::env::var_os("SHAREVIEW_CALL_NATIVE_SHARE").is_some();
+        let share = std::env::var_os("FLINT_CALL_NATIVE_SHARE").is_some();
         let peer = if share { "ren" } else { "mika" };
         app.invoke_call_selected(peer.into());
         app.invoke_call_requested(peer.into());
@@ -87,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     for p in snapshot.as_slice() {
                         data.extend_from_slice(&[p.r, p.g, p.b]);
                     }
-                    std::fs::write("/tmp/shareview-calling-native.ppm", data).unwrap();
+                    std::fs::write("/tmp/flint-calling-native.ppm", data).unwrap();
                     slint::quit_event_loop().unwrap();
                 })
                 .unwrap();
@@ -105,12 +108,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = chat::setup(&app);
     window.set_size(slint::LogicalSize::new(1200.0, 800.0));
     app.show()?;
-    render(&window, 1200, 800, "/tmp/shareview-call-home.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-home.ppm")?;
     click(&app, 708.0, 480.0);
     assert!(app.get_call_open());
     assert_eq!(app.get_call_contacts().row_count(), 4);
     assert_eq!(app.get_call_selected_id(), "alex");
-    render(&window, 1200, 800, "/tmp/shareview-call.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call.ppm")?;
     click(&app, 470.0, 415.0);
     assert_eq!(app.get_call_selected_id(), "kai");
     assert!(!app.get_call_can_start());
@@ -122,21 +125,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(app.get_call_contacts().row_count(), 1);
     assert_eq!(app.get_call_selected_id(), "ren");
     assert!(app.get_call_can_start());
-    render(&window, 1200, 800, "/tmp/shareview-call-search.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-search.ppm")?;
     click(&app, 700.0, 615.0);
     assert!(!app.get_call_open());
     assert!(app.get_call_active());
     assert_eq!(app.get_call_peer().id, "ren");
-    render(&window, 1200, 800, "/tmp/shareview-calling.ppm")?;
+    let before_wave = render(&window, 1200, 800, "/tmp/flint-calling.ppm")?;
     let phase = app.get_call_wave_phase();
     std::thread::sleep(std::time::Duration::from_millis(200));
     slint::platform::update_timers_and_animations();
-    render(&window, 1200, 800, "/tmp/shareview-calling-wave.ppm")?;
+    let after_wave = render(&window, 1200, 800, "/tmp/flint-calling-wave.ppm")?;
     assert_ne!(app.get_call_wave_phase(), phase);
-    assert_ne!(
-        std::fs::read("/tmp/shareview-calling.ppm")?,
-        std::fs::read("/tmp/shareview-calling-wave.ppm")?
-    );
+    assert!(before_wave != after_wave, "calling wave must animate");
     click(&app, 548.0, 540.0);
     assert!(app.get_call_muted());
     click(&app, 628.0, 540.0);
@@ -150,11 +150,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ])));
     app.set_monitor_index(1);
     app.set_microphone_index(0);
+    app.set_microphone_preferred_id("usb-mic".into());
     app.set_resolution_index(3);
     app.set_framerate_index(3);
     app.set_capture_audio(false);
     app.set_bitrate_index(5);
-    app.set_codec_index(3);
+    app.set_codec_index(2);
     assert_eq!(
         chat::CaptureSettings::from_app(&app),
         chat::CaptureSettings {
@@ -165,7 +166,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             capture_audio: false,
             bitrate_bps: 12_000_000,
             codec: "av1".into(),
-            audio: chat::capture_settings::AudioSettings::default(),
+            audio: chat::capture_settings::AudioSettings {
+                microphone: "usb-mic".into(),
+                ..Default::default()
+            },
         }
     );
     click(&app, 708.0, 540.0);
@@ -177,31 +181,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_call_stream_diagnostics(
         "Ping: — ms · Packets: — · Lost: —\nBitrate: — · FPS: —".into(),
     );
-    render(
-        &window,
-        1200,
-        800,
-        "/tmp/shareview-call-self-preview-empty.ppm",
-    )?;
+    let empty_preview = render(&window, 1200, 800, "/tmp/flint-call-self-preview-empty.ppm")?;
     app.set_call_local_preview(slint::Image::load_from_svg_data(include_bytes!(
         "../ui/avatars/alex.svg"
     ))?);
     app.set_call_local_preview_status("".into());
-    render(
-        &window,
-        1200,
-        800,
-        "/tmp/shareview-call-self-preview-frame.ppm",
-    )?;
-    assert_ne!(
-        std::fs::read("/tmp/shareview-call-self-preview-empty.ppm")?,
-        std::fs::read("/tmp/shareview-call-self-preview-frame.ppm")?
+    let frame_preview = render(&window, 1200, 800, "/tmp/flint-call-self-preview-frame.ppm")?;
+    assert!(
+        empty_preview != frame_preview,
+        "local preview must render the supplied frame"
     );
     click(&app, 788.0, 744.0);
-    render(&window, 1200, 800, "/tmp/shareview-calling-options.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-calling-options.ppm")?;
     click(&app, 1000.0, 700.0);
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
-    render(&window, 720, 560, "/tmp/shareview-calling-small.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-calling-small.ppm")?;
     app.set_page(2);
     assert_eq!(app.get_call_wave_phase(), 0.0);
     app.set_page(0);
@@ -214,14 +208,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_call_selected("mika".into());
     app.invoke_call_requested("mika".into());
     assert!(app.get_call_active());
-    render(&window, 1200, 800, "/tmp/shareview-calling-mika.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-calling-mika.ppm")?;
     click(&app, 868.0, 540.0);
     assert!(!app.get_call_active());
     app.invoke_start_clicked();
     app.invoke_call_searched("does-not-exist".into());
     assert_eq!(app.get_call_contacts().row_count(), 0);
     assert!(!app.get_call_can_start());
-    render(&window, 1200, 800, "/tmp/shareview-call-empty.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-empty.ppm")?;
     app.invoke_call_searched("".into());
     for (index, name) in ["zane", "lily", "noah", "chy", "sora", "sam", "june", "pat"]
         .iter()
@@ -240,9 +234,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::sleep(std::time::Duration::from_millis(60));
     slint::platform::update_timers_and_animations();
     assert_eq!(app.get_call_contacts().row_count(), 12);
-    render(&window, 1200, 800, "/tmp/shareview-call-many.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-many.ppm")?;
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
-    render(&window, 720, 560, "/tmp/shareview-call-small.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-call-small.ppm")?;
     for _ in 0..4 {
         app.window()
             .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
@@ -251,7 +245,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 delta_y: -40.0,
             });
     }
-    render(&window, 720, 560, "/tmp/shareview-call-small-bottom.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-call-small-bottom.ppm")?;
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
             text: slint::platform::Key::Escape.into(),
@@ -262,7 +256,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     click(&app, 674.0, 57.0);
     assert!(!app.get_call_open());
     app.invoke_start_clicked();
-    render(&window, 720, 560, "/tmp/shareview-call-reopened.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-call-reopened.ppm")?;
     click(&app, 100.0, 400.0);
     assert!(!app.get_call_open());
     // Exercise the timed demo transitions through the same runtime as the app.
@@ -275,17 +269,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(app.get_call_connected());
     assert!(!app.get_call_remote_sharing());
     assert_eq!(app.get_call_wave_phase(), 0.0);
-    render(&window, 720, 560, "/tmp/shareview-call-answered-small.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-call-answered-small.ppm")?;
     std::thread::sleep(std::time::Duration::from_millis(1100));
     slint::platform::update_timers_and_animations();
     assert_ne!(app.get_call_duration(), "00:00");
     window.set_size(slint::LogicalSize::new(1200.0, 800.0));
-    render(&window, 1200, 800, "/tmp/shareview-call-answered.ppm")?;
-    let pill_before = std::fs::read("/tmp/shareview-call-answered.ppm")?;
+    let pill_before = render(&window, 1200, 800, "/tmp/flint-call-answered.ppm")?;
     click(&app, 788.0, 540.0);
-    render(&window, 1200, 800, "/tmp/shareview-call-voice-only.ppm")?;
+    let pill_after = render(&window, 1200, 800, "/tmp/flint-call-voice-only.ppm")?;
     assert!(app.get_call_volumes_open());
-    let pill_after = std::fs::read("/tmp/shareview-call-voice-only.ppm")?;
     let header = b"P6\n1200 800\n255\n".len();
     for y in 220..312 {
         let start = header + (y * 1200 + 558) * 3;
@@ -298,12 +290,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(app.get_call_voice_volume() < 100.0);
     assert_eq!(app.get_call_screen_volume(), 100.0);
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
-    render(
-        &window,
-        720,
-        560,
-        "/tmp/shareview-call-voice-only-small.ppm",
-    )?;
+    render(&window, 720, 560, "/tmp/flint-call-voice-only-small.ppm")?;
     window.set_size(slint::LogicalSize::new(1200.0, 800.0));
     app.invoke_call_ended();
     app.invoke_start_clicked();
@@ -323,38 +310,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!app.get_call_sharing());
     assert!(app.get_calling_feedback().contains("No active call"));
     app.set_call_peer(peer);
-    render(&window, 1200, 800, "/tmp/shareview-call-share-error.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-share-error.ppm")?;
     click(&app, 708.0, 744.0);
     assert!(app.get_call_sharing());
-    render(
-        &window,
-        1200,
-        800,
-        "/tmp/shareview-call-self-preview-pip.ppm",
-    )?;
+    render(&window, 1200, 800, "/tmp/flint-call-self-preview-pip.ppm")?;
     click(&app, 708.0, 744.0);
     assert!(!app.get_call_sharing());
     assert!(app.get_call_remote_sharing());
     click(&app, 788.0, 744.0);
     assert!(app.get_call_volumes_open());
-    render(&window, 1200, 800, "/tmp/shareview-call-volume.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-volume.ppm")?;
     click(&app, 1099.0, 300.0);
     assert!(app.get_call_screen_volume() < 100.0);
     assert_eq!(app.get_call_voice_volume(), 100.0);
     click(&app, 1153.0, 550.0);
     assert!(app.get_call_voice_volume() < app.get_call_screen_volume());
-    render(
-        &window,
-        1200,
-        800,
-        "/tmp/shareview-call-volume-adjusted.ppm",
-    )?;
+    render(&window, 1200, 800, "/tmp/flint-call-volume-adjusted.ppm")?;
     click(&app, 788.0, 744.0);
     assert!(!app.get_call_volumes_open());
     click(&app, 1142.0, 588.0);
     assert!(app.get_call_fullscreen());
     assert!(app.window().is_fullscreen());
-    render(&window, 1200, 800, "/tmp/shareview-call-share-expanded.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-call-share-expanded.ppm")?;
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
             text: slint::platform::Key::Escape.into(),
@@ -362,7 +339,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!app.get_call_fullscreen());
     assert!(!app.window().is_fullscreen());
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
-    render(&window, 720, 560, "/tmp/shareview-call-share-small.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-call-share-small.ppm")?;
     app.invoke_call_fullscreen_toggled();
     assert!(app.window().is_fullscreen());
     app.invoke_call_ended();

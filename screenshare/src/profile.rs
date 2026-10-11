@@ -547,10 +547,8 @@ mod tests {
     use super::*;
     #[test]
     fn profile_round_trip_and_validation() {
-        let path = std::env::temp_dir().join(format!(
-            "shareview-profile-test-{}.json",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("flint-profile-test-{}.json", std::process::id()));
         let profile = Profile {
             name: "new_name".into(),
             status: 2,

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"/build/debug/examples/settings-preview\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T13:32:46.954Z",
+  "finished": "2026-10-11T13:32:47.409Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

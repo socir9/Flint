@@ -69,6 +69,7 @@ fn pump(ms: u64) {
 fn render(window: &MinimalSoftwareWindow, path: &str) {
     let size = window.window().size();
     let mut pixels = vec![slint::Rgb8Pixel::default(); size.width as usize * size.height as usize];
+    window.window().request_redraw();
     window.draw_if_needed(|r| {
         r.render(&mut pixels, size.width as usize);
     });
@@ -100,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(ends.get(), 1);
     assert!(app.get_call_result().contains("alex didn’t answer"));
     assert_eq!(*sounds.borrow(), vec![1, 3]);
-    render(&window, "/tmp/shareview-unanswered.ppm");
+    render(&window, "/tmp/flint-unanswered.ppm");
     pump(100);
     assert_eq!(ends.get(), 1);
     app.invoke_start_clicked();

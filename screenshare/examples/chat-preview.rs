@@ -1,3 +1,5 @@
+#[path = "support/outputs.rs"]
+mod preview_outputs;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{
@@ -29,7 +31,9 @@ fn render(
     height: usize,
     path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    window.window().request_redraw();
     let mut pixels = vec![slint::Rgb8Pixel::default(); width * height];
+    window.window().request_redraw();
     window.draw_if_needed(|renderer| {
         renderer.render(&mut pixels, width);
     });
@@ -37,13 +41,7 @@ fn render(
     for pixel in pixels {
         data.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
     }
-    let directory =
-        std::env::temp_dir().join(format!("screenshare-chat-preview-{}", std::process::id()));
-    std::fs::create_dir_all(&directory)?;
-    let name = std::path::Path::new(path)
-        .file_name()
-        .ok_or("Missing fixture artifact name")?;
-    std::fs::write(directory.join(name), data)?;
+    preview_outputs::save(path, &data)?;
     Ok(())
 }
 fn click(app: &AppWindow, x: f32, y: f32) {
@@ -62,38 +60,185 @@ fn click(app: &AppWindow, x: f32, y: f32) {
         });
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var_os("FLINT_CHAT_NATIVE").is_some() {
+        let app = AppWindow::new()?;
+        let _runtime = chat::setup(&app);
+        app.set_page(1);
+        app.window()
+            .set_size(slint::LogicalSize::new(1200.0, 800.0));
+        app.show()?;
+        let weak = app.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(200), move || {
+            slint::invoke_from_event_loop(move || {
+                let app = weak.upgrade().unwrap();
+                app.invoke_chat_edit_message(4);
+                assert!(app.get_chat_editing());
+                let weak = app.as_weak();
+                slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
+                    slint::invoke_from_event_loop(move || {
+                        let app = weak.upgrade().unwrap();
+                        app.window()
+                            .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                                text: "native edit saved".into(),
+                            });
+                        assert_eq!(app.get_chat_draft(), "native edit saved");
+                        app.window()
+                            .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                                text: slint::platform::Key::Return.into(),
+                            });
+                        assert!(!app.get_chat_editing());
+                        assert!(app
+                            .get_chat_messages()
+                            .iter()
+                            .any(|m| m.id == 4 && m.body == "native edit saved"));
+                        app.invoke_chat_send_message("Color test 😀 :smile: 👍🏽 ❤️ 🚀".into());
+                        assert!(app
+                            .get_chat_messages()
+                            .iter()
+                            .any(|m| m.body == "Color test 😀 😄 👍🏽 ❤️ 🚀" && !m.emoji_only));
+                        app.invoke_chat_send_message("👍🏽".into());
+                        assert!(app
+                            .get_chat_messages()
+                            .iter()
+                            .any(|m| m.body == "👍🏽" && m.emoji_only));
+                        app.set_chat_draft("Draft 😀 😄 👍🏽 ❤️ 🚀".into());
+                        let snapshot = app.window().take_snapshot().unwrap();
+                        let mut output =
+                            format!("P6\n{} {}\n255\n", snapshot.width(), snapshot.height())
+                                .into_bytes();
+                        for pixel in snapshot.as_slice() {
+                            output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
+                        }
+                        std::fs::write("/tmp/flint-chat-sent-emoji.ppm", output).unwrap();
+                        click(&app, 1080.0, 750.0);
+                        let snapshot = app.window().take_snapshot().unwrap();
+                        let mut output =
+                            format!("P6\n{} {}\n255\n", snapshot.width(), snapshot.height())
+                                .into_bytes();
+                        for pixel in snapshot.as_slice() {
+                            output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
+                        }
+                        std::fs::write("/tmp/flint-chat-native.ppm", output).unwrap();
+                        slint::quit_event_loop().unwrap();
+                    })
+                    .unwrap();
+                });
+            })
+            .unwrap();
+        });
+        slint::run_event_loop()?;
+        return Ok(());
+    }
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clipboard = Rc::new(RefCell::new(String::new()));
     slint::platform::set_platform(Box::new(Headless(window.clone(), clipboard.clone())))?;
     let app = AppWindow::new()?;
+    let emoji_path =
+        std::env::temp_dir().join(format!("flint-emoji-check-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&emoji_path);
     let runtime = chat::setup(&app);
+    chat::emoji::setup_at(&app, emoji_path.clone());
     let notifications = Rc::new(std::cell::Cell::new(0));
     let count = notifications.clone();
     app.on_chat_notification(move || count.set(count.get() + 1));
     app.set_page(1);
     window.set_size(slint::LogicalSize::new(1200.0, 800.0));
     app.show()?;
-    render(&window, 1200, 800, "/tmp/shareview-chat.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-chat.ppm")?;
     assert_eq!(app.get_chat_messages().row_count(), 6);
-    click(&app, 1158.0, 446.0);
-    render(&window, 1200, 800, "/tmp/shareview-chat-menu.ppm")?;
-    click(&app, 1050.0, 543.0);
-    assert_eq!(*clipboard.borrow(), "sharing now");
-    click(&app, 1080.0, 750.0);
-    render(&window, 1200, 800, "/tmp/shareview-chat-emoji.ppm")?;
-    click(&app, 910.0, 653.0);
-    assert_eq!(app.get_chat_draft(), "😀");
+    click(&app, 1151.0, 590.0);
+    render(&window, 1200, 800, "/tmp/flint-chat-menu.ppm")?;
+    click(&app, 1050.0, 645.0);
+    assert!(
+        app.get_chat_editing(),
+        "Edit menu must open composer edit mode"
+    );
+    assert_eq!(app.get_chat_draft(), "sharing now");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    slint::platform::update_timers_and_animations();
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: "edited via menu".into(),
+        });
+    assert_eq!(app.get_chat_draft(), "edited via menu");
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: slint::platform::Key::Return.into(),
+        });
+    assert!(!app.get_chat_editing());
+    assert!(app
+        .get_chat_messages()
+        .iter()
+        .any(|m| m.id == 4 && m.body == "edited via menu" && m.edited));
+    app.invoke_chat_edit_message(4);
+    app.invoke_chat_send_message("sharing now".into());
+    app.set_chat_draft("unsent before editing".into());
+    app.invoke_chat_draft_updated("unsent before editing".into());
+    app.invoke_chat_edit_message(4);
+    app.invoke_chat_cancel_edit();
+    assert_eq!(app.get_chat_draft(), "unsent before editing");
     app.set_chat_draft("".into());
     app.invoke_chat_draft_updated("".into());
-    click(&app, 425.0, 182.0);
-    render(&window, 1200, 800, "/tmp/shareview-chat-incoming-menu.ppm")?;
-    click(&app, 450.0, 280.0);
-    render(&window, 1200, 800, "/tmp/shareview-chat-hidden.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-chat-after-edit.ppm")?;
+    click(&app, 1151.0, 590.0);
+    click(&app, 1050.0, 689.0);
+    assert_eq!(*clipboard.borrow(), "sharing now");
+    click(&app, 1080.0, 750.0);
+    render(&window, 1200, 800, "/tmp/flint-chat-emoji.ppm")?;
+    click(&app, 812.0, 451.0);
+    assert_eq!(app.get_chat_draft(), "😀");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    slint::platform::update_timers_and_animations();
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "!".into() });
+    assert_eq!(app.get_chat_draft(), "😀!");
+    click(&app, 1080.0, 750.0);
+    app.global::<EmojiPicker>().set_query(":thumbsup:".into());
+    app.global::<EmojiPicker>().set_tone(3);
+    app.global::<EmojiPicker>().invoke_refresh();
+    render(&window, 1200, 800, "/tmp/flint-chat-emoji-search.ppm")?;
+    assert_eq!(
+        app.global::<EmojiPicker>()
+            .get_results()
+            .row_data(0)
+            .unwrap()
+            .glyph,
+        "👍🏽"
+    );
+    click(&app, 812.0, 451.0);
+    assert_eq!(app.get_chat_draft(), "😀!👍🏽");
+    app.set_chat_draft("aéb".into());
+    app.invoke_chat_draft_updated("aéb".into());
+    app.invoke_chat_insert_emoji("👍🏽".into(), 1, 3);
+    assert_eq!(app.get_chat_draft(), "a👍🏽b");
+    app.set_chat_draft("".into());
+    app.invoke_chat_draft_updated("".into());
+    let recent: serde_json::Value = serde_json::from_slice(&std::fs::read(&emoji_path)?)?;
+    assert_eq!(recent["recent"][0], "👍🏽");
+    assert_eq!(recent["tone"], 3);
+    chat::emoji::setup_at(&app, emoji_path.clone());
+    app.global::<EmojiPicker>().set_category(0);
+    app.global::<EmojiPicker>().set_query("".into());
+    app.global::<EmojiPicker>().invoke_refresh();
+    assert_eq!(
+        app.global::<EmojiPicker>()
+            .get_results()
+            .row_data(0)
+            .unwrap()
+            .glyph,
+        "👍🏽"
+    );
+    app.set_chat_draft("".into());
+    app.invoke_chat_draft_updated("".into());
+    click(&app, 396.0, 222.0);
+    render(&window, 1200, 800, "/tmp/flint-chat-incoming-menu.ppm")?;
+    click(&app, 450.0, 320.0);
+    render(&window, 1200, 800, "/tmp/flint-chat-hidden.ppm")?;
     assert_eq!(app.get_chat_messages().row_count(), 5);
     assert!(!app.get_chat_messages().iter().any(|m| m.id == 1));
     click(&app, 450.0, 64.0);
     assert_eq!(app.get_chat_active_id(), "mika");
-    render(&window, 1200, 800, "/tmp/shareview-chat-mika.ppm")?;
+    render(&window, 1200, 800, "/tmp/flint-chat-mika.ppm")?;
     click(&app, 500.0, 750.0);
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
@@ -130,12 +275,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     app.invoke_chat_select_contact("alex".into());
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
-    render(&window, 720, 560, "/tmp/shareview-chat-small.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-small.ppm")?;
     app.invoke_chat_send_message("A longer message with several lines that should wrap cleanly inside the bubble without overlapping the avatar, toolbar, or sidebar. 😀".into());
-    render(&window, 720, 560, "/tmp/shareview-chat-long.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-long.ppm")?;
     click(&app, 668.0, 64.0);
     assert!(app.get_chat_friend_open());
-    render(&window, 720, 560, "/tmp/shareview-chat-add.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-add.ppm")?;
     click(&app, 350.0, 326.0);
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
@@ -144,27 +289,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     click(&app, 544.0, 432.0);
     assert!(app.get_chat_friend_open());
     assert!(!app.get_chat_friend_error().is_empty());
-    render(&window, 720, 560, "/tmp/shareview-chat-add-error.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-add-error.ppm")?;
     click(&app, 478.0, 220.0);
     assert!(app.get_chat_friend_error().is_empty());
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
-            text: "shareview://friend/ren".into(),
+            text: "flint://friend/ren".into(),
         });
-    render(&window, 720, 560, "/tmp/shareview-chat-add-link.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-add-link.ppm")?;
     click(&app, 544.0, 432.0);
     assert!(!app.get_chat_friend_open());
     assert_eq!(app.get_chat_active_name(), "ren");
     click(&app, 668.0, 64.0);
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "sam".into() });
-    render(&window, 720, 560, "/tmp/shareview-chat-add-typed.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-add-typed.ppm")?;
     click(&app, 544.0, 432.0);
     assert!(!app.get_chat_friend_open());
     assert_eq!(app.get_chat_active_name(), "sam");
     assert_eq!(app.get_chat_contacts().row_count(), 5);
     assert_eq!(app.get_chat_messages().row_count(), 0);
-    render(&window, 720, 560, "/tmp/shareview-chat-empty.ppm")?;
+    render(&window, 720, 560, "/tmp/flint-chat-empty.ppm")?;
     click(&app, 668.0, 64.0);
     assert!(app.get_chat_friend_open());
     app.window()
@@ -181,7 +326,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         conversation: app.get_chat_active_id().to_string(),
         author: "sam".into(),
         body: "Notification check".into(),
-        time: "12:30 PM".into(),
+        time: "12:30".into(),
         outgoing: false,
         edited: false,
         attachment: None,
@@ -212,5 +357,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::platform::update_timers_and_animations();
     assert_eq!(notifications.get(), 1);
     println!("Verified chat interactions, incoming notification deduplication, and rendering at 1200×800 and 720×560.");
+    app.invoke_chat_send_message("hello :smile: :+1:".into());
+    assert!(app
+        .get_chat_messages()
+        .iter()
+        .any(|m| m.body == "hello 😄 👍🏽"));
+    let _ = std::fs::remove_file(emoji_path);
     Ok(())
 }

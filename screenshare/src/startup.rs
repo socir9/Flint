@@ -17,7 +17,7 @@ pub fn run_probe(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
     if args.iter().any(|arg| arg == "--build-info") {
         println!(
             "{}",
-            serde_json::json!({"name":"OrbitChat","product":"ScreenShare","version":env!("CARGO_PKG_VERSION"),"runtime":"Rust","javascript_runtime":false,"source_configured":orbitchat_update_core::config::embedded()?.is_some(),"update_profile":orbitchat_update_core::config::profile()?.as_str(),"update_trust_identity":orbitchat_update_core::config::identity()?,"update_trust_public":orbitchat_update_core::config::public()?})
+            serde_json::json!({"name":"OrbitChat","product":"Flint","version":env!("CARGO_PKG_VERSION"),"runtime":"Rust","javascript_runtime":false,"source_configured":orbitchat_update_core::config::embedded()?.is_some(),"update_profile":orbitchat_update_core::config::profile()?.as_str(),"update_trust_identity":orbitchat_update_core::config::identity()?,"update_trust_public":orbitchat_update_core::config::public()?})
         );
         return Ok(true);
     }
@@ -39,7 +39,7 @@ pub fn run_probe(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
         }
         println!(
             "{}",
-            serde_json::json!({"result":"PASS","renderer":"headless-software","product":"ScreenShare","version":env!("CARGO_PKG_VERSION"),"pixels":pixels.len()})
+            serde_json::json!({"result":"PASS","renderer":"headless-software","product":"Flint","version":env!("CARGO_PKG_VERSION"),"pixels":pixels.len()})
         );
         return Ok(true);
     }

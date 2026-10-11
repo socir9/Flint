@@ -1,3 +1,5 @@
+#[path = "support/outputs.rs"]
+mod preview_outputs;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{
@@ -57,6 +59,7 @@ fn render(window: &MinimalSoftwareWindow, path: &str) {
     let width = size.width as usize;
     let height = size.height as usize;
     let mut pixels = vec![slint::Rgb8Pixel::default(); width * height];
+    window.window().request_redraw();
     window.draw_if_needed(|renderer| {
         renderer.render(&mut pixels, width);
     });
@@ -64,7 +67,7 @@ fn render(window: &MinimalSoftwareWindow, path: &str) {
     for pixel in pixels {
         output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
     }
-    std::fs::write(path, output).unwrap();
+    preview_outputs::save(path, &output).unwrap();
 }
 fn fixture(args: &[&str], path: &str) {
     assert!(Command::new("ffmpeg")
@@ -77,7 +80,7 @@ fn fixture(args: &[&str], path: &str) {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_var("SDL_AUDIODRIVER", "dummy");
-    if std::env::var_os("SHAREVIEW_MEDIA_NATIVE").is_some() {
+    if std::env::var_os("FLINT_MEDIA_NATIVE").is_some() {
         let app = AppWindow::new()?;
         let runtime = chat::setup(&app);
         app.set_page(1);
@@ -88,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 conversation: "alex".into(),
                 author: "alex".into(),
                 body: "".into(),
-                time: "12:30 PM".into(),
+                time: "12:30".into(),
                 outgoing: false,
                 edited: false,
                 attachment: Some(chat::Attachment::from_path(PathBuf::from(concat!(
@@ -109,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "-threads",
                 "1",
             ],
-            "/tmp/shareview-native-video.mp4",
+            "/tmp/flint-native-video.mp4",
         );
         runtime
             .events
@@ -118,11 +121,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 conversation: "alex".into(),
                 author: "alex".into(),
                 body: "".into(),
-                time: "12:31 PM".into(),
+                time: "12:31".into(),
                 outgoing: false,
                 edited: false,
                 attachment: Some(chat::Attachment::from_path(PathBuf::from(
-                    "/tmp/shareview-native-video.mp4",
+                    "/tmp/flint-native-video.mp4",
                 ))?),
             }))?;
         app.show()?;
@@ -145,11 +148,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 for pixel in snapshot.as_slice() {
                     output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
                 }
-                std::fs::write("/tmp/shareview-media-native.ppm", output).unwrap();
+                std::fs::write("/tmp/flint-media-native.ppm", output).unwrap();
                 app.invoke_media_dismissed();
                 assert!(!app.get_media_playing());
                 app.global::<ChatAudio>()
-                    .invoke_fullscreen_toggled("/tmp/shareview-native-video.mp4".into());
+                    .invoke_fullscreen_toggled("/tmp/flint-native-video.mp4".into());
                 assert!(app.window().is_fullscreen());
                 assert!(app.get_media_fullscreen());
                 let weak = app.as_weak();
@@ -193,7 +196,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "-threads",
             "1",
         ],
-        "/tmp/shareview-media-test.mp4",
+        "/tmp/flint-media-test.mp4",
     );
     fixture(
         &[
@@ -206,11 +209,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "-threads",
             "1",
         ],
-        "/tmp/shareview-media-test.png",
+        "/tmp/flint-media-test.png",
     );
     fixture(
         &["-f", "lavfi", "-i", "sine=frequency=440:duration=3"],
-        "/tmp/shareview-media-test.wav",
+        "/tmp/flint-media-test.wav",
     );
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
@@ -220,9 +223,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.window().set_size(slint::PhysicalSize::new(1100, 740));
     app.show()?;
     for (id, path) in [
-        (100, "/tmp/shareview-media-test.png"),
-        (101, "/tmp/shareview-media-test.mp4"),
-        (102, "/tmp/shareview-media-test.wav"),
+        (100, "/tmp/flint-media-test.png"),
+        (101, "/tmp/flint-media-test.mp4"),
+        (102, "/tmp/flint-media-test.wav"),
     ] {
         runtime
             .events
@@ -231,7 +234,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 conversation: "alex".into(),
                 author: "alex".into(),
                 body: "".into(),
-                time: "12:30 PM".into(),
+                time: "12:30".into(),
                 outgoing: false,
                 edited: false,
                 attachment: Some(chat::Attachment::from_path(PathBuf::from(path))?),
@@ -239,22 +242,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     pump(700);
     app.set_chat_scroll_revision(app.get_chat_scroll_revision() + 1);
-    render(&window, "/tmp/shareview-media-attachments.ppm");
+    render(&window, "/tmp/flint-media-attachments.ppm");
     // Exercise saving with a deterministic save-dialog stand-in.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let folder =
-            std::env::temp_dir().join(format!("shareview-download-dialog-{}", std::process::id()));
+            std::env::temp_dir().join(format!("flint-download-dialog-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let chooser = folder.join("zenity");
         std::fs::write(
             &chooser,
-            "#!/bin/sh\nprintf '%s\\n' \"$SHAREVIEW_TEST_DOWNLOAD\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$FLINT_TEST_DOWNLOAD\"\n",
         )?;
         std::fs::set_permissions(&chooser, std::fs::Permissions::from_mode(0o700))?;
         let saved = folder.join("downloaded.mp4");
-        std::env::set_var("SHAREVIEW_TEST_DOWNLOAD", &saved);
+        std::env::set_var("FLINT_TEST_DOWNLOAD", &saved);
         let old_path = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = vec![folder.clone()];
         paths.extend(std::env::split_paths(&old_path));
@@ -271,7 +274,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         assert_eq!(
             std::fs::read(&saved)?,
-            std::fs::read("/tmp/shareview-media-test.mp4")?
+            std::fs::read("/tmp/flint-media-test.mp4")?
         );
         std::fs::write(&chooser, "#!/bin/sh\nexit 1\n")?;
         app.invoke_chat_download_attachment(102);
@@ -283,7 +286,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "This attachment is no longer available."
         );
         std::env::set_var("PATH", old_path);
-        std::env::remove_var("SHAREVIEW_TEST_DOWNLOAD");
+        std::env::remove_var("FLINT_TEST_DOWNLOAD");
         std::fs::remove_dir_all(folder)?;
     }
     for extension in [
@@ -300,17 +303,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter(|m| m.id == 100 || m.id == 101)
         .all(|m| m.attachment_preview.size().width > 0));
-    app.invoke_chat_open_media("/tmp/shareview-media-test.png".into());
+    app.invoke_chat_open_media("/tmp/flint-media-test.png".into());
     loaded(&app);
     assert_eq!(app.get_media_kind(), "image");
     assert!(app.get_media_frame().size().width > 0);
-    render(&window, "/tmp/shareview-media-image.ppm");
+    render(&window, "/tmp/flint-media-image.ppm");
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
             text: slint::platform::Key::Escape.into(),
         });
     assert!(!app.get_media_open());
-    render(&window, "/tmp/shareview-media-attachments.ppm");
+    render(&window, "/tmp/flint-media-attachments.ppm");
     click(&app, 450.0, 270.0);
     assert!(app.get_media_open());
     loaded(&app);
@@ -327,10 +330,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_media_seek(1.5);
     pump(250);
     assert!((app.get_media_position() - 1.5).abs() < 0.05);
-    render(&window, "/tmp/shareview-media-video.ppm");
+    render(&window, "/tmp/flint-media-video.ppm");
     click(&app, 580.0, 390.0);
     assert!(app.get_media_fullscreen());
-    render(&window, "/tmp/shareview-media-video-fullscreen.ppm");
+    render(&window, "/tmp/flint-media-video-fullscreen.ppm");
     app.window()
         .dispatch_event(slint::platform::WindowEvent::KeyPressed {
             text: slint::platform::Key::Escape.into(),
@@ -343,7 +346,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_media_dismissed();
     pump(100);
     assert!(!app.get_media_playing());
-    render(&window, "/tmp/shareview-media-attachments.ppm");
+    render(&window, "/tmp/flint-media-attachments.ppm");
     click(&app, 342.0, 513.0);
     assert!(app.get_media_open());
     loaded(&app);
@@ -352,16 +355,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(app.get_media_playing());
     assert_eq!(
         app.global::<ChatAudio>().get_path(),
-        "/tmp/shareview-media-test.wav"
+        "/tmp/flint-media-test.wav"
     );
-    render(&window, "/tmp/shareview-media-audio.ppm");
+    render(&window, "/tmp/flint-media-audio.ppm");
     click(&app, 342.0, 513.0);
     pump(100);
     assert!(!app.get_media_playing());
     let paused = app.get_media_position();
     pump(150);
     assert!((app.get_media_position() - paused).abs() < 0.1);
-    render(&window, "/tmp/shareview-media-audio-paused.ppm");
+    render(&window, "/tmp/flint-media-audio-paused.ppm");
     click(&app, 342.0, 513.0);
     pump(100);
     assert!(app.get_media_playing());
@@ -391,7 +394,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!app.get_media_playing());
     assert!(app.global::<ChatAudio>().get_path().is_empty());
     app.set_page(1);
-    app.invoke_chat_open_media("/tmp/shareview-media-test.wav".into());
+    app.invoke_chat_open_media("/tmp/flint-media-test.wav".into());
     loaded(&app);
     app.invoke_chat_select_contact("ren".into());
     pump(100);
@@ -399,7 +402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(app.global::<ChatAudio>().get_path().is_empty());
     app.invoke_chat_select_contact("alex".into());
     pump(100);
-    app.invoke_chat_open_media("/tmp/shareview-media-test.wav".into());
+    app.invoke_chat_open_media("/tmp/flint-media-test.wav".into());
     loaded(&app);
     app.invoke_chat_hide_message(102);
     pump(100);
@@ -412,31 +415,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             conversation: "alex".into(),
             author: "alex".into(),
             body: "".into(),
-            time: "12:31 PM".into(),
+            time: "12:31".into(),
             outgoing: false,
             edited: false,
             attachment: Some(chat::Attachment {
-                path: PathBuf::from("/tmp/shareview-media-missing.mp4"),
+                path: PathBuf::from("/tmp/flint-media-missing.mp4"),
                 name: "missing.mp4".into(),
                 bytes: 0,
             }),
         }))?;
     pump(100);
-    app.invoke_chat_open_media("/tmp/shareview-media-missing.mp4".into());
+    app.invoke_chat_open_media("/tmp/flint-media-missing.mp4".into());
     pump(500);
     assert!(!app.get_media_loading());
     assert!(!app.get_media_error().is_empty());
     app.invoke_media_dismissed();
     app.window().set_size(slint::PhysicalSize::new(720, 560));
     app.global::<ChatAudio>()
-        .invoke_fullscreen_toggled("/tmp/shareview-media-test.mp4".into());
+        .invoke_fullscreen_toggled("/tmp/flint-media-test.mp4".into());
     loaded(&app);
-    render(&window, "/tmp/shareview-media-narrow.ppm");
+    render(&window, "/tmp/flint-media-narrow.ppm");
     click(&app, 688.0, 32.0);
     assert!(!app.get_media_fullscreen());
     assert!(app.get_media_open());
     app.global::<ChatAudio>()
-        .invoke_fullscreen_toggled("/tmp/shareview-media-test.mp4".into());
+        .invoke_fullscreen_toggled("/tmp/flint-media-test.mp4".into());
     app.invoke_chat_select_contact("ren".into());
     pump(100);
     assert!(!app.get_media_fullscreen());

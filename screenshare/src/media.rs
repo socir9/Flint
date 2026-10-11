@@ -490,22 +490,27 @@ pub fn setup(app: &AppWindow) -> Runtime {
             for (path, result) in result_receiver.try_iter() {
                 previews.insert(path, result.map(|frame| image(&frame)).unwrap_or_default());
             }
-            let mut messages: Vec<_> = app.get_chat_messages().iter().collect();
-            let mut changed = false;
-            for message in &mut messages {
+            let model = app.get_chat_messages();
+            let mut replacements = Vec::new();
+            for (index, mut message) in model.iter().enumerate() {
                 if message.attachment_kind == "image" || message.attachment_kind == "video" {
-                    let path = PathBuf::from(message.attachment_path.as_str());
-                    if let Some(preview) = previews.get(&path) {
+                    let path = Path::new(message.attachment_path.as_str());
+                    if let Some(preview) = previews.get(path) {
                         if message.attachment_preview != *preview {
                             message.attachment_preview = preview.clone();
-                            changed = true;
+                            replacements.push((index, message));
                         }
-                    } else if requested.insert(path.clone()) {
-                        let _ = thumb_sender.send(path);
+                    } else if !requested.contains(path) {
+                        requested.insert(path.to_owned());
+                        let _ = thumb_sender.send(path.to_owned());
                     }
                 }
             }
-            if changed {
+            if !replacements.is_empty() {
+                let mut messages: Vec<_> = model.iter().collect();
+                for (index, message) in replacements {
+                    messages[index] = message;
+                }
                 app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
             }
             let mut player = state.borrow_mut();

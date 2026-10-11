@@ -81,6 +81,12 @@ def notices(stage, manifest):
             shutil.copy2(file, destination / file.name)
         inventory.append({"name":package["name"], "version":package["version"], "license":package.get("license"), "files":sorted(p.name for p in destination.iterdir())})
     (stage / "licenses/inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
+    ui_notices = stage / "licenses/ui"
+    ui_notices.mkdir()
+    shutil.copy2(ROOT / "ui/emoji-LICENSE.txt", ui_notices / "emoji-catalog-LICENSE.txt")
+    shutil.copy2(ROOT / "ui/fonts/LICENSE.txt", ui_notices / "emoji-fonts-LICENSE.txt")
+    shutil.copy2(ROOT / "ui/fonts/NotoEmoji-OFL.txt", ui_notices / "NotoEmoji-OFL.txt")
+    shutil.copy2(ROOT / "ui/fonts/NotoEmoji-provenance.json", ui_notices / "NotoEmoji-provenance.json")
     shutil.copy2(ROOT.parent / "LICENSE", stage / "LICENSE")
     shutil.copy2(ROOT / "packaging/THIRD-PARTY-NOTICES.md", stage / "THIRD-PARTY-NOTICES.md")
 

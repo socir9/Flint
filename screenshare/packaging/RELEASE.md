@@ -1,10 +1,11 @@
-# ScreenShare 0.2.0 update artifacts
+# Flint 0.2.1 update artifacts
 
-The product is ScreenShare. The signed update protocol retains `OrbitChat`
+The product is Flint. The signed update protocol retains `OrbitChat`
 identity, `orbitchat.exe` / `/usr/bin/orbitchat-rust`, `orbitchat-update` and Arch
 package name `orbitchat-rust` so existing 0.1.14 clients can install the new UI.
-The Windows application entrypoints contain identical signed bytes. Linux
-retains only its compatibility executable/desktop paths; its display is ScreenShare.
+The Windows `orbitchat.exe` and legacy `ScreenShare.exe` entrypoints contain
+identical signed bytes; both display Flint. Linux
+retains only its compatibility executable/desktop paths; its display is Flint.
 `native-install.json` retains the exact reviewed owned-file schema.
 
 The embedded public trust in `update-core/update-trust.json` pins the existing
@@ -20,15 +21,15 @@ Windows commands from the repository root (choose fresh owned output paths):
 ```powershell
 $env:DISABLE_TELEMETRY='1'
 cargo build --locked --release --manifest-path screenshare/Cargo.toml --workspace
-python screenshare/scripts/package-runtime.py stage-windows --binary screenshare/target/release/screenshare.exe --helper screenshare/target/release/orbitchat-update.exe --output screenshare/artifacts/0.2.0/windows-runtime
+python screenshare/scripts/package-runtime.py stage-windows --binary screenshare/target/release/screenshare.exe --helper screenshare/target/release/orbitchat-update.exe --output screenshare/artifacts/0.2.1/windows-runtime
 # Supply the reviewed FFmpeg bin directory with --runtime-directory; it bundles
 # exact ffmpeg.exe/ffplay.exe/ffprobe.exe and upstream/license verification notices.
 # Repeat --runtime-directory for required DLL directories such as the MSVC CRT.
 # The signing operator sets the authorized CurrentUser certificate thumbprint.
-pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 -InputDirectory screenshare/artifacts/0.2.0/windows-runtime -PublicTrust screenshare/update-core/update-trust.json -Output screenshare/artifacts/0.2.0/windows-signing.json
-# Preserve exact signed bytes in the ScreenShare entrypoint.
-Copy-Item -LiteralPath screenshare/artifacts/0.2.0/windows-runtime/orbitchat.exe -Destination screenshare/artifacts/0.2.0/windows-runtime/ScreenShare.exe
-python screenshare/scripts/package-runtime.py zip-windows --input screenshare/artifacts/0.2.0/windows-runtime --output screenshare/artifacts/0.2.0/OrbitChat-Rust-0.2.0-native-runtime-windows-x86_64.zip
+pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 -InputDirectory screenshare/artifacts/0.2.1/windows-runtime -PublicTrust screenshare/update-core/update-trust.json -Output screenshare/artifacts/0.2.1/windows-signing.json
+# Preserve exact signed bytes in the Flint entrypoint.
+Copy-Item -LiteralPath screenshare/artifacts/0.2.1/windows-runtime/orbitchat.exe -Destination screenshare/artifacts/0.2.1/windows-runtime/Flint.exe
+python screenshare/scripts/package-runtime.py zip-windows --input screenshare/artifacts/0.2.1/windows-runtime --output screenshare/artifacts/0.2.1/OrbitChat-Rust-0.2.1-native-runtime-windows-x86_64.zip
 ```
 
 If `CARGO_TARGET_DIR` is set, use its actual release paths for the two inputs.
@@ -40,8 +41,8 @@ Arch commands in the isolated Arch container, as its unprivileged builder:
 
 ```sh
 DISABLE_TELEMETRY=1 cargo build --locked --release --workspace --manifest-path screenshare/Cargo.toml
-python screenshare/scripts/package-runtime.py stage-arch --binary screenshare/target/release/screenshare --helper screenshare/target/release/orbitchat-update --output screenshare/artifacts/0.2.0/arch-runtime
-python screenshare/scripts/package-arch.py --input screenshare/artifacts/0.2.0/arch-runtime --output screenshare/artifacts/0.2.0/arch-package
+python screenshare/scripts/package-runtime.py stage-arch --binary screenshare/target/release/screenshare --helper screenshare/target/release/orbitchat-update --output screenshare/artifacts/0.2.1/arch-runtime
+python screenshare/scripts/package-arch.py --input screenshare/artifacts/0.2.1/arch-runtime --output screenshare/artifacts/0.2.1/arch-package
 ```
 
 The build container must provide `makepkg`, native build dependencies and the
@@ -59,7 +60,7 @@ devices. Container-built artifacts and package installation are separate checks.
 The signing operator generates the metadata using the audited release tool:
 
 ```text
-orbitchat-release manifest --config screenshare/update-core/update-trust.json --windows <signed-windows.zip> --arch <built-arch.pkg.tar.zst> --version 0.2.0 --minimum 0.1.0 --key-id orbitchat-private-20261006 --hours 168 --key-source stdin --output <new-native-update-manifest.json>
+orbitchat-release manifest --config screenshare/update-core/update-trust.json --windows <signed-windows.zip> --arch <built-arch.pkg.tar.zst> --version 0.2.1 --minimum 0.1.0 --key-id orbitchat-private-20261006 --hours 168 --key-source stdin --output <new-native-update-manifest.json>
 orbitchat-release verify-manifest --config screenshare/update-core/update-trust.json --manifest <new-native-update-manifest.json>
 ```
 

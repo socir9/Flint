@@ -101,6 +101,7 @@ fn render(window: &MinimalSoftwareWindow) -> Result {
     let size = window.window().size();
     let mut pixels = vec![slint::Rgb8Pixel::default(); size.width as usize * size.height as usize];
     let mut rendered = false;
+    window.window().request_redraw();
     window.draw_if_needed(|renderer| {
         renderer.render(&mut pixels, size.width as usize);
         rendered = true;
@@ -232,8 +233,11 @@ fn main() -> Result {
         app.get_login_password().is_empty(),
         "Login password was retained in UI state"
     );
-    assert_eq!(app.get_chat_contacts().row_data(0).unwrap().unread, 1,
-        "Initial unread count must come from the real backend");
+    assert_eq!(
+        app.get_chat_contacts().row_data(0).unwrap().unread,
+        1,
+        "Initial unread count must come from the real backend"
+    );
     app.set_page(1);
     app.invoke_chat_select_contact(conversation.to_string().into());
     pump_until(
@@ -248,16 +252,25 @@ fn main() -> Result {
     let incoming: Page<Message> = seed_runtime.block_on(peer.get(&format!(
         "direct-conversations/{conversation}/messages?limit=100"
     )))?;
-    let incoming_id = incoming.items.iter().find(|message|
-        message.content.as_deref() == Some("fixture incoming message")
-    ).ok_or("Incoming fixture identity missing")?.id;
+    let incoming_id = incoming
+        .items
+        .iter()
+        .find(|message| message.content.as_deref() == Some("fixture incoming message"))
+        .ok_or("Incoming fixture identity missing")?
+        .id;
     let _: Message = seed_runtime.block_on(peer.mutate(
-        Method::PATCH, &format!("messages/{incoming_id}"),
+        Method::PATCH,
+        &format!("messages/{incoming_id}"),
         Some(json!({"content":"fixture incoming message edited by peer"})),
     ))?;
-    pump_until(|| app.get_chat_messages().iter().any(|message|
-        message.body == "fixture incoming message edited by peer" && message.edited
-    ), "Compact peer edit event did not update the supplied UI")?;
+    pump_until(
+        || {
+            app.get_chat_messages().iter().any(|message| {
+                message.body == "fixture incoming message edited by peer" && message.edited
+            })
+        },
+        "Compact peer edit event did not update the supplied UI",
+    )?;
     app.invoke_chat_send_message("UI authenticated delivery".into());
     pump_until(
         || {
@@ -392,9 +405,16 @@ fn main() -> Result {
         "Relogin did not restore non-deleted history",
     )?;
     if app.get_chat_messages().row_count() != 1 || !app.get_chat_draft().is_empty() {
-        println!("UI_RELOGIN_DIAGNOSTIC rows={} draft_empty={} outgoing_rows={} pending_work={}",
-            app.get_chat_messages().row_count(), app.get_chat_draft().is_empty(),
-            app.get_chat_messages().iter().filter(|message| message.outgoing).count(), hub.pending_work());
+        println!(
+            "UI_RELOGIN_DIAGNOSTIC rows={} draft_empty={} outgoing_rows={} pending_work={}",
+            app.get_chat_messages().row_count(),
+            app.get_chat_draft().is_empty(),
+            app.get_chat_messages()
+                .iter()
+                .filter(|message| message.outgoing)
+                .count(),
+            hub.pending_work()
+        );
     }
     assert!(
         app.get_chat_messages().row_count() == 1 && app.get_chat_draft().is_empty(),
@@ -402,13 +422,33 @@ fn main() -> Result {
     );
     app.set_page(0);
     let unread_peer = seed_runtime.block_on(peer.send_message(
-        Scope::Conversation(conversation), "unread peer deletion fixture", Uuid::new_v4(), None, &[],
+        Scope::Conversation(conversation),
+        "unread peer deletion fixture",
+        Uuid::new_v4(),
+        None,
+        &[],
     ))?;
-    pump_until(|| app.get_chat_contacts().row_data(0).is_some_and(|contact| contact.unread == 1),
-        "Hidden conversation did not acquire its real unread count")?;
-    let _: Value = seed_runtime.block_on(peer.mutate(Method::DELETE, &format!("messages/{}", unread_peer.id), None))?;
-    pump_until(|| app.get_chat_contacts().row_data(0).is_some_and(|contact| contact.unread == 0),
-        "Peer deletion left a stale unread count in the hidden conversation")?;
+    pump_until(
+        || {
+            app.get_chat_contacts()
+                .row_data(0)
+                .is_some_and(|contact| contact.unread == 1)
+        },
+        "Hidden conversation did not acquire its real unread count",
+    )?;
+    let _: Value = seed_runtime.block_on(peer.mutate(
+        Method::DELETE,
+        &format!("messages/{}", unread_peer.id),
+        None,
+    ))?;
+    pump_until(
+        || {
+            app.get_chat_contacts()
+                .row_data(0)
+                .is_some_and(|contact| contact.unread == 0)
+        },
+        "Peer deletion left a stale unread count in the hidden conversation",
+    )?;
     app.invoke_login_signed_out();
     pump_until(
         || {

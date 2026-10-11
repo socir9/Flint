@@ -4620,7 +4620,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-release"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.23.1",
  "cap-fs-ext",
@@ -4643,7 +4643,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-update"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4662,7 +4662,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-update-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5925,7 +5925,7 @@ checksum = "d68f2ec51b097e4c1a75b681a8bec621909b5e91f15bb7b840c4f2f7b01148b2"
 
 [[package]]
 name = "screenshare"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",

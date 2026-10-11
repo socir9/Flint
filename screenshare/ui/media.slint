@@ -22,6 +22,7 @@ export component MediaSlider inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> label;
     in property <float> maximum: 100;
+    in property <bool> live-update: false;
     in-out property <float> value;
     in property <bool> accelerate-scroll;
     in-out property <length> scroll-position;
@@ -48,11 +49,21 @@ export component MediaSlider inherits Rectangle {
     TouchArea { mouse-cursor: pointer; enabled: root.enabled;
         scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + event.delta-y * 4)); return accept; } EventResult.reject }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus(); root.dragging = true; root.drag-value = max(0, min(root.maximum, (self.mouse-x - 7px) / (self.width - 14px) * root.maximum)); }
-            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.dragging { root.value = root.drag-value; root.dragging = false; root.edited(root.value); }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                keys.focus(); root.dragging = true;
+                root.drag-value = max(0, min(root.maximum, (self.mouse-x - 7px) / (self.width - 14px) * root.maximum));
+                if root.live-update && root.value != root.drag-value { root.value = root.drag-value; root.edited(root.value); }
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.dragging {
+                if !root.live-update || root.value != root.drag-value { root.value = root.drag-value; root.edited(root.value); }
+                root.dragging = false;
+            }
             EventResult.accept
         }
-        moved => { if self.pressed { root.drag-value = max(0, min(root.maximum, (self.mouse-x - 7px) / (self.width - 14px) * root.maximum)); } }
+        moved => { if self.pressed {
+            root.drag-value = max(0, min(root.maximum, (self.mouse-x - 7px) / (self.width - 14px) * root.maximum));
+            if root.live-update && root.value != root.drag-value { root.value = root.drag-value; root.edited(root.value); }
+        } }
     }
 }
 

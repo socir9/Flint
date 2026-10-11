@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"build\",\"--offline\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--example\",\"chat-preview\",\"--example\",\"settings-preview\",\"--example\",\"app-sounds-preview\",\"--example\",\"native-media-probe\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T13:21:53.069Z",
+  "finished": "2026-10-11T13:22:26.390Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

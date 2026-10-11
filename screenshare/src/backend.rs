@@ -1468,13 +1468,13 @@ impl Hub {
                     FriendRequest::Username(name) => name,
                     FriendRequest::Link(link) => {
                         let url = url::Url::parse(&link)
-                            .map_err(|_| "Enter a valid ScreenShare friend link.")?;
-                        if !["screenshare", "shareview"].contains(&url.scheme())
+                            .map_err(|_| "Enter a valid Flint friend link.")?;
+                        if !["flint", "screenshare", "shareview"].contains(&url.scheme())
                             || url.host_str() != Some("friend")
                             || url.query().is_some()
                             || url.fragment().is_some()
                         {
-                            return Err("Use screenshare://friend/username.".into());
+                            return Err("Use flint://friend/username.".into());
                         }
                         url.path().trim_start_matches('/').to_string()
                     }

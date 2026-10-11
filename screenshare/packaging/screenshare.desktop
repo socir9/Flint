@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=ScreenShare
+Name=Flint
 Comment=Desktop chat and screen sharing
 Exec=/usr/bin/orbitchat-rust
 Icon=applications-internet
 Terminal=false
 Categories=Network;InstantMessaging;
-StartupWMClass=ScreenShare
+StartupWMClass=Flint

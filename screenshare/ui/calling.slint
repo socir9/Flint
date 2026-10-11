@@ -196,6 +196,10 @@ export component CallingScreen inherits Rectangle {
         if root.remote-sharing: VolumeFader { x: 0px; y: 0px; width: 46px; height: parent.height; label: "Screen share sound"; icon: @image-url("icons/monitor.svg"); value <=> root.screen-volume; edited => { root.volumes-changed(); } }
         VolumeFader { x: root.remote-sharing ? 54px : 0px; y: 0px; width: 46px; height: parent.height; label: "Other person's voice"; icon: @image-url("icons/user.svg"); value <=> root.voice-volume; edited => { root.volumes-changed(); } }
     }
-    Text { x: 24px; y: parent.height - 30px; width: parent.width - 48px; height: 24px; text: root.feedback; color: Theme.muted; font-size: 12px; horizontal-alignment: center; wrap: word-wrap; }
+    if root.feedback != "": Rectangle {
+        x: 24px; y: 24px; width: min(520px, parent.width - 48px); height: max(48px, feedback-text.preferred-height + 24px);
+        background: Theme.background.with-alpha(0.96); border-radius: 10px; border-width: 1px; border-color: Theme.line;
+        feedback-text := Text { x: 12px; y: 12px; width: parent.width - 24px; text: root.feedback; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+    }
     }
 }

@@ -14,6 +14,7 @@ const BUSY: &[u8] = include_bytes!("../busy.mp3");
 pub mod settings;
 enum Event {
     Sound(i32, f32),
+    Volume(f32),
     Shutdown,
 }
 pub struct Runtime {
@@ -45,7 +46,14 @@ pub fn setup_with_preferences(
     let events = sender.clone();
     app.on_call_sound(move |sound| {
         if let Some(app) = weak.upgrade() {
-            let _ = events.send(Event::Sound(sound, app.get_audio_output_volume()));
+            let _ = events.send(Event::Sound(sound, app.get_app_volume()));
+        }
+    });
+    let weak = app.as_weak();
+    let events = sender.clone();
+    app.on_app_sound_volume_changed(move || {
+        if let Some(app) = weak.upgrade() {
+            let _ = events.send(Event::Volume(app.get_app_volume()));
         }
     });
     Runtime {
@@ -77,10 +85,8 @@ fn run(receiver: mpsc::Receiver<Event>, preferences: settings::Preferences) -> s
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let folder = std::env::temp_dir().join(format!(
-        "shareview-call-sounds-{}-{stamp}",
-        std::process::id()
-    ));
+    let folder =
+        std::env::temp_dir().join(format!("flint-call-sounds-{}-{stamp}", std::process::id()));
     std::fs::create_dir(&folder)?;
     let result = (|| {
         for (name, data) in [("ring.mp3", RING), ("callend.mp3", END), ("busy.mp3", BUSY)] {
@@ -102,7 +108,7 @@ fn run(receiver: mpsc::Receiver<Event>, preferences: settings::Preferences) -> s
                         3 => Some("busy.mp3"),
                         _ => None,
                     };
-                    if let Some(file) = file {
+                    if let Some(file) = file.filter(|_| volume > 0.0) {
                         let path = match sound {
                             1 => settings::selected(&preferences, 1),
                             3 => settings::selected(&preferences, 2),
@@ -119,6 +125,12 @@ fn run(receiver: mpsc::Receiver<Event>, preferences: settings::Preferences) -> s
                                 }
                             }
                         }
+                    }
+                }
+                Ok(Event::Volume(gain)) => {
+                    volume = gain.clamp(0.0, 100.0);
+                    if ringing {
+                        stop(&mut player);
                     }
                 }
                 Ok(Event::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -139,7 +151,7 @@ fn run(receiver: mpsc::Receiver<Event>, preferences: settings::Preferences) -> s
                     Ok(None) => {}
                 }
             }
-            if ringing && player.is_none() {
+            if ringing && volume > 0.0 && player.is_none() {
                 let path =
                     settings::selected(&preferences, 1).unwrap_or_else(|| folder.join("ring.mp3"));
                 match play(&path, volume) {

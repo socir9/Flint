@@ -1,3 +1,5 @@
+#[path = "support/outputs.rs"]
+mod preview_outputs;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{
@@ -49,6 +51,7 @@ fn pump(ms: u64) {
 fn render(window: &MinimalSoftwareWindow, path: impl AsRef<std::path::Path>) {
     let size = window.window().size();
     let mut pixels = vec![slint::Rgb8Pixel::default(); size.width as usize * size.height as usize];
+    window.window().request_redraw();
     window.draw_if_needed(|r| {
         r.render(&mut pixels, size.width as usize);
     });
@@ -56,7 +59,7 @@ fn render(window: &MinimalSoftwareWindow, path: impl AsRef<std::path::Path>) {
     for pixel in pixels {
         output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
     }
-    std::fs::write(path, output).unwrap();
+    preview_outputs::save(path, &output).unwrap();
 }
 
 struct Rejected;
