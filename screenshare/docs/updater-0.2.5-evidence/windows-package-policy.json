@@ -1,0 +1,21 @@
+{
+  "name": "windows-package-policy",
+  "command": [
+    "C:/Python312/python.exe",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "screenshare/scripts",
+    "-p",
+    "test_package_runtime.py",
+    "-v"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:04:21.340041+00:00",
+  "duration_seconds": 1.082,
+  "log": "windows-package-policy.log"
+}

@@ -1,0 +1,2 @@
+{"manifest_sha256": "a14870d4e10e709868c66ad807f11975f4349e90b5597b37a4a56a4b584ba21b", "previous_sha256": "978f62e7a7837b5db77a507345c21e9ff7bf5b93a1adb4ec04563cd68026b379", "previous_version": "0.2.4", "rollback_renewal_supplied": false, "status": "activated", "version": "0.2.5"}
+{"web_parent_restored": true, "uid": 1000, "gid": 1001, "mode": "0755"}

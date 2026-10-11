@@ -1,0 +1,7 @@
+{"status": "staged", "version": "0.2.5", "directory": "I:\\orbi chat\\screenshare\\artifacts\\release-0.2.5\\windows-runtime", "signing": "NOT RUN"}
+Copy-Item: I:\orbi chat\.codex\updater-server-task\package-windows.ps1:10
+Line |
+  10 |  Copy-Item -LiteralPath "$out/windows-runtime/orbitchat.exe" -Destinat …
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Nie można zastąpić elementu I:\orbi chat\screenshare\artifacts\release-0.2.5\windows-runtime\orbitchat.exe samym
+     | sobą.
