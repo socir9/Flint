@@ -126,6 +126,36 @@ server readiness passed. Previous actual phone chat/call checks remain separate.
       "artifact": "docs/verification/flint-system-name-evidence/android-server.json"
     },
     {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/flint-name-task/package-linux.py\"]",
+      "environment": "Unprivileged makepkg from current native build; actual package desktop entry/hash/version",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/flint-system-name-evidence/linux-package.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\",\"screenshare/scripts/build-windows-installer.py\",\"--package\",\"screenshare/artifacts/release-0.2.3/OrbitChat-Rust-0.2.3-native-runtime-windows-x86_64.zip\",\"--public-trust\",\"screenshare/update-core/update-trust.json\",\"--authority-tool\",\"I:/orbi chat/screenshare/target/release/orbitchat-release.exe\",\"--output\",\"screenshare/artifacts/release-0.2.3/windows-installer\",\"--source-sha\",\"361b08d9c9e4f12e8aca6a4fdbc7f45a998a5550\"]",
+      "environment": "Pinned Inno 6.2.2; canonical isolated Authenticode signer; no installer execution",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/flint-system-name-evidence/installer-build.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/flint-name-task/sign-manifest.py\"]",
+      "environment": "Existing protected Ed25519 provider, streamed secret on stdin, actual authority verifies both native artifacts",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/flint-system-name-evidence/native-signing.json"
+    },
+    {
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
