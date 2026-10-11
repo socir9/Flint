@@ -166,7 +166,7 @@ BEGIN
             VALUE "FileDescription", "{description}\0"
             VALUE "FileVersion", "{version}\0"
             VALUE "OriginalFilename", "{filename}\0"
-            VALUE "ProductName", "ScreenShare\0"
+            VALUE "ProductName", "Flint\0"
             VALUE "ProductVersion", "{version}\0"
         END
     END

@@ -1,4 +1,4 @@
-//! Reconcile only the existing per-user Inno DisplayVersion; never create registration.
+//! Reconcile the verified existing Inno display name/version; never create registration.
 use crate::{Error, Result};
 use std::{path::Path, ptr};
 use windows_sys::Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::*};
@@ -89,7 +89,7 @@ fn update_existing(
         return Err(fail());
     }
     let key = Key(raw);
-    if read(&key, "DisplayName")? != "OrbitChat"
+    if !matches!(read(&key, "DisplayName")?.as_str(), "OrbitChat" | "Flint")
         || read(&key, "Publisher")? != publisher
         || !same_path(Path::new(&read(&key, "InstallLocation")?), root)?
         || read(&key, "DisplayVersion")?
@@ -150,6 +150,19 @@ fn update_existing(
         return Err(fail());
     }
     if read(&key, "DisplayVersion")? != version.to_string() {
+        return Err(fail());
+    }
+    let value = wide("Flint");
+    if unsafe {
+        RegSetValueExW(
+            key.0,
+            wide("DisplayName").as_ptr(),
+            0,
+            REG_SZ,
+            value.as_ptr().cast(),
+            (value.len() * 2) as u32,
+        )
+    } != 0 || read(&key, "DisplayName")? != "Flint" {
         return Err(fail());
     }
     Ok(true)
@@ -275,6 +288,7 @@ mod tests {
         let runtime = runtime(&f);
         assert!(sync_display_version_at(&runtime, &f.path, "OrbitChat Private Release").unwrap());
         assert_eq!(read(&f.key, "DisplayVersion").unwrap(), "0.1.7");
+        assert_eq!(read(&f.key, "DisplayName").unwrap(), "Flint");
         assert_eq!(read(&f.key, "Sentinel").unwrap(), "preserve");
     }
     #[test]
@@ -307,7 +321,7 @@ mod tests {
         }
     }
     #[test]
-    fn existing_version_and_rollback_only_change_display_version() {
+    fn legacy_name_migrates_and_flint_registration_accepts_updates_and_rollback() {
         let f = fixture();
         for version in ["0.1.1", "0.1.0"] {
             assert!(
@@ -320,6 +334,7 @@ mod tests {
                 .unwrap()
             );
             assert_eq!(read(&f.key, "DisplayVersion").unwrap(), version);
+            assert_eq!(read(&f.key, "DisplayName").unwrap(), "Flint");
             assert_eq!(read(&f.key, "Sentinel").unwrap(), "preserve");
             assert_eq!(
                 read(&f.key, "InstallLocation").unwrap(),

@@ -1,12 +1,27 @@
-# Flint 0.2.1 update artifacts
+# Flint 0.2.3 update artifacts
 
 The product is Flint. The signed update protocol retains `OrbitChat`
 identity, `orbitchat.exe` / `/usr/bin/orbitchat-rust`, `orbitchat-update` and Arch
 package name `orbitchat-rust` so existing 0.1.14 clients can install the new UI.
-The Windows `orbitchat.exe` and legacy `ScreenShare.exe` entrypoints contain
-identical signed bytes; both display Flint. Linux
+The Windows `Flint.exe`, `orbitchat.exe` and legacy `ScreenShare.exe` entrypoints contain
+identical signed bytes and display Flint. Staging aliases use hardlinks to avoid
+duplicate executable storage. Linux
 retains only its compatibility executable/desktop paths; its display is Flint.
 `native-install.json` retains the exact reviewed owned-file schema.
+
+The restored Inno wrapper creates a Flint Start menu shortcut and Installed Apps
+display name. Its existing AppId, updater trust and upgrade registration remain
+compatible. The current static-CRT helper is the single hash-locked bootstrap.
+Build a signed installer only from the verified native ZIP and clean source:
+
+```text
+python screenshare/scripts/build-windows-installer.py --package <signed-native-windows.zip> --public-trust screenshare/update-core/update-trust.json --authority-tool <orbitchat-release.exe> --output screenshare/artifacts/<new-installer-folder> --source-sha <current-HEAD>
+```
+
+The public operator may expose the exact signed Setup bytes as `Flint-Setup-<version>-x86_64.exe`.
+The canonical signing filename remains OrbitChat-Setup for the existing signer.
+Windows compiler/signature/build acceptance is separate from an actual installed
+GUI upgrade. Never stop a running application as part of branding-only checks.
 
 The embedded public trust in `update-core/update-trust.json` pins the existing
 Ghostdrive HTTPS source, Ed25519 SPKI key and Windows private release publisher.

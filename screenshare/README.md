@@ -1,6 +1,6 @@
 # Flint
 
-Flint 0.2.2 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.3 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 
@@ -42,8 +42,14 @@ this supplied UI; their backend contracts remain available.
 
 Legacy `orbitchat.exe`, `orbitchat-rust`, pacman and feed archive identities are
 retained for installed signed updaters. Windows also supplies a byte-identical
-signed `ScreenShare.exe`; UI/desktop branding is Flint. Existing accounts, the OS-vault identity and the `screenshare/` preference
+signed `Flint.exe` and compatibility `ScreenShare.exe`; UI/desktop branding is Flint. Existing accounts, the OS-vault identity and the `screenshare/` preference
 directory are retained.
+
+The Windows installer registers **Flint** in Installed Apps and creates a Flint
+Start menu shortcut. Existing verified Inno registrations migrate their display
+name when update metadata is reconciled. Arch's application-menu entry is Flint
+and includes search keywords. Android's existing `dev.flint` 0.2.2 APK already has
+the Flint launcher label and connects to the same production API above.
 
 Flint adds the supplied logo, searchable Unicode emoji with tones/recents,
 shortcodes and cursor-aware insertion, editing focus/selection, independent

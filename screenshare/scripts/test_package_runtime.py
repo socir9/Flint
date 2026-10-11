@@ -16,6 +16,7 @@ class WindowsPackageTests(unittest.TestCase):
         stage.mkdir()
         (stage / "orbitchat.exe").write_bytes(b"new signed app")
         (stage / "ScreenShare.exe").write_bytes(b"new signed app")
+        (stage / "Flint.exe").write_bytes(b"new signed app")
         (stage / "orbitchat-update.exe").write_bytes(b"signed independent helper")
         identity = {"version":"0.2.0", "runtime":"Rust", "javascript_runtime":False, "update_profile":"fixture", "update_trust_identity":"a"*64}
         (stage / "build-identity.json").write_text(json.dumps({"application":dict(identity, name="OrbitChat", product="ScreenShare"), "helper":dict(identity, name="OrbitChat native updater")}))
@@ -31,6 +32,7 @@ class WindowsPackageTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with zipfile.ZipFile(output) as archive:
                 marker = json.loads(archive.read("native-install.json"))
+                self.assertEqual(archive.read("Flint.exe"), archive.read("orbitchat.exe"))
                 self.assertEqual(marker["name"], "OrbitChat")
                 self.assertEqual(marker["version"], "0.2.0")
                 inventory = {entry["path"]: entry for entry in marker["files"]}
@@ -41,10 +43,11 @@ class WindowsPackageTests(unittest.TestCase):
                     self.assertEqual(entry["size"], len(data))
 
     def test_rejects_mismatched_compatibility_alias(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); stage = self.fixture(root); (stage / "ScreenShare.exe").write_bytes(b"different client")
-            self.assertNotEqual(self.invoke(stage, root / "bad.zip").returncode, 0)
-            self.assertFalse((root / "bad.zip").exists())
+        for name in ("ScreenShare.exe", "Flint.exe"):
+            with self.subTest(alias=name), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp); stage = self.fixture(root); (stage / name).write_bytes(b"different client")
+                self.assertNotEqual(self.invoke(stage, root / "bad.zip").returncode, 0)
+                self.assertFalse((root / "bad.zip").exists())
 
     def test_rejects_helper_identity_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:

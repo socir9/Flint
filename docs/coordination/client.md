@@ -98,3 +98,16 @@ stay compatible. ARM64 APK has its own stable signer and HTTPS update path.
 [Structured evidence](../verification/flint-mobile-ui-2026-10-11.md) records actual
 Windows/Linux/phone results, retained failures, bounded storage and remaining
 physical/background/encoder acceptance. GitHub Actions/CI are skipped as requested.
+
+
+## 2026-10-11 — Flint system application name, native 0.2.3
+
+Client-owned packaging restores the reviewed signed Inno wrapper with Flint
+Start menu/Installed Apps display names, static-CRT helper and current logo.
+Verified updater metadata migrates the legacy display name, preserving exact
+root/publisher/uninstaller checks. Windows PE product and portable Flint.exe are
+Flint; Arch search metadata is explicit. Local existing shortcut renamed without
+stopping its process. Existing signed Android 0.2.2 already labels itself Flint
+and uses the normal production HTTPS API. No backend/contracts/CI edits.
+
+See [structured evidence](../verification/flint-system-name-2026-10-11.md).
