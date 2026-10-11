@@ -315,4 +315,3 @@ test corrupt_floor_fails_closed_and_incompatible_observation_is_retained ... ok
 test observed_floor_is_durable_monotonic_and_locked ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
-

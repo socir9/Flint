@@ -8,7 +8,7 @@ orbitchat-rust  0.2.4-1      100.48 MiB
 
 Total Installed Size:  100.48 MiB
 
-:: Proceed with installation? [Y/n] 
+:: Proceed with installation? [Y/n]
 checking keyring...
 checking package integrity...
 loading package files...
@@ -32,7 +32,7 @@ orbitchat-rust  0.2.4-1      0.2.5-1        1.62 MiB
 Total Installed Size:  102.10 MiB
 Net Upgrade Size:        1.62 MiB
 
-:: Proceed with installation? [Y/n] 
+:: Proceed with installation? [Y/n]
 checking keyring...
 checking package integrity...
 loading package files...
@@ -51,9 +51,9 @@ Exec=/usr/bin/orbitchat-rust
 loading packages...
 resolving dependencies...
 looking for conflicting packages...
-:: flint-chat-0.2.5-1 and orbitchat-rust-0.2.5-1 are in conflict. Remove orbitchat-rust? [y/N] 
+:: flint-chat-0.2.5-1 and orbitchat-rust-0.2.5-1 are in conflict. Remove orbitchat-rust? [y/N]
 
-Package (2)     Old Version  New Version  Net Change 
+Package (2)     Old Version  New Version  Net Change
 
 orbitchat-rust  0.2.5-1                   -102.10 MiB
 flint-chat                   0.2.5-1       197.31 MiB
@@ -61,7 +61,7 @@ flint-chat                   0.2.5-1       197.31 MiB
 Total Installed Size:  197.31 MiB
 Net Upgrade Size:       95.20 MiB
 
-:: Proceed with installation? [Y/n] 
+:: Proceed with installation? [Y/n]
 checking keyring...
 checking package integrity...
 loading package files...
@@ -80,9 +80,9 @@ flint-chat 0.2.5-1
 loading packages...
 resolving dependencies...
 looking for conflicting packages...
-:: orbitchat-rust-0.2.5-1 and flint-chat-0.2.5-1 are in conflict. Remove flint-chat? [y/N] 
+:: orbitchat-rust-0.2.5-1 and flint-chat-0.2.5-1 are in conflict. Remove flint-chat? [y/N]
 
-Package (2)     Old Version  New Version  Net Change 
+Package (2)     Old Version  New Version  Net Change
 
 flint-chat      0.2.5-1                   -197.31 MiB
 orbitchat-rust               0.2.5-1       102.10 MiB
@@ -90,7 +90,7 @@ orbitchat-rust               0.2.5-1       102.10 MiB
 Total Installed Size:  102.10 MiB
 Net Upgrade Size:      -95.20 MiB
 
-:: Proceed with installation? [Y/n] 
+:: Proceed with installation? [Y/n]
 checking keyring...
 checking package integrity...
 loading package files...

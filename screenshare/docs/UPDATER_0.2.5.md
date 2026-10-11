@@ -52,6 +52,10 @@ preserved in version directories/history and remains fresh for rollback.
 
 ## Test Evidence
 
+Tracked log renderings normalize line endings/trailing whitespace; original
+streams are preserved locally and prior renderings remain in commit `42f982d`.
+SHA-256 mappings are in `updater-0.2.5-evidence/log-normalization.json`.
+
 Commands below are exact process arguments; copied task scripts in
 `updater-0.2.5-evidence/scripts/` preserve the corresponding command bodies without
 credentials/private key material. Initial failures and final successes are kept
