@@ -1,0 +1,52 @@
+   Compiling ring v0.17.14
+   Compiling link-cplusplus v1.0.12
+   Compiling zstd-sys v2.1.1+zstd.1.5.7
+   Compiling cxx v1.0.204
+   Compiling rustls v0.23.45
+    Checking rustls-webpki v0.103.15
+   Compiling zstd-safe v7.3.0
+    Checking zstd v0.13.3
+    Checking tokio-rustls v0.26.6
+    Checking tungstenite v0.29.0
+    Checking tungstenite v0.28.0
+    Checking hyper-rustls v0.27.10
+    Checking tokio-tungstenite v0.29.0
+    Checking reqwest v0.12.28
+    Checking tokio-tungstenite v0.28.0
+    Checking axum v0.8.9
+    Checking livekit-net v0.1.3
+    Checking livekit-signaling v0.1.5
+    Checking orbitchat-update-core v0.2.4 (/repo/screenshare/update-core)
+   Compiling webrtc-sys-build v0.3.19
+   Compiling webrtc-sys v0.3.48
+    Checking libwebrtc v0.3.50
+    Checking livekit v0.9.3
+    Checking screenshare v0.2.4 (/repo/screenshare)
+error[E0433]: cannot find type `Path` in this scope
+   --> src/chat.rs:120:21
+    |
+120 |         media::kind(Path::new(&self.name))
+    |                     ^^^^ use of undeclared type `Path`
+    |
+help: consider importing this struct
+    |
+  3 + use std::path::Path;
+    |
+
+error[E0433]: cannot find type `Path` in this scope
+   --> examples/../src/chat.rs:120:21
+    |
+120 |         media::kind(Path::new(&self.name))
+    |                     ^^^^ use of undeclared type `Path`
+    |
+help: consider importing this struct
+    |
+  3 + use std::path::Path;
+    |
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `screenshare` (example "call-sounds-preview") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `screenshare` (example "call-preview") due to 1 previous error
+error: could not compile `screenshare` (bin "screenshare") due to 1 previous error
+error: could not compile `screenshare` (example "chat-preview") due to 1 previous error

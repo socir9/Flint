@@ -1,0 +1,110 @@
+    Blocking waiting for file lock on build directory
+    Checking screenshare v0.2.4 (/repo/screenshare)
+warning: function `ffmpeg_children` is never used
+   --> tests/native-video.rs:267:4
+    |
+267 | fn ffmpeg_children() -> Vec<u32> {
+    |    ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `screenshare` (test "native-video") generated 1 warning
+warning: variant `Profile` is never constructed
+   --> examples/../src/backend.rs:199:5
+    |
+161 | enum Command {
+    |      ------- variant in this enum
+...
+199 |     Profile(Value),
+    |     ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `profile` is never read
+   --> examples/../src/backend.rs:232:9
+    |
+214 | pub struct Hub {
+    |            --- field in this struct
+...
+232 |     pub profile: PathBuf,
+    |         ^^^^^^^
+
+warning: associated items `new`, `update_profile`, `update_presence`, `request_download`, and `request_download_at` are never used
+   --> examples/../src/backend.rs:247:12
+    |
+246 | impl Hub {
+    | -------- associated items in this implementation
+247 |     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
+    |            ^^^
+...
+458 |     pub fn update_profile(&self, patch: Value) -> Result<(), String> {
+    |            ^^^^^^^^^^^^^^
+...
+461 |     pub fn update_presence(&self, selection: i32) -> Result<(), String> {
+    |            ^^^^^^^^^^^^^^^
+...
+525 |     pub fn request_download(self: &Arc<Self>, conversation: &str, id: i32) -> Result<(), String> {
+    |            ^^^^^^^^^^^^^^^^
+...
+528 |     pub fn request_download_at(
+    |            ^^^^^^^^^^^^^^^^^^^
+
+warning: `screenshare` (example "backend-preview") generated 3 warnings
+warning: struct `Runtime` is never constructed
+  --> examples/../src/sound_settings.rs:20:12
+   |
+20 | pub struct Runtime {
+   |            ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `KEYS` is never used
+  --> examples/../src/sound_settings.rs:24:7
+   |
+24 | const KEYS: [&str; 3] = ["notification", "ringtone", "busy"];
+   |       ^^^^
+
+warning: constant `DEFAULT_NAMES` is never used
+  --> examples/../src/sound_settings.rs:25:7
+   |
+25 | const DEFAULT_NAMES: [&str; 3] = ["notification-sound.mp3", "ring.mp3", "busy.mp3"];
+   |       ^^^^^^^^^^^^^
+
+warning: function `load` is never used
+  --> examples/../src/sound_settings.rs:26:4
+   |
+26 | fn load(path: &Path) -> [Option<PathBuf>; 3] {
+   |    ^^^^
+
+warning: function `save` is never used
+  --> examples/../src/sound_settings.rs:38:4
+   |
+38 | fn save(path: &Path, values: &[Option<PathBuf>; 3]) -> Result<(), String> {
+   |    ^^^^
+
+warning: function `publish` is never used
+  --> examples/../src/sound_settings.rs:59:4
+   |
+59 | fn publish(app: &AppWindow, preferences: &Preferences) {
+   |    ^^^^^^^
+
+warning: function `validate` is never used
+  --> examples/../src/sound_settings.rs:74:4
+   |
+74 | fn validate(path: &Path) -> Result<(), String> {
+   |    ^^^^^^^^
+
+warning: function `choose` is never used
+  --> examples/../src/sound_settings.rs:98:4
+   |
+98 | fn choose() -> Result<Option<PathBuf>, String> {
+   |    ^^^^^^
+
+warning: function `setup` is never used
+   --> examples/../src/sound_settings.rs:153:8
+    |
+153 | pub fn setup(app: &AppWindow, path: PathBuf) -> Runtime {
+    |        ^^^^^
+
+warning: `screenshare` (example "call-sounds-preview") generated 9 warnings
+    Finished `dev` profile [unoptimized] target(s) in 5m 05s
