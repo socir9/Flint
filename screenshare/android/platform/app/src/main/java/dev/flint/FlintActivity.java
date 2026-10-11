@@ -1,0 +1,242 @@
+package dev.flint;
+
+import android.Manifest;
+import android.app.NativeActivity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.*;
+import android.hardware.camera2.*;
+import android.media.*;
+import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.view.View;
+import org.json.*;
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Native services used by Rust; media and imports never need Linux programs. */
+public class FlintActivity extends NativeActivity {
+    private static native void nativeSetActivity(FlintActivity activity);
+    private static native void nativeBack();
+    private static native void nativeClearActivity(FlintActivity activity);
+    private final ConcurrentHashMap<String,String> results = new ConcurrentHashMap<>();
+    private final LinkedHashMap<String,MediaMetadataRetriever> decoders = new LinkedHashMap<>(8,0.75f,true);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String pendingTicket, pendingSavePath;
+    private volatile String lastError = "", micError = "", mediaError = "";
+    private volatile boolean listening, mediaLoading, mediaPlaying;
+    private volatile double micLevel;
+    private volatile int mediaPosition, mediaDuration;
+    private MediaPlayer callSound, notificationSound, media;
+    private volatile float soundVolume = 1f;
+    private volatile AudioRecord recorder;
+    private int preferredInput;
+    private RealtimeBridge rtc;
+    private SessionStore sessions;
+    private AndroidUpdater updater;
+    private String rtcShareId;
+    private long rtcShareGeneration;
+    private final AtomicInteger micGeneration = new AtomicInteger();
+
+    @Override public void onCreate(Bundle state) {
+        System.loadLibrary("flint_android");
+        sessions=new SessionStore(this);
+        updater=new AndroidUpdater(this);
+        rtc=new RealtimeBridge(this);
+        nativeSetActivity(this);
+        super.onCreate(state);
+        getWindow().setStatusBarColor(0xff121417);
+        getWindow().setNavigationBarColor(0xff121417);
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
+    }
+    @Override public void onBackPressed() { nativeBack(); }
+    @Override protected void onResume() { nativeSetActivity(this); super.onResume(); }
+    @Override protected void onPause() { super.onPause(); stopMicrophone(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
+    @Override protected void onDestroy() {
+        stopMicrophone(); stopSound(); stopMedia();
+        if(notificationSound!=null) { notificationSound.release(); notificationSound=null; }
+        if(pendingTicket!=null) results.put(pendingTicket,"ERROR:File selection cancelled because the activity closed.");
+        synchronized(decoders) { for(MediaMetadataRetriever decoder:decoders.values()) { try { decoder.release(); } catch(Exception ignored){} } decoders.clear(); }
+        rtc.destroy();
+        nativeClearActivity(this);
+        super.onDestroy();
+    }
+    private void ui(Runnable action) { runOnUiThread(() -> { try { action.run(); } catch(Exception error) { lastError=error.getMessage()==null?error.toString():error.getMessage(); } }); }
+    private static float gain(double value) { return (float)Math.max(0,Math.min(1,value/100)); }
+
+    public String request(String action,String payload) {
+        try {
+            if(action.startsWith("rtc"))return rtc.request(action,payload);
+            switch(action) {
+                case "sessionRead": return sessions.read();
+                case "sessionWrite": sessions.write(payload);return "OK";
+                case "sessionClear": sessions.clear();return "OK";
+                case "updateCheck": return updater.check();
+                case "updateInstall": return updater.install();
+                case "insets": {
+                    android.view.WindowInsets insets=getWindow().getDecorView().getRootWindowInsets();
+                    float density=getResources().getDisplayMetrics().density;
+                    int top=0,bottom=0;
+                    if(insets!=null){
+                        if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());android.graphics.Insets keyboard=insets.getInsets(android.view.WindowInsets.Type.ime());top=bars.top;bottom=Math.max(bars.bottom,keyboard.bottom);}
+                        else{top=insets.getSystemWindowInsetTop();bottom=insets.getSystemWindowInsetBottom();}
+                    }else{int id=getResources().getIdentifier("status_bar_height","dimen","android");if(id!=0)top=getResources().getDimensionPixelSize(id);}
+                    return new JSONObject().put("top",top/density).put("bottom",bottom/density).toString();
+                }
+                case "files": return getFilesDir().getAbsolutePath();
+                case "clock": return new SimpleDateFormat("HH:mm",Locale.ROOT).format(new Date());
+                case "formatTime": return new SimpleDateFormat("HH:mm",Locale.ROOT).format(new Date(Long.parseLong(payload)));
+                case "result": { String value=results.get(payload); if(value==null||value.equals("PENDING"))return "PENDING"; results.remove(payload); return value; }
+                case "pick": return picker(payload,null,null);
+                case "save": { JSONObject data=new JSONObject(payload); return picker("application/octet-stream",data.getString("path"),data.getString("name")); }
+                case "devices": return devices().toString();
+                case "audioRoute": preferredInput=Integer.parseInt(payload); return "OK";
+                case "sound": { JSONObject data=new JSONObject(payload); ui(()->playSound(data)); return "OK"; }
+                case "notification": { JSONObject data=new JSONObject(payload); ui(()->playNotification(data)); return "OK"; }
+                case "soundVolume": soundVolume=gain(Double.parseDouble(payload)); ui(()->{if(callSound!=null)callSound.setVolume(soundVolume,soundVolume); if(notificationSound!=null)notificationSound.setVolume(soundVolume,soundVolume);}); return "OK";
+                case "validateAudio": { MediaMetadataRetriever check=new MediaMetadataRetriever(); try { check.setDataSource(payload); if(!"yes".equals(check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException("Choose a supported audio file."); }finally{check.release();} return "OK"; }
+                case "microphone": if(payload.equals("stop")){stopMicrophone();return "OK";} return startMicrophone();
+                case "microphoneLevel": return micError.isEmpty()?String.valueOf(micLevel):"ERROR:"+micError;
+                case "share": { JSONObject options=new JSONObject(payload); CaptureService.state="pending"; ui(()->requestShare(options)); return "OK"; }
+                case "shareStop": ui(()->stopService(new Intent(this,CaptureService.class))); CaptureService.state="stopped"; return "OK";
+                case "shareState": return CaptureService.state;
+                case "camera": if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){ui(()->requestPermissions(new String[]{Manifest.permission.CAMERA},74)); return "ERROR:Allow camera access, then tap the camera button again.";} return "OK";
+                case "mediaOpen": { JSONObject data=new JSONObject(payload); mediaLoading=true; mediaError=""; ui(()->openMedia(data)); return "OK"; }
+                case "mediaPlay": ui(()->{ if(media!=null&&!mediaLoading){if(payload.equals("play")){if(mediaPosition>=mediaDuration)media.seekTo(0);media.start();mediaPlaying=true;}else{media.pause();mediaPlaying=false;}}}); return "OK";
+                case "mediaSeek": ui(()->{if(media!=null&&!mediaLoading){media.seekTo((int)Long.parseLong(payload));mediaPosition=(int)Long.parseLong(payload);}}); return "OK";
+                case "mediaVolume": {float volume=gain(Double.parseDouble(payload));ui(()->{if(media!=null)media.setVolume(volume,volume);});return "OK";}
+                case "mediaStop": ui(this::stopMedia); return "OK";
+                case "mediaState": return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
+                case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)); return "OK";
+                case "lastError": {String value=lastError;lastError="";return value;}
+                case "background": ui(()->moveTaskToBack(true)); return "OK";
+                case "shutdown": ui(()->{stopMicrophone();stopSound();stopMedia();stopService(new Intent(this,CaptureService.class));}); return "OK";
+                default: return "ERROR:Unknown native request: "+action;
+            }
+        } catch(Exception error) { return "ERROR:"+error.toString(); }
+    }
+
+    public void requestRtcShare(String id,long generation){
+        rtcShareId=id;rtcShareGeneration=generation;
+        MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(manager.createScreenCaptureIntent(),73);
+    }
+    private synchronized String picker(String mime,String source,String name) {
+        if(pendingTicket!=null)return "ERROR:A file picker is already open.";
+        String ticket=UUID.randomUUID().toString(); pendingTicket=ticket; pendingSavePath=source; results.put(ticket,"PENDING");
+        ui(()->{
+            try { Intent intent=new Intent(source==null?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT); intent.setType(mime); intent.addCategory(Intent.CATEGORY_OPENABLE);
+                if(name!=null)intent.putExtra(Intent.EXTRA_TITLE,name); startActivityForResult(intent,source==null?70:71);
+            } catch(Exception error){finishPicker(ticket,"ERROR:"+error);}
+        });
+        return ticket;
+    }
+    private synchronized void finishPicker(String ticket,String result){results.put(ticket,result);if(ticket.equals(pendingTicket)){pendingTicket=null;pendingSavePath=null;}}
+    @Override protected void onActivityResult(int code,int result,Intent data) {
+        super.onActivityResult(code,result,data);
+        if(code==73){rtc.screenResult(rtcShareId,rtcShareGeneration,result,data);return;}
+        if(code==72){
+            if(!CaptureService.state.equals("pending"))return;
+            if(result!=RESULT_OK||data==null){CaptureService.state="denied";return;}
+            Intent service=new Intent(this,CaptureService.class).putExtra("resultCode",result).putExtra("projection",data).putExtra("options",shareOptions);
+            startForegroundService(service); return;
+        }
+        if(code!=70&&code!=71)return;
+        final String ticket=pendingTicket, source=pendingSavePath;
+        if(ticket==null)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null){finishPicker(ticket,"");return;}
+        Uri uri=data.getData();
+        new Thread(()->{
+            try{
+                if(code==71){try(InputStream input=new FileInputStream(source);OutputStream output=getContentResolver().openOutputStream(uri,"wt")){if(output==null)throw new IOException("Destination unavailable.");copy(input,output);}finishPicker(ticket,uri.toString());}
+                else{
+                    String name="attachment";
+                    try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);}
+                    name=name==null?"attachment":name.replace('/','_').replace('\\','_'); if(name.equals(".")||name.equals("..")||name.isEmpty())name="attachment";
+                    File folder=new File(getFilesDir(),"imports/"+UUID.randomUUID()); if(!folder.mkdirs())throw new IOException("Could not create import directory.");
+                    File file=new File(folder,name);
+                    try(InputStream input=getContentResolver().openInputStream(uri);OutputStream output=new FileOutputStream(file)){if(input==null)throw new IOException("Source unavailable.");copy(input,output);}
+                    finishPicker(ticket,file.getAbsolutePath());
+                }
+            }catch(Exception error){finishPicker(ticket,"ERROR:"+error);}
+        },"flint-import").start();
+    }
+    private static void copy(InputStream input,OutputStream output)throws IOException{byte[] buffer=new byte[65536];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);}
+
+    private JSONObject devices()throws Exception{
+        JSONArray microphones=new JSONArray(),cameras=new JSONArray();AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        for(AudioDeviceInfo device:audio.getDevices(AudioManager.GET_DEVICES_INPUTS))microphones.put(new JSONObject().put("id",String.valueOf(device.getId())).put("name",device.getProductName().toString()));
+        CameraManager manager=(CameraManager)getSystemService(CAMERA_SERVICE);
+        for(String id:manager.getCameraIdList()){Integer facing=manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);cameras.put(new JSONObject().put("id",id).put("name",facing!=null&&facing==CameraCharacteristics.LENS_FACING_FRONT?"Front camera":"Rear camera"));}
+        return new JSONObject().put("microphones",microphones).put("cameras",cameras);
+    }
+    private void stopSound(){if(callSound!=null){callSound.release();callSound=null;}}
+    private MediaPlayer soundPlayer(JSONObject data,String resource)throws Exception{
+        MediaPlayer player=new MediaPlayer();String path=data.optString("path","");
+        if(path.isEmpty()||path.equals("null")){int id=getResources().getIdentifier(resource,"raw",getPackageName());player.setDataSource(this,Uri.parse("android.resource://"+getPackageName()+"/"+id));}else player.setDataSource(path);
+        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build());
+        float volume=gain(data.optDouble("volume",100));player.setVolume(volume,volume);return player;
+    }
+    private void playSound(JSONObject data){
+        stopSound();int id=data.optInt("id",0);if(id==0||(id!=1&&data.optDouble("volume",100)<=0))return;
+        try{callSound=soundPlayer(data,id==1?"ring":id==2?"callend":"busy");callSound.setLooping(id==1);callSound.setOnPreparedListener(MediaPlayer::start);callSound.setOnErrorListener((p,what,extra)->{lastError="Could not play call sound.";p.release();if(callSound==p)callSound=null;return true;});if(id!=1)callSound.setOnCompletionListener(p->{p.release();if(callSound==p)callSound=null;});callSound.prepareAsync();}catch(Exception error){lastError=error.toString();stopSound();}
+    }
+    private void playNotification(JSONObject data){
+        if(data.optDouble("volume",100)<=0)return;
+        if(notificationSound!=null){notificationSound.release();notificationSound=null;}
+        try{notificationSound=soundPlayer(data,"notification");notificationSound.setOnPreparedListener(MediaPlayer::start);notificationSound.setOnCompletionListener(p->{p.release();if(notificationSound==p)notificationSound=null;});notificationSound.prepareAsync();}catch(Exception error){lastError=error.toString();}
+    }
+    private String startMicrophone(){
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){ui(()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},73));return "ERROR:Allow microphone access, then tap Check microphone again.";}
+        stopMicrophone();final int generation=micGeneration.incrementAndGet();micError="";listening=true;
+        new Thread(()->{
+            AudioRecord record=null;
+            try{
+                int buffer=Math.max(4096,AudioRecord.getMinBufferSize(48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT));
+                record=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,buffer);recorder=record;
+                AudioDeviceInfo[] inputs=((AudioManager)getSystemService(AUDIO_SERVICE)).getDevices(AudioManager.GET_DEVICES_INPUTS);if(preferredInput>0&&preferredInput<=inputs.length)record.setPreferredDevice(inputs[preferredInput-1]);
+                if(micGeneration.get()!=generation)return;
+                record.startRecording();short[] samples=new short[1024];long deadline=SystemClock.elapsedRealtime()+15000;
+                while(listening&&micGeneration.get()==generation&&SystemClock.elapsedRealtime()<deadline){int count=record.read(samples,0,samples.length);if(count<=0)throw new IOException("Microphone could not be read.");double sum=0;for(int i=0;i<count;i++){double value=samples[i]/32768.0;sum+=value*value;}double rms=Math.sqrt(sum/count);micLevel=rms<=0.000001?0:Math.max(0,Math.min(100,(20*Math.log10(rms)+60)/60*100));}
+                if(listening&&micGeneration.get()==generation)micError="Microphone test finished.";
+            }catch(Exception error){if(micGeneration.get()==generation)micError=error.toString();}finally{if(micGeneration.get()==generation){listening=false;micLevel=0;}if(record!=null){try{record.stop();}catch(Exception ignored){}record.release();}if(recorder==record)recorder=null;}
+        },"flint-microphone").start();
+        return "OK";
+    }
+    private void stopMicrophone(){micGeneration.incrementAndGet();listening=false;micLevel=0;}
+    private String shareOptions="{}";
+    private void requestShare(JSONObject options){if(CaptureService.state.equals("active"))return;shareOptions=options.toString();CaptureService.state="pending";MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(manager.createScreenCaptureIntent(),72);}
+    private void stopMedia(){if(media!=null){media.release();media=null;}mediaLoading=false;mediaPlaying=false;mediaPosition=0;mediaDuration=0;}
+    private void openMedia(JSONObject data){
+        stopMedia();mediaLoading=true;mediaError="";
+        try{media=new MediaPlayer();media.setDataSource(data.getString("path"));float volume=gain(data.optDouble("volume",80));media.setVolume(volume,volume);
+            media.setOnPreparedListener(p->{if(media!=p)return;mediaDuration=p.getDuration();mediaLoading=false;mediaPlaying=true;p.start();pollMedia(p);});
+            media.setOnCompletionListener(p->{mediaPlaying=false;mediaPosition=mediaDuration;});
+            media.setOnErrorListener((p,what,extra)->{mediaError="This media format could not be played on this phone.";mediaLoading=false;mediaPlaying=false;return true;});media.prepareAsync();
+        }catch(Exception error){mediaError=error.toString();mediaLoading=false;mediaPlaying=false;}
+    }
+    private void pollMedia(MediaPlayer player){if(media!=player)return;try{if(!mediaLoading)mediaPosition=player.getCurrentPosition();}catch(Exception ignored){}handler.postDelayed(()->pollMedia(player),100);}
+    public byte[] frame(String path,long position,int width,int height){
+        if(path.equals("rtc"))return rtc.frame();
+        Bitmap source=null;
+        try{
+            if(path.equals("screen"))return CaptureService.frame(width,height);
+            String lower=path.toLowerCase(Locale.ROOT);
+            if(lower.matches(".*\\.(png|jpg|jpeg|webp|gif|bmp|avif)$")){BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,options);options.inSampleSize=Math.max(1,Math.min(options.outWidth/width,options.outHeight/height));options.inJustDecodeBounds=false;source=BitmapFactory.decodeFile(path,options);}
+            else synchronized(decoders){MediaMetadataRetriever decoder=decoders.get(path);if(decoder==null){decoder=new MediaMetadataRetriever();decoder.setDataSource(path);decoders.put(path,decoder);if(decoders.size()>8){String oldest=decoders.keySet().iterator().next();decoders.remove(oldest).release();}}source=Build.VERSION.SDK_INT>=27?decoder.getScaledFrameAtTime(position*1000,MediaMetadataRetriever.OPTION_CLOSEST,width,height):decoder.getFrameAtTime(position*1000,MediaMetadataRetriever.OPTION_CLOSEST);}
+            if(source==null)return null;return rgba(source,width,height);
+        }catch(Exception error){return null;}finally{if(source!=null)source.recycle();}
+    }
+    static byte[] rgba(Bitmap source,int width,int height){
+        Bitmap target=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(target);canvas.drawColor(Color.BLACK);float scale=Math.min((float)width/source.getWidth(),(float)height/source.getHeight());float w=source.getWidth()*scale,h=source.getHeight()*scale;canvas.drawBitmap(source,null,new RectF((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2),new Paint(Paint.FILTER_BITMAP_FLAG));
+        int[] pixels=new int[width*height];target.getPixels(pixels,0,width,0,0,width,height);target.recycle();byte[] bytes=new byte[pixels.length*4];for(int i=0;i<pixels.length;i++){int color=pixels[i];bytes[i*4]=(byte)(color>>16);bytes[i*4+1]=(byte)(color>>8);bytes[i*4+2]=(byte)color;bytes[i*4+3]=(byte)(color>>>24);}return bytes;
+    }
+}

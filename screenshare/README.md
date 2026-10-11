@@ -1,6 +1,6 @@
 # Flint
 
-Flint 0.2.1 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.2 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 
@@ -66,3 +66,5 @@ be compressed to PNG. Native preview flags are removed and SDL uses dummy
 drivers. Physical microphone checks are excluded from this headless command.
 No caches, prior logs, release packages or other worktrees are cleaned.
 See [Flint evidence](../docs/verification/flint-ui-2026-10-11.md).
+
+Android client: [build, privacy and limits](android/README.md). The 0.2.2 GUI also includes the supplied custom palette editor.

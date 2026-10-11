@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"pwsh\",\"-NoProfile\",\"-File\",\"screenshare/android/scripts/build-native.ps1\",\"-Sdk\",\"I:/ACLib/.tools/sdk\",\"-TargetDirectory\",\"I:/orbi chat/screenshare/target\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T15:32:46.613Z",
+  "finished": "2026-10-11T15:37:29.777Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

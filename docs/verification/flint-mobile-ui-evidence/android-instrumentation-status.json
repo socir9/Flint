@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "command": [
+    "I:/ACLib/.tools/sdk/platform-tools/adb.exe",
+    "shell",
+    "am",
+    "instrument",
+    "-w",
+    "-r",
+    "dev.flint.test/android.test.InstrumentationTestRunner"
+  ],
+  "adb_exit_code": 0,
+  "expected_tests": 5,
+  "device_environment": "Samsung SM-S938B Android 17/API37 arm64-v8a, USB",
+  "synthetic_fixtures_only": true,
+  "instrumentation_success": true
+}

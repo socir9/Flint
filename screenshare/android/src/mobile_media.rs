@@ -1,0 +1,344 @@
+//! Native Android media playback and cached Slint frames. Decoder work runs on
+//! one worker; bounded frame delivery avoids accumulating obsolete video frames.
+use crate::{native, AppWindow, ChatAudio};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::mpsc,
+    time::Duration,
+};
+
+pub fn kind(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif" => "image",
+        "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" | "ts"
+        | "ogv" | "flv" | "wmv" | "asf" | "3gp" | "3g2" | "vob" => "video",
+        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "opus" => "audio",
+        _ => "file",
+    }
+}
+enum Command {
+    Open(String, u64, f32),
+    Thumbnail(String),
+    Stop,
+    Shutdown,
+}
+enum Event {
+    State(u64, String),
+    Frame(u64, Vec<u8>),
+    Thumbnail(String, Vec<u8>),
+}
+// Image is UI-thread-owned. Workers transfer RGBA bytes rather than Slint handles.
+fn pixels(image: slint::Image) -> Vec<u8> {
+    image
+        .to_rgba8()
+        .map(|p| p.as_bytes().to_vec())
+        .unwrap_or_default()
+}
+fn image(bytes: &[u8]) -> slint::Image {
+    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(bytes, 480, 270))
+}
+pub struct Runtime {
+    _timer: slint::Timer,
+    commands: mpsc::Sender<Command>,
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Shutdown);
+    }
+}
+pub fn setup(app: &AppWindow) -> Runtime {
+    let (commands, receiver) = mpsc::channel();
+    let (events, results) = mpsc::sync_channel(4);
+    std::thread::spawn(move || {
+        let mut active: Option<(String, u64)> = None;
+        loop {
+            match receiver.recv_timeout(Duration::from_millis(100)) {
+                Ok(Command::Open(path, generation, volume)) => {
+                    let result = native::request(
+                        "mediaOpen",
+                        &serde_json::json!({"path":path,"volume":volume}).to_string(),
+                    );
+                    if let Err(error) = result {
+                        let _ = events.try_send(Event::State(
+                            generation,
+                            serde_json::json!({"error":error}).to_string(),
+                        ));
+                    }
+                    active = Some((path, generation));
+                }
+                Ok(Command::Thumbnail(path)) => {
+                    if let Ok(frame) = native::frame(&path, 0, 480, 270) {
+                        let _ = events.send(Event::Thumbnail(path, pixels(frame)));
+                    }
+                }
+                Ok(Command::Stop) => {
+                    active = None;
+                    let _ = native::request("mediaStop", "");
+                }
+                Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    let _ = native::request("mediaStop", "");
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if let Some((path, generation)) = &active {
+                if let Ok(state) = native::request("mediaState", "") {
+                    let json: serde_json::Value = serde_json::from_str(&state).unwrap_or_default();
+                    if kind(Path::new(path)) == "video"
+                        && json["playing"].as_bool().unwrap_or(false)
+                    {
+                        if let Ok(frame) =
+                            native::frame(path, json["position"].as_i64().unwrap_or(0), 480, 270)
+                        {
+                            let _ = events.try_send(Event::Frame(*generation, pixels(frame)));
+                        }
+                    }
+                    let _ = events.try_send(Event::State(*generation, state));
+                }
+            }
+        }
+    });
+    let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let weak = app.as_weak();
+    let sender = commands.clone();
+    let current = generation.clone();
+    app.on_chat_open_media(move |path| {
+        let Some(app) = weak.upgrade() else { return };
+        let media_kind = kind(Path::new(path.as_str()));
+        app.set_media_filename(
+            Path::new(path.as_str())
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+                .into(),
+        );
+        if media_kind == "image" {
+            match slint::Image::load_from_path(Path::new(path.as_str())) {
+                Ok(frame) => {
+                    app.set_media_frame(frame);
+                    app.set_media_kind("image".into());
+                    app.set_media_open(true);
+                    app.global::<ChatAudio>().set_path(path);
+                }
+                Err(error) => app.set_chat_status(error.to_string().into()),
+            }
+            return;
+        }
+        if !matches!(media_kind, "audio" | "video") {
+            return;
+        }
+        current.set(current.get().wrapping_add(1));
+        app.global::<ChatAudio>().set_path(path.clone());
+        app.set_media_kind(media_kind.into());
+        app.set_media_open(true);
+        app.set_media_loading(true);
+        app.set_media_error("".into());
+        app.set_media_frame(slint::Image::default());
+        app.set_media_position(0.0);
+        app.set_media_duration(0.0);
+        app.global::<ChatAudio>().set_path(path.clone());
+        let _ = sender.send(Command::Open(
+            path.to_string(),
+            current.get(),
+            app.get_media_volume(),
+        ));
+    });
+    let weak = app.as_weak();
+    app.on_media_toggle(move || {
+        if let Some(app) = weak.upgrade() {
+            let _ = native::request(
+                "mediaPlay",
+                if app.get_media_playing() {
+                    "pause"
+                } else {
+                    "play"
+                },
+            );
+        }
+    });
+    let weak = app.as_weak();
+    app.on_media_seek(move |value| {
+        if let Some(app) = weak.upgrade() {
+            if !value.is_finite() || app.get_media_loading() || !app.get_media_open() {
+                return;
+            }
+            let _ = native::request(
+                "mediaSeek",
+                &((value.clamp(0.0, app.get_media_duration().max(0.0)) * 1000.0) as i64)
+                    .to_string(),
+            );
+        }
+    });
+    let weak = app.as_weak();
+    app.on_media_volume_edited(move || {
+        if let Some(app) = weak.upgrade() {
+            let value = app.get_media_volume();
+            app.set_media_volume(value.clamp(0.0, 100.0));
+            let _ = native::request("mediaVolume", &value.to_string());
+        }
+    });
+    let weak = app.as_weak();
+    let sender = commands.clone();
+    app.on_media_dismissed(move || {
+        if let Some(app) = weak.upgrade() {
+            let _ = sender.send(Command::Stop);
+            app.window().set_fullscreen(false);
+            app.set_media_fullscreen(false);
+            app.set_media_open(false);
+            app.global::<ChatAudio>().set_path("".into());
+        }
+    });
+    let weak = app.as_weak();
+    app.on_media_fullscreen_toggled(move |path| {
+        if let Some(app) = weak.upgrade() {
+            if app.global::<ChatAudio>().get_path() != path {
+                app.invoke_chat_open_media(path);
+            }
+            let enabled = !app.get_media_fullscreen();
+            app.window().set_fullscreen(enabled);
+            app.set_media_fullscreen(enabled);
+            app.global::<ChatAudio>().set_fullscreen(enabled);
+            let _ = native::request("fullscreen", if enabled { "on" } else { "off" });
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>()
+        .on_fullscreen_toggled(move |path| {
+            if let Some(app) = weak.upgrade() {
+                app.invoke_media_fullscreen_toggled(path);
+            }
+        });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_open(move |path| {
+        if let Some(app) = weak.upgrade() {
+            if app.global::<ChatAudio>().get_path() != path {
+                app.invoke_chat_open_media(path);
+            } else {
+                app.invoke_media_toggle();
+            }
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_toggle(move || {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_media_toggle();
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_seek(move |value| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_media_seek(value);
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<ChatAudio>().on_volume_edited(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_media_volume(app.global::<ChatAudio>().get_volume());
+            app.invoke_media_volume_edited();
+        }
+    });
+    let weak = app.as_weak();
+    let sender = commands.clone();
+    let mut requested = HashSet::new();
+    let mut previews = HashMap::new();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(100),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            for event in results.try_iter() {
+                match event {
+                    Event::State(id, state) if id == generation.get() => {
+                        let data: serde_json::Value =
+                            serde_json::from_str(&state).unwrap_or_default();
+                        app.set_media_error(data["error"].as_str().unwrap_or("").into());
+                        app.set_media_loading(data["loading"].as_bool().unwrap_or(false));
+                        app.set_media_playing(data["playing"].as_bool().unwrap_or(false));
+                        app.set_media_position(
+                            data["position"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
+                        );
+                        app.set_media_duration(
+                            data["duration"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
+                        );
+                        app.set_media_time(
+                            format!(
+                                "{} / {}",
+                                time(app.get_media_position()),
+                                time(app.get_media_duration())
+                            )
+                            .into(),
+                        );
+                    }
+                    Event::Frame(id, bytes)
+                        if id == generation.get() && bytes.len() == 480 * 270 * 4 =>
+                    {
+                        app.set_media_frame(image(&bytes))
+                    }
+                    Event::Thumbnail(path, bytes) if bytes.len() == 480 * 270 * 4 => {
+                        previews.insert(path, image(&bytes));
+                    }
+                    _ => {}
+                }
+            }
+            let model = app.get_chat_messages();
+            let mut replacements = Vec::new();
+            for (index, mut message) in model.iter().enumerate() {
+                if !matches!(message.attachment_kind.as_str(), "image" | "video") {
+                    continue;
+                }
+                if let Some(preview) = previews.get(message.attachment_path.as_str()) {
+                    if message.attachment_preview != *preview {
+                        message.attachment_preview = preview.clone();
+                        replacements.push((index, message));
+                    }
+                } else if requested.insert(message.attachment_path.to_string()) {
+                    let _ = sender.send(Command::Thumbnail(message.attachment_path.to_string()));
+                }
+            }
+            if !replacements.is_empty() {
+                let mut messages: Vec<_> = model.iter().collect();
+                for (index, message) in replacements {
+                    messages[index] = message;
+                }
+                app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
+            }
+            if app.get_media_open()
+                && app.get_media_kind() != "image"
+                && (app.get_page() != 1
+                    || !app
+                        .get_chat_messages()
+                        .iter()
+                        .any(|m| m.attachment_path == app.global::<ChatAudio>().get_path()))
+            {
+                app.invoke_media_dismissed();
+            }
+            let audio = app.global::<ChatAudio>();
+            audio.set_frame(app.get_media_frame());
+            audio.set_playing(app.get_media_playing());
+            audio.set_loading(app.get_media_loading());
+            audio.set_error(app.get_media_error());
+            audio.set_duration(app.get_media_duration());
+            audio.set_position(app.get_media_position());
+            audio.set_time(app.get_media_time());
+            audio.set_volume(app.get_media_volume());
+        },
+    );
+    Runtime {
+        _timer: timer,
+        commands,
+    }
+}
+fn time(seconds: f32) -> String {
+    let value = seconds.max(0.0) as u64;
+    format!("{:02}:{:02}", value / 60, value % 60)
+}

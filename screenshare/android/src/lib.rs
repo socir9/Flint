@@ -1,0 +1,35 @@
+//! Supplied Flint phone UI backed by the production OrbitChat adapters.
+extern crate self as screenshare;
+use std::path::PathBuf;
+slint::include_modules!();
+#[path = "../../src/backend.rs"]
+pub mod backend;
+#[path = "mobile_sounds.rs"]
+pub mod call_sounds;
+mod capture;
+#[path = "../../src/chat.rs"]
+pub mod chat;
+#[path = "../../src/diagnostics.rs"]
+pub mod diagnostics;
+#[path = "../../src/login.rs"]
+pub mod login;
+pub mod media_stats;
+pub mod mobile;
+pub mod native;
+pub mod network;
+#[path = "../../src/profile.rs"]
+pub mod profile;
+pub mod rtc;
+mod theme_maker;
+pub mod updates;
+pub mod video_policy;
+pub(crate) fn config_dir() -> PathBuf {
+    PathBuf::from(native::request("files", "").expect("Android private storage unavailable"))
+}
+#[no_mangle]
+fn android_main(app: slint::android::AndroidApp) {
+    slint::android::init(app).expect("Android UI backend unavailable");
+    if mobile::run().is_err() {
+        diagnostics::record("mobile_ui_failed", &[]);
+    }
+}

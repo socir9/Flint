@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"build\",\"--offline\",\"--locked\",\"--workspace\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--bin\",\"screenshare\",\"--bin\",\"orbitchat-update\",\"--bin\",\"orbitchat-release\",\"--release\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T15:31:35.490Z",
+  "finished": "2026-10-11T15:35:54.487Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

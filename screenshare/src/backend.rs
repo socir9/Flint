@@ -910,7 +910,17 @@ impl Hub {
                 "Contact".into()
             },
             body: message.content.unwrap_or_default(),
-            time: message.created_at.format("%H:%M").to_string(),
+            time: {
+                #[cfg(target_os = "android")]
+                {
+                    crate::native::request("formatTime", &message.created_at.timestamp_millis().to_string())
+                        .unwrap_or_else(|_| message.created_at.format("%H:%M").to_string())
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    message.created_at.format("%H:%M").to_string()
+                }
+            },
             outgoing,
             edited: message.updated_at.is_some(),
             attachment,
@@ -1278,19 +1288,25 @@ impl Hub {
                 let Some(hub) = weak.upgrade() else { return };
                 let api = hub.api.scoped(epoch);
                 let result = async {
-                    let runtime = livekit::rtc_engine::lk_runtime::LkRuntime::instance();
-                    let receive = runtime
-                        .pc_factory()
-                        .get_rtp_receiver_capabilities(libwebrtc::MediaType::Video);
-                    let codecs: Vec<String> = ["h264", "h265", "av1", "vp8", "vp9"]
-                        .into_iter()
-                        .filter(|codec| {
-                            receive.codecs.iter().any(|c| {
-                                c.mime_type.eq_ignore_ascii_case(&format!("video/{codec}"))
+                    #[cfg(target_os = "android")]
+                    let codecs = screenshare::rtc::receive_codecs()?;
+                    #[cfg(not(target_os = "android"))]
+                    let codecs = {
+                        let runtime = livekit::rtc_engine::lk_runtime::LkRuntime::instance();
+                        let receive = runtime
+                            .pc_factory()
+                            .get_rtp_receiver_capabilities(libwebrtc::MediaType::Video);
+                        let codecs: Vec<String> = ["h264", "h265", "av1", "vp8", "vp9"]
+                            .into_iter()
+                            .filter(|codec| {
+                                receive.codecs.iter().any(|c| {
+                                    c.mime_type.eq_ignore_ascii_case(&format!("video/{codec}"))
+                                })
                             })
-                        })
-                        .map(str::to_owned)
-                        .collect();
+                            .map(str::to_owned)
+                            .collect();
+                        codecs
+                    };
                     let grant = api
                         .media_token_with_codecs(
                             conversation,

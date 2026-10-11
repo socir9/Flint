@@ -2,7 +2,7 @@
 //! The demo backend owns local data only; no messages or files are transmitted.
 use crate::{AppWindow, ChatContact, ChatMessage};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 use std::process::Command;
 use std::{
     cell::RefCell,
@@ -11,15 +11,27 @@ use std::{
     rc::Rc,
     time::Instant,
 };
+#[cfg(not(target_os = "android"))]
 #[path = "audio.rs"]
+pub mod audio;
+#[cfg(target_os = "android")]
+#[path = "../android/src/mobile_audio.rs"]
 pub mod audio;
 #[path = "capture_settings.rs"]
 pub mod capture_settings;
+#[cfg(not(target_os = "android"))]
 #[path = "downloads.rs"]
+pub mod downloads;
+#[cfg(target_os = "android")]
+#[path = "../android/src/mobile_downloads.rs"]
 pub mod downloads;
 #[path = "emoji.rs"]
 pub mod emoji;
+#[cfg(not(target_os = "android"))]
 #[path = "media.rs"]
+pub mod media;
+#[cfg(target_os = "android")]
+#[path = "../android/src/mobile_media.rs"]
 pub mod media;
 pub use capture_settings::CaptureSettings;
 pub use capture_settings::{AudioSettings, CameraSettings};
@@ -705,6 +717,10 @@ impl ChatBackend for DemoBackend {
     }
 }
 fn now_label() -> String {
+    #[cfg(target_os = "android")]
+    if let Ok(value) = crate::native::request("clock", "") {
+        return value;
+    }
     chrono::Local::now().format("%H:%M").to_string()
 }
 
@@ -1147,6 +1163,8 @@ impl ChatController {
 
 /// All native file selection runs off the UI thread. No file is read/uploaded.
 fn choose_attachment() -> Result<Option<Attachment>, String> {
+    #[cfg(target_os = "android")]
+    return crate::native::pick("*/*").and_then(|p| p.map(Attachment::from_path).transpose());
     #[cfg(windows)]
     {
         return rfd::FileDialog::new()
@@ -1155,7 +1173,7 @@ fn choose_attachment() -> Result<Option<Attachment>, String> {
             .map(Attachment::from_path)
             .transpose();
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         let output = Command::new("zenity")
             .args(["--file-selection", "--title=Attach a file to your message"])

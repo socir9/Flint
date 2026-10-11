@@ -14,6 +14,7 @@ pub mod process;
 pub mod profile;
 mod profile_lock;
 mod startup;
+mod theme_maker;
 pub mod updates;
 pub use screenshare::{diagnostics, network};
 
@@ -264,18 +265,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apply_palette(&app, colors);
         app.global::<Theme>().set_matugen(true);
     }
+    theme_maker::setup(&app, config_dir().join("screenshare/theme.json"));
     let weak = app.as_weak();
     app.on_matugen_toggled(move || {
         let Some(app) = weak.upgrade() else { return };
         let theme = app.global::<Theme>();
         if theme.get_matugen() {
-            theme.set_matugen(false);
+            app.global::<CustomTheme>().invoke_builtin_selected(0);
             app.set_theme_status("".into());
         } else {
             match read_palette(&palette_path()) {
                 Ok(colors) => {
                     apply_palette(&app, colors);
-                    theme.set_matugen(true);
+                    app.global::<CustomTheme>().invoke_builtin_selected(2);
                     app.set_theme_status("".into());
                 }
                 Err(message) => app.set_theme_status(message.into()),

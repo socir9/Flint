@@ -268,7 +268,7 @@ component ColorChannel inherits Rectangle {
         moved => { if self.pressed { root.edited(round(max(0, min(255, (self.mouse-x - 7px) / (self.width - 14px) * 255)))); } }
     }
 }
-component ProfileColorEditor inherits Rectangle {
+export component ProfileColorEditor inherits Rectangle {
     in property <string> title;
     in property <color> value;
     in-out property <string> hex;
