@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"I:/orbi chat/.codex/flint-name-task/linux-checks.py\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T17:45:49.283Z",
+  "finished": "2026-10-11T17:45:53.151Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

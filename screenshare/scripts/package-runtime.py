@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import os
 from pathlib import Path
 import re
 import shutil
@@ -126,7 +127,9 @@ def stage_runtime(binary, helper, output, manifest, runtime_directory=None, wind
     app_name = "orbitchat.exe" if windows else "orbitchat-rust"
     helper_name = "orbitchat-update.exe" if windows else "orbitchat-update"
     shutil.copy2(binary, output / app_name)
-    shutil.copy2(binary, output / ("ScreenShare.exe" if windows else "screenshare"))
+    os.link(output / app_name, output / ("ScreenShare.exe" if windows else "screenshare"))
+    if windows:
+        os.link(output / app_name, output / "Flint.exe")
     shutil.copy2(helper, output / helper_name)
     if runtime_directory:
         for directory in runtime_directory:
@@ -149,11 +152,13 @@ def zip_windows(stage, output):
     if output.exists():
         raise ValueError("Artifact output already exists; historical releases are preserved")
     version = identity_check(json.loads((stage / "build-identity.json").read_text(encoding="utf-8")))
-    for name in ("orbitchat.exe", "ScreenShare.exe", "orbitchat-update.exe"):
+    for name in ("orbitchat.exe", "ScreenShare.exe", "Flint.exe", "orbitchat-update.exe"):
         if not (stage / name).is_file():
             raise ValueError("Required native entrypoint is missing")
     if digest(stage / "orbitchat.exe") != digest(stage / "ScreenShare.exe"):
         raise ValueError("ScreenShare and compatibility entrypoint must contain identical signed bytes")
+    if digest(stage / "orbitchat.exe") != digest(stage / "Flint.exe"):
+        raise ValueError("Flint and compatibility entrypoint must contain identical signed bytes")
     entries = [{"path":p.relative_to(stage).as_posix(), "size":p.stat().st_size, "sha256":digest(p), "executable":False} for p in files(stage) if p != stage / "native-install.json"]
     marker = {"schema":1,"name":"OrbitChat","runtime":"Rust","version":version,"files":entries}
     (stage / "native-install.json").write_text(json.dumps(marker, indent=2), encoding="utf-8")
