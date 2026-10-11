@@ -373,6 +373,40 @@ fixture i tokeny pozostają poza Git.
       "result": "PASS",
       "source": "self-reported",
       "artifact": "native-codecs-p1-evidence/stats-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo build --offline --locked --manifest-path screenshare/Cargo.toml --bin screenshare",
+      "environment": "orbit-p1-qa, default features; synthetic-media-tests disabled; compilation only",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "native-codecs-p1-evidence/production-build.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions ScreenShare job 114465862185",
+      "environment": "GitHub Actions; requested runner was not assigned (runner_id=0); steps=[]",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "native-codecs-p1-evidence/ci-snapshot.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38138035544/job/114465862185",
+      "reason": "Workflow job failed before executing steps; logs unavailable (404); root cause not established"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions ScreenShare job 114465861992",
+      "environment": "GitHub Actions; requested runner was not assigned (runner_id=0); steps=[]",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "native-codecs-p1-evidence/ci-snapshot.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38138035544/job/114465861992",
+      "reason": "Workflow job failed before executing steps; logs unavailable (404); root cause not established"
     }
   ],
   "limitations": [
@@ -380,9 +414,9 @@ fixture i tokeny pozostają poza Git.
     "CPU-only short synthetic tests; no end-to-end screen latency or reliable whole-product CPU/RSS measurement.",
     "System audio and Wayland portal capture unavailable; native gain controls disabled.",
     "Full MinIO transfers, actual pacman lifecycle and hardware device tests not run.",
-    "CI not run as of local evidence creation; ten external/native ignored executions remain separately acknowledged.",
     "Runtime encoder failure stops capture; automatic republish fallback and late receiver renegotiation remain open.",
-    "Session tombstones retain deletion metadata until session end."
+    "Session tombstones retain deletion metadata until session end.",
+    "CI attempts failed without running jobs; no remote platform acceptance. Ten ignored local external/native executions remain acknowledged."
   ]
 }
 ```
@@ -438,6 +472,7 @@ OpenH264 zgłaszał także ostrzeżenia walidacji timestamp/framerate; pozostaj�
 - `docs/verification/native-codecs-p1-evidence/backend-integration.json`
 - `docs/verification/native-codecs-p1-evidence/backend-static.json`
 - `docs/verification/native-codecs-p1-evidence/backend-unit.json`
+- `docs/verification/native-codecs-p1-evidence/ci-snapshot.json`
 - `docs/verification/native-codecs-p1-evidence/client-tests.json`
 - `docs/verification/native-codecs-p1-evidence/media-av1-120.json`
 - `docs/verification/native-codecs-p1-evidence/media-av1-60.json`
@@ -446,6 +481,7 @@ OpenH264 zgłaszał także ostrzeżenia walidacji timestamp/framerate; pozostaj�
 - `docs/verification/native-codecs-p1-evidence/packaging.json`
 - `docs/verification/native-codecs-p1-evidence/performance-acceptance.json`
 - `docs/verification/native-codecs-p1-evidence/probe-and-benchmark.txt`
+- `docs/verification/native-codecs-p1-evidence/production-build.json`
 - `docs/verification/native-codecs-p1-evidence/results.txt`
 - `docs/verification/native-codecs-p1-evidence/stats-final.json`
 - `screenshare/Cargo.toml`
@@ -491,4 +527,9 @@ OpenH264 zgłaszał także ostrzeżenia walidacji timestamp/framerate; pozostaj�
 - [PR #156 — implementacja klienta i P1](https://github.com/socir9/OrbitChat/pull/156), draft, zależy od #155; baza `feat/video-receive-capabilities`. Po scaleniu #155 należy przestawić bazę na `integration`.
 
 Nie scalono PR-ów. Nie uruchamiano wydania. CI nie było źródłem opisanych wyników;
-aktualny status zdalnych workflow należy sprawdzić na PR-ach.
+zdalne próby CI dla e2ccf35 zakończyły się FAIL przed wykonaniem kroków.
+Runner ID 0, kroki puste, logi 404. Przyczyny nie udało się ustalić przez dostępne API;
+nie jest to dowód nieudanego testu aplikacji ani wynik PASS.
+[ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/38138035544),
+[Integration](https://github.com/socir9/OrbitChat/actions/runs/38138035503),
+[evidence-format](https://github.com/socir9/OrbitChat/actions/runs/38138051584).

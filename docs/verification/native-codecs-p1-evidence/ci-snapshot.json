@@ -1,0 +1,109 @@
+{
+  "head": "e2ccf357956b574a8ff821bada9fda37a16edcf3",
+  "workflowRuns": {
+    "workflow_runs": [
+      {
+        "id": 38138051584,
+        "name": "Test evidence structure",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_number": 201,
+        "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138051584/jobs",
+        "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138051584/logs",
+        "workflow_id": 353211500
+      },
+      {
+        "id": 38138035516,
+        "name": "Test evidence structure",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_number": 200,
+        "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035516/jobs",
+        "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035516/logs",
+        "workflow_id": 353211500
+      },
+      {
+        "id": 38138035503,
+        "name": "Integration",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_number": 191,
+        "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035503/jobs",
+        "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035503/logs",
+        "workflow_id": 312539302
+      },
+      {
+        "id": 38138035544,
+        "name": "ScreenShare",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_number": 10,
+        "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035544/jobs",
+        "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035544/logs",
+        "workflow_id": 380854002
+      }
+    ]
+  },
+  "jobs": {
+    "total_count": 2,
+    "jobs": [
+      {
+        "id": 114465861992,
+        "run_id": 38138035544,
+        "workflow_name": "ScreenShare",
+        "head_branch": "feat/native-codecs-p1",
+        "run_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035544",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOTXeLBM8AAAAaprJxaA",
+        "head_sha": "e2ccf357956b574a8ff821bada9fda37a16edcf3",
+        "url": "https://api.github.com/repos/socir9/OrbitChat/actions/jobs/114465861992",
+        "html_url": "https://github.com/socir9/OrbitChat/actions/runs/38138035544/job/114465861992",
+        "status": "completed",
+        "conclusion": "failure",
+        "created_at": "2026-10-11T12:06:45Z",
+        "started_at": "2026-10-11T12:06:45Z",
+        "completed_at": "2026-10-11T12:06:47Z",
+        "name": "Headless windows-2022",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/socir9/OrbitChat/check-runs/114465861992",
+        "labels": [
+          "windows-2022"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      },
+      {
+        "id": 114465862185,
+        "run_id": 38138035544,
+        "workflow_name": "ScreenShare",
+        "head_branch": "feat/native-codecs-p1",
+        "run_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/38138035544",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOTXeLBM8AAAAaprJyKQ",
+        "head_sha": "e2ccf357956b574a8ff821bada9fda37a16edcf3",
+        "url": "https://api.github.com/repos/socir9/OrbitChat/actions/jobs/114465862185",
+        "html_url": "https://github.com/socir9/OrbitChat/actions/runs/38138035544/job/114465862185",
+        "status": "completed",
+        "conclusion": "failure",
+        "created_at": "2026-10-11T12:06:45Z",
+        "started_at": "2026-10-11T12:06:45Z",
+        "completed_at": "2026-10-11T12:06:47Z",
+        "name": "Headless ubuntu-24.04",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/socir9/OrbitChat/check-runs/114465862185",
+        "labels": [
+          "ubuntu-24.04"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      }
+    ]
+  },
+  "limitations": [
+    "Jobs have no steps, runner_id=0, and no downloadable logs. Failure cause not available through current API tools."
+  ]
+}
