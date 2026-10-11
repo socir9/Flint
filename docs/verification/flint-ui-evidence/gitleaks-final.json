@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--network\",\"none\",\"-e\",\"GIT_DIR=/git\",\"-e\",\"GIT_WORK_TREE=/repo\",\"-v\",\"I:/orbi chat/.git:/git:ro\",\"-v\",\"I:/orbi chat/.worktrees/flint-ui-update:/repo:ro\",\"zricethezav/gitleaks:v8.24.2\",\"git\",\"/repo\",\"--no-banner\",\"--redact\",\"--log-opts=57863ee..1cf6a11\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-11T14:31:23.040Z",
+  "finished": "2026-10-11T14:31:25.515Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}
