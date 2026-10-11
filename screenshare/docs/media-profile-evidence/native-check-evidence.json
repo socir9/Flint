@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--mount\",\"type=bind,src=/workspace/OrbitChat,dst=/repo\",\"--mount\",\"type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/ca.pem,readonly\",\"-e\",\"CARGO_HTTP_CAINFO=/run/ca.pem\",\"-e\",\"SSL_CERT_FILE=/run/ca.pem\",\"-e\",\"CARGO_HOME=/repo/work/cargo\",\"-e\",\"CARGO_TARGET_DIR=/repo/work/target\",\"-e\",\"SDL_AUDIODRIVER=dummy\",\"-e\",\"SDL_VIDEODRIVER=dummy\",\"flint-native-check\",\"cargo\",\"check\",\"--locked\",\"--all-targets\",\"--manifest-path\",\"screenshare/Cargo.toml\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T22:10:20.215Z",
+  "finished": "2026-10-11T22:12:27.703Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

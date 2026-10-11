@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"flint-native-verification\",\"cargo\",\"test\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--features\",\"synthetic-media-tests\",\"--lib\",\"--bin\",\"screenshare\",\"--test\",\"live_volume\",\"--test\",\"settings_scroll\",\"--test\",\"call-feedback\",\"--test\",\"chat-history-scroll\",\"--test\",\"emoji-rendering\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T22:18:31.587Z",
+  "finished": "2026-10-11T22:23:11.881Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

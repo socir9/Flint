@@ -7,7 +7,7 @@ use std::process::Command;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     time::Instant,
 };
@@ -115,6 +115,9 @@ impl Attachment {
             name,
             bytes: metadata.len(),
         })
+    }
+    fn preview_kind(&self) -> &'static str {
+        media::kind(Path::new(&self.name))
     }
     fn size_label(&self) -> String {
         if self.bytes < 1024 {
@@ -1118,7 +1121,7 @@ impl ChatController {
                         attachment_kind: m
                             .attachment
                             .as_ref()
-                            .map(|a| media::kind(&a.path))
+                            .map(Attachment::preview_kind)
                             .unwrap_or("file")
                             .into(),
                         attachment_preview: slint::Image::default(),
@@ -1783,6 +1786,18 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             state.publish(&app);
         }
     });
+    let preview_requests = Rc::new(RefCell::new(std::collections::HashSet::new()));
+    let previews = preview_requests.clone();
+    let weak = app.as_weak();
+    app.on_chat_preview_attachment(move |id| {
+        if let Some(app) = weak.upgrade() {
+            previews
+                .borrow_mut()
+                .insert((app.get_chat_active_id().to_string(), id));
+            app.invoke_chat_fetch_attachment_at(id, 0);
+        }
+    });
+    let mut auto_previews = std::collections::HashSet::new();
     let (events, receiver) = std::sync::mpsc::channel();
     let weak = app.as_weak();
     let incoming_timer = slint::Timer::default();
@@ -1797,6 +1812,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             let mut updated = false;
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
+                if matches!(event, ChatEvent::Reset) {
+                    preview_requests.borrow_mut().clear();
+                    auto_previews.clear();
+                }
                 if let ChatEvent::AttachmentReady {
                     conversation,
                     id,
@@ -1804,7 +1823,13 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 } = &event
                 {
                     state.publish(&app);
-                    if conversation == &state.active {
+                    if *index == 0
+                        && preview_requests
+                            .borrow_mut()
+                            .remove(&(conversation.clone(), *id))
+                    {
+                        // A preview download never opens a save dialog.
+                    } else if conversation == &state.active {
                         app.invoke_chat_download_attachment_at(*id, *index);
                     } else {
                         state.status =
@@ -1844,6 +1869,19 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 || app.get_chat_can_discard() != state.backend.can_discard_send(&state.active)
             {
                 state.publish(&app);
+            }
+            if app.get_page() == 1 {
+                for message in state.visible_messages() {
+                    if let Some(file) = &message.attachment {
+                        if file.path.as_os_str().is_empty()
+                            && file.preview_kind() != "file"
+                            && file.bytes <= 8 * 1024 * 1024
+                            && auto_previews.insert((state.active.clone(), message.id))
+                        {
+                            app.invoke_chat_preview_attachment(message.id);
+                        }
+                    }
+                }
             }
             if app.get_call_active() {
                 if app.get_call_remote_sharing() && !app.get_call_sharing() {
@@ -1941,6 +1979,22 @@ mod tests {
         let mut controller = ChatController::new(Box::new(DemoBackend::new()));
         controller.viewing = true;
         controller
+    }
+    #[test]
+    fn uncached_private_attachments_keep_their_preview_category() {
+        for (name, expected) in [
+            ("photo.png", "image"),
+            ("sound.flac", "audio"),
+            ("clip.webm", "video"),
+            ("notes.txt", "file"),
+        ] {
+            let file = Attachment {
+                path: PathBuf::new(),
+                name: name.into(),
+                bytes: 42,
+            };
+            assert_eq!(file.preview_kind(), expected);
+        }
     }
     #[test]
     fn notifications_only_play_for_new_incoming_messages() {

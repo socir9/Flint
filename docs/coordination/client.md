@@ -150,3 +150,18 @@ Restored desktop/Android reference UI while retaining production adapters and co
 90 layout comparisons, 120 native regressions and isolated real API/chat adapter
 scenario passed on Linux. Windows and physical Android remain unverified.
 [Structured evidence](../../screenshare/docs/FLINT_ZIP_PARITY.md).
+
+## 2026-10-11 — Native media previews, microphone check and profile gradients
+
+Received attachments are categorized from their filenames before private download,
+and recognized media suffixes survive cache creation. The new shared
+`chat-preview-attachment(int)` Slint callback fetches previews separately from Save;
+small supported media preloads in the active chat. Desktop and Android UI bindings
+match the shared Rust adapter. Chat headers resolve both authors' usernames.
+Desktop microphone testing uses selected-input FFmpeg PCM, a visible RMS meter and
+windowless ffplay monitoring with cancellation/timeout cleanup. Software profile
+pill backgrounds and palette swatches use alpha masks for rounded gradients.
+
+[Structured local evidence](../../screenshare/docs/MEDIA_PROFILE_FIXES.md) records
+native checks, synthetic media tests, rendered UI checks and unavailable Windows,
+physical microphone and Android APK coverage.

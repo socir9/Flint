@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"flint-native-verification\",\"rustfmt\",\"--check\",\"--edition\",\"2021\",\"--config\",\"skip_children=true\",\"screenshare/src/audio.rs\",\"screenshare/src/backend.rs\",\"screenshare/src/chat.rs\",\"screenshare/src/profile.rs\",\"screenshare/src/media.rs\",\"screenshare/src/network/file_transfer.rs\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T22:25:31.347Z",
+  "finished": "2026-10-11T22:25:31.835Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

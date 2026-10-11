@@ -14,6 +14,25 @@ pub(super) struct AuthenticatedResponse {
     pub _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
+fn preview_suffix(filename: &str) -> String {
+    let extension = Path::new(filename)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if [
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "mp4", "webm", "mkv", "mov", "avi",
+        "m4v", "mpeg", "mpg", "mpe", "m2v", "mts", "m2ts", "ts", "ogv", "flv", "wmv", "asf", "3gp",
+        "3g2", "vob", "f4v", "mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus",
+    ]
+    .contains(&extension.as_str())
+    {
+        format!(".{extension}")
+    } else {
+        ".bin".into()
+    }
+}
+
 impl ApiClient {
     /// Authorize fresh metadata, receive the exact body into a private file,
     /// and expose it only after size and SHA256 verification. No per-file byte
@@ -105,18 +124,9 @@ impl ApiClient {
                     "The downloaded file does not match its verified size",
                 ));
             }
-            let suffix = match upload.detected_content_type.as_deref() {
-                Some("image/png") => ".png",
-                Some("image/jpeg") => ".jpg",
-                Some("image/webp") => ".webp",
-                Some("video/mp4") => ".mp4",
-                Some("audio/mpeg") => ".mp3",
-                Some("audio/wav") => ".wav",
-                Some("audio/ogg") => ".ogg",
-                _ => ".bin",
-            };
+            let suffix = preview_suffix(&upload.filename);
             let mut builder = tempfile::Builder::new();
-            builder.prefix(".screenshare-").suffix(suffix);
+            builder.prefix(".screenshare-").suffix(&suffix);
             let file = match directory {
                 Some(directory) => builder.tempfile_in(directory),
                 None => builder.tempfile(),
@@ -392,6 +402,20 @@ pub(super) fn transfer_error(path: &str, code: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_cache_preserves_media_extensions_and_bounds_unknown_suffixes() {
+        for (name, expected) in [
+            ("clip.WEBM", ".webm"),
+            ("photo.GIF", ".gif"),
+            ("sound.flac", ".flac"),
+            ("photo.avif", ".avif"),
+            ("video.mkv", ".mkv"),
+            ("run.ps1", ".bin"),
+            ("no-extension", ".bin"),
+        ] {
+            assert_eq!(preview_suffix(name), expected);
+        }
+    }
     #[tokio::test]
     async fn upload_progress_extends_idle_deadline_past_the_total_interval() {
         let (sender, receiver) = tokio::sync::watch::channel(tokio::time::Instant::now());

@@ -59,9 +59,9 @@ fn pill_background(
 ) -> slint::Image {
     let width = (width.round() as u32).clamp(1, 1024);
     let height = (height.round() as u32).clamp(1, 256);
-    let source = image
-        .to_rgba8()
-        .filter(|source| source.width() > 0 && source.height() > 0);
+    let source = image.to_rgba8().filter(|source| {
+        source.width() > 0 && source.height() > 0 && source.as_slice().iter().any(|p| p.a > 0)
+    });
     let mut output = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
     let radius = height.min(width) as f32 / 2.0;
     for (index, pixel) in output.make_mut_slice().iter_mut().enumerate() {
@@ -649,6 +649,72 @@ pub fn setup_account(
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod rendered {
+        slint::slint! {
+            import { ProfilePill } from "../ui/profile.slint";
+            export { ProfileRendering } from "../ui/profile.slint";
+            export component Harness inherits Window {
+                background: #101010;
+                ProfilePill { x: 10px; y: 10px; width: 220px; height: 72px;
+                    name: "socir"; style: 1; primary: #a140e8; secondary: #ef70ff;
+                }
+            }
+        }
+    }
+    #[test]
+    fn gradient_pill_renders_rounded_in_actual_software_ui() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        use std::rc::Rc;
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app = rendered::Harness::new().unwrap();
+        let renderer = app.global::<rendered::ProfileRendering>();
+        renderer.on_pill(pill_background);
+        renderer.set_ready(true);
+        window.set_size(slint::LogicalSize::new(240.0, 92.0));
+        app.show().unwrap();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 240 * 92];
+        assert!(window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 240);
+        }));
+        let background = slint::Rgb8Pixel {
+            r: 16,
+            g: 16,
+            b: 16,
+        };
+        for (x, y) in [(10, 10), (229, 10), (10, 81), (229, 81)] {
+            assert_eq!(
+                pixels[y * 240 + x],
+                background,
+                "gradient must not fill the pill corners"
+            );
+        }
+        assert_ne!(pixels[46 * 240 + 180], background);
+    }
+    #[test]
+    fn software_gradient_pill_and_swatch_have_alpha_masked_corners() {
+        let primary = slint::Color::from_rgb_u8(120, 40, 220);
+        let secondary = slint::Color::from_rgb_u8(240, 120, 255);
+        let pill = pill_background(slint::Image::default(), primary, secondary, 220.0, 72.0)
+            .to_rgba8()
+            .unwrap();
+        assert_eq!(pill.as_slice()[0].a, 0);
+        assert_eq!(pill.as_slice()[219].a, 0);
+        assert_eq!(pill.as_slice()[36 * 220 + 110].a, 255);
+        let circle = circle_swatch(primary, secondary).to_rgba8().unwrap();
+        assert_eq!(circle.as_slice()[0].a, 0);
+        assert_eq!(circle.as_slice()[63].a, 0);
+        assert_eq!(circle.as_slice()[32 * 64 + 32].a, 255);
+    }
     #[test]
     fn profile_round_trip_and_validation() {
         let path =

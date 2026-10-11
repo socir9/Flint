@@ -42,9 +42,15 @@ export component ProfilePill inherits Action {
     in property <color> secondary: #532bd4;
     in property <bool> compact: false;
     in property <bool> custom-background: true;
+    private property <image> empty-background;
     border-radius: self.height / 2; border-width: 1px; border-color: custom-background ? primary.brighter(25%) : self.hovered ? Theme.accent : Theme.line; clip: true;
-    background: !custom-background ? (self.hovered ? Theme.selected : Theme.surface) : style == 0 ? primary : @linear-gradient(110deg, primary, secondary);
-    if root.style == 2 && root.custom-background: Rectangle {
+    background: !custom-background ? (self.hovered ? Theme.selected : Theme.surface) : ProfileRendering.ready ? transparent : style == 0 ? primary : @linear-gradient(110deg, primary, secondary);
+    if root.custom-background && ProfileRendering.ready: Image {
+        width: parent.width; height: parent.height;
+        source: ProfileRendering.pill(root.style == 2 ? root.background-picture : root.empty-background, root.primary, root.style == 0 ? root.primary : root.secondary, self.width / 1px, self.height / 1px);
+        image-fit: fill;
+    }
+    if root.style == 2 && root.custom-background && !ProfileRendering.ready: Rectangle {
         width: parent.width; height: parent.height; border-radius: parent.height / 2; clip: true;
         Image { width: parent.width; height: parent.height; source: root.background-picture; image-fit: cover; }
         Rectangle { width: parent.width; height: parent.height; background: #00000060; }
@@ -142,7 +148,8 @@ export component ProfilePage inherits Rectangle {
                     x: 18px; y: 120px; width: parent.width - 36px; height: 44px;
                     for color[index] in [Theme.accent, #7444e5, #f154ca, #ff9235, #06d6a0, #00aadf, #a140e8]: Action {
                         x: index * parent.width / 8; y: 3px; width: min(38px, parent.width / 8 - 7px); height: self.width; border-radius: self.width / 2; clip: true; label: "Profile color " + (index + 1);
-                        background: root.style == 0 ? color : @linear-gradient(135deg, color, color.brighter(45%));
+                        background: ProfileRendering.ready ? transparent : root.style == 0 ? color : @linear-gradient(135deg, color, color.brighter(45%));
+                        if ProfileRendering.ready: Image { width: parent.width; height: parent.height; source: ProfileRendering.swatch(color, root.style == 0 ? color : color.brighter(45%)); image-fit: fill; }
                         border-width: root.palette == index ? 2px : 0px; border-color: Theme.text;
                         accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll;
                         clicked => { root.select-palette(index); }

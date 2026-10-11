@@ -610,6 +610,51 @@ pub fn setup(app: &AppWindow) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "synthetic-media-tests")]
+    #[test]
+    fn cached_image_video_and_audio_decode_from_owned_fixtures() {
+        let directory = tempfile::tempdir().unwrap();
+        let photo = directory.path().join("photo.png");
+        let video = directory.path().join("clip.webm");
+        let audio = directory.path().join("sound.wav");
+        for (path, input, options) in [
+            (
+                &photo,
+                "color=c=red:s=64x64:d=0.2",
+                vec!["-frames:v", "1", "-update", "1"],
+            ),
+            (&video, "color=c=blue:s=64x64:d=0.2", vec!["-c:v", "libvpx"]),
+            (
+                &audio,
+                "sine=frequency=440:sample_rate=48000:duration=0.2",
+                vec!["-ac", "1"],
+            ),
+        ] {
+            let status = crate::process::command("ffmpeg")
+                .args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", input])
+                .args(options)
+                .args(["-threads", "1"])
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(
+                status.success(),
+                "fixture generation failed: {}",
+                path.display()
+            );
+        }
+        for path in [&photo, &video] {
+            let pixels = preview(path).unwrap();
+            assert_eq!(pixels.len(), FRAME_BYTES);
+            let center = (HEIGHT as usize / 2 * WIDTH as usize + WIDTH as usize / 2) * 4;
+            assert_eq!(pixels[center + 3], 255);
+            assert!(pixels[center] > 200 || pixels[center + 2] > 200);
+        }
+        assert!(probe(&video).unwrap().duration > 0.0);
+        let sound = probe(&audio).unwrap();
+        assert!(sound.audio);
+        assert!(sound.duration > 0.0);
+    }
     #[test]
     fn media_types_and_time() {
         assert_eq!(kind(Path::new("picture.JPG")), "image");

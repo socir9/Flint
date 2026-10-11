@@ -82,6 +82,7 @@ component MessageRow inherits Rectangle {
     callback delete(int);
     callback hide(int);
     callback open-media(string);
+    callback preview-attachment(int);
     callback download-attachment(int);
     private property <bool> compact-grouped: root.message.grouped && root.message.attachment == "";
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
@@ -94,7 +95,7 @@ component MessageRow inherits Rectangle {
         width: 208px; height: 24px; spacing: 10px; alignment: root.message.outgoing ? end : start;
         if !root.message.outgoing: Text { text: root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         Text { text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
-        if root.message.outgoing: Text { text: "You"; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        if root.message.outgoing: Text { text: root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         menu-button := IconButton { width: 28px; height: 24px; tint: self.hovered || self.focused ? Theme.accent : Theme.muted; label: "Message options"; icon: @image-url("icons/more.svg"); clicked => { options.show(); } }
     }
     bubble := Rectangle {
@@ -122,18 +123,24 @@ component MessageRow inherits Rectangle {
                 width: 40px; height: 40px; entry: item; glyph-size: 32px;
             }
         }
-        if root.message.attachment-kind == "audio": InlineAudio {
+        if root.message.attachment != "" && root.message.attachment-path == "" && root.message.attachment-kind != "file": Action {
+            x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px; height: 40px;
+            background: Theme.surface; border-radius: 8px; label: "Load preview " + root.message.attachment;
+            Text { width: parent.width; height: parent.height; text: "Load preview · " + root.message.attachment; color: Theme.accent; font-size: 12px; vertical-alignment: center; overflow: elide; }
+            clicked => { root.preview-attachment(root.message.id); }
+        }
+        if root.message.attachment-kind == "audio" && root.message.attachment-path != "": InlineAudio {
             x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px;
             path: root.message.attachment-path; filename: root.message.attachment;
         }
-        if root.message.attachment-kind == "video": InlineVideo {
+        if root.message.attachment-kind == "video" && root.message.attachment-path != "": InlineVideo {
             x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px; width: parent.width - 12px;
             path: root.message.attachment-path; preview: root.message.attachment-preview;
         }
-        if root.message.attachment != "" && root.message.attachment-kind != "audio" && root.message.attachment-kind != "video": Action {
+        if root.message.attachment != "" && root.message.attachment-kind != "audio" && root.message.attachment-kind != "video" && (root.message.attachment-kind == "file" || root.message.attachment-path != ""): Action {
             x: root.visual-media ? 6px : 12px; y: root.visual-media && root.message.body == "" ? 6px : body.y + body.height + 8px; width: parent.width - (root.visual-media ? 12px : 24px); height: root.visual-media ? 158px : 50px;
             label: root.message.attachment-kind == "file" ? root.message.attachment : "Preview " + root.message.attachment;
-            enabled: root.message.attachment-kind != "file";
+            enabled: root.message.attachment-kind != "file" && root.message.attachment-path != "";
             clicked => { root.open-media(root.message.attachment-path); }
             border-radius: 8px; background: Theme.text.with-alpha(0.04);
             if root.message.attachment-kind == "image": Rectangle {
@@ -246,6 +253,7 @@ export component ChatPanel inherits Rectangle {
     callback delete-message(int);
     callback hide-message(int);
     callback open-media(string);
+    callback preview-attachment(int);
     callback download-attachment(int);
     callback cancel-edit();
     callback pick-attachment();
@@ -311,6 +319,7 @@ export component ChatPanel inherits Rectangle {
                 delete(id) => { root.delete-message(id); }
                 hide(id) => { root.hide-message(id); }
                 open-media(path) => { root.open-media(path); }
+                preview-attachment(id) => { root.preview-attachment(id); }
                 download-attachment(id) => { root.download-attachment(id); }
             }
         }

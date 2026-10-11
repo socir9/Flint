@@ -227,6 +227,7 @@ pub struct Hub {
     files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
     presence: Mutex<HashMap<Uuid, Presence>>,
     peers: Mutex<HashMap<Uuid, Uuid>>,
+    usernames: Mutex<HashMap<Uuid, String>>,
     refresh_pending: AtomicBool,
     pub profile: PathBuf,
     work: AtomicUsize,
@@ -284,6 +285,7 @@ impl Hub {
             files: Mutex::new(HashMap::new()),
             presence: Mutex::new(HashMap::new()),
             peers: Mutex::new(HashMap::new()),
+            usernames: Mutex::new(HashMap::new()),
             refresh_pending: AtomicBool::new(false),
             profile,
             work: AtomicUsize::new(0),
@@ -676,6 +678,7 @@ impl Hub {
         self.events.lock().unwrap().clear();
         self.presence.lock().unwrap().clear();
         self.peers.lock().unwrap().clear();
+        self.usernames.lock().unwrap().clear();
         self.refresh_pending.store(false, Ordering::Release);
         self.pending.lock().unwrap().clear();
         for (_, cancel) in self.downloads.lock().unwrap().drain() {
@@ -776,6 +779,10 @@ impl Hub {
                 continue;
             };
             peers.insert(conversation.id, peer.id);
+            self.usernames
+                .lock()
+                .unwrap()
+                .insert(peer.id, peer.username.clone());
             contacts.push(Contact {
                 id: conversation.id.to_string(),
                 name: peer.display_name.clone(),
@@ -905,9 +912,16 @@ impl Hub {
             id,
             conversation: conversation.to_string(),
             author: if outgoing {
-                user.display_name
+                user.username
+            } else if let Some(author) = message.author_id {
+                self.usernames
+                    .lock()
+                    .unwrap()
+                    .get(&author)
+                    .cloned()
+                    .unwrap_or_else(|| "Unknown user".into())
             } else {
-                "Contact".into()
+                "System".into()
             },
             body: message.content.unwrap_or_default(),
             time: {
@@ -2537,6 +2551,19 @@ mod tests {
         hub
     }
 
+    #[test]
+    fn message_authors_use_usernames_for_both_sides_of_a_direct_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().to_owned(), "http://127.0.0.1:1/api/v1/");
+        let scope = Uuid::new_v4();
+        let peer = Uuid::new_v4();
+        hub.usernames.lock().unwrap().insert(peer, "socir".into());
+        let mut incoming = fixture_message(scope, Uuid::new_v4(), "hello");
+        incoming.author_id = Some(peer);
+        assert_eq!(hub.message(0, incoming.clone()).unwrap().author, "socir");
+        incoming.author_id = Some(hub.current_user().unwrap().id);
+        assert_eq!(hub.message(0, incoming).unwrap().author, "fixture");
+    }
     #[test]
     fn old_reaction_replay_cannot_restore_removed_reactions() {
         let dir = tempfile::tempdir().unwrap();

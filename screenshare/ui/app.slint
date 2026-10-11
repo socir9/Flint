@@ -173,6 +173,7 @@ export component AppWindow inherits Window {
     callback chat-opened();
     callback chat-notification();
     callback chat-open-media(string);
+    callback chat-preview-attachment(int);
     callback chat-download-attachment(int);
     in-out property <bool> media-open;
     in property <string> media-filename;
@@ -362,6 +363,7 @@ export component AppWindow inherits Window {
             delete-message(id) => { root.chat-delete-message(id); }
             hide-message(id) => { root.chat-hide-message(id); }
             open-media(path) => { root.chat-open-media(path); }
+            preview-attachment(id) => { root.chat-preview-attachment(id); }
             download-attachment(id) => { root.chat-download-attachment(id); }
             cancel-edit => { root.chat-cancel-edit(); }
             pick-attachment => { root.chat-pick-attachment(); }
