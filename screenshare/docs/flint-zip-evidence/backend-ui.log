@@ -1,0 +1,46 @@
+    Blocking waiting for file lock on build directory
+   Compiling screenshare v0.2.4 (/workspace/OrbitChat/screenshare)
+warning: variant `Profile` is never constructed
+   --> examples/../src/backend.rs:199:5
+    |
+161 | enum Command {
+    |      ------- variant in this enum
+...
+199 |     Profile(Value),
+    |     ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `profile` is never read
+   --> examples/../src/backend.rs:231:9
+    |
+214 | pub struct Hub {
+    |            --- field in this struct
+...
+231 |     pub profile: PathBuf,
+    |         ^^^^^^^
+
+warning: associated items `new`, `update_profile`, `update_presence`, `request_download`, and `request_download_at` are never used
+   --> examples/../src/backend.rs:246:12
+    |
+245 | impl Hub {
+    | -------- associated items in this implementation
+246 |     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
+    |            ^^^
+...
+456 |     pub fn update_profile(&self, patch: Value) -> Result<(), String> {
+    |            ^^^^^^^^^^^^^^
+...
+459 |     pub fn update_presence(&self, selection: i32) -> Result<(), String> {
+    |            ^^^^^^^^^^^^^^^
+...
+523 |     pub fn request_download(self: &Arc<Self>, conversation: &str, id: i32) -> Result<(), String> {
+    |            ^^^^^^^^^^^^^^^^
+...
+526 |     pub fn request_download_at(
+    |            ^^^^^^^^^^^^^^^^^^^
+
+warning: `screenshare` (example "backend-preview") generated 3 warnings
+    Finished `dev` profile [unoptimized] target(s) in 1m 20s
+     Running `/workspace/work/target/debug/examples/backend-preview`
+PASS: real AuthAdapter login, supplied headless UI history/send/edit/delete/realtime, independent peer readback, deleted-history relogin, logout/reset and unrelated-account isolation; only owned synthetic accounts and MemoryVault, no host media/pickers/notifications.

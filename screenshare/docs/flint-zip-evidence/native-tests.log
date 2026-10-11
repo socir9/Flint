@@ -1,0 +1,166 @@
+   Compiling screenshare v0.2.4 (/workspace/OrbitChat/screenshare)
+    Finished `test` profile [unoptimized] target(s) in 48.64s
+     Running unittests src/lib.rs (/workspace/work/target/debug/deps/screenshare-08f2253feddba1ba)
+
+running 40 tests
+test capture_sources::tests::actual_monitor_bounds_include_all_outputs ... ok
+test audio_devices::tests::hotplug_preserves_requested_identity ... ok
+test diagnostics::tests::diagnostic_schema_rejects_payload_like_text_and_strips_build_paths ... ok
+test media_stats::tests::receiver_reports_decoder_and_measured_decode_rate ... ok
+test media_stats::tests::measured_rate_uses_sender_identity_and_microseconds ... ok
+test network::api::registration_tests::actionable_auth_errors_never_display_server_echoed_input ... ok
+test network::api::registration_tests::registration_checks_the_actual_password_and_username_constraints ... ok
+test network::api::registration_tests::friend_request_failures_use_contract_codes_without_echoed_server_data ... ok
+test network::api::codec_contract_tests::old_backend_rejects_optional_capabilities_then_legacy_token_stays_origin_checked ... ok
+test diagnostics::tests::diagnostic_rotation_keeps_only_two_bounded_parseable_files ... ok
+test network::api::session_boundary_tests::a_multirequest_continuation_never_transmits_replacement_credentials ... ok
+test network::api::session_boundary_tests::concurrent_mutations_refresh_once_after_a_rejected_access_token ... ok
+test network::api::session_boundary_tests::account_replacement_during_storage_prevents_upload_completion ... ok
+test network::api::session_boundary_tests::an_inflight_old_logout_uses_only_captured_old_credentials ... ok
+test network::api::session_boundary_tests::logout_refreshes_expired_access_before_revoking_the_session ... ok
+test network::api::restoration_tests::remembered_session_refreshes_and_revocation_and_expiry_clear_the_vault ... ok
+test network::api::session_boundary_tests::delayed_old_logout_does_not_revoke_or_read_the_replacement_session ... ok
+test network::endpoints::tests::http_loopback_is_only_allowed_for_explicit_development ... ok
+test network::endpoints::tests::production_preserves_exact_api_realtime_and_media_origins ... ok
+test network::endpoints::tests::rejects_credentials_query_fragments_wrong_path_and_non_tls_remote_hosts ... ok
+test network::models::tests::typed_scope_keeps_conversation_and_channel_endpoints_distinct ... ok
+test network::models::tests::unicode_names_are_not_sliced_as_bytes ... ok
+test network::realtime::tests::durable_cursor_deduplicates_and_rejects_gaps ... ok
+test network::realtime::tests::ephemeral_and_invalid_events_do_not_advance_durable_cursor ... ok
+test network::realtime::tests::new_account_resets_cursor_and_dedup_history ... ok
+test network::vault::tests::isolated_profile_keyring_restart_phase ... ignored, requires an owned isolated session bus and restartable fixture keyring
+test network::vault::tests::isolated_secret_service_roundtrip ... ignored, requires an owned isolated session bus and unlocked fixture keyring
+test network::vault::tests::logout_is_durable_even_when_the_protected_provider_cannot_delete ... ok
+test network::vault::tests::secret_service_typed_failures_have_distinct_actionable_reasons ... ok
+test network::vault::tests::vault_error_messages_never_copy_provider_details_or_secret_bytes ... ok
+test rtc::tests::cancelled_publication_drops_pending_rpc_without_waiting ... ok
+test network::api::session_boundary_tests::logout_reports_unconfirmed_revocation_but_still_clears_local_session ... ok
+test rtc::tests::capture_dimensions_are_even_and_bounded ... ok
+test video_policy::tests::automatic_scales_ceiling_and_preserves_manual_limits ... ok
+test video_policy::tests::fallback_requires_mutual_support ... ok
+test video_policy::tests::migration_and_publication_are_explicit ... ok
+test rtc::tests::cancelled_video_publication_kills_synthetic_child_before_rpc_returns ... ok
+test network::api::session_boundary_tests::mutation_server_failure_is_not_automatically_replayed ... ok
+test network::api::session_boundary_tests::saturated_file_slots_leave_text_request_slots_available ... ok
+test network::api::file_transfer::tests::upload_progress_extends_idle_deadline_past_the_total_interval ... ok
+
+test result: ok. 38 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+     Running unittests src/main.rs (/workspace/work/target/debug/deps/screenshare-83984a1d770cd4e9)
+
+running 55 tests
+test backend::tests::auth_adapter_reports_unconfirmed_logout_after_clearing_the_ui_account ... ok
+test backend::tests::attachment_metadata_is_visible_without_network_or_cache_side_effects ... ok
+test backend::tests::different_servers_never_share_an_ui_identity ... ok
+test backend::tests::disabling_remember_clears_protected_cookie_storage ... ok
+test backend::tests::blocked_download_does_not_stall_commands_or_hide_metadata_on_failure ... ok
+test backend::tests::delayed_snapshot_replays_create_edit_delete_and_preserves_unread ... ok
+test backend::tests::pending_send_is_one_operation_until_retry_or_explicit_discard ... ok
+test backend::tests::compact_realtime_edit_loads_canonical_message_and_keeps_tombstones ... ok
+test backend::tests::cancelled_queued_start_sends_no_rpc_and_hangup_bypasses_blocked_worker ... ok
+test backend::tests::old_reaction_replay_cannot_restore_removed_reactions ... ok
+test backend::tests::older_pages_deduplicate_and_release_evicted_canonical_snapshots ... ok
+test backend::tests::uuid_mapping_is_stable_and_scope_checked ... ok
+test backend::tests::presence_selection_uses_valid_commands_and_resets_on_logout ... ok
+test chat::audio::tests::microphone_meter_handles_silence_gain_and_bad_samples ... ok
+test chat::clock_format_regression::chat_clock_uses_the_reference_twelve_hour_label ... ok
+test chat::downloads::tests::saves_attachment_bytes_and_preserves_source ... ok
+test chat::emoji::tests::emoji_only_rejects_text_and_handles_sequences ... ok
+test backend::tests::rejected_read_queue_keeps_the_unread_counter ... ok
+test chat::media::tests::media_types_and_time ... ok
+test chat::tests::add_friend_resolves_usernames_and_links_and_rejects_invalid_input ... ok
+test chat::tests::attachment_only_message_and_missing_file_validation ... ok
+test chat::tests::audio_and_camera_preferences_reach_call_backend ... ok
+test chat::tests::contacts_validate_names_and_reuse_existing_conversation ... ok
+test chat::tests::conversations_keep_separate_drafts_and_messages ... ok
+test chat::tests::delete_for_me_hides_without_changing_backend_or_other_chats ... ok
+test chat::tests::demo_answer_and_share_states_and_duration ... ok
+test chat::tests::demo_call_can_be_cancelled_and_restarted ... ok
+test chat::tests::demo_sharing_keeps_capture_settings_and_remote_state_separate ... ok
+test chat::tests::edit_cancel_and_save_restore_unsent_draft ... ok
+test chat::tests::incoming_events_update_presence_unread_and_deduplicate ... ok
+test chat::tests::incoming_messages_preserve_history_position_and_hidden_unread ... ok
+test chat::tests::notifications_only_play_for_new_incoming_messages ... ok
+test chat::tests::ownership_and_conversation_are_checked_by_backend ... ok
+test chat::tests::stream_diagnostics_report_measured_or_unavailable_values ... ok
+test chat::tests::unanswered_deadline_only_applies_to_ringing_calls ... ok
+test devices::tests::audio_devices_exclude_sink_monitors ... ok
+test devices::tests::monitor_parsers_only_list_active_outputs ... ok
+test devices::tests::preferences_round_trip_and_preserve_disconnected_devices ... ok
+test login::tests::registration_validates_username_and_password ... ok
+test profile::tests::hex_colors_round_trip ... ok
+test profile::tests::profile_round_trip_and_validation ... ok
+test profile_lock::tests::profile_is_exclusive_and_released ... ok
+test tests::palette_requires_all_six_valid_colors ... ok
+test theme_maker::tests::button_text_has_contrast ... ok
+test theme_maker::tests::preference_roundtrip ... ok
+test theme_maker::tests::validates_color_input ... ok
+test theme_maker::tests::validates_preferences ... ok
+test updates::tests::accepts_only_newer_verified_stage ... ok
+test updates::tests::missing_startup_challenge_fails_closed ... ok
+test updates::tests::recovery_skips_nonce_bound_startup_and_development_test_binary ... ok
+test updates::tests::rejects_unstaged_available_and_downgraded_replies ... ok
+test backend::tests::stale_edit_response_cannot_replace_a_newer_realtime_revision ... ok
+test backend::tests::snapshot_restores_server_unread_and_presence_does_not_reload_history ... ok
+test call_sounds::settings::tests::sound_preferences_persist_reset_and_fall_back_for_missing_files ... ok
+test chat::emoji::tests::search_categories_tones_and_shortcodes ... ok
+
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s
+
+     Running tests/call-feedback.rs (/workspace/work/target/debug/deps/call_feedback-ccc17f5eb6459e52)
+
+running 1 test
+test active_call_renders_operation_errors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/chat-history-scroll.rs (/workspace/work/target/debug/deps/chat_history_scroll-321331aedded9d52)
+
+running 1 test
+test prepend_preserves_anchor_and_top_scroll_requests_next_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running tests/emoji-rendering.rs (/workspace/work/target/debug/deps/emoji_rendering-5e5244ec32de6ebb)
+
+running 23 tests
+test chat::audio::tests::microphone_meter_handles_silence_gain_and_bad_samples ... ok
+test chat::clock_format_regression::chat_clock_uses_the_reference_twelve_hour_label ... ok
+test chat::media::tests::media_types_and_time ... ok
+test chat::tests::add_friend_resolves_usernames_and_links_and_rejects_invalid_input ... ok
+test chat::tests::attachment_only_message_and_missing_file_validation ... ok
+test chat::tests::audio_and_camera_preferences_reach_call_backend ... ok
+test chat::tests::conversations_keep_separate_drafts_and_messages ... ok
+test chat::tests::delete_for_me_hides_without_changing_backend_or_other_chats ... ok
+test chat::tests::demo_answer_and_share_states_and_duration ... ok
+test chat::tests::demo_call_can_be_cancelled_and_restarted ... ok
+test chat::tests::demo_sharing_keeps_capture_settings_and_remote_state_separate ... ok
+test chat::tests::edit_cancel_and_save_restore_unsent_draft ... ok
+test chat::tests::incoming_events_update_presence_unread_and_deduplicate ... ok
+test chat::tests::incoming_messages_preserve_history_position_and_hidden_unread ... ok
+test chat::tests::notifications_only_play_for_new_incoming_messages ... ok
+test chat::tests::ownership_and_conversation_are_checked_by_backend ... ok
+test chat::tests::stream_diagnostics_report_measured_or_unavailable_values ... ok
+test chat::tests::unanswered_deadline_only_applies_to_ringing_calls ... ok
+test chat::tests::contacts_validate_names_and_reuse_existing_conversation ... ok
+test chat::downloads::tests::saves_attachment_bytes_and_preserves_source ... ok
+test chat::emoji::tests::emoji_only_rejects_text_and_handles_sequences ... ok
+test software_renderer_shows_colored_picker_and_emoji_messages ... ok
+test chat::emoji::tests::search_categories_tones_and_shortcodes ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests/live_volume.rs (/workspace/work/target/debug/deps/live_volume-84987d1b843ad752)
+
+running 1 test
+test volume_changes_before_release_while_seeking_commits_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/settings_scroll.rs (/workspace/work/target/debug/deps/settings_scroll-982c230ef588f526)
+
+running 1 test
+test settings_wheel_speed_is_consistent_through_capture ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
