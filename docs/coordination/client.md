@@ -43,3 +43,20 @@ are compatibility boundaries for already installed signed helpers.
 
 See [scope](../../screenshare/README.md), [plan](../superpowers/plans/2026-10-10-screenshare-integration.md)
 and [structured evidence](../verification/screenshare-integration-2026-10-10.md).
+
+## 2026-10-11 — native codec and P1 implementation branch
+
+`feat/native-codecs-p1`, based on `origin/integration` c27b8a6. Typed outgoing
+H.264/HEVC/AV1 selection reaches SDK `TrackPublishOptions`; VP9 preferences migrate
+to H.264, while receive interoperability stays intact. Native runtime capability
+checks and signed receiver declarations govern H.264 fallback. RTC statistics
+verify the actual encoder/codec; FFmpeg shutdown is awaited. Audio selection uses
+SDK device GUIDs. X11/Windows selectors and X11 window IDs are resolved at start.
+The UI consumes history cursors, reaction snapshots and all message attachments.
+
+This branch is a draft implementation, not acceptance of the complete P0/P1 goal.
+HEVC/GPU, Windows, hardware microphones/screens, sustained 120 FPS, adverse-network
+coverage, full MinIO uploads and actual Arch installation remain unverified or
+blocked. System audio and Wayland portal capture remain explicitly unavailable.
+Detailed changes, measurements, regressions and operator steps are in the
+[implementation report](../verification/native-codecs-p1-2026-10-11.md).

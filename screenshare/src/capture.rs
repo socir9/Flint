@@ -53,6 +53,10 @@ fn load(app: &AppWindow, path: &Path) {
     {
         app.set_bitrate_index(index as i32);
     }
+    // Old VP9 preferences migrate to the interoperable H.264 outgoing default.
+    if value["codec"].as_str() == Some("vp9") {
+        app.set_codec_index(0);
+    }
     if let Some(index) = CODECS
         .iter()
         .position(|v| Some(*v) == value["codec"].as_str())
@@ -68,7 +72,7 @@ fn save(app: &AppWindow, path: &Path) -> std::io::Result<()> {
         "frame_rate": FRAMERATES[app.get_framerate_index().clamp(0, 3) as usize],
         "capture_audio": app.get_capture_audio(),
         "bitrate_bps": BITRATES[app.get_bitrate_index().clamp(0, 7) as usize],
-        "codec": CODECS[app.get_codec_index().clamp(0, 3) as usize],
+        "codec": CODECS[app.get_codec_index().clamp(0, 2) as usize],
         "developer_options": app.get_developer_options(),
         "audio_bitrate_bps": AUDIO_BITRATES[app.get_audio_bitrate_index().clamp(0, 5) as usize],
         "input_volume": app.get_audio_input_volume().clamp(0.0, 100.0),

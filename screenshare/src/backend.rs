@@ -88,6 +88,9 @@ struct PendingSend {
     attachment: Option<Attachment>,
     nonce: Uuid,
     upload: Arc<tokio::sync::Mutex<UploadAttempt>>,
+    extra: Vec<Attachment>,
+    extra_uploads: Vec<Arc<tokio::sync::Mutex<UploadAttempt>>>,
+    cancel: CancellationToken,
     epoch: u64,
     inflight: bool,
 }
@@ -122,6 +125,9 @@ fn reserve_send(
         attachment,
         nonce: Uuid::new_v4(),
         upload: Arc::new(tokio::sync::Mutex::new(UploadAttempt::default())),
+        extra: vec![],
+        extra_uploads: vec![],
+        cancel: CancellationToken::new(),
         epoch,
         inflight: true,
     };
@@ -162,6 +168,9 @@ enum Command {
         attachment: Option<Attachment>,
         nonce: Uuid,
         upload: Arc<tokio::sync::Mutex<UploadAttempt>>,
+        extra: Vec<Attachment>,
+        extra_uploads: Vec<Arc<tokio::sync::Mutex<UploadAttempt>>>,
+        cancel: CancellationToken,
     },
     Edit {
         conversation: Uuid,
@@ -181,8 +190,19 @@ enum Command {
         call_id: Uuid,
         action: &'static str,
     },
+    Reaction {
+        conversation: Uuid,
+        id: Uuid,
+        emoji: String,
+        remove: bool,
+    },
     Profile(Value),
     Video(Option<screenshare::rtc::VideoSettings>),
+}
+#[derive(Default)]
+struct HistoryCursor {
+    next: Option<String>,
+    inflight: bool,
 }
 struct CallState {
     conversation: Uuid,
@@ -219,6 +239,8 @@ pub struct Hub {
     revisions: Mutex<MessageRevisions>,
     remote_messages: Mutex<HashMap<Uuid, models::Message>>,
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
+    history: Mutex<HashMap<Uuid, HistoryCursor>>,
+    audio_settings: Mutex<crate::chat::AudioSettings>,
 }
 impl Hub {
     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
@@ -274,6 +296,8 @@ impl Hub {
             revisions: Mutex::new(MessageRevisions::default()),
             remote_messages: Mutex::new(HashMap::new()),
             downloads: Mutex::new(HashMap::new()),
+            history: Mutex::new(HashMap::new()),
+            audio_settings: Mutex::new(Default::default()),
         });
         let weak = Arc::downgrade(&hub);
         hub.runtime.spawn(async move {
@@ -392,6 +416,9 @@ impl Hub {
             return;
         }
         if let Ok(mut events) = self.events.lock() {
+            if matches!(event, ChatEvent::TransferProgress(_)) {
+                events.retain(|(_, queued)| !matches!(queued, ChatEvent::TransferProgress(_)));
+            }
             if events.len() >= 2048 {
                 events.clear();
                 events.push_back((
@@ -433,15 +460,21 @@ impl Hub {
         let status = match selection {
             // The backend derives offline from disconnect; a connected user
             // choosing the UI's Offline option must publish invisible.
-            0 => "online", 1 => "idle", 2 => "dnd", 3 => "invisible",
+            0 => "online",
+            1 => "idle",
+            2 => "dnd",
+            3 => "invisible",
             _ => return Err("Invalid presence selection.".into()),
         };
         if !self.session_alive() {
             return Err("Sign in before changing your status.".into());
         }
         let commands = self.realtime_commands.lock().unwrap();
-        let commands = commands.as_ref().ok_or("Presence connection is unavailable.")?;
-        commands.try_send(json!({"op":"presence.update","status":status}))
+        let commands = commands
+            .as_ref()
+            .ok_or("Presence connection is unavailable.")?;
+        commands
+            .try_send(json!({"op":"presence.update","status":status}))
             .map_err(|_| "Presence queue is busy. Try again shortly.")?;
         *self.desired_presence.lock().unwrap() = status;
         Ok(())
@@ -488,6 +521,14 @@ impl Hub {
     }
     /// Fetch only the selected attachment, without occupying the command worker.
     pub fn request_download(self: &Arc<Self>, conversation: &str, id: i32) -> Result<(), String> {
+        self.request_download_at(conversation, id, 0)
+    }
+    pub fn request_download_at(
+        self: &Arc<Self>,
+        conversation: &str,
+        id: i32,
+        index: i32,
+    ) -> Result<(), String> {
         if !self.session_alive() {
             return Err("Sign in before downloading attachments.".into());
         }
@@ -513,8 +554,8 @@ impl Hub {
             .ok_or("Attachment is unavailable.")?;
         let upload = remote
             .attachments
-            .first()
-            .ok_or("This message has no attachment.")?
+            .get(usize::try_from(index).map_err(|_| "Invalid attachment index.")?)
+            .ok_or("This message has no attachment at this index.")?
             .upload_id;
         let cancel = CancellationToken::new();
         {
@@ -543,12 +584,22 @@ impl Hub {
                         .await
                         .map_err(|_| "Could not prepare private attachment cache.".to_string())?;
                     let download = api
-                        .download_verified_file(
-                            upload,
-                            Some(&cache),
-                            cancel.clone(),
-                            Arc::new(|_, _| {}),
-                        )
+                        .download_verified_file(upload, Some(&cache), cancel.clone(), {
+                            let hub = Arc::downgrade(&hub);
+                            Arc::new(move |done, total| {
+                                if let Some(hub) = hub.upgrade() {
+                                    hub.emit(
+                                        epoch,
+                                        ChatEvent::TransferProgress(format!(
+                                            "Downloading attachment: {done}/{} bytes",
+                                            total
+                                                .map(|v| v.to_string())
+                                                .unwrap_or_else(|| "unknown".into())
+                                        )),
+                                    );
+                                }
+                            })
+                        })
                         .await
                         .map_err(|error| error.to_string())?;
                     if hub.api.epoch() != epoch || cancel.is_cancelled() {
@@ -579,6 +630,7 @@ impl Hub {
                     ChatEvent::AttachmentReady {
                         conversation: scope.to_string(),
                         id,
+                        index,
                     },
                 );
                 Ok::<(), String>(())
@@ -631,6 +683,7 @@ impl Hub {
         }
         *self.revisions.lock().unwrap() = MessageRevisions::default();
         self.remote_messages.lock().unwrap().clear();
+        self.history.lock().unwrap().clear();
         *self.allowed_call.lock().unwrap() = None;
         *self.call.lock().unwrap() = None;
     }
@@ -668,7 +721,8 @@ impl Hub {
                     }
                     realtime::Event::State(_, state) if state == "connected" => {
                         let status = *hub.desired_presence.lock().unwrap();
-                        let _ = _keep_commands.try_send(json!({"op":"presence.update","status":status}));
+                        let _ = _keep_commands
+                            .try_send(json!({"op":"presence.update","status":status}));
                         hub.request_refresh(epoch);
                     }
                     realtime::Event::State(_, state)
@@ -742,6 +796,13 @@ impl Hub {
                 ))
                 .await
                 .map_err(|e| e.to_string())?;
+            self.history.lock().unwrap().insert(
+                conversation.id,
+                HistoryCursor {
+                    next: history.next_cursor.clone(),
+                    inflight: false,
+                },
+            );
             for message in history.items.into_iter().rev() {
                 if message.is_deleted || message.deleted_at.is_some() {
                     // Canonical tombstones must also suppress old creation
@@ -749,8 +810,12 @@ impl Hub {
                     self.delete_message(epoch, message.id, message.direct_conversation_id)?;
                     continue;
                 }
-                let newer_than_cache = self.remote_messages.lock().unwrap()
-                    .get(&message.id).is_some_and(|cached| {
+                let newer_than_cache = self
+                    .remote_messages
+                    .lock()
+                    .unwrap()
+                    .get(&message.id)
+                    .is_some_and(|cached| {
                         message.updated_at.unwrap_or(message.created_at)
                             > cached.updated_at.unwrap_or(cached.created_at)
                     });
@@ -761,7 +826,10 @@ impl Hub {
                 history_remote.push(message);
             }
             let read: Value = api
-                .get(&format!("direct-conversations/{}/read-state", conversation.id))
+                .get(&format!(
+                    "direct-conversations/{}/read-state",
+                    conversation.id
+                ))
                 .await
                 .map_err(|e| e.to_string())?;
             contacts.last_mut().unwrap().unread = read["unread_count"]
@@ -848,6 +916,58 @@ impl Hub {
             attachment,
         })
     }
+    /// Release bulky canonical snapshots and cached files outside the rendered window.
+    /// Keep tombstones for this session so delayed realtime cannot resurrect deletions.
+    fn retain_display(&self, messages: &[Message]) {
+        if self.refresh_pending.load(Ordering::Acquire)
+            || self.history.lock().unwrap().values().any(|h| h.inflight)
+        {
+            return;
+        }
+        let mut visible: std::collections::HashSet<_> = messages.iter().map(|m| m.id).collect();
+        for (_, event) in self.events.lock().unwrap().iter() {
+            match event {
+                ChatEvent::MessageUpsert(m) => {
+                    visible.insert(m.id);
+                }
+                ChatEvent::OlderPage { messages, .. } | ChatEvent::Snapshot { messages, .. } => {
+                    visible.extend(messages.iter().map(|m| m.id));
+                }
+                _ => {}
+            }
+        }
+        let mut revisions = self.revisions.lock().unwrap();
+        let mut identities = self.identities.lock().unwrap();
+        let mut remote = self.remote_messages.lock().unwrap();
+        let downloads = self.downloads.lock().unwrap();
+        remote.retain(|server, message| {
+            identities
+                .by_server
+                .get(server)
+                .is_some_and(|id| visible.contains(id))
+                || message
+                    .attachments
+                    .iter()
+                    .any(|a| downloads.contains_key(&a.upload_id))
+        });
+        revisions
+            .updates
+            .retain(|server, (_, update)| update.is_none() || remote.contains_key(server));
+        identities.by_server.retain(|server, _| {
+            remote.contains_key(server) || revisions.updates.contains_key(server)
+        });
+        identities.by_ui.retain(|_, (server, _)| {
+            remote.contains_key(server) || revisions.updates.contains_key(server)
+        });
+        let uploads: std::collections::HashSet<_> = remote
+            .values()
+            .flat_map(|m| m.attachments.iter().map(|a| a.upload_id))
+            .collect();
+        self.files
+            .lock()
+            .unwrap()
+            .retain(|id, _| uploads.contains(id) || downloads.contains_key(id));
+    }
     fn upsert_message(&self, epoch: u64, remote: models::Message) -> Result<(), String> {
         if self.api.epoch() != epoch {
             return Err("Account changed.".into());
@@ -860,10 +980,18 @@ impl Hub {
         {
             return Ok(());
         }
-        if self.remote_messages.lock().unwrap().get(&remote.id).is_some_and(|previous| {
-            previous.updated_at.unwrap_or(previous.created_at)
-                > remote.updated_at.unwrap_or(remote.created_at)
-        }) {
+        if self
+            .remote_messages
+            .lock()
+            .unwrap()
+            .get(&remote.id)
+            .is_some_and(|previous| {
+                previous.updated_at.unwrap_or(previous.created_at)
+                    > remote.updated_at.unwrap_or(remote.created_at)
+                    || (previous.updated_at == remote.updated_at
+                        && previous.reactions_revision > remote.reactions_revision)
+            })
+        {
             return Ok(());
         }
         let message = self.message(epoch, remote.clone())?;
@@ -924,33 +1052,50 @@ impl Hub {
             return Err("Account changed.".into());
         }
         match envelope.kind.as_str() {
-            "message.created" | "message.updated" => {
+            "message.created" | "message.updated" | "reaction.added" | "reaction.removed" => {
                 let value = envelope.data.get("message").unwrap_or(&envelope.data);
                 let message: models::Message = if envelope.kind == "message.updated"
                     && envelope.data.get("message_id").is_some()
                 {
-                    let id = envelope.data["message_id"].as_str()
+                    let id = envelope.data["message_id"]
+                        .as_str()
                         .and_then(|id| Uuid::parse_str(id).ok())
                         .ok_or("Invalid realtime message identifier.")?;
-                    if self.revisions.lock().unwrap().updates.get(&id)
-                        .is_some_and(|(_, message)| message.is_none()) {
+                    if self
+                        .revisions
+                        .lock()
+                        .unwrap()
+                        .updates
+                        .get(&id)
+                        .is_some_and(|(_, message)| message.is_none())
+                    {
                         return Ok(());
                     }
-                    self.api.scoped(epoch).get(&format!("messages/{id}")).await
+                    self.api
+                        .scoped(epoch)
+                        .get(&format!("messages/{id}"))
+                        .await
                         .map_err(|e| e.to_string())?
                 } else {
-                    serde_json::from_value(value.clone()).map_err(|_| "Invalid realtime message.")?
+                    serde_json::from_value(value.clone())
+                        .map_err(|_| "Invalid realtime message.")?
                 };
                 if message.is_deleted || message.deleted_at.is_some() {
                     self.delete_message(epoch, message.id, message.direct_conversation_id)?;
                 } else {
                     let incoming_new = envelope.kind == "message.created"
                         && message.author_id != self.current_user().map(|user| user.id)
-                        && !self.remote_messages.lock().unwrap().contains_key(&message.id);
+                        && !self
+                            .remote_messages
+                            .lock()
+                            .unwrap()
+                            .contains_key(&message.id);
                     let scope = message.direct_conversation_id;
                     self.upsert_message(epoch, message)?;
                     if incoming_new {
-                        if let Some(scope) = scope { self.sync_unread(epoch, scope).await?; }
+                        if let Some(scope) = scope {
+                            self.sync_unread(epoch, scope).await?;
+                        }
                     }
                 }
             }
@@ -970,7 +1115,9 @@ impl Hub {
                         .and_then(|value| Uuid::parse_str(value).ok())
                         .or_else(|| {
                             let identities = self.identities.lock().unwrap();
-                            identities.by_server.get(&id)
+                            identities
+                                .by_server
+                                .get(&id)
                                 .and_then(|ui| identities.by_ui.get(ui).map(|(_, scope)| *scope))
                         });
                     self.delete_message(epoch, id, scope)?;
@@ -997,18 +1144,29 @@ impl Hub {
                     self.presence.lock().unwrap().insert(id, status.clone());
                     for (conversation, peer) in self.peers.lock().unwrap().iter() {
                         if *peer == id {
-                            self.emit(epoch, ChatEvent::PresenceChanged {
-                                contact_id: conversation.to_string(), presence: status.clone(),
-                            });
+                            self.emit(
+                                epoch,
+                                ChatEvent::PresenceChanged {
+                                    contact_id: conversation.to_string(),
+                                    presence: status.clone(),
+                                },
+                            );
                         }
                     }
                 }
             }
-            "read_state.updated" if envelope.data["user_id"].as_str()
-                == self.current_user().map(|user| user.id.to_string()).as_deref() => {
-                if let Some(scope) = envelope.data["scope"].as_str()
+            "read_state.updated"
+                if envelope.data["user_id"].as_str()
+                    == self
+                        .current_user()
+                        .map(|user| user.id.to_string())
+                        .as_deref() =>
+            {
+                if let Some(scope) = envelope.data["scope"]
+                    .as_str()
                     .and_then(|scope| scope.strip_prefix("d:"))
-                    .and_then(|scope| Uuid::parse_str(scope).ok()) {
+                    .and_then(|scope| Uuid::parse_str(scope).ok())
+                {
                     self.sync_unread(epoch, scope).await?;
                 }
             }
@@ -1036,13 +1194,23 @@ impl Hub {
         Ok(())
     }
     async fn sync_unread(&self, epoch: u64, conversation: Uuid) -> Result<(), String> {
-        let read: Value = self.api.scoped(epoch)
+        let read: Value = self
+            .api
+            .scoped(epoch)
             .get(&format!("direct-conversations/{conversation}/read-state"))
-            .await.map_err(|e| e.to_string())?;
-        let unread = read["unread_count"].as_u64()
+            .await
+            .map_err(|e| e.to_string())?;
+        let unread = read["unread_count"]
+            .as_u64()
             .and_then(|count| usize::try_from(count).ok())
             .ok_or("Invalid unread response.")?;
-        self.emit(epoch, ChatEvent::UnreadChanged { contact_id: conversation.to_string(), unread });
+        self.emit(
+            epoch,
+            ChatEvent::UnreadChanged {
+                contact_id: conversation.to_string(),
+                unread,
+            },
+        );
         Ok(())
     }
     fn accept_call(self: &Arc<Self>, epoch: u64, call: models::DirectCall) {
@@ -1110,18 +1278,35 @@ impl Hub {
                 let Some(hub) = weak.upgrade() else { return };
                 let api = hub.api.scoped(epoch);
                 let result = async {
+                    let runtime = livekit::rtc_engine::lk_runtime::LkRuntime::instance();
+                    let receive = runtime
+                        .pc_factory()
+                        .get_rtp_receiver_capabilities(libwebrtc::MediaType::Video);
+                    let codecs: Vec<String> = ["h264", "h265", "av1", "vp8", "vp9"]
+                        .into_iter()
+                        .filter(|codec| {
+                            receive.codecs.iter().any(|c| {
+                                c.mime_type.eq_ignore_ascii_case(&format!("video/{codec}"))
+                            })
+                        })
+                        .map(str::to_owned)
+                        .collect();
                     let grant = api
-                        .media_token(
+                        .media_token_with_codecs(
                             conversation,
                             "direct_call",
                             &["microphone", "camera", "screen_share", "screen_share_audio"],
+                            Some(&codecs),
                         )
                         .await
                         .map_err(|e| e.to_string())?;
-                    screenshare::rtc::Rtc::connect(
+                    let audio = hub.audio_settings.lock().unwrap().clone();
+                    screenshare::rtc::Rtc::connect_with_microphone(
                         &grant.server_url,
                         &grant.participant_token,
                         true,
+                        &audio.microphone,
+                        audio.bitrate_bps,
                         stop.clone(),
                     )
                     .await
@@ -1165,9 +1350,16 @@ impl Hub {
                 attachment,
                 nonce,
                 upload,
+                extra,
+                extra_uploads,
+                cancel,
             } => {
                 let mut uploads = Vec::new();
-                if let Some(file) = attachment {
+                for (file, attempt) in attachment
+                    .into_iter()
+                    .zip(std::iter::once(upload))
+                    .chain(extra.into_iter().zip(extra_uploads))
+                {
                     let mime = match file
                         .path
                         .extension()
@@ -1192,13 +1384,28 @@ impl Hub {
                                 purpose: "attachment",
                                 scope: Some(models::Scope::Conversation(conversation)),
                             },
-                            &mut *upload.lock().await,
-                            CancellationToken::new(),
-                            Arc::new(|_, _| {}),
+                            &mut *attempt.lock().await,
+                            cancel.clone(),
+                            {
+                                let hub = Arc::downgrade(self);
+                                Arc::new(move |done, total| {
+                                    if let Some(hub) = hub.upgrade() {
+                                        hub.emit(
+                                            epoch,
+                                            ChatEvent::TransferProgress(format!(
+                                                "Uploading attachment: {done}/{total} bytes"
+                                            )),
+                                        );
+                                    }
+                                })
+                            },
                         )
                         .await
                         .map_err(|e| e.to_string())?;
                     uploads.push(uploaded.id);
+                }
+                if cancel.is_cancelled() {
+                    return Err("Upload cancelled. Retry or discard this send.".into());
                 }
                 let message = api
                     .send_message(
@@ -1354,6 +1561,44 @@ impl Hub {
                 }
                 self.accept_call(epoch, call);
             }
+            Command::Reaction {
+                conversation,
+                id,
+                emoji,
+                remove,
+            } => {
+                let path = if remove {
+                    format!(
+                        "messages/{id}/reactions/{}",
+                        percent_encoding::utf8_percent_encode(
+                            &emoji,
+                            percent_encoding::NON_ALPHANUMERIC
+                        )
+                    )
+                } else {
+                    format!("messages/{id}/reactions")
+                };
+                let _: Value = api
+                    .mutate(
+                        if remove { Method::DELETE } else { Method::POST },
+                        &path,
+                        if remove {
+                            None
+                        } else {
+                            Some(json!({"emoji":emoji}))
+                        },
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let message: models::Message = api
+                    .get(&format!("messages/{id}"))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if message.direct_conversation_id != Some(conversation) {
+                    return Err("Reaction scope changed.".into());
+                }
+                self.upsert_message(epoch, message)?;
+            }
             Command::Profile(patch) => {
                 let user = api
                     .mutate(Method::PATCH, "users/me", Some(patch))
@@ -1445,7 +1690,9 @@ impl LoginBackend for AuthAdapter {
         hub.runtime.clone().spawn(async move {
             struct Busy(Arc<Hub>);
             impl Drop for Busy {
-                fn drop(&mut self) { self.0.work.fetch_sub(1, Ordering::AcqRel); }
+                fn drop(&mut self) {
+                    self.0.work.fetch_sub(1, Ordering::AcqRel);
+                }
             }
             let _busy = Busy(hub.clone());
             if let Err(error) = api.logout(false).await {
@@ -1472,6 +1719,7 @@ pub struct ChatAdapter {
     messages: Vec<Message>,
     epoch: u64,
     generation: u64,
+    historical: std::collections::HashSet<String>,
 }
 impl ChatAdapter {
     pub fn new(hub: Arc<Hub>) -> Self {
@@ -1483,11 +1731,13 @@ impl ChatAdapter {
             messages: Vec::new(),
             epoch,
             generation,
+            historical: Default::default(),
         }
     }
 }
 impl ChatBackend for ChatAdapter {
     fn poll_events(&mut self) -> Vec<ChatEvent> {
+        self.hub.retain_display(&self.messages);
         let epoch = self.hub.api.epoch();
         let mut output = Vec::new();
         let generation = self.hub.generation.load(Ordering::Acquire);
@@ -1512,10 +1762,35 @@ impl ChatBackend for ChatAdapter {
             ChatEvent::Reset => {
                 self.contacts.clear();
                 self.messages.clear();
+                self.historical.clear();
+            }
+            ChatEvent::OlderPage {
+                conversation,
+                messages,
+            } => {
+                self.historical.insert(conversation.clone());
+                let existing: std::collections::HashSet<_> =
+                    self.messages.iter().map(|m| m.id).collect();
+                let mut older: Vec<_> = messages
+                    .into_iter()
+                    .filter(|m| !existing.contains(&m.id))
+                    .collect();
+                older.append(&mut self.messages);
+                self.messages = older;
+                // Bound rendered history. Latest can be reloaded explicitly.
+                let mut count = 0;
+                self.messages.retain(|m| {
+                    if m.conversation != conversation {
+                        return true;
+                    }
+                    count += 1;
+                    count <= 500
+                });
             }
             ChatEvent::Snapshot { contacts, messages } => {
                 self.contacts = contacts;
                 self.messages = messages;
+                self.historical.clear();
             }
             ChatEvent::ContactUpsert(contact) => {
                 if let Some(old) = self.contacts.iter_mut().find(|c| c.id == contact.id) {
@@ -1541,7 +1816,26 @@ impl ChatBackend for ChatAdapter {
                             contact.unread += 1;
                         }
                     }
+                    let scope = message.conversation.clone();
+                    let count = self
+                        .messages
+                        .iter()
+                        .filter(|m| m.conversation == scope)
+                        .count();
+                    if count >= 500 && self.historical.contains(&scope) {
+                        // Keep the historical viewport stable; latest is fetched explicitly.
+                        return Ok(());
+                    }
                     self.messages.push(message);
+                    if count >= 500 {
+                        if let Some(oldest) =
+                            self.messages.iter().position(|m| m.conversation == scope)
+                        {
+                            self.messages.remove(oldest);
+                        }
+                        // Refresh the opaque cursor along with canonical latest messages.
+                        self.hub.request_refresh(self.hub.api.epoch());
+                    }
                 }
             }
             ChatEvent::MessageDeleted { conversation, id } => self
@@ -1561,6 +1855,7 @@ impl ChatBackend for ChatAdapter {
                 }
             }
             ChatEvent::Failure(_)
+            | ChatEvent::TransferProgress(_)
             | ChatEvent::SendFailed { .. }
             | ChatEvent::EditFailed { .. }
             | ChatEvent::AttachmentReady { .. }
@@ -1568,6 +1863,299 @@ impl ChatBackend for ChatAdapter {
             ChatEvent::CallEnded { .. } => {}
         }
         Ok(())
+    }
+    fn attachments(&self, conversation: &str, id: i32) -> Vec<Attachment> {
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return vec![];
+        };
+        let Ok(server) = self.hub.identities.lock().unwrap().server(id, scope) else {
+            return vec![];
+        };
+        let remote = self.hub.remote_messages.lock().unwrap();
+        let Some(message) = remote.get(&server) else {
+            return vec![];
+        };
+        let files = self.hub.files.lock().unwrap();
+        message
+            .attachments
+            .iter()
+            .map(|a| Attachment {
+                path: files
+                    .get(&a.upload_id)
+                    .map(|f| f.path().to_path_buf())
+                    .unwrap_or_default(),
+                name: a.filename.clone(),
+                bytes: a.size,
+            })
+            .collect()
+    }
+    fn pending_extras(&self, conversation: &str) -> Vec<Attachment> {
+        Uuid::parse_str(conversation)
+            .ok()
+            .and_then(|id| {
+                self.hub
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .get(&id)
+                    .map(|p| p.extra.clone())
+            })
+            .unwrap_or_default()
+    }
+    fn cancel_send(&mut self, conversation: &str) -> Result<(), String> {
+        let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        if let Some(pending) = self.hub.pending.lock().unwrap().get(&scope) {
+            pending.cancel.cancel();
+        }
+        let remote = self.hub.remote_messages.lock().unwrap();
+        let downloads = self.hub.downloads.lock().unwrap();
+        for message in remote
+            .values()
+            .filter(|m| m.direct_conversation_id == Some(scope))
+        {
+            for attachment in &message.attachments {
+                if let Some(cancel) = downloads.get(&attachment.upload_id) {
+                    cancel.cancel();
+                }
+            }
+        }
+        Ok(())
+    }
+    fn transfers_active(&self, conversation: &str) -> bool {
+        if self.is_sending(conversation) {
+            return true;
+        }
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return false;
+        };
+        let remote = self.hub.remote_messages.lock().unwrap();
+        let downloads = self.hub.downloads.lock().unwrap();
+        remote
+            .values()
+            .filter(|m| m.direct_conversation_id == Some(scope))
+            .any(|m| {
+                m.attachments
+                    .iter()
+                    .any(|a| downloads.contains_key(&a.upload_id))
+            })
+    }
+    fn send_many(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        mut files: Vec<Attachment>,
+    ) -> Result<(), String> {
+        if files.len() > 10 {
+            return Err("A message can have at most 10 attachments.".into());
+        }
+        let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let first = if files.is_empty() {
+            None
+        } else {
+            Some(files.remove(0))
+        };
+        {
+            let mut pending = self.hub.pending.lock().unwrap();
+            if let Some(old) = pending.get(&scope) {
+                if old.extra != files {
+                    return Err(
+                        "Retry or discard the previous send before changing attachments.".into(),
+                    );
+                }
+            }
+            let mut operation = reserve_send(
+                &mut pending,
+                self.hub.api.epoch(),
+                scope,
+                body,
+                first.clone(),
+            )?;
+            operation.inflight = false;
+            operation.extra = files;
+            operation
+                .extra_uploads
+                .resize_with(operation.extra.len(), || {
+                    Arc::new(tokio::sync::Mutex::new(UploadAttempt::default()))
+                });
+            operation.cancel = CancellationToken::new();
+            pending.insert(scope, operation);
+        }
+        self.send(conversation, body, first)
+    }
+    fn set_audio_settings(
+        &mut self,
+        _contact: &str,
+        settings: crate::chat::AudioSettings,
+    ) -> Result<(), String> {
+        *self.hub.audio_settings.lock().unwrap() = settings;
+        if self.hub.rtc().is_some() {
+            return Err("Audio bitrate applies to the next call. Microphone changes apply during this call.".into());
+        }
+        Ok(())
+    }
+    fn has_older(&self, conversation: &str) -> bool {
+        Uuid::parse_str(conversation).ok().is_some_and(|id| {
+            self.hub
+                .history
+                .lock()
+                .unwrap()
+                .get(&id)
+                .is_some_and(|h| h.next.is_some())
+        })
+    }
+    fn load_latest(&mut self) -> Result<(), String> {
+        self.hub.request_refresh(self.hub.api.epoch());
+        Ok(())
+    }
+    fn load_older(&mut self, conversation: &str) -> Result<(), String> {
+        if self.hub.refresh_pending.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let cursor = {
+            let mut history = self.hub.history.lock().unwrap();
+            let Some(page) = history.get_mut(&scope) else {
+                return Ok(());
+            };
+            if page.inflight {
+                return Ok(());
+            }
+            let Some(cursor) = page.next.clone() else {
+                return Ok(());
+            };
+            page.inflight = true;
+            cursor
+        };
+        let hub = self.hub.clone();
+        let epoch = hub.api.epoch();
+        self.hub.runtime.spawn(async move {
+            let result = async {
+                let encoded = percent_encoding::utf8_percent_encode(
+                    &cursor,
+                    percent_encoding::NON_ALPHANUMERIC,
+                );
+                let page: models::Page<models::Message> = hub
+                    .api
+                    .scoped(epoch)
+                    .get(&format!(
+                        "direct-conversations/{scope}/messages?limit=100&cursor={encoded}"
+                    ))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if hub.api.epoch() != epoch {
+                    return Err("Account changed.".into());
+                }
+                let mut messages = Vec::new();
+                for remote in page.items.into_iter().rev() {
+                    if remote.direct_conversation_id != Some(scope) {
+                        return Err("History scope changed.".into());
+                    }
+                    if remote.is_deleted || remote.deleted_at.is_some() {
+                        hub.delete_message(epoch, remote.id, Some(scope))?;
+                        continue;
+                    }
+                    let mut revisions = hub.revisions.lock().unwrap();
+                    if let Some((_, update)) = revisions.updates.get(&remote.id) {
+                        if let Some(message) = update {
+                            messages.push(message.clone());
+                        }
+                        continue;
+                    }
+                    let message = hub.message(epoch, remote.clone())?;
+                    hub.remote_messages
+                        .lock()
+                        .unwrap()
+                        .insert(remote.id, remote);
+                    revisions.record(
+                        hub.identities.lock().unwrap().server(message.id, scope)?,
+                        Some(message.clone()),
+                    );
+                    messages.push(message);
+                }
+                let mut history = hub.history.lock().unwrap();
+                let Some(state) = history.get_mut(&scope) else {
+                    return Ok(());
+                };
+                if state.next.as_deref() != Some(cursor.as_str()) {
+                    return Ok(());
+                };
+                state.next = page.next_cursor.filter(|next| next != &cursor);
+                drop(history);
+                hub.emit(
+                    epoch,
+                    ChatEvent::OlderPage {
+                        conversation: scope.to_string(),
+                        messages,
+                    },
+                );
+                Ok::<(), String>(())
+            }
+            .await;
+            if hub.api.epoch() == epoch {
+                if let Some(state) = hub.history.lock().unwrap().get_mut(&scope) {
+                    state.inflight = false;
+                }
+                if let Err(error) = result {
+                    hub.emit(epoch, ChatEvent::Failure(error));
+                }
+            }
+        });
+        Ok(())
+    }
+    fn reactions(&self, conversation: &str, id: i32) -> Vec<crate::chat::Reaction> {
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return vec![];
+        };
+        let Ok(server) = self.hub.identities.lock().unwrap().server(id, scope) else {
+            return vec![];
+        };
+        let own = self.hub.current_user().map(|u| u.id.to_string());
+        let remote = self.hub.remote_messages.lock().unwrap();
+        let Some(message) = remote.get(&server) else {
+            return vec![];
+        };
+        let mut groups: std::collections::BTreeMap<String, crate::chat::Reaction> =
+            Default::default();
+        for reaction in &message.reactions {
+            let Some(emoji) = reaction["emoji"].as_str() else {
+                continue;
+            };
+            let group = groups
+                .entry(emoji.into())
+                .or_insert_with(|| crate::chat::Reaction {
+                    emoji: emoji.into(),
+                    ..Default::default()
+                });
+            group.count += 1;
+            group.own |= reaction["user_id"].as_str() == own.as_deref();
+        }
+        groups.into_values().collect()
+    }
+    fn toggle_reaction(&mut self, conversation: &str, id: i32, emoji: &str) -> Result<(), String> {
+        if ![
+            "✨", "🌿", "💫", "👍", "❤️", "🎉", "😺", "🚀", "👋", "🔥", "😂", "👎",
+        ]
+        .contains(&emoji)
+        {
+            return Err("Unsupported reaction emoji.".into());
+        }
+        let remove = self
+            .reactions(conversation, id)
+            .iter()
+            .any(|r| r.emoji == emoji && r.own);
+        let conversation = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let id = self
+            .hub
+            .identities
+            .lock()
+            .unwrap()
+            .server(id, conversation)?;
+        self.hub.queue(Command::Reaction {
+            conversation,
+            id,
+            emoji: emoji.into(),
+            remove,
+        })
     }
     fn contacts(&self) -> Vec<Contact> {
         self.contacts.clone()
@@ -1604,11 +2192,15 @@ impl ChatBackend for ChatAdapter {
                         id,
                     }) {
                         Ok(()) => {
-                            if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == conversation) {
+                            if let Some(contact) =
+                                self.contacts.iter_mut().find(|c| c.id == conversation)
+                            {
                                 contact.unread = 0;
                             }
                         }
-                        Err(error) => self.hub.emit(self.hub.api.epoch(), ChatEvent::Failure(error)),
+                        Err(error) => self
+                            .hub
+                            .emit(self.hub.api.epoch(), ChatEvent::Failure(error)),
                     }
                 }
             }
@@ -1645,6 +2237,9 @@ impl ChatBackend for ChatAdapter {
             attachment: operation.attachment,
             nonce: operation.nonce,
             upload: operation.upload,
+            extra: operation.extra,
+            extra_uploads: operation.extra_uploads,
+            cancel: operation.cancel,
         });
         if result.is_err() {
             if let Some(pending) = self.hub.pending.lock().unwrap().get_mut(&conversation) {
@@ -1775,10 +2370,13 @@ impl ChatBackend for ChatAdapter {
         let (request_cancel, request_id) = rtc.capture_request();
         self.hub
             .queue(Command::Video(Some(screenshare::rtc::VideoSettings {
+                #[cfg(feature = "synthetic-media-tests")]
+                synthetic: false,
                 device: settings.monitor,
                 resolution: settings.resolution,
                 frame_rate: settings.frame_rate,
                 bitrate_bps: settings.bitrate_bps,
+                codec: screenshare::video_policy::Codec::setting(&settings.codec)?,
                 camera: false,
                 request_cancel,
                 request_id,
@@ -1815,10 +2413,13 @@ impl ChatBackend for ChatAdapter {
         let (request_cancel, request_id) = rtc.capture_request();
         self.hub.queue(Command::Video(settings.map(|settings| {
             screenshare::rtc::VideoSettings {
+                #[cfg(feature = "synthetic-media-tests")]
+                synthetic: false,
                 device: settings.device,
                 resolution: settings.resolution,
                 frame_rate: 30,
                 bitrate_bps: 2_000_000,
+                codec: screenshare::video_policy::Codec::H264,
                 camera: true,
                 request_cancel,
                 request_id,
@@ -1832,7 +2433,16 @@ impl ChatBackend for ChatAdapter {
             .map(frame_image)
     }
     fn stream_diagnostics(&self, _contact: &str) -> crate::chat::StreamDiagnostics {
-        crate::chat::StreamDiagnostics::default()
+        crate::chat::StreamDiagnostics {
+            native: self.hub.rtc().map(|rtc| {
+                if rtc.capture_requested() {
+                    rtc.stats.lock().unwrap().clone()
+                } else {
+                    rtc.receive_stats.lock().unwrap().clone()
+                }
+            }),
+            ..Default::default()
+        }
     }
     fn end_call(&mut self, contact: &str) -> Result<(), String> {
         let intent = self.hub.allowed_call.lock().unwrap().take();
@@ -1895,13 +2505,84 @@ mod tests {
     }
 
     #[test]
+    fn old_reaction_replay_cannot_restore_removed_reactions() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(dir.path().into(), "http://127.0.0.1:9/api/v1/");
+        let scope = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let mut old = fixture_message(scope, id, "reaction target");
+        old.reactions_revision = 1;
+        old.reactions = vec![json!({"emoji":"👍", "user_id":Uuid::nil()})];
+        hub.upsert_message(0, old.clone()).unwrap();
+        let mut removed = old.clone();
+        removed.reactions.clear();
+        removed.reactions_revision = 2;
+        hub.upsert_message(0, removed).unwrap();
+        hub.upsert_message(0, old).unwrap();
+        assert!(hub.remote_messages.lock().unwrap()[&id]
+            .reactions
+            .is_empty());
+    }
+
+    #[test]
+    fn older_pages_deduplicate_and_release_evicted_canonical_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(dir.path().into(), "http://127.0.0.1:9/api/v1/");
+        let scope = Uuid::new_v4();
+        let mut adapter = ChatAdapter::new(hub.clone());
+        let mut page = vec![];
+        for index in 0..700 {
+            let remote = fixture_message(scope, Uuid::new_v4(), &format!("message {index}"));
+            hub.upsert_message(0, remote.clone()).unwrap();
+            page.push(hub.message(0, remote).unwrap());
+        }
+        hub.events.lock().unwrap().clear();
+        adapter.messages = page[600..].to_vec();
+        adapter
+            .apply_event(ChatEvent::OlderPage {
+                conversation: scope.to_string(),
+                messages: page,
+            })
+            .unwrap();
+        let _ = adapter.poll_events();
+        assert_eq!(adapter.messages.len(), 500);
+        assert_eq!(hub.remote_messages.lock().unwrap().len(), 500);
+        assert_eq!(hub.identities.lock().unwrap().by_ui.len(), 500);
+        let overlap = adapter.messages[..100].to_vec();
+        adapter
+            .apply_event(ChatEvent::OlderPage {
+                conversation: scope.to_string(),
+                messages: overlap,
+            })
+            .unwrap();
+        assert_eq!(adapter.messages.len(), 500);
+        let ids: std::collections::HashSet<_> = adapter.messages.iter().map(|m| m.id).collect();
+        assert_eq!(ids.len(), 500);
+        let before = adapter.messages[0].id;
+        let arrival = fixture_message(scope, Uuid::new_v4(), "new while reading old history");
+        hub.upsert_message(0, arrival.clone()).unwrap();
+        let incoming = hub.message(0, arrival).unwrap();
+        adapter
+            .apply_event(ChatEvent::MessageUpsert(incoming))
+            .unwrap();
+        assert_eq!(adapter.messages.len(), 500);
+        assert_eq!(
+            adapter.messages[0].id, before,
+            "realtime must not displace the historical viewport"
+        );
+    }
+
+    #[test]
     fn compact_realtime_edit_loads_canonical_message_and_keeps_tombstones() {
         use axum::{routing::get, Router};
         let directory = tempfile::tempdir().unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
-        let hub = fixture_hub(directory.path().into(), &format!("http://{address}/api/v1/"));
+        let hub = fixture_hub(
+            directory.path().into(),
+            &format!("http://{address}/api/v1/"),
+        );
         let runtime = hub.runtime.clone();
         runtime.block_on(async {
             let scope = Uuid::new_v4();
@@ -1936,7 +2617,10 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
-        let hub = fixture_hub(directory.path().into(), &format!("http://{address}/api/v1/"));
+        let hub = fixture_hub(
+            directory.path().into(),
+            &format!("http://{address}/api/v1/"),
+        );
         let runtime = hub.runtime.clone();
         runtime.block_on(async {
             let scope = Uuid::new_v4();
@@ -1998,7 +2682,10 @@ mod tests {
         stale.content = Some("late HTTP response".into());
         stale.updated_at = Some("2026-10-10T12:01:00Z".parse().unwrap());
         hub.upsert_message(0, stale).unwrap();
-        assert_eq!(hub.remote_messages.lock().unwrap()[&id].content.as_deref(), Some("latest edit"));
+        assert_eq!(
+            hub.remote_messages.lock().unwrap()[&id].content.as_deref(),
+            Some("latest edit")
+        );
     }
 
     #[test]
@@ -2007,7 +2694,7 @@ mod tests {
         let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
         let (commands, mut receiver) = tokio::sync::mpsc::channel(8);
         *hub.realtime_commands.lock().unwrap() = Some(commands);
-        for (selection, expected) in [(0,"online"),(1,"idle"),(2,"dnd"),(3,"invisible")] {
+        for (selection, expected) in [(0, "online"), (1, "idle"), (2, "dnd"), (3, "invisible")] {
             hub.update_presence(selection).unwrap();
             assert_eq!(receiver.try_recv().unwrap()["status"], expected);
             assert_eq!(*hub.desired_presence.lock().unwrap(), expected);
@@ -2024,12 +2711,24 @@ mod tests {
         let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
         let scope = Uuid::new_v4();
         let mut adapter = ChatAdapter::new(hub.clone());
-        adapter.contacts.push(Contact { id:scope.to_string(), name:"Peer".into(), presence:Presence::Unknown, avatar:0, unread:1 });
-        adapter.messages.push(hub.message(0, fixture_message(scope, Uuid::new_v4(), "unread")).unwrap());
+        adapter.contacts.push(Contact {
+            id: scope.to_string(),
+            name: "Peer".into(),
+            presence: Presence::Unknown,
+            avatar: 0,
+            unread: 1,
+        });
+        adapter.messages.push(
+            hub.message(0, fixture_message(scope, Uuid::new_v4(), "unread"))
+                .unwrap(),
+        );
         let reserved = hub.runtime.block_on(hub.commands.reserve_many(64)).unwrap();
         adapter.mark_read(&scope.to_string());
         assert_eq!(adapter.contacts()[0].unread, 1);
-        assert!(adapter.poll_events().iter().any(|event| matches!(event, ChatEvent::Failure(_))));
+        assert!(adapter
+            .poll_events()
+            .iter()
+            .any(|event| matches!(event, ChatEvent::Failure(_))));
         drop(reserved);
     }
 
@@ -2042,10 +2741,17 @@ mod tests {
         assert!(hub.current_user().is_none());
         hub.runtime.block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(3), async {
-                while hub.pending_work() { tokio::task::yield_now().await; }
-            }).await.unwrap();
+                while hub.pending_work() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
         });
-        assert!(adapter.poll_feedback().unwrap().contains("Signed out locally"));
+        assert!(adapter
+            .poll_feedback()
+            .unwrap()
+            .contains("Signed out locally"));
         assert!(adapter.poll_feedback().is_none());
     }
 

@@ -139,7 +139,7 @@ export component CallingScreen inherits Rectangle {
             Text { x: 10px; y: 5px; width: parent.width - 20px; text: "Your screen"; color: Theme.text; font-size: 11px; font-weight: 600; }
             if root.preview-status != "": Text { x: 12px; y: 30px; width: parent.width - 24px; height: parent.height - 42px; text: root.preview-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
-        if root.developer-options && root.sharing: Rectangle {
+        if root.developer-options && (root.sharing || root.remote-sharing): Rectangle {
             x: 12px; y: 12px; width: min(450px, parent.width - 24px); height: 92px;
             background: Theme.background.with-alpha(0.94); border-radius: 8px; border-width: 1px; border-color: Theme.line;
             Text { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text: root.diagnostics + "\n" + root.share-summary; color: Theme.text; font-size: 11px; wrap: word-wrap; overflow: elide; }

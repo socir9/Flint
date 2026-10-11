@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--mount\",\"type=bind,src=/workspace/OrbitChat,dst=/source\",\"-w\",\"/source/server\",\"orbit-p1-backend\",\"pytest\",\"-q\",\"tests/unit\",\"tests/contract\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T11:49:51.164Z",
+  "finished": "2026-10-11T11:50:09.723Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}
