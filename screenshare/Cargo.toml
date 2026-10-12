@@ -56,3 +56,13 @@ slint-build = "=1.18.1"
 [profile.release]
 lto = "thin"
 strip = "debuginfo"
+
+# Match the headless runner even when invoking Cargo directly. Keep development
+# artifacts bounded; production optimization remains in the release profile.
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false

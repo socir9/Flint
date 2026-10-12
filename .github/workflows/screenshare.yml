@@ -54,6 +54,10 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: packager
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/packager.json -- python -m unittest discover -s screenshare/scripts -p test_package_runtime.py -v
+      - name: Task runner and timing report regressions
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: task-workflow
+        run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -99,6 +103,10 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: packager
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/packager.json -- python -m unittest discover -s screenshare/scripts -p test_package_runtime.py -v
+      - name: Task runner and timing report regressions
+        env:
+          ORBITCHAT_EVIDENCE_SUITE: task-workflow
+        run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T16:48:03.959642+00:00",
+  "finished": "2026-10-12T16:48:06.279580+00:00",
+  "child_wall_seconds": 2.318156,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "workflow-linux-final.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
