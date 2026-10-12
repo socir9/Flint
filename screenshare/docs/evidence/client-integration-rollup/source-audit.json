@@ -1,0 +1,16 @@
+{
+  "result": "PASS",
+  "source_head": "60d9e72d2a3939d963bd29f3a77340977c341ffc",
+  "included_heads": {
+    "fix/attachment-previews": "59f214ec0fe70455f91341374caea9e780ebdf6e",
+    "fix/legacy-media-preview": "6925d5833f00ba9dbb1e2026e1b420a214223d9d",
+    "fix/android-ui-audit": "873dfd5f84ff9b77382fb2cad0e943c1b3a2e61e",
+    "release/flint-updater-0.2.5": "51f9562e57c08a41b4e6a1cb76f5134e85e86402"
+  },
+  "desktop_unchanged_from_published_0.2.8": true,
+  "android_platform_fixes_retained": true,
+  "shared_chat": "desktop indexed implementation includes Android primary-preview behavior",
+  "changed_paths": 207,
+  "unresolved_conflicts": false,
+  "backend_contract_changes": false
+}

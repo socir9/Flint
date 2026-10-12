@@ -6,7 +6,7 @@ Production authentication, session epochs, realtime chat, history, reactions,
 verified attachments and direct-call signaling share the existing desktop Rust
 adapters by path. This is not the supplied demo backend.
 
-- `dev.flint`, ARM64, Android 9/API28 or newer; versionCode 20205 (0.2.5).
+- `dev.flint`, ARM64, Android 9/API28 or newer; versionCode 20208 (0.2.8).
 - Fixed HTTPS OrbitChat endpoint and production contracts; no server edits.
 - Remembered cookies encrypted with a non-exportable Android Keystore AES key;
   no raw credentials in preferences or Android backups.
