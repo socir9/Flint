@@ -1,0 +1,13 @@
+{
+  "environment": "192.168.1.16 existing API container; read-only SQL and object metadata",
+  "ready_attachments": 15,
+  "objects_present": 15,
+  "sizes_matching_database": 15,
+  "missing_objects": 0,
+  "ready_missing_checksums": 0,
+  "ready_missing_sizes": 0,
+  "filename_without_extension": 0,
+  "api_error_observed": "WebSocket receiver RuntimeError; not upload code",
+  "authorization": "Existing get/download share UploadService._authorized; no permission bypass or backend change",
+  "private_data_exported": false
+}

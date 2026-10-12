@@ -547,16 +547,37 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     }
                 }
                 if changed {
-                    message.extra_attachments = ModelRc::new(VecModel::from(files));
+                    if let Some(rows) = message
+                        .extra_attachments
+                        .as_any()
+                        .downcast_ref::<VecModel<crate::ChatAttachment>>()
+                    {
+                        for (index, file) in files.into_iter().enumerate() {
+                            if rows.row_data(index).as_ref() != Some(&file) {
+                                rows.set_row_data(index, file);
+                            }
+                        }
+                    } else {
+                        message.extra_attachments = ModelRc::new(VecModel::from(files));
+                    }
                     replacements.push((index, message));
                 }
             }
             if !replacements.is_empty() {
-                let mut messages: Vec<_> = model.iter().collect();
-                for (index, message) in replacements {
-                    messages[index] = message;
+                if let Some(rows) = model
+                    .as_any()
+                    .downcast_ref::<VecModel<crate::ChatMessage>>()
+                {
+                    for (index, message) in replacements {
+                        rows.set_row_data(index, message);
+                    }
+                } else {
+                    let mut messages: Vec<_> = model.iter().collect();
+                    for (index, message) in replacements {
+                        messages[index] = message;
+                    }
+                    app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
                 }
-                app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
             }
             let mut draft_files: Vec<_> = drafts.iter().collect();
             let mut draft_changed = false;
@@ -569,7 +590,18 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
             }
             if draft_changed {
-                app.set_chat_draft_attachments(ModelRc::new(VecModel::from(draft_files)));
+                if let Some(rows) = drafts
+                    .as_any()
+                    .downcast_ref::<VecModel<crate::ChatAttachment>>()
+                {
+                    for (index, file) in draft_files.into_iter().enumerate() {
+                        if rows.row_data(index).as_ref() != Some(&file) {
+                            rows.set_row_data(index, file);
+                        }
+                    }
+                } else {
+                    app.set_chat_draft_attachments(ModelRc::new(VecModel::from(draft_files)));
+                }
             }
             let mut player = state.borrow_mut();
             if app.get_media_open()
@@ -673,6 +705,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
 mod tests {
     use super::*;
     #[cfg(feature = "synthetic-media-tests")]
+    fn for_global(app: &AppWindow, clicks: Rc<Cell<usize>>) {
+        app.global::<ChatAudio>()
+            .on_open(move |_| clicks.set(clicks.get() + 1));
+    }
+    #[cfg(feature = "synthetic-media-tests")]
     #[test]
     fn cached_image_video_and_audio_decode_from_owned_fixtures() {
         let directory = tempfile::tempdir().unwrap();
@@ -716,6 +753,236 @@ mod tests {
         let sound = probe(&audio).unwrap();
         assert!(sound.audio);
         assert!(sound.duration > 0.0);
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, PointerEventButton, WindowAdapter, WindowEvent,
+        };
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app = AppWindow::new().unwrap();
+        app.set_login_visible(false);
+        app.set_page(1);
+        app.set_chat_active_id("fixture".into());
+        app.set_chat_active_name("Fixture".into());
+        window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+        let clicks = Rc::new(Cell::new(0usize));
+        for_global(&app, clicks.clone());
+        let count = clicks.clone();
+        app.on_chat_open_media(move |_| count.set(count.get() + 1));
+        let count = clicks.clone();
+        app.on_chat_preview_attachment_at(move |_, _| count.set(count.get() + 1));
+        app.show().unwrap();
+        let red = image(&preview(&photo).unwrap());
+        let mut failures = Vec::new();
+        for (media_kind, cached) in [
+            ("image", false),
+            ("image", true),
+            ("video", false),
+            ("video", true),
+        ] {
+            clicks.set(0);
+            app.set_chat_messages(ModelRc::new(VecModel::from(vec![crate::ChatMessage {
+                id: 1,
+                author: "Fixture".into(),
+                attachment: "fixture.jpg".into(),
+                attachment_kind: media_kind.into(),
+                attachment_path: if cached {
+                    photo.to_string_lossy().into_owned().into()
+                } else {
+                    "".into()
+                },
+                attachment_preview: red.clone(),
+                ..Default::default()
+            }])));
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+            for _ in 0..2 {
+                slint::platform::update_timers_and_animations();
+                window.request_redraw();
+                window.draw_if_needed(|renderer| {
+                    renderer.render(&mut pixels, 1000);
+                });
+            }
+            let points: Vec<_> = pixels
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.r > 200 && p.g < 50 && p.b < 50)
+                .map(|(i, _)| ((i % 1000) as f32, (i / 1000) as f32))
+                .collect();
+            assert!(!points.is_empty(), "fixture thumbnail must be visible");
+            let x = points.iter().map(|p| p.0).sum::<f32>() / points.len() as f32;
+            let y = points.iter().map(|p| p.1).sum::<f32>() / points.len() as f32;
+            let position = slint::LogicalPosition::new(x, y);
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            app.window().dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            app.window().dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+            eprintln!(
+                "attachment_click kind={media_kind} cached={cached} x={x} y={y} callbacks={}",
+                clicks.get()
+            );
+            if clicks.get() != 1 {
+                failures.push(format!("{media_kind} cached={cached}: {}", clicks.get()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "attachment click failures: {failures:?}"
+        );
+        use crate::chat::{
+            Attachment, ChatBackend, ChatEvent, Contact, DemoBackend, Message, Presence,
+        };
+        let mut backend = DemoBackend::new();
+        let fixture_message = |path: &Path, cached: bool| Message {
+            id: 42,
+            conversation: "fixture".into(),
+            author: "Fixture".into(),
+            body: String::new(),
+            time: "12:00".into(),
+            outgoing: false,
+            edited: false,
+            attachment: Some(Attachment {
+                path: if cached {
+                    path.to_owned()
+                } else {
+                    PathBuf::new()
+                },
+                name: path.file_name().unwrap().to_string_lossy().into_owned(),
+                bytes: std::fs::metadata(path).unwrap().len(),
+            }),
+        };
+        backend
+            .apply_event(ChatEvent::Snapshot {
+                contacts: vec![Contact {
+                    id: "fixture".into(),
+                    name: "Fixture".into(),
+                    presence: Presence::Online,
+                    avatar: 0,
+                    unread: 0,
+                }],
+                messages: vec![fixture_message(&photo, true)],
+            })
+            .unwrap();
+        let runtime = crate::chat::setup_with_backend(&app, Box::new(backend));
+        let requested = Rc::new(Cell::new(0usize));
+        let r = requested.clone();
+        app.on_chat_fetch_attachment_at(move |_, _| r.set(r.get() + 1));
+        let saved = Rc::new(Cell::new(0usize));
+        let s = saved.clone();
+        app.on_chat_download_attachment_at(move |_, _| s.set(s.get() + 1));
+        for (path, cached) in [(&photo, true), (&video, false)] {
+            runtime
+                .events
+                .send(ChatEvent::MessageUpsert(fixture_message(path, cached)))
+                .unwrap();
+            for _ in 0..3 {
+                std::thread::sleep(Duration::from_millis(60));
+                slint::platform::update_timers_and_animations();
+            }
+            // Exercise the same intent callback reached by the pointer checks above.
+            app.invoke_chat_preview_attachment_at(42, 0);
+            if !cached {
+                runtime
+                    .events
+                    .send(ChatEvent::MessageUpsert(fixture_message(path, true)))
+                    .unwrap();
+                runtime
+                    .events
+                    .send(ChatEvent::AttachmentReady {
+                        conversation: "fixture".into(),
+                        id: 42,
+                        index: 0,
+                    })
+                    .unwrap();
+            }
+            for _ in 0..30 {
+                std::thread::sleep(Duration::from_millis(50));
+                slint::platform::update_timers_and_animations();
+                if app.get_media_open() && !app.get_media_loading() {
+                    break;
+                }
+            }
+            eprintln!("attachment_runtime kind={} cached={cached} open={} loading={} error={} saves={} fetches={}",
+                kind(path), app.get_media_open(), app.get_media_loading(), app.get_media_error(), saved.get(), requested.get());
+            assert!(app.get_media_open(), "preview must open");
+            assert!(!app.get_media_loading(), "preview must finish loading");
+            assert!(
+                app.get_media_error().is_empty(),
+                "{}",
+                app.get_media_error()
+            );
+            assert_eq!(saved.get(), 0, "preview must not fall through into Save");
+            app.invoke_media_dismissed();
+        }
+        runtime
+            .events
+            .send(ChatEvent::MessageUpsert(fixture_message(&photo, true)))
+            .unwrap();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, 1000);
+            });
+        }
+        let points: Vec<_> = pixels
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.r > 200 && p.g < 50 && p.b < 50)
+            .map(|(i, _)| ((i % 1000) as f32, (i / 1000) as f32))
+            .collect();
+        assert!(!points.is_empty());
+        let position = slint::LogicalPosition::new(
+            points.iter().map(|p| p.0).sum::<f32>() / points.len() as f32,
+            points.iter().map(|p| p.1).sum::<f32>() / points.len() as f32,
+        );
+        app.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        app.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        runtime
+            .events
+            .send(ChatEvent::TransferProgress("Downloading fixture…".into()))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1000);
+        });
+        app.window().dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+        }
+        eprintln!(
+            "attachment_click_during_progress open={} error={}",
+            app.get_media_open(),
+            app.get_media_error()
+        );
+        assert!(
+            app.get_media_open(),
+            "progress updates must not swallow the pressed attachment"
+        );
+        app.invoke_media_dismissed();
     }
     #[test]
     fn media_types_and_time() {

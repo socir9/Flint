@@ -1,0 +1,16 @@
+   Compiling screenshare v0.2.7 (I:\orbi chat\.codex\worktrees\legacy-media-preview\screenshare)
+    Finished `test` profile [unoptimized] target(s) in 26.76s
+     Running unittests src\main.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-666b86d197c9f923.exe)
+
+running 1 test
+test chat::media::tests::cached_image_video_and_audio_decode_from_owned_fixtures ... attachment_click kind=image cached=false x=460.02463 y=309.18927 callbacks=1
+attachment_click kind=image cached=true x=460 y=308.5 callbacks=1
+attachment_click kind=video cached=false x=460.54642 y=342.14975 callbacks=1
+attachment_click kind=video cached=true x=460.02463 y=307.5 callbacks=1
+attachment_runtime kind=image cached=true open=true loading=false error= saves=0 fetches=0
+attachment_runtime kind=video cached=false open=true loading=false error= saves=0 fetches=2
+attachment_click_during_progress open=true error=
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 2.71s
+
