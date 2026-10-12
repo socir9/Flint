@@ -10,6 +10,35 @@ import java.nio.charset.StandardCharsets;
 
 /** Own synthetic files only; no microphone, camera or personal media access. */
 public final class DeviceChecks extends InstrumentationTestCase {
+    public void testOriginalVideoKeepsFramesDuringVolumeChanges() throws Exception {
+        Context context=getInstrumentation().getTargetContext();File movie=new File(context.getCacheDir(),"flint-device-smooth.mp4");
+        try(InputStream in=getInstrumentation().getContext().getAssets().open("smooth.mp4");OutputStream out=new FileOutputStream(movie)){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);}
+        FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            activity.request("mediaOpen",new org.json.JSONObject().put("path",movie.getAbsolutePath()).put("nativeVideo",true).put("volume",0).toString());
+            org.json.JSONObject before=null;long deadline=System.currentTimeMillis()+10000;
+            while(System.currentTimeMillis()<deadline){before=new org.json.JSONObject(activity.request("mediaState",""));if(before.optInt("frames")>=10)break;Thread.sleep(25);}
+            assertNotNull(before);assertTrue(before.toString(),before.optInt("frames")>=10);assertEquals(1920,before.getInt("width"));assertEquals(1080,before.getInt("height"));
+            for(int i=0;i<12;i++){activity.request("mediaVolume",Integer.toString(i%3*40));Thread.sleep(100);}
+            org.json.JSONObject after=new org.json.JSONObject(activity.request("mediaState",""));
+            assertTrue(after.toString(),after.getInt("frames")-before.getInt("frames")>=40);assertTrue(after.getInt("position")>before.getInt("position")+800);assertTrue(after.getBoolean("playing"));
+            android.util.Log.i("FlintDeviceCheck","hardware_video_frames="+(after.getInt("frames")-before.getInt("frames"))+" position_delta_ms="+(after.getInt("position")-before.getInt("position")));
+        }finally{activity.request("mediaStop","");movie.delete();}
+    }
+    public void testScopedWindowsAndroidConnection() throws Exception {
+        Context context=getInstrumentation().getTargetContext();FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        String config;try(InputStream in=getInstrumentation().getContext().getAssets().open("phone-grant.private.json")){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);config=out.toString("UTF-8");}
+        org.json.JSONObject grant=new org.json.JSONObject(config).put("id","flint-device-acceptance").put("microphone",true).put("bitrate",128000);
+        try {
+            assertEquals("OK",activity.request("rtcConnect",grant.toString()));long deadline=System.currentTimeMillis()+15000;org.json.JSONObject state=null;
+            while(System.currentTimeMillis()<deadline){state=new org.json.JSONObject(activity.request("rtcState","flint-device-acceptance"));if(state.optBoolean("connected"))break;Thread.sleep(100);}
+            assertNotNull(state);assertTrue("Physical Android must join the scoped room",state.optBoolean("connected"));
+            long audioDeadline=System.currentTimeMillis()+8000;
+            while(System.currentTimeMillis()<audioDeadline){state=new org.json.JSONObject(activity.request("rtcState","flint-device-acceptance"));if(state.optInt("remoteAudioTracks")>0)break;Thread.sleep(100);}
+            assertTrue("Android must subscribe to Windows microphone publication",state.optInt("remoteAudioTracks")>0);
+            android.util.Log.i("FlintDeviceCheck","physical_android_rtc_connected=true windows_audio_subscribed=true");Thread.sleep(9000);
+        }finally{activity.request("rtcDisconnect",new org.json.JSONObject().put("id","flint-device-acceptance").toString());}
+    }
     public void testLocal24HourClock() throws Exception {
         android.content.Intent intent=new android.content.Intent(getInstrumentation().getTargetContext(),FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(intent);

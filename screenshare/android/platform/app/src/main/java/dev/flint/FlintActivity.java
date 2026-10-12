@@ -34,6 +34,7 @@ public class FlintActivity extends NativeActivity {
     private volatile double micLevel;
     private volatile int mediaPosition, mediaDuration;
     private MediaPlayer callSound, notificationSound, media;
+    private OriginalVideoDialog originalVideo;
     private volatile float soundVolume = 1f;
     private volatile AudioRecord recorder;
     private int preferredInput;
@@ -59,7 +60,7 @@ public class FlintActivity extends NativeActivity {
     }
     @Override public void onBackPressed() { nativeBack(); }
     @Override protected void onResume() { nativeSetActivity(this); super.onResume(); }
-    @Override protected void onPause() { super.onPause(); stopMicrophone(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
+    @Override protected void onPause() { super.onPause(); stopMicrophone(); if(originalVideo!=null)originalVideo.pause(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
     @Override protected void onDestroy() {
         stopMicrophone(); stopSound(); stopMedia();
         if(notificationSound!=null) { notificationSound.release(); notificationSound=null; }
@@ -125,12 +126,12 @@ public class FlintActivity extends NativeActivity {
                 case "shareState": return CaptureService.state;
                 case "camera": if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){ui(()->requestPermissions(new String[]{Manifest.permission.CAMERA},74)); return "ERROR:Allow camera access, then tap the camera button again.";} return "OK";
                 case "mediaOpen": { JSONObject data=new JSONObject(payload); mediaLoading=true; mediaError=""; ui(()->openMedia(data)); return "OK"; }
-                case "mediaPlay": ui(()->{ if(media!=null&&!mediaLoading){if(payload.equals("play")){if(mediaPosition>=mediaDuration)media.seekTo(0);media.start();mediaPlaying=true;}else{media.pause();mediaPlaying=false;}}}); return "OK";
+                case "mediaPlay": ui(()->{ if(originalVideo!=null){originalVideo.toggle();return;} if(media!=null&&!mediaLoading){if(payload.equals("play")){if(mediaPosition>=mediaDuration)media.seekTo(0);media.start();mediaPlaying=true;}else{media.pause();mediaPlaying=false;}}}); return "OK";
                 case "mediaSeek": ui(()->{if(media!=null&&!mediaLoading){media.seekTo((int)Long.parseLong(payload));mediaPosition=(int)Long.parseLong(payload);}}); return "OK";
-                case "mediaVolume": {float volume=gain(Double.parseDouble(payload));ui(()->{if(media!=null)media.setVolume(volume,volume);});return "OK";}
+                case "mediaVolume": {float volume=gain(Double.parseDouble(payload));ui(()->{if(originalVideo!=null)originalVideo.setVolume(volume);else if(media!=null)media.setVolume(volume,volume);});return "OK";}
                 case "mediaStop": ui(this::stopMedia); return "OK";
                 case "mediaInfo": { MediaMetadataRetriever r=new MediaMetadataRetriever(); try { r.setDataSource(payload); int w=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)); int h=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)); String rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION); if("90".equals(rotation)||"270".equals(rotation)){int swap=w;w=h;h=swap;} return new JSONObject().put("width",w).put("height",h).toString(); }finally{r.release();} }
-                case "mediaState": return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
+                case "mediaState": if(originalVideo!=null)return originalVideo.state().toString(); return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
                 case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)); return "OK";
                 case "lastError": {String value=lastError;lastError="";return value;}
                 case "background": ui(()->moveTaskToBack(true)); return "OK";
@@ -230,9 +231,10 @@ public class FlintActivity extends NativeActivity {
     private void stopMicrophone(){micGeneration.incrementAndGet();listening=false;micLevel=0;}
     private String shareOptions="{}";
     private void requestShare(JSONObject options){if(CaptureService.state.equals("active"))return;shareOptions=options.toString();CaptureService.state="pending";MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(manager.createScreenCaptureIntent(),72);}
-    private void stopMedia(){if(media!=null){media.release();media=null;}mediaLoading=false;mediaPlaying=false;mediaPosition=0;mediaDuration=0;}
+    private void stopMedia(){if(originalVideo!=null){originalVideo.dismiss();originalVideo=null;}if(media!=null){media.release();media=null;}mediaLoading=false;mediaPlaying=false;mediaPosition=0;mediaDuration=0;}
     private void openMedia(JSONObject data){
         stopMedia();mediaLoading=true;mediaError="";
+        if(data.optBoolean("nativeVideo",false)){originalVideo=new OriginalVideoDialog(this,data.optString("path"),gain(data.optDouble("volume",80)));originalVideo.show();return;}
         try{media=new MediaPlayer();media.setDataSource(data.getString("path"));float volume=gain(data.optDouble("volume",80));media.setVolume(volume,volume);
             media.setOnPreparedListener(p->{if(media!=p)return;mediaDuration=p.getDuration();mediaLoading=false;mediaPlaying=true;p.start();pollMedia(p);});
             media.setOnCompletionListener(p->{mediaPlaying=false;mediaPosition=mediaDuration;});

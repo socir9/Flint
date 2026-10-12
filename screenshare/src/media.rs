@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     rc::Rc,
-    sync::mpsc,
+    sync::{mpsc,Arc,atomic::{AtomicU32,Ordering}},
     time::{Duration, Instant},
 };
 
@@ -159,6 +159,8 @@ struct Player {
     height: u32,
     fps: f32,
     audio: Option<Child>,
+    audio_source: Option<Child>,
+    gain: Arc<AtomicU32>,
     video: Option<Child>,
     sender: mpsc::SyncSender<Event>,
 }
@@ -174,7 +176,7 @@ impl Player {
     fn stop(&mut self) {
         self.offset = self.position();
         self.started = None;
-        for child in [&mut self.audio, &mut self.video] {
+        for child in [&mut self.audio, &mut self.audio_source, &mut self.video] {
             if let Some(mut child) = child.take() {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -187,27 +189,19 @@ impl Player {
         if self.offset >= self.duration {
             self.offset = 0.0;
         }
+        self.gain.store(volume.clamp(0.0,100.0) as u32,Ordering::Release);
         if self.has_audio {
-            self.audio = Some(
-                crate::process::command("ffplay")
-                    .args([
-                        "-nodisp",
-                        "-autoexit",
-                        "-loglevel",
-                        "quiet",
-                        "-ss",
-                        &self.offset.to_string(),
-                        "-volume",
-                        &(volume.clamp(0.0, 100.0) as u32).to_string(),
-                        "-i",
-                    ])
-                    .arg(&self.path)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .map_err(|_| "Audio playback requires ffplay (FFmpeg).".to_string())?,
-            );
+            let mut output=crate::process::command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-f","s16le","-ar","48000","-ch_layout","stereo","-i","pipe:0"])
+                .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"Audio playback requires FFplay.")?;
+            let source=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
+                .args(["-vn","-f","s16le","-ar","48000","-ac","2","pipe:1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+            let mut source=match source {Ok(source)=>source,Err(_)=>{let _=output.kill();let _=output.wait();return Err("Audio decoding requires FFmpeg.".into());}};
+            let mut input=source.stdout.take().unwrap();let mut sink=output.stdin.take().unwrap();let gain=self.gain.clone();
+            std::thread::spawn(move || {use std::io::Write; let mut block=[0u8;1920];loop{if input.read_exact(&mut block).is_err(){break;}let level=gain.load(Ordering::Acquire) as f32/100.0;
+                for sample in block.chunks_exact_mut(2){let value=i16::from_le_bytes([sample[0],sample[1]]);let bytes=((value as f32*level).round() as i16).to_le_bytes();sample.copy_from_slice(&bytes);}
+                if sink.write_all(&block).is_err(){break;}
+            }});
+            self.audio=Some(output);self.audio_source=Some(source);
         }
         if kind(&self.path) == "video" {
             // Pace the decoded frames at 20fps; the pipe applies backpressure.
@@ -344,6 +338,8 @@ pub fn setup(app: &AppWindow) -> Runtime {
         has_audio: false,
         width: WIDTH, height: HEIGHT, fps:30.0,
         audio: None,
+        audio_source: None,
+        gain: Arc::new(AtomicU32::new(80)),
         video: None,
         sender,
     }));
@@ -389,6 +385,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         inline.set_playing(false);
         inline.set_error("".into());
         inline.set_frame(slint::Image::default());
+        app.set_media_zoom(1.0);
         app.set_media_open(true);
         app.set_media_loading(true);
         app.set_media_error("".into());
@@ -472,13 +469,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let state = player.clone();
     app.on_media_volume_edited(move || {
         let Some(app) = weak.upgrade() else { return };
-        let mut player = state.borrow_mut();
-        if player.started.is_some() {
-            if let Err(error) = player.play(app.get_media_volume()) {
-                app.set_media_error(error.into());
-                app.set_media_playing(false);
-            }
-        }
+        state.borrow().gain.store(app.get_media_volume().clamp(0.0,100.0) as u32,Ordering::Release);
     });
     let weak = app.as_weak();
     let state = player.clone();
@@ -514,7 +505,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(50),
+        Duration::from_millis(16),
         move || {
             let Some(app) = weak.upgrade() else { return };
             let model = app.get_chat_messages();
@@ -740,6 +731,25 @@ pub fn setup(app: &AppWindow) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repair_photo_zoom_controls_use_original_pixels() {
+        use slint::platform::{Platform,WindowAdapter,WindowEvent,PointerEventButton,software_renderer::{MinimalSoftwareWindow,RepaintBufferType}};
+        struct Headless(Rc<MinimalSoftwareWindow>);impl Platform for Headless{fn create_window_adapter(&self)->Result<Rc<dyn WindowAdapter>,slint::PlatformError>{Ok(self.0.clone())}}
+        let window=MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();let app=AppWindow::new().unwrap();app.set_login_visible(false);app.set_page(1);
+        window.set_size(slint::LogicalSize::new(1200.0,800.0));app.set_media_open(true);app.set_media_kind("image".into());app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(3840,2160)));app.show().unwrap();
+        let mut pixels=vec![slint::platform::software_renderer::Rgb565Pixel::default();1200*800];window.draw_if_needed(|renderer|{renderer.render(&mut pixels,1200);});
+        let position=slint::LogicalPosition::new(300.0,127.0);window.dispatch_event(WindowEvent::PointerPressed{position,button:PointerEventButton::Left});window.dispatch_event(WindowEvent::PointerReleased{position,button:PointerEventButton::Left});
+        assert!(app.get_media_zoom()>1.0,"The actual visible + control must increase magnification");assert_eq!(app.get_media_frame().size().width,3840);
+    }
+    #[test]
+    fn repair_volume_adjustment_keeps_video_process_and_clock_running() {
+        let directory=tempfile::tempdir().unwrap();let path=directory.path().join("with-audio.mkv");let status=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-f","lavfi","-i","testsrc2=s=64x64:r=30:d=3","-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=3","-c:v","ffv1","-c:a","pcm_s16le","-threads","1"]).arg(&path).status().unwrap();assert!(status.success());
+        let (sender,receiver)=mpsc::sync_channel(3);let mut player=Player{conversation:"fixture".into(),path,generation:0,duration:3.0,offset:0.0,started:None,has_audio:true,width:64,height:64,fps:30.0,audio:None,audio_source:None,gain:Arc::new(AtomicU32::new(100)),video:None,sender};
+        player.play(100.0).unwrap();let id=player.video.as_ref().unwrap().id();let generation=player.generation;
+        std::thread::sleep(Duration::from_millis(100));let start=player.position();let mut count=0;
+        for gain in [80,40,0,100,30,70]{player.gain.store(gain,Ordering::Release);std::thread::sleep(Duration::from_millis(60));count+=receiver.try_iter().count();}
+        assert!(player.audio.as_mut().unwrap().try_wait().unwrap().is_none(),"Audio sink must remain running");assert_eq!(player.video.as_ref().unwrap().id(),id);assert_eq!(player.generation,generation);assert!(player.position()>start+0.25);assert!(count>3);player.stop();
+    }
     #[test]
     fn delivery_legacy_photo_keeps_native_detail_and_aspect_ratio() {
         let directory = tempfile::tempdir().unwrap();

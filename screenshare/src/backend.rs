@@ -504,6 +504,11 @@ impl Hub {
             let _ = hub.update_profile(json!({"avatar_upload_id":null}));
         });
     }
+    fn retain_profile_file(&self,id:Uuid,file:tempfile::NamedTempFile)->PathBuf {
+        // Uploads are immutable. Keep the first verified file alive while UI models
+        // refer to its path; a second profile read must not unlink that path.
+        self.files.lock().unwrap().entry(id).or_insert(file).path().to_path_buf()
+    }
     pub fn sync_self_images(self: &Arc<Self>) {
         let Some(user) = self.current_user() else { return };
         if user.pill_style.is_none() && user.avatar_storage_id.is_none() && user.banner_storage_id.is_none() { return; }
@@ -518,8 +523,7 @@ impl Hub {
                 if let Some(id) = image {
                     match api.download_verified_file(id,Some(&cache),CancellationToken::new(),Arc::new(|_,_|{})).await {
                         Ok(download) if hub.api.epoch() == epoch => {
-                            paths.push(Some(download.file.path().to_path_buf()));
-                            hub.files.lock().unwrap().insert(id,download.file);
+                            paths.push(Some(hub.retain_profile_file(id,download.file)));
                         }
                         _ => return,
                     }
@@ -552,7 +556,7 @@ impl Hub {
                 if hub.api.epoch() == epoch { *hub.user.lock().unwrap() = Some(user); }
                 Ok::<_, String>(())
             }.await;
-            if let Err(error) = result { hub.emit(epoch, ChatEvent::Failure(error)); }
+            hub.emit(epoch, ChatEvent::ProfileImageShared(result));
         });
         Ok(())
     }
@@ -576,10 +580,8 @@ impl Hub {
                     if let Some(id) = image {
                         let download = api.download_verified_file(id, Some(&cache), cancel.clone(), Arc::new(|_,_|{}))
                             .await.map_err(|e| e.to_string())?;
-                        let path = download.file.path().to_path_buf();
                         if hub.api.epoch() != epoch || cancel.is_cancelled() { return Err("Profile request cancelled.".into()); }
-                        hub.files.lock().unwrap().insert(id, download.file);
-                        paths.push(Some(path));
+                        paths.push(Some(hub.retain_profile_file(id,download.file)));
                     } else { paths.push(None); }
                 }
                 Ok::<_, String>(ChatEvent::PublicProfile {
@@ -941,7 +943,7 @@ impl Hub {
                 let cache = self.profile.join("cache").join(user.id.to_string()).join("profiles");
                 tokio::fs::create_dir_all(&cache).await.map_err(|e| e.to_string())?;
                 match api.download_verified_file(peer.avatar_storage_id.unwrap(),Some(&cache),CancellationToken::new(),Arc::new(|_,_|{})).await {
-                    Ok(download) => { let path=download.file.path().to_path_buf(); self.files.lock().unwrap().insert(peer.avatar_storage_id.unwrap(),download.file); Some(path) },
+                    Ok(download) => Some(self.retain_profile_file(peer.avatar_storage_id.unwrap(),download.file)),
                     Err(_) => None,
                 }
             };
@@ -1597,7 +1599,15 @@ impl Hub {
                     Ok(rtc) => rtc.close().await,
                     Err(error) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
                         crate::diagnostics::record("media_session_failed", &[]);
-                        hub.emit(epoch, ChatEvent::Failure(error))
+                        let mut call=hub.call.lock().unwrap();
+                        let mut allowed=hub.allowed_call.lock().unwrap();
+                        if call.as_ref().is_some_and(|c|c.id==incoming_id) && *allowed==Some(incoming_id) {
+                            *call=None;*allowed=None;
+                            if let Some(join)=hub.media_join.lock().unwrap().take(){join.cancel();}
+                            drop(allowed);drop(call);
+                            hub.emit(epoch,ChatEvent::CallFailed{conversation:conversation.to_string(),error});
+                            hub.dispatch_end_call(epoch,conversation,incoming_id);
+                        }
                     }
                     Err(_) => {}
                 }
@@ -2095,7 +2105,7 @@ impl ChatBackend for ChatAdapter {
     }
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
+            ChatEvent::ProfileImageShared(_) | ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
             ChatEvent::Reset => {
                 self.contacts.clear();
                 self.messages.clear();
@@ -2199,6 +2209,7 @@ impl ChatBackend for ChatAdapter {
             | ChatEvent::CaptureFailed(_) => {}
             ChatEvent::IncomingCall { .. }
             | ChatEvent::CallInvitationClosed { .. }
+            | ChatEvent::CallFailed { .. }
             | ChatEvent::CallEnded { .. } => {}
         }
         Ok(())
@@ -2889,6 +2900,15 @@ mod tests {
     }
 
     #[test]
+    fn repair_profile_reloads_keep_contact_and_dialog_file_alive() {
+        let directory=tempfile::tempdir().unwrap();let hub=fixture_hub(directory.path().into(),"http://127.0.0.1:1/api/v1/");let id=Uuid::new_v4();
+        let first=tempfile::Builder::new().suffix(".png").tempfile().unwrap();image::RgbImage::from_pixel(16,16,image::Rgb([180,20,50])).save(first.path()).unwrap();
+        let contact_path=hub.retain_profile_file(id,first);
+        let second=tempfile::Builder::new().suffix(".png").tempfile().unwrap();image::RgbImage::from_pixel(16,16,image::Rgb([180,20,50])).save(second.path()).unwrap();
+        let dialog_path=hub.retain_profile_file(id,second);assert_eq!(contact_path,dialog_path);assert!(contact_path.is_file());assert!(screenshare::profile_images::load(&contact_path).is_ok());
+        hub.clear_local();assert!(!contact_path.exists());
+    }
+    #[test]
     fn delivery_friend_request_snapshot_and_response_use_existing_routes() {
         use axum::{routing::get, Json, Router};
         let directory=tempfile::tempdir().unwrap();let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
@@ -2912,7 +2932,7 @@ mod tests {
         });
     }
     #[test]
-    fn delivery_call_resync_recovers_acceptance_and_rejects_old_ringing() {
+    fn repair_call_resync_recovers_acceptance_and_clears_failed_join() {
         use axum::{routing::get,Json,Router};
         let directory=tempfile::tempdir().unwrap();let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
         let hub=fixture_hub(directory.path().into(),&format!("http://{}/api/v1/",listener.local_addr().unwrap()));
@@ -2920,16 +2940,18 @@ mod tests {
         *hub.call.lock().unwrap()=Some(CallState{conversation,id,state:"ringing".into(),started:Instant::now()});
         *hub.allowed_call.lock().unwrap()=Some(id);
         let runtime=hub.runtime.clone();runtime.block_on(async {
-            let attempted=Arc::new(AtomicBool::new(false));let seen=attempted.clone();
+            let attempted=Arc::new(AtomicBool::new(false));let seen=attempted.clone();let grant_release=Arc::new(tokio::sync::Notify::new());let release=grant_release.clone();
             let app=Router::new().route("/api/v1/media/direct-calls",get(move||async move{Json(json!({"items":[{"conversation_id":conversation,"call_id":id,"caller_id":Uuid::nil(),"state":"accepted","expires_at":"2099-01-01T00:00:00Z"}]}))}))
-                .route("/api/v1/media/token",axum::routing::post(move||{let seen=seen.clone();async move{seen.store(true,Ordering::Release);(axum::http::StatusCode::FORBIDDEN,Json(json!({"error":{"code":"fixture_denied","message":"No physical audio in this signaling test"}})))}}));
+                .route("/api/v1/media/token",axum::routing::post(move||{let seen=seen.clone();let release=release.clone();async move{seen.store(true,Ordering::Release);release.notified().await;(axum::http::StatusCode::FORBIDDEN,Json(json!({"error":{"code":"fixture_denied","message":"No physical audio in this signaling test"}})))}}));
             let listener=tokio::net::TcpListener::from_std(listener).unwrap();let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
             *hub.call_sync_at.lock().unwrap()=Instant::now()-Duration::from_secs(2);hub.reconcile_call();
             tokio::time::timeout(Duration::from_secs(8),async{while !attempted.load(Ordering::Acquire){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
             let adapter=ChatAdapter::new(hub.clone());let status=adapter.call_snapshot(&conversation.to_string()).unwrap();assert!(status.accepted);assert!(!status.connected);
             let call=|state:&str|models::DirectCall{conversation_id:conversation,call_id:id,caller_id:Uuid::nil(),state:state.into(),expires_at:chrono::Utc::now()+chrono::Duration::hours(1)};
             hub.accept_call(0,call("ringing"));assert_eq!(hub.call.lock().unwrap().as_ref().unwrap().state,"accepted");
-            hub.accept_call(0,call("ended"));assert!(hub.call.lock().unwrap().is_none());assert!(hub.allowed_call.lock().unwrap().is_none());server.abort();
+            grant_release.notify_one();
+            tokio::time::timeout(Duration::from_secs(3),async{while hub.call.lock().unwrap().is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
+            assert!(hub.allowed_call.lock().unwrap().is_none());assert!(hub.events.lock().unwrap().iter().any(|(_,e)|matches!(e,ChatEvent::CallFailed{..})));server.abort();
         });
     }
     #[test]

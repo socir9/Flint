@@ -27,6 +27,18 @@ impl Rtc {
         .await
     }
 
+    /// Device acceptance only: fixed trusted SFU and a disposable scoped room.
+    pub async fn connect_device_fixture(url:&str,token:&str)->Result<Arc<Self>,String> {
+        use base64::Engine;
+        if std::env::var("SCREENSHARE_TEST_DISPOSABLE").as_deref()!=Ok("1") || token.len()>4096 {return Err("Disposable device acceptance is required.".into());}
+        let parsed=url::Url::parse(url).map_err(|_|"Invalid fixture origin")?;
+        if parsed.scheme()!="wss" || parsed.host_str()!=Some("ghostdrive.zapto.org") || parsed.port()!=Some(9447) || !parsed.username().is_empty() || parsed.password().is_some() || parsed.query().is_some(){return Err("Untrusted device fixture origin.".into());}
+        let bytes=base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(token.split('.').nth(1).ok_or("Invalid fixture grant")?).map_err(|_|"Invalid fixture grant")?;
+        let claims:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid fixture claims")?;
+        if !claims["video"]["room"].as_str().is_some_and(|s|s.starts_with("flint-device-")) || !claims["sub"].as_str().is_some_and(|s|s.starts_with("flint-device-")){return Err("Only owned disposable participants are allowed.".into());}
+        Self::connect_internal(url,token,false,"",128_000,CancellationToken::new(),true).await
+    }
+
     pub async fn publish_synthetic_tone(
         self: &Arc<Self>,
         screen: bool,
