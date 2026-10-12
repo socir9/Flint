@@ -1,0 +1,16 @@
+{
+  "name": "native-signing",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    "I:/orbi chat/.codex/cross-platform-audio-0.2.9/sign-manifest.ps1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T15:42:56.093035+00:00",
+  "duration_seconds": 4.701,
+  "log": "native-signing.log"
+}

@@ -124,6 +124,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _updater_profile_lock =
         profile_lock::ProfileLock::acquire(&profile_lock::updater_profile_directory()?)?;
     diagnostics::initialize(&hub.profile)?;
+    diagnostics::install_panic_hook();
+    diagnostics::record(
+        "client_started",
+        &[("platform", diagnostics::Value::Code(std::env::consts::OS))],
+    );
     if updates::recover_before_startup(&args).map_err(std::io::Error::other)? {
         hub.shutdown();
         return Ok(());

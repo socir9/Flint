@@ -1,0 +1,68 @@
+{
+  "result": "FAIL",
+  "phases": [
+    {
+      "phase": "distinct_native_platforms",
+      "windows": "windows",
+      "linux": "linux",
+      "version": "0.2.9"
+    },
+    {
+      "phase": "decoded_remote_pcm",
+      "iteration": 1,
+      "receiver": "windows",
+      "source": "microphone",
+      "expected_hz": 660,
+      "frames": 121,
+      "nonzero_frames": 121,
+      "rms_s16": 3539.39,
+      "frequency_hz": 659.5,
+      "samples": 58080
+    },
+    {
+      "phase": "decoded_remote_pcm",
+      "iteration": 1,
+      "receiver": "windows",
+      "source": "screen_audio",
+      "expected_hz": 1320,
+      "frames": 121,
+      "nonzero_frames": 121,
+      "rms_s16": 3538.21,
+      "frequency_hz": 1319.83,
+      "samples": 58080
+    },
+    {
+      "phase": "decoded_remote_pcm",
+      "iteration": 1,
+      "receiver": "linux",
+      "source": "microphone",
+      "expected_hz": 440,
+      "frames": 120,
+      "nonzero_frames": 120,
+      "rms_s16": 3538.79,
+      "frequency_hz": 440.0,
+      "samples": 57600
+    },
+    {
+      "phase": "decoded_remote_pcm",
+      "iteration": 1,
+      "receiver": "linux",
+      "source": "screen_audio",
+      "expected_hz": 880,
+      "frames": 120,
+      "nonzero_frames": 120,
+      "rms_s16": 3536.36,
+      "frequency_hz": 880.0,
+      "samples": 57600
+    },
+    {
+      "phase": "failed",
+      "reason": "Remote microphone mute state missing"
+    }
+  ],
+  "host_devices_used": false,
+  "raw_audio_saved": false,
+  "windows_os": "windows",
+  "linux_os": "linux",
+  "error": "Remote microphone mute state missing"
+}

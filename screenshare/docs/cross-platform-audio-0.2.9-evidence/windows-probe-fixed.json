@@ -1,0 +1,22 @@
+{
+  "name": "windows-probe-fixed",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--example",
+    "cross-platform-audio"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T14:36:21.025481+00:00",
+  "duration_seconds": 6.746,
+  "log": "windows-probe-fixed.log"
+}

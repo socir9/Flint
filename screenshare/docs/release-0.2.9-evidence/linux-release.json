@@ -1,0 +1,26 @@
+{
+  "name": "linux-release",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--workspace",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--bin",
+    "screenshare",
+    "--bin",
+    "orbitchat-update",
+    "--bin",
+    "orbitchat-release"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T15:29:37.030028+00:00",
+  "duration_seconds": 533.473,
+  "log": "linux-release.log"
+}

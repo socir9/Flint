@@ -1,0 +1,12 @@
+{"app_version":"0.2.9","event":"media_connect_started","fields":{"connection":1,"microphone":false,"synthetic":true},"schema":1,"time_utc":"2026-10-12T14:42:26.144Z"}
+{"app_version":"0.2.9","event":"media_connected","fields":{"connection":1},"schema":1,"time_utc":"2026-10-12T14:42:26.298Z"}
+{"app_version":"0.2.9","event":"media_audio_subscribed","fields":{"connection":1,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:26.639Z"}
+{"app_version":"0.2.9","event":"media_audio_subscribed","fields":{"connection":1,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:26.819Z"}
+{"app_version":"0.2.9","event":"media_mute_requested","fields":{"caller_tokio":false,"connection":1,"muted":true},"schema":1,"time_utc":"2026-10-12T14:42:28.382Z"}
+{"app_version":"0.2.9","event":"media_mute_applied","fields":{"connection":1,"muted":true},"schema":1,"time_utc":"2026-10-12T14:42:28.382Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":501,"publisher_muted":false,"rms_s16":3536,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:31.646Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":501,"publisher_muted":false,"rms_s16":3517,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:31.825Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":500,"nonzero_frames":500,"publisher_muted":false,"rms_s16":3539,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:36.646Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":500,"nonzero_frames":500,"publisher_muted":false,"rms_s16":3538,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:36.826Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":501,"publisher_muted":false,"rms_s16":3539,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:41.656Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":500,"nonzero_frames":500,"publisher_muted":false,"rms_s16":3538,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:41.826Z"}

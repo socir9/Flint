@@ -1261,6 +1261,26 @@ impl Hub {
         }) {
             return;
         }
+        if current
+            .as_ref()
+            .is_none_or(|active| active.id != call.call_id || active.state != call.state)
+        {
+            let state = match call.state.as_str() {
+                "ringing" => "ringing",
+                "accepted" => "accepted",
+                "declined" => "declined",
+                "ended" => "ended",
+                "expired" => "expired",
+                _ => "unknown",
+            };
+            crate::diagnostics::record(
+                "call_state_received",
+                &[
+                    ("state", crate::diagnostics::Value::Code(state)),
+                    ("incoming", crate::diagnostics::Value::Bool(incoming)),
+                ],
+            );
+        }
         let notify = incoming
             && !current
                 .as_ref()
@@ -1370,6 +1390,7 @@ impl Hub {
                             .collect();
                         codecs
                     };
+                    crate::diagnostics::record("media_grant_requested", &[]);
                     let grant = api
                         .media_token_with_codecs(
                             conversation,
@@ -1378,7 +1399,20 @@ impl Hub {
                             Some(&codecs),
                         )
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| {
+                            crate::diagnostics::record(
+                                "media_grant_failed",
+                                &[("status", crate::diagnostics::Value::Count(e.status as u64))],
+                            );
+                            e.to_string()
+                        })?;
+                    crate::diagnostics::record(
+                        "media_grant_received",
+                        &[(
+                            "sources",
+                            crate::diagnostics::Value::Count(grant.publish_sources.len() as u64),
+                        )],
+                    );
                     let audio = hub.audio_settings.lock().unwrap().clone();
                     screenshare::rtc::Rtc::connect_with_microphone(
                         &grant.server_url,
@@ -1402,6 +1436,7 @@ impl Hub {
                     }
                     Ok(rtc) => rtc.close().await,
                     Err(error) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
+                        crate::diagnostics::record("media_session_failed", &[]);
                         hub.emit(epoch, ChatEvent::Failure(error))
                     }
                     Err(_) => {}
@@ -1652,6 +1687,10 @@ impl Hub {
                 {
                     return Err("Call request was cancelled.".into());
                 }
+                crate::diagnostics::record(
+                    "call_action_sent",
+                    &[("action", crate::diagnostics::Value::Code(action))],
+                );
                 let call: models::DirectCall = api
                     .mutate(
                         Method::POST,
@@ -1659,7 +1698,13 @@ impl Hub {
                         Some(json!({"call_id":call_id,"action":action})),
                     )
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| {
+                        crate::diagnostics::record(
+                            "call_action_failed",
+                            &[("status", crate::diagnostics::Value::Count(e.status as u64))],
+                        );
+                        e.to_string()
+                    })?;
                 if matches!(action, "start" | "accept")
                     && *self.allowed_call.lock().unwrap() != Some(call_id)
                 {

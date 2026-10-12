@@ -192,3 +192,12 @@ were repaired; settings navigation remains session-preserving. Physical Android
 preview exposed and verified a viewport-inset fix. No production feed/deployment
 was changed. [Structured evidence](../../screenshare/docs/ISSUE_167.md) separates
 headless regressions, physical synthetic UI and unavailable real-media acceptance.
+
+## 2026-10-12 — Windows/Linux audio and diagnostics, 0.2.9
+
+Two distinct native OS peers reproduced a UI-thread mute panic after successful
+bidirectional PCM. SDK controls now enter their owning Tokio context; receiver
+diagnostics use live publication mute state. Real SFU tests passed both directions,
+independent screen audio, mute/unmute, close/webhook/rejoin and stale-frame guards.
+Bounded private JSONL adds connection/audio diagnostics without payloads or tokens.
+[Structured evidence](../../screenshare/docs/CROSS_PLATFORM_AUDIO_0.2.9.md).

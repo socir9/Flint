@@ -1,5 +1,7 @@
 //! Epoch/cancellation-safe adapter to the supported native Android LiveKit SDK.
+use crate::diagnostics::{record, Value as Diagnostic};
 use crate::{media_stats::MediaStats, native};
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
@@ -30,6 +32,8 @@ pub fn receive_codecs() -> Result<Vec<String>, String> {
 }
 pub struct Rtc {
     id: String,
+    connection: u64,
+    error_reported: AtomicBool,
     cancel: CancellationToken,
     muted: AtomicBool,
     capture: AtomicBool,
@@ -53,9 +57,19 @@ impl Rtc {
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
         let id = uuid::Uuid::new_v4().to_string();
+        let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
+        record(
+            "media_connect_started",
+            &[
+                ("connection", Diagnostic::Count(connection)),
+                ("microphone", Diagnostic::Bool(microphone)),
+            ],
+        );
         native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"bitrate":bitrate}).to_string())?;
         let rtc = Arc::new(Self {
             id: id.clone(),
+            connection,
+            error_reported: AtomicBool::new(false),
             cancel: cancel.clone(),
             muted: AtomicBool::new(false),
             capture: AtomicBool::new(false),
@@ -93,15 +107,31 @@ impl Rtc {
             .ok()
             .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
             .unwrap_or_default();
-        self.connected.store(
-            state["connected"].as_bool().unwrap_or(false),
-            Ordering::Release,
-        );
+        let connected = state["connected"].as_bool().unwrap_or(false);
+        if self.connected.swap(connected, Ordering::AcqRel) != connected {
+            record(
+                if connected {
+                    "media_connected"
+                } else {
+                    "media_disconnected"
+                },
+                &[("connection", Diagnostic::Count(self.connection))],
+            );
+        }
         self.remote_sharing.store(
             state["remoteVideo"].as_bool().unwrap_or(false),
             Ordering::Release,
         );
         if let Some(e) = state["error"].as_str() {
+            if !e.is_empty() && !self.error_reported.swap(true, Ordering::AcqRel) {
+                record(
+                    "media_transport_error",
+                    &[("connection", Diagnostic::Count(self.connection))],
+                );
+            }
+            if e.is_empty() {
+                self.error_reported.store(false, Ordering::Release);
+            }
             *self.error.lock().unwrap() = e.into();
         }
         if self.remote_sharing.load(Ordering::Acquire) {
@@ -155,6 +185,13 @@ impl Rtc {
                 &serde_json::json!({"id":self.id,"muted":muted}).to_string(),
             )?;
             self.muted.store(muted, Ordering::Release);
+            record(
+                "media_mute_applied",
+                &[
+                    ("connection", Diagnostic::Count(self.connection)),
+                    ("muted", Diagnostic::Bool(muted)),
+                ],
+            );
         }
         Ok(())
     }
@@ -195,6 +232,12 @@ impl Rtc {
         self.local.lock().unwrap().take();
     }
     pub fn cancel(&self) {
+        if !self.cancel.is_cancelled() {
+            record(
+                "media_closed",
+                &[("connection", Diagnostic::Count(self.connection))],
+            );
+        }
         self.cancel.cancel();
         self.cancel_capture();
         self.connected.store(false, Ordering::Release);
