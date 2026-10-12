@@ -1,0 +1,356 @@
+{
+  "version": 1,
+  "date_utc": "2026-10-12T10:25:12.388052+00:00",
+  "source": {
+    "base_commit": "d157d53e338a5d947578feb5e5021b735c667efb",
+    "source_tree": "fa43a562c70b6b25123e1848ce2538eafc8360e4",
+    "patch_sha256": "c2193434bcb8ff63700a296969039e4e5788737723704029995bec176d28be29",
+    "release": "0.2.7",
+    "platforms": [
+      "Windows x64",
+      "Arch Linux x64"
+    ],
+    "android_feed_unchanged": "0.2.6",
+    "source_commit": "e32156d4b4f705ffbbb4a87c8411ca7d93ce61fd"
+  },
+  "branch": "fix/attachment-previews",
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN \u2014 cargo test --locked --manifest-path screenshare/Cargo.toml and headless UI/media acceptance",
+      "environment": "Windows 11 x64 build host",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none \u2014 not run",
+      "reason": "User explicitly requested no tests."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN \u2014 cargo test --locked --manifest-path screenshare/Cargo.toml and headless UI/media acceptance",
+      "environment": "Owned Arch Linux x86_64 Docker on 192.168.1.16; no host GUI/media mounts",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none \u2014 not run",
+      "reason": "User explicitly requested no tests."
+    }
+  ],
+  "operations": [
+    {
+      "name": "windows-release",
+      "command": [
+        "cargo",
+        "build",
+        "--offline",
+        "--locked",
+        "--release",
+        "--workspace",
+        "--manifest-path",
+        "screenshare/Cargo.toml",
+        "--bin",
+        "screenshare",
+        "--bin",
+        "orbitchat-update",
+        "--bin",
+        "orbitchat-release"
+      ],
+      "platform": "Windows",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:04:19.947179+00:00",
+      "duration_seconds": 148.375,
+      "log": "windows-release.log"
+    },
+    {
+      "name": "windows-packaging",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        "I:/orbi chat/.codex/attachment-previews-0.2.7/package-windows.ps1"
+      ],
+      "platform": "Windows",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:07:54.274953+00:00",
+      "duration_seconds": 35.326,
+      "log": "windows-packaging.log"
+    },
+    {
+      "name": "native-signing",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        "I:/orbi chat/.codex/attachment-previews-0.2.7/sign-manifest.ps1"
+      ],
+      "platform": "Windows",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:17:54.412017+00:00",
+      "duration_seconds": 4.833,
+      "log": "native-signing.log"
+    },
+    {
+      "name": "native-activation",
+      "command": [
+        "python3",
+        "/home/scr/flint-build-0.2.7-previews-20261012/protected-publish.py",
+        "activate"
+      ],
+      "platform": "Linux",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:19:05.488828+00:00",
+      "duration_seconds": 12.121,
+      "log": "native-activation.log"
+    },
+    {
+      "name": "extras-activation",
+      "command": [
+        "python3",
+        "/home/scr/flint-build-0.2.7-previews-20261012/protected-publish.py",
+        "extras"
+      ],
+      "platform": "Linux",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:20:23.410834+00:00",
+      "duration_seconds": 2.384,
+      "log": "extras-activation.log"
+    },
+    {
+      "name": "linux-release",
+      "command": [
+        "cargo",
+        "build",
+        "--offline",
+        "--locked",
+        "--release",
+        "--workspace",
+        "--manifest-path",
+        "screenshare/Cargo.toml",
+        "--bin",
+        "screenshare",
+        "--bin",
+        "orbitchat-update",
+        "--bin",
+        "orbitchat-release"
+      ],
+      "platform": "Linux",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:07:09.824002+00:00",
+      "duration_seconds": 581.006,
+      "log": "linux-release.log"
+    },
+    {
+      "name": "linux-stage",
+      "command": [
+        "python",
+        "screenshare/scripts/package-runtime.py",
+        "stage-arch",
+        "--binary",
+        "/build/release/screenshare",
+        "--helper",
+        "/build/release/orbitchat-update",
+        "--output",
+        "screenshare/artifacts/release-0.2.7/arch-runtime"
+      ],
+      "platform": "Linux",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:16:50.931897+00:00",
+      "duration_seconds": 2.776,
+      "log": "linux-stage.log"
+    },
+    {
+      "name": "linux-package",
+      "command": [
+        "python",
+        "screenshare/scripts/package-arch.py",
+        "--input",
+        "screenshare/artifacts/release-0.2.7/arch-runtime",
+        "--output",
+        "screenshare/artifacts/release-0.2.7/arch-package"
+      ],
+      "platform": "Linux",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:16:53.806830+00:00",
+      "duration_seconds": 15.199,
+      "log": "linux-package.log"
+    },
+    {
+      "name": "linux-updater-package",
+      "command": [
+        "python",
+        "screenshare/scripts/package-arch.py",
+        "--input",
+        "screenshare/artifacts/release-0.2.7/arch-runtime",
+        "--output",
+        "screenshare/artifacts/release-0.2.7/arch-updater-package",
+        "--legacy-updater"
+      ],
+      "platform": "Linux",
+      "source": "local-process",
+      "exit_code": 0,
+      "result": "PASS",
+      "started_at": "2026-10-12T10:17:09.072811+00:00",
+      "duration_seconds": 12.314,
+      "log": "linux-updater-package.log"
+    }
+  ],
+  "intermediate_failures": [
+    {
+      "name": "windows-release-initial",
+      "command": [
+        "cargo",
+        "build",
+        "--offline",
+        "--locked",
+        "--release",
+        "--workspace",
+        "--manifest-path",
+        "screenshare/Cargo.toml",
+        "--bin",
+        "screenshare",
+        "--bin",
+        "orbitchat-update",
+        "--bin",
+        "orbitchat-release"
+      ],
+      "platform": "Windows",
+      "source": "local-process",
+      "exit_code": 101,
+      "result": "FAIL",
+      "started_at": "2026-10-12T10:03:35.531708+00:00",
+      "duration_seconds": 6.833,
+      "log": "windows-release-initial.log"
+    },
+    {
+      "platform": "Windows",
+      "command": [
+        "cargo",
+        "build",
+        "--offline",
+        "--locked",
+        "--manifest-path",
+        "screenshare/Cargo.toml",
+        "--bin",
+        "screenshare"
+      ],
+      "exit_code": 1,
+      "result": "FAIL",
+      "source": "self-reported",
+      "reason": "Initial development build deliberately interrupted to use the existing release cache and build the deliverable directly. No tests were invoked."
+    }
+  ],
+  "publication_readback": {
+    "command": "python3 /home/scr/flint-build-0.2.7-previews-20261012/readback.py",
+    "exit_code": 0,
+    "platform": "Linux",
+    "artifact": "publication-readback.json",
+    "data": {
+      "date_utc": "2026-10-12T10:21:46.158482+00:00",
+      "release": "0.2.7",
+      "source_commit": "e32156d4b4f705ffbbb4a87c8411ca7d93ce61fd",
+      "source_tree": "fa43a562c70b6b25123e1848ce2538eafc8360e4",
+      "files": [
+        {
+          "path": "/var/www/html/orbitchat-native/native-update-manifest.json",
+          "bytes": 988,
+          "sha256": "96e58241514424c416cd9a4962aa37f009a42267d7b83ebde2cd2b31745cca68",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/releases/0.2.7/native-update-manifest.json",
+          "bytes": 988,
+          "sha256": "96e58241514424c416cd9a4962aa37f009a42267d7b83ebde2cd2b31745cca68",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/releases/0.2.7/OrbitChat-Rust-0.2.7-native-runtime-windows-x86_64.zip",
+          "bytes": 196810511,
+          "sha256": "a8b1998354fc3bc5f6094886ecd00929cfb34d9b5c8d63f3b095f9b2b502e299",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/releases/0.2.7/orbitchat-rust-0.2.7-1-x86_64.pkg.tar.zst",
+          "bytes": 33928921,
+          "sha256": "e15f50c48050add0c61c5b448e2546ea2be04f5bf7b69d027ee319031cb75315",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/arch/0.2.7/flint-chat-0.2.7-2-x86_64.pkg.tar.zst",
+          "bytes": 67643302,
+          "sha256": "3e999d150bd4161f1909127dc8a471596f270b0b4dec2fd70caded6b23ff70d8",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/downloads/0.2.7/index.html",
+          "bytes": 868,
+          "sha256": "f867f121400dfdbeed28d221237886ea8d7c099803a9d093f5d186582d1d4933",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/downloads/0.2.7/SHA256SUMS.txt",
+          "bytes": 510,
+          "sha256": "4109ffd2166f132fcd22c1a0bc815fe31adc123c223ee0f89f7d0a90a124d9bd",
+          "owner": "root:root"
+        },
+        {
+          "path": "/var/www/html/orbitchat-native/downloads/0.2.7/SOURCE.json",
+          "bytes": 407,
+          "sha256": "ec8c48c7064ef73b021e2deb2e29255ca93a5599265ae6c0154eebf9d3b985bc",
+          "owner": "root:root"
+        }
+      ],
+      "previous_0.2.6_retained": true,
+      "android_unchanged": "0.2.6",
+      "web_parent_restored": true,
+      "result": "PASS",
+      "exit_code": 0
+    }
+  },
+  "inventory": {
+    "OrbitChat-Rust-0.2.7-native-runtime-windows-x86_64.zip": {
+      "bytes": 196810511,
+      "sha256": "a8b1998354fc3bc5f6094886ecd00929cfb34d9b5c8d63f3b095f9b2b502e299"
+    },
+    "orbitchat-rust-0.2.7-1-x86_64.pkg.tar.zst": {
+      "bytes": 33928921,
+      "sha256": "e15f50c48050add0c61c5b448e2546ea2be04f5bf7b69d027ee319031cb75315"
+    },
+    "flint-chat-0.2.7-2-x86_64.pkg.tar.zst": {
+      "bytes": 67643302,
+      "sha256": "3e999d150bd4161f1909127dc8a471596f270b0b4dec2fd70caded6b23ff70d8"
+    },
+    "native-update-manifest.json": {
+      "bytes": 988,
+      "sha256": "96e58241514424c416cd9a4962aa37f009a42267d7b83ebde2cd2b31745cca68"
+    },
+    "SOURCE.json": {
+      "bytes": 407,
+      "sha256": "ec8c48c7064ef73b021e2deb2e29255ca93a5599265ae6c0154eebf9d3b985bc"
+    }
+  },
+  "ci_links": [],
+  "limitations": [
+    "No runtime/UI/media, real upload/download, physical audio/video device, application update/install, Android APK or hosted CI tests were run.",
+    "Build and signing/publishing process receipts establish compilation and file integrity, not functional playback or visual acceptance.",
+    "Public HTTPS client-side readback was not run; active server files and their sizes/SHA-256 were confirmed.",
+    "Android updater remains unchanged at 0.2.6."
+  ]
+}

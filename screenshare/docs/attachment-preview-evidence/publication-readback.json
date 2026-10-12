@@ -1,0 +1,61 @@
+{
+  "date_utc": "2026-10-12T10:21:46.158482+00:00",
+  "release": "0.2.7",
+  "source_commit": "e32156d4b4f705ffbbb4a87c8411ca7d93ce61fd",
+  "source_tree": "fa43a562c70b6b25123e1848ce2538eafc8360e4",
+  "files": [
+    {
+      "path": "/var/www/html/orbitchat-native/native-update-manifest.json",
+      "bytes": 988,
+      "sha256": "96e58241514424c416cd9a4962aa37f009a42267d7b83ebde2cd2b31745cca68",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/releases/0.2.7/native-update-manifest.json",
+      "bytes": 988,
+      "sha256": "96e58241514424c416cd9a4962aa37f009a42267d7b83ebde2cd2b31745cca68",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/releases/0.2.7/OrbitChat-Rust-0.2.7-native-runtime-windows-x86_64.zip",
+      "bytes": 196810511,
+      "sha256": "a8b1998354fc3bc5f6094886ecd00929cfb34d9b5c8d63f3b095f9b2b502e299",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/releases/0.2.7/orbitchat-rust-0.2.7-1-x86_64.pkg.tar.zst",
+      "bytes": 33928921,
+      "sha256": "e15f50c48050add0c61c5b448e2546ea2be04f5bf7b69d027ee319031cb75315",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/arch/0.2.7/flint-chat-0.2.7-2-x86_64.pkg.tar.zst",
+      "bytes": 67643302,
+      "sha256": "3e999d150bd4161f1909127dc8a471596f270b0b4dec2fd70caded6b23ff70d8",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/downloads/0.2.7/index.html",
+      "bytes": 868,
+      "sha256": "f867f121400dfdbeed28d221237886ea8d7c099803a9d093f5d186582d1d4933",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/downloads/0.2.7/SHA256SUMS.txt",
+      "bytes": 510,
+      "sha256": "4109ffd2166f132fcd22c1a0bc815fe31adc123c223ee0f89f7d0a90a124d9bd",
+      "owner": "root:root"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/downloads/0.2.7/SOURCE.json",
+      "bytes": 407,
+      "sha256": "ec8c48c7064ef73b021e2deb2e29255ca93a5599265ae6c0154eebf9d3b985bc",
+      "owner": "root:root"
+    }
+  ],
+  "previous_0.2.6_retained": true,
+  "android_unchanged": "0.2.6",
+  "web_parent_restored": true,
+  "result": "PASS",
+  "exit_code": 0
+}

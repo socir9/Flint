@@ -43,3 +43,7 @@ interrupted in favor of the cached release build.
   ]
 }
 ```
+
+## Publication and build receipts
+
+Native update metadata on 192.168.1.16 identifies 0.2.7 from code commit e32156d4b4f705ffbbb4a87c8411ca7d93ce61fd. Eight server paths match their release inventory. Prior 0.2.6 artifacts are retained; Android remains 0.2.6. Windows release build exited 0 in 148.375 seconds; Linux release build exited 0 in 581.006 seconds. Windows packaging/signing, both Arch packages, native manifest signing and publication exited 0. Exact commands, failed intermediate attempts and machine receipts are in [TEST-EVIDENCE.json](attachment-preview-evidence/TEST-EVIDENCE.json). Tests remain NOT RUN.
