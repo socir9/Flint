@@ -1,6 +1,6 @@
 # Flint 0.2.9 release evidence
 
-Signed release payloads prepared; verified native publication dry-run passed. Feed activation and public readback are pending.
+Published: both native and Android feeds select 0.2.9. Server and public HTTPS reads matched all 13 files; prior 0.2.8 payloads remain available.
 
 Source: `0ffaec1d183b904dcc8ce57bf9a615d75a3d4419`, based on integration `41c3951`.
 Windows native runtime ZIP, Arch regular package and legacy updater bridge, and Android ARM64 APK (dev.flint, versionCode 20209).
@@ -8,6 +8,8 @@ Existing Windows/private metadata and Android signing identities are retained.
 Native metadata signature was independently verified by the release verifier. Android apksigner v3 verification passed; APK identity, ABI and native library correspondence were checked.
 
 The first publication dry-run failed because the staging release directory lacked its manifest copy. The live feed stayed at 0.2.8. The corrected dry-run passed with the exact same signed manifest and artifact bytes. Parent directory ownership is restored by the publication wrapper even on failure.
+
+Original process logs are preserved as `.log.gz` beside their JSON exit-status receipts. PR #169 merged to integration as `681fe8fa0bc9f5caa94a5219e7c15bc155ada6c0`; its source payload matches the release source commit. Hosted Windows/Linux jobs did not start because the GitHub Actions budget prevents further use: https://github.com/socir9/OrbitChat/actions/runs/38273881185 . The budget annotations are retained in `release-0.2.9-evidence/ci-budget.json`; this is not a CI pass.
 
 Downloads: https://ghostdrive.zapto.org/native/downloads/0.2.9/
 
@@ -149,6 +151,66 @@ Downloads: https://ghostdrive.zapto.org/native/downloads/0.2.9/
       "result": "PASS",
       "source": "self-reported",
       "artifact": "release-0.2.9-evidence/native-dry-run-complete.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/home/scr/flint-audio-0.2.9-20261012/protected-publish.py\", \"activate\"]",
+      "environment": "Linux; local process receipt; no host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "release-0.2.9-evidence/native-activate.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/home/scr/flint-audio-0.2.9-20261012/android/publish-android.py\"]",
+      "environment": "Linux; local process receipt; no host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "release-0.2.9-evidence/android-activate.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/home/scr/flint-audio-0.2.9-20261012/protected-publish.py\", \"extras\"]",
+      "environment": "Linux; local process receipt; no host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "release-0.2.9-evidence/extras-activate.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/home/scr/flint-audio-0.2.9-20261012/readback.py\", \"server\"]",
+      "environment": "Linux; local process receipt; no host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "release-0.2.9-evidence/server-readback-process.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\", \"I:/orbi chat/.codex/cross-platform-audio-0.2.9/readback.py\", \"public\"]",
+      "environment": "Windows; local process receipt; no host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "release-0.2.9-evidence/public-readback-process.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/home/scr/flint-audio-0.2.9-20261012/stop-fixture.py\"]",
+      "environment": "Linux; local process receipt; no host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "release-0.2.9-evidence/fixture-stop.json"
     },
     {
       "platform": "Windows",

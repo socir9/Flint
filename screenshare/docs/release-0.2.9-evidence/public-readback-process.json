@@ -1,0 +1,15 @@
+{
+  "name": "public-readback-process",
+  "command": [
+    "C:/Python312/python.exe",
+    "I:/orbi chat/.codex/cross-platform-audio-0.2.9/readback.py",
+    "public"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T16:02:22.228308+00:00",
+  "duration_seconds": 3.835,
+  "log": "public-readback-process.log"
+}

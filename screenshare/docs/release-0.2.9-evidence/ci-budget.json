@@ -1,0 +1,82 @@
+[
+  {
+    "check_run": 114894529342,
+    "annotations": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/socir9/OrbitChat/blob/6cee69be45696d930add0912e0038e5c58cab671/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not started because an Actions budget is preventing further use.",
+        "raw_details": ""
+      },
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/socir9/OrbitChat/blob/6cee69be45696d930add0912e0038e5c58cab671/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "notice",
+        "title": "",
+        "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\"",
+        "raw_details": ""
+      }
+    ]
+  },
+  {
+    "check_run": 114894529252,
+    "annotations": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/socir9/OrbitChat/blob/6cee69be45696d930add0912e0038e5c58cab671/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not started because an Actions budget is preventing further use.",
+        "raw_details": ""
+      }
+    ]
+  },
+  {
+    "check_run": 114894528228,
+    "annotations": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/socir9/OrbitChat/blob/6cee69be45696d930add0912e0038e5c58cab671/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not started because an Actions budget is preventing further use.",
+        "raw_details": ""
+      }
+    ]
+  },
+  {
+    "check_run": 114894529508,
+    "annotations": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/socir9/OrbitChat/blob/6cee69be45696d930add0912e0038e5c58cab671/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not started because an Actions budget is preventing further use.",
+        "raw_details": ""
+      }
+    ]
+  }
+]

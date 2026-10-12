@@ -1,0 +1,14 @@
+{
+  "name": "android-activate",
+  "command": [
+    "python3",
+    "/home/scr/flint-audio-0.2.9-20261012/android/publish-android.py"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T16:01:32.293026+00:00",
+  "duration_seconds": 1.692,
+  "log": "android-activate.log"
+}
