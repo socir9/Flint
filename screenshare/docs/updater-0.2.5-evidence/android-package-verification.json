@@ -1,0 +1,14 @@
+{
+  "name": "android-package-verification",
+  "command": [
+    "C:/Python312/python.exe",
+    ".codex/updater-server-task/prepare-mobile.py"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:06:10.092020+00:00",
+  "duration_seconds": 0.48,
+  "log": "android-package-verification.log"
+}

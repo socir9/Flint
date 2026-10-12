@@ -1,0 +1,15 @@
+{
+  "name": "native-activation",
+  "command": [
+    "python3",
+    "/home/scr/flint-build-0.2.5-273f5c9-20261011/protected-publish.py",
+    "activate"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:26:52.235025+00:00",
+  "duration_seconds": 11.61,
+  "log": "native-activation.log"
+}

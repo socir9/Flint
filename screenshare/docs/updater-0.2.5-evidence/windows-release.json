@@ -1,0 +1,26 @@
+{
+  "name": "windows-release",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--workspace",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--bin",
+    "screenshare",
+    "--bin",
+    "orbitchat-update",
+    "--bin",
+    "orbitchat-release"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T20:57:48.137308+00:00",
+  "duration_seconds": 504.128,
+  "log": "windows-release.log"
+}

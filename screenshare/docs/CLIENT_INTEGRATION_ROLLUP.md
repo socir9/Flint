@@ -13,3 +13,8 @@ Original immutable reports: ATTACHMENT_PREVIEWS.md, MEDIA_PREVIEW_REPAIR.md,
 ANDROID_UI_0.2.8.md. Historical results apply to their recorded source commits.
 No additional behavioral tests are authorized for this merge. Final combined
 source compilation and repository checks are recorded below before PR creation.
+
+Earlier committed 0.2.5 updater packaging/docs (42f982d, 51f9562) are also
+retained. Their version-only conflicts keep desktop/Android 0.2.8 and Android
+versionCode 20208. Historical release evidence remains tied to its original
+source and is not relabeled as validation of the merged tree.

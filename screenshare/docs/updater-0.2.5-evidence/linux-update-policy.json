@@ -1,0 +1,23 @@
+{
+  "name": "linux-update-policy",
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "-p",
+    "orbitchat-update-core",
+    "-p",
+    "orbitchat-release",
+    "--lib",
+    "--tests"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:09:23.904494+00:00",
+  "duration_seconds": 84.384,
+  "log": "linux-update-policy.log"
+}

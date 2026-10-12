@@ -1,0 +1,6 @@
+{"status": "staged", "version": "0.2.5", "directory": "I:\\orbi chat\\screenshare\\artifacts\\release-0.2.5\\windows-runtime-final", "signing": "NOT RUN"}
+{"artifact": "I:\\orbi chat\\screenshare\\artifacts\\release-0.2.5\\OrbitChat-Rust-0.2.5-native-runtime-windows-x86_64.zip", "version": "0.2.5", "sha256": "106cfaba8a183f2817b20b05b73bd1da78f73b5ccb62a867fc1cd3b4525d29f2", "bytes": 196510687, "signing": "Validate with signed release authority before publishing"}
+{"pixels":710400,"product":"Flint","renderer":"headless-software","result":"PASS","version":"0.2.5"}
+{"fixture":"bundled-audio-decode","host_devices":false,"result":"PASS"}
+{"bytes":68329768,"file":"screenshare/artifacts/release-0.2.5/windows-runtime-final/orbitchat.exe","profile":"private-self-signed","sha256":"43aaec82a9c91c77591e9992a534dcfb4f6df7bd010fe67e9eba1abc3b503de1","status":"OS-valid"}
+{"bytes":5645608,"file":"screenshare/artifacts/release-0.2.5/windows-runtime-final/orbitchat-update.exe","profile":"private-self-signed","sha256":"e54b585002e6aeeb9195e36aef44a4945fb27f6e0ff6ef7373954ce8d164eb4f","status":"OS-valid"}

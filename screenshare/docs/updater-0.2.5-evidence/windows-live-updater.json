@@ -1,0 +1,14 @@
+{
+  "name": "windows-live-updater",
+  "command": [
+    "C:/Python312/python.exe",
+    ".codex/updater-server-task/check-windows-feed.py"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:27:51.103779+00:00",
+  "duration_seconds": 8.429,
+  "log": "windows-live-updater.log"
+}

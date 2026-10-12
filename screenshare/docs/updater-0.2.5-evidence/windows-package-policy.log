@@ -1,0 +1,11 @@
+test_bundles_only_named_media_executables_with_upstream_notices (test_package_runtime.WindowsPackageTests.test_bundles_only_named_media_executables_with_upstream_notices) ... ok
+test_inventory_covers_post_signing_bytes_and_legacy_entrypoint (test_package_runtime.WindowsPackageTests.test_inventory_covers_post_signing_bytes_and_legacy_entrypoint) ... ok
+test_preserves_existing_artifact (test_package_runtime.WindowsPackageTests.test_preserves_existing_artifact) ... ok
+test_refuses_to_archive_output_inside_runtime (test_package_runtime.WindowsPackageTests.test_refuses_to_archive_output_inside_runtime) ... ok
+test_rejects_helper_identity_mismatch (test_package_runtime.WindowsPackageTests.test_rejects_helper_identity_mismatch) ... ok
+test_rejects_mismatched_compatibility_alias (test_package_runtime.WindowsPackageTests.test_rejects_mismatched_compatibility_alias) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.884s
+
+OK

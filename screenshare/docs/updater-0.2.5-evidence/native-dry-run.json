@@ -1,0 +1,24 @@
+{
+  "name": "native-dry-run",
+  "command": [
+    "python3",
+    "/opt/orbitchat-native-tools/0.1.14-94ca001/activate-native-feed.py",
+    "--bundle",
+    "/home/scr/flint-bundle-0.2.5-273f5c9-20261011",
+    "--feed-dir",
+    "/var/www/html/orbitchat-native",
+    "--public-trust",
+    "/opt/orbitchat-native-tools/0.1.14-94ca001/public-trust.json",
+    "--verifier",
+    "/opt/orbitchat-native-tools/0.1.14-94ca001/orbitchat-release",
+    "--expected-current-sha256",
+    "978f62e7a7837b5db77a507345c21e9ff7bf5b93a1adb4ec04563cd68026b379"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 1,
+  "result": "FAIL",
+  "started_at": "2026-10-11T21:24:36.191494+00:00",
+  "duration_seconds": 0.091,
+  "log": "native-dry-run.log"
+}
