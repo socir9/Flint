@@ -1045,6 +1045,7 @@ impl ChatController {
             }
         }
         refresh_call_contacts(app);
+        let same_conversation = app.get_chat_active_id().as_str() == self.active;
         app.set_chat_active_id(self.active.clone().into());
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
@@ -1053,82 +1054,118 @@ impl ChatController {
                 .unwrap_or_default(),
         );
         let mut previous: Option<(bool, String)> = None;
-        app.set_chat_messages(ModelRc::new(VecModel::from(
-            self.visible_messages()
-                .into_iter()
-                .map(|m| {
-                    let grouped = previous
+        let old_rows = app.get_chat_messages();
+        let mut new_rows = self
+            .visible_messages()
+            .into_iter()
+            .map(|m| {
+                let grouped = previous
+                    .as_ref()
+                    .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
+                previous = Some((m.outgoing, m.time.clone()));
+                ChatMessage {
+                    extra_attachments: ModelRc::new(VecModel::from(
+                        self.backend
+                            .attachments(&m.conversation, m.id)
+                            .into_iter()
+                            .enumerate()
+                            .skip(1)
+                            .map(|(index, a)| crate::ChatAttachment {
+                                index: index as i32,
+                                name: a.name.clone().into(),
+                                size: a.size_label().into(),
+                                path: a.path.to_string_lossy().into_owned().into(),
+                            })
+                            .collect::<Vec<_>>(),
+                    )),
+                    reactions: ModelRc::new(VecModel::from(
+                        self.backend
+                            .reactions(&m.conversation, m.id)
+                            .into_iter()
+                            .map(|r| crate::ChatReaction {
+                                emoji: r.emoji.into(),
+                                count: r.count,
+                                own: r.own,
+                            })
+                            .collect::<Vec<_>>(),
+                    )),
+                    id: m.id,
+                    author: m.author.into(),
+                    emoji_only: m.attachment.is_none() && emoji::is_emoji_only(&m.body),
+                    emoji_images: if m.attachment.is_none() {
+                        emoji::message_images(&m.body)
+                    } else {
+                        ModelRc::default()
+                    },
+                    body: m.body.into(),
+                    time: m.time.into(),
+                    outgoing: m.outgoing,
+                    edited: m.edited,
+                    grouped,
+                    attachment: m
+                        .attachment
                         .as_ref()
-                        .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
-                    previous = Some((m.outgoing, m.time.clone()));
-                    ChatMessage {
-                        extra_attachments: ModelRc::new(VecModel::from(
-                            self.backend
-                                .attachments(&m.conversation, m.id)
-                                .into_iter()
-                                .enumerate()
-                                .skip(1)
-                                .map(|(index, a)| crate::ChatAttachment {
-                                    index: index as i32,
-                                    name: a.name.clone().into(),
-                                    size: a.size_label().into(),
-                                    path: a.path.to_string_lossy().into_owned().into(),
-                                })
-                                .collect::<Vec<_>>(),
-                        )),
-                        reactions: ModelRc::new(VecModel::from(
-                            self.backend
-                                .reactions(&m.conversation, m.id)
-                                .into_iter()
-                                .map(|r| crate::ChatReaction {
-                                    emoji: r.emoji.into(),
-                                    count: r.count,
-                                    own: r.own,
-                                })
-                                .collect::<Vec<_>>(),
-                        )),
-                        id: m.id,
-                        author: m.author.into(),
-                        emoji_only: m.attachment.is_none() && emoji::is_emoji_only(&m.body),
-                        emoji_images: if m.attachment.is_none() {
-                            emoji::message_images(&m.body)
-                        } else {
-                            ModelRc::default()
-                        },
-                        body: m.body.into(),
-                        time: m.time.into(),
-                        outgoing: m.outgoing,
-                        edited: m.edited,
-                        grouped,
-                        attachment: m
-                            .attachment
-                            .as_ref()
-                            .map(|a| a.name.clone())
-                            .unwrap_or_default()
-                            .into(),
-                        attachment_size: m
-                            .attachment
-                            .as_ref()
-                            .map(Attachment::size_label)
-                            .unwrap_or_default()
-                            .into(),
-                        attachment_path: m
-                            .attachment
-                            .as_ref()
-                            .map(|a| a.path.to_string_lossy().into_owned())
-                            .unwrap_or_default()
-                            .into(),
-                        attachment_kind: m
-                            .attachment
-                            .as_ref()
-                            .map(Attachment::preview_kind)
-                            .unwrap_or("file")
-                            .into(),
-                        attachment_preview: slint::Image::default(),
-                    }
-                })
-                .collect::<Vec<_>>(),
-        )));
+                        .map(|a| a.name.clone())
+                        .unwrap_or_default()
+                        .into(),
+                    attachment_size: m
+                        .attachment
+                        .as_ref()
+                        .map(Attachment::size_label)
+                        .unwrap_or_default()
+                        .into(),
+                    attachment_path: m
+                        .attachment
+                        .as_ref()
+                        .map(|a| a.path.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                        .into(),
+                    attachment_kind: m
+                        .attachment
+                        .as_ref()
+                        .map(Attachment::preview_kind)
+                        .unwrap_or("file")
+                        .into(),
+                    attachment_preview: slint::Image::default(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let same_rows = same_conversation
+            && old_rows.row_count() == new_rows.len()
+            && old_rows
+                .iter()
+                .zip(&new_rows)
+                .all(|(old, new)| old.id == new.id);
+        if same_rows {
+            for (old, new) in old_rows.iter().zip(&mut new_rows) {
+                if old.attachment_path == new.attachment_path {
+                    new.attachment_preview = old.attachment_preview;
+                }
+                if old
+                    .extra_attachments
+                    .iter()
+                    .eq(new.extra_attachments.iter())
+                {
+                    new.extra_attachments = old.extra_attachments;
+                }
+                if old.reactions.iter().eq(new.reactions.iter()) {
+                    new.reactions = old.reactions;
+                }
+            }
+        }
+        if let Some(rows) = old_rows
+            .as_any()
+            .downcast_ref::<VecModel<ChatMessage>>()
+            .filter(|_| same_rows)
+        {
+            for (index, new) in new_rows.into_iter().enumerate() {
+                if rows.row_data(index).as_ref() != Some(&new) {
+                    rows.set_row_data(index, new);
+                }
+            }
+        } else {
+            app.set_chat_messages(ModelRc::new(VecModel::from(new_rows)));
+        }
         let draft = self.drafts.get(&self.active).cloned().unwrap_or_default();
         app.set_chat_draft(draft.text.into());
         app.set_chat_editing(draft.editing.is_some());
@@ -1786,14 +1823,20 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             state.publish(&app);
         }
     });
-    let preview_requests = Rc::new(RefCell::new(std::collections::HashSet::new()));
+    let preview_requests = Rc::new(RefCell::new(HashMap::new()));
     let previews = preview_requests.clone();
     let weak = app.as_weak();
     app.on_chat_preview_attachment(move |id| {
         if let Some(app) = weak.upgrade() {
+            if let Some(message) = app.get_chat_messages().iter().find(|m| m.id == id) {
+                if !message.attachment_path.is_empty() {
+                    app.invoke_chat_open_media(message.attachment_path);
+                    return;
+                }
+            }
             previews
                 .borrow_mut()
-                .insert((app.get_chat_active_id().to_string(), id));
+                .insert((app.get_chat_active_id().to_string(), id), true);
             app.invoke_chat_fetch_attachment_at(id, 0);
         }
     });
@@ -1823,12 +1866,23 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 } = &event
                 {
                     state.publish(&app);
-                    if *index == 0
-                        && preview_requests
+                    let preview = if *index == 0 {
+                        preview_requests
                             .borrow_mut()
                             .remove(&(conversation.clone(), *id))
-                    {
-                        // A preview download never opens a save dialog.
+                    } else {
+                        None
+                    };
+                    if let Some(open) = preview {
+                        if open && conversation == &state.active {
+                            if let Some(message) =
+                                app.get_chat_messages().iter().find(|m| m.id == *id)
+                            {
+                                if !message.attachment_path.is_empty() {
+                                    app.invoke_chat_open_media(message.attachment_path);
+                                }
+                            }
+                        }
                     } else if conversation == &state.active {
                         app.invoke_chat_download_attachment_at(*id, *index);
                     } else {
@@ -1878,7 +1932,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                             && file.bytes <= 8 * 1024 * 1024
                             && auto_previews.insert((state.active.clone(), message.id))
                         {
-                            app.invoke_chat_preview_attachment(message.id);
+                            preview_requests
+                                .borrow_mut()
+                                .entry((state.active.clone(), message.id))
+                                .or_insert(false);
+                            app.invoke_chat_fetch_attachment_at(message.id, 0);
                         }
                     }
                 }

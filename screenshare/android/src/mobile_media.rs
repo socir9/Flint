@@ -121,6 +121,15 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 .into_owned()
                 .into(),
         );
+        if !matches!(media_kind, "image" | "audio" | "video") {
+            return;
+        }
+        current.set(current.get().wrapping_add(1));
+        let _ = sender.send(Command::Stop);
+        app.window().set_fullscreen(false);
+        let _ = native::request("fullscreen", "off");
+        crate::media_state::reset(&app);
+        app.set_mobile_drawer_open(false);
         if media_kind == "image" {
             match slint::Image::load_from_path(Path::new(path.as_str())) {
                 Ok(frame) => {
@@ -133,11 +142,6 @@ pub fn setup(app: &AppWindow) -> Runtime {
             }
             return;
         }
-        if !matches!(media_kind, "audio" | "video") {
-            return;
-        }
-        current.set(current.get().wrapping_add(1));
-        app.global::<ChatAudio>().set_path(path.clone());
         app.set_media_kind(media_kind.into());
         app.set_media_open(true);
         app.set_media_loading(true);
@@ -188,13 +192,14 @@ pub fn setup(app: &AppWindow) -> Runtime {
     });
     let weak = app.as_weak();
     let sender = commands.clone();
+    let current = generation.clone();
     app.on_media_dismissed(move || {
         if let Some(app) = weak.upgrade() {
             let _ = sender.send(Command::Stop);
             app.window().set_fullscreen(false);
-            app.set_media_fullscreen(false);
-            app.set_media_open(false);
-            app.global::<ChatAudio>().set_path("".into());
+            current.set(current.get().wrapping_add(1));
+            let _ = native::request("fullscreen", "off");
+            crate::media_state::reset(&app);
         }
     });
     let weak = app.as_weak();
@@ -256,9 +261,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
         Duration::from_millis(100),
         move || {
             let Some(app) = weak.upgrade() else { return };
+            let visible: HashSet<String> = app
+                .get_chat_messages()
+                .iter()
+                .map(|m| m.attachment_path.to_string())
+                .filter(|p| !p.is_empty())
+                .collect();
+            requested.retain(|p| visible.contains(p));
+            previews.retain(|p, _| visible.contains(p));
             for event in results.try_iter() {
                 match event {
-                    Event::State(id, state) if id == generation.get() => {
+                    Event::State(id, state) if id == generation.get() && app.get_media_open() => {
                         let data: serde_json::Value =
                             serde_json::from_str(&state).unwrap_or_default();
                         app.set_media_error(data["error"].as_str().unwrap_or("").into());
@@ -280,11 +293,15 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         );
                     }
                     Event::Frame(id, bytes)
-                        if id == generation.get() && bytes.len() == 480 * 270 * 4 =>
+                        if id == generation.get()
+                            && app.get_media_open()
+                            && bytes.len() == 480 * 270 * 4 =>
                     {
                         app.set_media_frame(image(&bytes))
                     }
-                    Event::Thumbnail(path, bytes) if bytes.len() == 480 * 270 * 4 => {
+                    Event::Thumbnail(path, bytes)
+                        if visible.contains(&path) && bytes.len() == 480 * 270 * 4 =>
+                    {
                         previews.insert(path, image(&bytes));
                     }
                     _ => {}
@@ -293,7 +310,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
             let model = app.get_chat_messages();
             let mut replacements = Vec::new();
             for (index, mut message) in model.iter().enumerate() {
-                if !matches!(message.attachment_kind.as_str(), "image" | "video") {
+                if message.attachment_path.is_empty()
+                    || !matches!(message.attachment_kind.as_str(), "image" | "video")
+                {
                     continue;
                 }
                 if let Some(preview) = previews.get(message.attachment_path.as_str()) {
@@ -306,19 +325,29 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
             }
             if !replacements.is_empty() {
-                let mut messages: Vec<_> = model.iter().collect();
-                for (index, message) in replacements {
-                    messages[index] = message;
+                if let Some(rows) = model
+                    .as_any()
+                    .downcast_ref::<VecModel<crate::ChatMessage>>()
+                {
+                    for (index, message) in replacements {
+                        rows.set_row_data(index, message);
+                    }
+                } else {
+                    let mut messages: Vec<_> = model.iter().collect();
+                    for (index, message) in replacements {
+                        messages[index] = message;
+                    }
+                    app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
                 }
-                app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
             }
             if app.get_media_open()
-                && app.get_media_kind() != "image"
                 && (app.get_page() != 1
-                    || !app
-                        .get_chat_messages()
-                        .iter()
-                        .any(|m| m.attachment_path == app.global::<ChatAudio>().get_path()))
+                    || !app.get_chat_messages().iter().any(|m| {
+                        m.attachment_path == app.global::<ChatAudio>().get_path()
+                            || m.extra_attachments
+                                .iter()
+                                .any(|a| a.path == app.global::<ChatAudio>().get_path())
+                    }))
             {
                 app.invoke_media_dismissed();
             }

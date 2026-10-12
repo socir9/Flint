@@ -544,24 +544,12 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if root.media-open && (root.media-kind == "image" || root.media-fullscreen): MediaViewer {
-        fullscreen: root.media-fullscreen;
-        width: parent.width; height: parent.height;
-        filename: root.media-filename; kind: root.media-kind; frame: root.media-frame;
-        playing: root.media-playing; loading: root.media-loading; error: root.media-error;
-        duration: root.media-duration; position: root.media-position; time: root.media-time;
-        volume <=> root.media-volume;
-        toggle => { root.media-toggle(); }
-        seek(value) => { root.media-seek(value); }
-        volume-edited => { root.media-volume-edited(); }
-        dismissed => { if root.media-fullscreen { root.media-fullscreen-toggled(ChatAudio.path); } else { root.media-dismissed(); } }
-    }
     Rectangle {
         x: 0px; y: 0px; width: parent.width; height: 56px;
-        visible: !root.login-visible && !root.call-fullscreen;
+        visible: !root.login-visible && !root.call-fullscreen && !root.media-fullscreen;
         background: Theme.surface;
         Action { x: 4px; y: 4px; width: 48px; height: 48px; label: "Open navigation";
-            Text { width: parent.width; height: parent.height; text: root.mobile-drawer-open ? "×" : "☰"; color: Theme.text; font-size: 26px; horizontal-alignment: center; vertical-alignment: center; }
+            Image { x: 12px; y: 12px; width: 24px; height: 24px; source: root.mobile-drawer-open ? @image-url("icons/close.svg") : @image-url("icons/menu.svg"); colorize: Theme.text; }
             clicked => { root.mobile-drawer-open = !root.mobile-drawer-open; }
         }
         Text { x: 62px; height: parent.height; text: root.page == 0 ? "Flint" : root.page == 1 ? "Meetings" : root.page == 2 ? "Settings" : root.page == 3 ? "Profile" : "Updates"; color: Theme.text; font-size: 19px; font-weight: 600; vertical-alignment: center; }
@@ -580,14 +568,14 @@ export component AppWindow inherits Window {
         width: min(288px, parent.width - 48px); height: parent.height - 56px;
         background: Theme.surface; visible: root.mobile-drawer-open && !root.call-fullscreen && !root.login-visible;
         Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.line; }
-        Image { x: 26px; y: 30px; width: 30px; height: 30px; source: @image-url("icons/flint.svg"); colorize: Theme.accent; }
+        Image { x: 26px; y: sidebar.height < 400px ? 14px : 30px; width: 30px; height: 30px; source: @image-url("icons/flint.svg"); colorize: Theme.accent; }
         Text {
-            x: 68px; y: 30px; height: 30px; width: 126px;
+            x: 68px; y: sidebar.height < 400px ? 14px : 30px; height: 30px; width: 126px;
             text: "Flint"; color: Theme.text; font-size: 21px; font-weight: 600;
             vertical-alignment: center;
         }
         ThemedScroll {
-            x: 12px; y: 104px; width: parent.width - 24px;
+            x: 12px; y: sidebar.height < 400px ? 60px : 104px; width: parent.width - 24px;
             // Reserve the profile pill's area when rotation or the keyboard
             // reduces height. All destinations remain reachable by touch.
             height: max(0px, parent.height - self.y - 92px);
@@ -644,6 +632,19 @@ export component AppWindow inherits Window {
     }
 
     if CustomTheme.opened: CustomThemeDialog { width: parent.width; height: parent.height; }
+
+    if root.media-open && (root.media-kind == "image" || root.media-fullscreen): MediaViewer {
+        fullscreen: root.media-fullscreen;
+        width: parent.width; height: parent.height;
+        filename: root.media-filename; kind: root.media-kind; frame: root.media-frame;
+        playing: root.media-playing; loading: root.media-loading; error: root.media-error;
+        duration: root.media-duration; position: root.media-position; time: root.media-time;
+        volume <=> root.media-volume;
+        toggle => { root.media-toggle(); }
+        seek(value) => { root.media-seek(value); }
+        volume-edited => { root.media-volume-edited(); }
+        dismissed => { if root.media-fullscreen { root.media-fullscreen-toggled(ChatAudio.path); } else { root.media-dismissed(); } }
+    }
 
     if root.login-visible: Flickable {
         width: parent.width; height: parent.height; content-width: self.width;

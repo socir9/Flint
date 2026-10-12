@@ -314,8 +314,12 @@ export component ProfileColorDialog inherits Rectangle {
         key-pressed(event) => { if event.text == Key.Escape { root.dismissed(); return accept; } reject }
         Rectangle {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            width: min(580px, parent.width - 40px); height: 444px;
+            width: min(580px, parent.width - 40px); height: min(444px, parent.height - 24px);
             background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.line;
+            Flickable {
+                width: parent.width; height: parent.height; content-width: self.width;
+                content-height: 444px; mouse-drag-pan-enabled: true;
+                Rectangle { width: parent.width; height: 444px;
             TouchArea { }
             Text { x: 24px; y: 22px; text: root.gradient ? "Custom gradient" : "Custom color"; color: Theme.text; font-size: 23px; font-weight: 600; }
             Text { x: 24px; y: 58px; text: "Choose colors for your profile pill."; color: Theme.muted; font-size: 13px; }
@@ -340,6 +344,8 @@ export component ProfileColorDialog inherits Rectangle {
             Action { x: parent.width - 144px; y: 392px; width: 120px; height: 36px; label: "Apply colors"; enabled: root.error == ""; background: self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
                 Text { width: parent.width; height: parent.height; text: "Apply colors"; color: Theme.on-accent; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                 clicked => { root.applied(); }
+            }
+                }
             }
         }
     }

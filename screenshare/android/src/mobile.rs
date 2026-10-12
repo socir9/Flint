@@ -129,6 +129,10 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         &app,
         Box::new(crate::backend::ChatAdapter::new(hub.clone())),
     );
+    let download_hub = hub.clone();
+    crate::attachment_actions::setup(&app, move |conversation, id, index| {
+        download_hub.request_download_at(conversation, id, index)
+    });
     let sounds =
         crate::call_sounds::settings::setup(&app, crate::config_dir().join("flint/sounds.json"));
     let _sounds = crate::call_sounds::setup_with_preferences(&app, sounds.preferences.clone());

@@ -53,8 +53,12 @@ export component StartCallDialog inherits Rectangle {
             x: root.sidebar-width + (parent.width - root.sidebar-width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(660px, parent.width - root.sidebar-width - 32px);
-            height: min(520px, parent.height - 48px);
+            height: min(520px, parent.height - 24px);
             background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.line;
+            Flickable {
+                width: parent.width; height: parent.height; content-width: self.width;
+                content-height: max(360px, self.height); mouse-drag-pan-enabled: true;
+                Rectangle { width: parent.width; height: max(360px, parent.height);
             TouchArea { }
             Rectangle { x: 24px; y: 22px; width: 48px; height: 48px; border-radius: 24px; background: Theme.accent;
                 Image { x: 13px; y: 13px; width: 22px; height: 22px; source: @image-url("icons/phone.svg"); colorize: Theme.on-accent; }
@@ -97,6 +101,8 @@ export component StartCallDialog inherits Rectangle {
                     Text { x: 30px; y: 0px; width: parent.width - 30px; height: parent.height; text: measure.text; color: root.can-call ? Theme.on-accent : Theme.muted; font-size: 16px; font-weight: 600; vertical-alignment: center; overflow: elide; }
                 }
                 clicked => { root.call(root.selected-id); }
+            }
+                }
             }
         }
     }

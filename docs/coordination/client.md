@@ -165,3 +165,13 @@ pill backgrounds and palette swatches use alpha masks for rounded gradients.
 [Structured local evidence](../../screenshare/docs/MEDIA_PROFILE_FIXES.md) records
 native checks, synthetic media tests, rendered UI checks and unavailable Windows,
 physical microphone and Android APK coverage.
+
+## 2026-10-12 — Android UI and attachment actions 0.2.8
+
+Bounded dialogs and compact navigation remain usable with a reduced viewport.
+Media overlays take pointer precedence; existing download callbacks are now wired
+on Android, and downloaded manual previews open without an extra tap. Playback
+reset and stable chat rows prevent stale overlays and lost pointer actions. No
+backend contract changes. [Structured evidence](../../screenshare/docs/ANDROID_UI_0.2.8.md)
+records the failing baseline, short authorized headless review and APK build/signing.
+Physical Android and desktop Windows/Linux tests are NOT RUN.

@@ -7,6 +7,8 @@ pub mod backend;
 #[path = "mobile_sounds.rs"]
 pub mod call_sounds;
 mod capture;
+mod attachment_actions;
+mod media_state;
 #[path = "../../src/chat.rs"]
 pub mod chat;
 #[path = "../../src/diagnostics.rs"]
