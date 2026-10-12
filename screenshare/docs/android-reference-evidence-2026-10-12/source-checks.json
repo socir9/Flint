@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"bash\",\"-c\",\"git diff --check && bash -n screenshare/android/scripts/build-apk.sh && docker exec flint-android-check cargo fmt --manifest-path /workspace/OrbitChat/screenshare/android/preview/Cargo.toml -- --check && docker exec flint-android-check cargo fmt --manifest-path /workspace/OrbitChat/screenshare/tests/flint-parity/Cargo.toml -- --check && python3 screenshare/scripts/check-flint-reference.py /workspace/attachments/a001cf8e-6c85-46d3-829b-428b66af3602/flint-gui.zip\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-12T09:51:11.995Z",
+  "finished": "2026-10-12T09:51:12.398Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

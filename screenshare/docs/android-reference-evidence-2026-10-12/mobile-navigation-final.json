@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"-e\",\"CARGO_HOME=/workspace/work/cargo\",\"-e\",\"CARGO_TARGET_DIR=/workspace/work/target\",\"flint-android-check\",\"cargo\",\"run\",\"--locked\",\"--manifest-path\",\"/workspace/OrbitChat/screenshare/android/preview/Cargo.toml\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-12T09:47:17.607Z",
+  "finished": "2026-10-12T09:47:52.806Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

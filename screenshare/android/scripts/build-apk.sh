@@ -5,6 +5,8 @@ project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}"
 : "${CARGO_TARGET_DIR:?Reuse an explicit Cargo target directory}"
 export DISABLE_TELEMETRY=1 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4
+# Slint's Android backend also builds Skia, whose build script reads ANDROID_NDK.
+export ANDROID_NDK="$ANDROID_NDK_HOME"
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
 export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"

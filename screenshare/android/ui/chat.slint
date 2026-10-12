@@ -95,7 +95,7 @@ component MessageRow inherits Rectangle {
         width: 208px; height: 24px; spacing: 10px; alignment: root.message.outgoing ? end : start;
         if !root.message.outgoing: Text { text: root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         Text { text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
-        if root.message.outgoing: Text { text: root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        if root.message.outgoing: Text { text: "You"; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         menu-button := IconButton { width: 28px; height: 24px; tint: self.hovered || self.focused ? Theme.accent : Theme.muted; label: "Message options"; icon: @image-url("icons/more.svg"); clicked => { options.show(); } }
     }
     bubble := Rectangle {

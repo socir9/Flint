@@ -183,9 +183,13 @@ fn compare(
     println!("PASS {label}: {} identical pixels", actual.len());
 }
 fn main() {
+    let android_only = std::env::args().skip(1).any(|arg| arg == "--android-only");
     let platform = Rc::new(Headless::default());
     slint::platform::set_platform(Box::new(PlatformRef(platform.clone()))).unwrap();
     for (width, height) in [(1100, 740), (720, 560)] {
+        if android_only {
+            break;
+        }
         for (page, state) in [
             (0, 0),
             (1, 0),

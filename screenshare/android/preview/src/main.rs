@@ -8,6 +8,19 @@ use slint::{
 use std::rc::Rc;
 slint::include_modules!();
 struct Headless(Rc<MinimalSoftwareWindow>);
+fn click(window: &slint::Window, x: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let position = slint::LogicalPosition::new(x, y);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+}
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(self.0.clone())
@@ -19,6 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = AppWindow::new()?;
     app.show()?;
     for (w, h) in [(390, 844), (360, 780), (844, 390), (800, 1200)] {
+        app.set_login_visible(false);
         window.set_size(slint::LogicalSize::new(w as f32, h as f32));
         for page in 0..5 {
             app.set_page(page);
@@ -29,15 +43,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             });
             assert!(pixels.iter().any(|p| p.r > 50 || p.g > 50 || p.b > 50));
         }
-        app.set_mobile_drawer_open(true);
-        app.set_page(1);
+        // Exercise the same touch targets as a phone, including selecting the
+        // current page: its changed callback cannot close the drawer for us.
+        for (index, page) in [0, 1, 2, 4].into_iter().enumerate() {
+            app.set_page(page);
+            click(app.window(), 28.0, 28.0);
+            assert!(app.get_mobile_drawer_open(), "navigation must open");
+            app.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(240.0, 200.0),
+                    delta_x: 0.0,
+                    delta_y: 1000.0,
+                });
+            let scroll = if index >= 2 {
+                app.window()
+                    .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                        position: slint::LogicalPosition::new(240.0, 200.0),
+                        delta_x: 0.0,
+                        delta_y: -1000.0,
+                    });
+                (228.0 - (h as f32 - 56.0 - 104.0 - 92.0)).max(0.0)
+            } else {
+                0.0
+            };
+            click(app.window(), 100.0, 187.0 + index as f32 * 58.0 - scroll);
+            assert_eq!(app.get_page(), page, "navigation destination");
+            assert!(!app.get_mobile_drawer_open(), "selection must close drawer");
+        }
+        click(app.window(), 28.0, 28.0);
+        click(app.window(), w as f32 - 20.0, 100.0);
+        assert!(
+            !app.get_mobile_drawer_open(),
+            "outside tap must close drawer"
+        );
         slint::platform::update_timers_and_animations();
         window.window().request_redraw();
         let mut navigation = vec![slint::Rgb8Pixel::default(); w * h];
         window.draw_if_needed(|renderer| {
             renderer.render(&mut navigation, w);
         });
-        // Navigation callbacks are exercised on the connected phone.
         app.set_login_visible(true);
         app.set_register_visible(true);
         window.window().request_redraw();
@@ -48,6 +92,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_register_visible(false);
         app.set_login_visible(false);
     }
-    println!("Mobile pages, login and registration rendered at phone, landscape and tablet sizes.");
+    println!("Mobile pages, login and registration rendered; touch navigation passed at phone, landscape and tablet sizes.");
     Ok(())
 }

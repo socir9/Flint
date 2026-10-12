@@ -9,6 +9,8 @@ host displays, capture, sound, dialogs, accounts or credentials.
 ```sh
 python3 screenshare/scripts/check-flint-reference.py /path/to/flint-gui.zip
 FLINT_REFERENCE_ROOT=/path/to/flint-gui cargo run --locked --manifest-path screenshare/tests/flint-parity/Cargo.toml
+# Limit runtime comparisons to the Android UI when changing only the phone client.
+FLINT_REFERENCE_ROOT=/path/to/flint-gui cargo run --locked --manifest-path screenshare/tests/flint-parity/Cargo.toml -- --android-only
 ```
 
 The test compiles both the actual desktop/phone UI and the archive reference with
