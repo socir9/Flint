@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/device-media-call/package-windows.ps1\"]",
+  "started": "2026-10-12T21:51:49.652826+00:00",
+  "finished": "2026-10-12T21:52:24.025943+00:00",
+  "duration_seconds": 34.329,
+  "exitCode": 0,
+  "result": "PASS"
+}

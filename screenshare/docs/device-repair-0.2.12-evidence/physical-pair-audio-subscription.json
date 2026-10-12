@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"C:/Python312/python.exe\", \"I:/orbi chat/.codex/device-media-call/run-device-pair.py\"]",
+  "started": "2026-10-12T21:39:04.560936+00:00",
+  "finished": "2026-10-12T21:39:17.071169+00:00",
+  "duration_seconds": 12.468,
+  "exitCode": 0,
+  "result": "PASS"
+}
