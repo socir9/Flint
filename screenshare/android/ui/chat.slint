@@ -510,3 +510,41 @@ export component AddFriendDialog inherits Rectangle {
         }
     }
 }
+
+export component FriendRequestsDialog inherits Rectangle {
+    in property <[ChatContact]> requests;
+    callback respond(string, bool);
+    callback add();
+    callback dismissed();
+    background: #000000.with-alpha(0.65);
+    TouchArea { clicked => { root.dismissed(); } }
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: min(560px, parent.width - 24px); height: min(480px, parent.height - 24px);
+        background: Theme.surface; border-radius: 12px;
+        TouchArea { }
+        Text { x: 16px; y: 16px; text: "Friend requests"; color: Theme.text; font-size: 22px; }
+        Action { x: parent.width - 110px; y: 12px; width: 94px; height: 36px; label: "Add friend"; background: Theme.accent;
+            Text { text: "Add friend"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.add(); }
+        }
+        ThemedScroll { x: 12px; y: 62px; width: parent.width - 24px; height: parent.height - 118px; content-height: max(self.height, root.requests.length * 64px);
+            for request[index] in root.requests: Rectangle { y: index * 64px; width: parent.width; height: 60px;
+                Text { x: 4px; width: parent.width - (request.unread == 1 ? 162px : 8px); height: 60px; text: request.name; color: Theme.text; wrap: word-wrap; vertical-alignment: center; }
+                if request.unread == 1: Action { x: parent.width - 152px; y: 12px; width: 70px; height: 36px; label: "Accept"; background: Theme.accent;
+                    Text { text: "Accept"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; }
+                    clicked => { root.respond(request.id, true); }
+                }
+                if request.unread == 1: Action { x: parent.width - 76px; y: 12px; width: 70px; height: 36px; label: "Reject"; background: Theme.selected;
+                    Text { text: "Reject"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                    clicked => { root.respond(request.id, false); }
+                }
+            }
+            if root.requests.length == 0: Text { width: parent.width; height: 60px; text: "No pending requests"; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Action { x: parent.width - 96px; y: parent.height - 48px; width: 80px; height: 34px; label: "Close"; background: Theme.selected;
+            Text { text: "Close"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.dismissed(); }
+        }
+    }
+}

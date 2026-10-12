@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/media-friends-call/sign-android.ps1\"]",
+  "started": "2026-10-12T20:05:42.879516+00:00",
+  "finished": "2026-10-12T20:05:44.367688+00:00",
+  "duration_seconds": 1.437,
+  "exitCode": 0,
+  "result": "PASS"
+}

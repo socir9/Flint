@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme, Action } from "widgets.slint";
 
 export global ChatAudio {
@@ -129,6 +130,7 @@ export component InlineVideo inherits Rectangle {
 }
 
 export component MediaViewer inherits Rectangle {
+    private property <bool> original-size: false;
     in property <bool> fullscreen;
     in property <string> filename;
     in property <string> kind;
@@ -162,11 +164,18 @@ export component MediaViewer inherits Rectangle {
         TouchArea { }
         Text { x: 24px; y: 18px; width: parent.width - 90px; height: 28px; text: root.filename; color: Theme.text; font-size: 18px; font-weight: 600; overflow: elide; vertical-alignment: center; visible: root.kind == "audio"; }
         Rectangle { x: root.kind != "audio" ? 8px : 20px; y: root.kind != "audio" ? 8px : 66px; width: parent.width - (root.kind != "audio" ? 16px : 40px); height: parent.height - (root.kind == "image" ? 16px : root.kind == "video" ? 112px : 172px); background: Theme.background; border-radius: 8px; clip: true;
-            if root.kind != "audio": Image { width: parent.width; height: parent.height; source: root.frame; image-fit: contain; }
+            if root.kind != "audio" && !root.original-size: Image { width: parent.width; height: parent.height; source: root.frame; image-fit: contain; }
+            if root.kind != "audio" && root.original-size: ScrollView { width: parent.width; height: parent.height; content-width: max(self.width, root.frame.width * 1px); content-height: max(self.height, root.frame.height * 1px);
+                Image { width: root.frame.width * 1px; height: root.frame.height * 1px; source: root.frame; image-fit: contain; }
+            }
             if root.kind == "audio": Image { x: (parent.width - 52px) / 2; y: (parent.height - 52px) / 2; width: 52px; height: 52px; source: @image-url("icons/audio.svg"); colorize: Theme.accent; }
             if root.loading || root.error != "": Rectangle { width: parent.width; height: parent.height; background: Theme.background.with-alpha(0.9);
                 Text { x: 24px; width: parent.width - 48px; height: parent.height; text: root.loading ? "Loading preview…" : root.error; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
             }
+        }
+        if root.kind != "audio": Action { x: 14px; y: 14px; width: 64px; height: 36px; label: "Original pixels"; background: Theme.surface.with-alpha(0.9);
+            Text { text: root.original-size ? "Fit" : "1:1"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.original-size = !root.original-size; }
         }
         Action { x: parent.width - 50px; y: 14px; width: 36px; height: 36px; label: root.fullscreen ? "Exit fullscreen" : "Close preview"; border-radius: 9px; background: self.hovered ? Theme.selected : Theme.surface.with-alpha(0.9);
             Image { x: 8px; y: 8px; width: 20px; height: 20px; source: @image-url("icons/close.svg"); colorize: Theme.muted; }

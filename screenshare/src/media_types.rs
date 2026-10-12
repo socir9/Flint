@@ -41,3 +41,16 @@ mod tests {
         std::fs::write(&file,b"%PDF-1.4").unwrap();assert_eq!(path(&file),"file");
     }
 }
+
+/// Decode the authorized original, retaining dimensions and EXIF orientation.
+pub fn original_image(path: &Path) -> Result<image::RgbaImage, String> {
+    use image::ImageDecoder;
+    let mut reader = image::ImageReader::open(path).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width=Some(16384); limits.max_image_height=Some(16384); limits.max_alloc=Some(256*1024*1024); reader.limits(limits);
+    let mut decoder=reader.into_decoder().map_err(|e|e.to_string())?;
+    let orientation=decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image=image::DynamicImage::from_decoder(decoder).map_err(|e|e.to_string())?;
+    image.apply_orientation(orientation);
+    Ok(image.into_rgba8())
+}

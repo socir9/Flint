@@ -18,7 +18,7 @@ enum Command {
 }
 enum Event {
     State(u64, String),
-    Frame(u64, Vec<u8>),
+    Frame(u64, u32, u32, Vec<u8>),
     Thumbnail(String, Vec<u8>),
 }
 // Image is UI-thread-owned. Workers transfer RGBA bytes rather than Slint handles.
@@ -44,7 +44,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let (commands, receiver) = mpsc::channel();
     let (events, results) = mpsc::sync_channel(4);
     std::thread::spawn(move || {
-        let mut active: Option<(String, u64)> = None;
+        let mut active: Option<(String, u64, u32, u32)> = None;
         loop {
             match receiver.recv_timeout(Duration::from_millis(50)) {
                 Ok(Command::Open(path, generation, volume)) => {
@@ -58,7 +58,12 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             serde_json::json!({"error":error}).to_string(),
                         ));
                     }
-                    active = Some((path, generation));
+                    let info=native::request("mediaInfo",&path).ok().and_then(|v|serde_json::from_str::<serde_json::Value>(&v).ok());
+                    let dimensions=info.and_then(|v|Some((v["width"].as_u64()? as u32,v["height"].as_u64()? as u32)));
+                    if kind(Path::new(&path))=="video" {
+                        if let Some((width,height))=dimensions.filter(|(w,h)| *w>0 && *h>0 && (*w as u64)*(*h as u64)<=64*1024*1024) { active=Some((path,generation,width,height)); }
+                        else { let _=events.try_send(Event::State(generation,serde_json::json!({"error":"Original video dimensions unavailable."}).to_string())); }
+                    } else {active=Some((path,generation,0,0));}
                 }
                 Ok(Command::Thumbnail(path)) => {
                     if let Ok(frame) = native::frame(&path, 0, 960, 540) {
@@ -75,16 +80,16 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
-            if let Some((path, generation)) = &active {
+            if let Some((path, generation, width, height)) = &active {
                 if let Ok(state) = native::request("mediaState", "") {
                     let json: serde_json::Value = serde_json::from_str(&state).unwrap_or_default();
                     if kind(Path::new(path)) == "video"
                         && json["playing"].as_bool().unwrap_or(false)
                     {
                         if let Ok(frame) =
-                            native::frame(path, json["position"].as_i64().unwrap_or(0), 960, 540)
+                            native::frame(path, json["position"].as_i64().unwrap_or(0), *width, *height)
                         {
-                            let _ = events.try_send(Event::Frame(*generation, pixels(frame)));
+                            let _ = events.try_send(Event::Frame(*generation, *width, *height, pixels(frame)));
                         }
                     }
                     let _ = events.try_send(Event::State(*generation, state));
@@ -117,7 +122,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         crate::media_state::reset(&app);
         app.set_mobile_drawer_open(false);
         if media_kind == "image" {
-            match slint::Image::load_from_path(Path::new(path.as_str())) {
+            match screenshare::media_types::original_image(Path::new(path.as_str())).map(|pixels|slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height()))) {
                 Ok(frame) => {
                     app.set_media_frame(frame);
                     app.set_media_kind("image".into());
@@ -278,12 +283,12 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             .into(),
                         );
                     }
-                    Event::Frame(id, bytes)
+                    Event::Frame(id, width, height, bytes)
                         if id == generation.get()
                             && app.get_media_open()
-                            && bytes.len() == 960 * 540 * 4 =>
+                            && bytes.len() == width as usize * height as usize * 4 =>
                     {
-                        app.set_media_frame(image(&bytes))
+                        app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&bytes,width,height)))
                     }
                     Event::Thumbnail(path, bytes)
                         if visible.contains(&path) && bytes.len() == 960 * 540 * 4 =>
