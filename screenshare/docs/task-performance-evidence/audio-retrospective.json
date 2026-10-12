@@ -1,0 +1,161 @@
+{
+  "started": "2026-10-12T13:45:53.108000+00:00",
+  "finished": "2026-10-12T16:06:30.849000+00:00",
+  "wall_seconds": 8437.741,
+  "command_seconds_sum": 1673.478,
+  "measured_wall_seconds": 1466.954826,
+  "unmeasured_wall_seconds": 6970.786174,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "linux-release",
+      "seconds": 533.473,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-probe-build",
+      "seconds": 303.629,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-release",
+      "seconds": 154.592,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-probe-fixed",
+      "seconds": 147.87,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-probe-publication-fixed",
+      "seconds": 139.376,
+      "result": "PASS"
+    },
+    {
+      "name": "android-native",
+      "seconds": 72.879,
+      "result": "PASS"
+    },
+    {
+      "name": "interop-after-process",
+      "seconds": 41.43,
+      "result": "FAIL"
+    },
+    {
+      "name": "fixture-api-image",
+      "seconds": 38.197,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-packaging",
+      "seconds": 37.049,
+      "result": "PASS"
+    },
+    {
+      "name": "interop-final-process",
+      "seconds": 34.861,
+      "result": "PASS"
+    },
+    {
+      "name": "android-gradle",
+      "seconds": 32.32,
+      "result": "PASS"
+    },
+    {
+      "name": "fixture-start",
+      "seconds": 25.015,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-package",
+      "seconds": 17.037,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-probe-build",
+      "seconds": 14.621,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-updater-package",
+      "seconds": 13.969,
+      "result": "PASS"
+    },
+    {
+      "name": "native-activate",
+      "seconds": 11.682,
+      "result": "PASS"
+    },
+    {
+      "name": "diagnostic-privacy",
+      "seconds": 10.841,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-probe-fixed",
+      "seconds": 6.746,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-probe-publication-fixed",
+      "seconds": 6.444,
+      "result": "PASS"
+    },
+    {
+      "name": "native-dry-run-complete",
+      "seconds": 5.504,
+      "result": "PASS"
+    },
+    {
+      "name": "native-signing",
+      "seconds": 4.701,
+      "result": "PASS"
+    },
+    {
+      "name": "public-readback-process",
+      "seconds": 3.835,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-probe-publication-state",
+      "seconds": 2.859,
+      "result": "FAIL"
+    },
+    {
+      "name": "linux-stage",
+      "seconds": 2.819,
+      "result": "PASS"
+    },
+    {
+      "name": "server-readback-process",
+      "seconds": 2.705,
+      "result": "PASS"
+    },
+    {
+      "name": "native-dry-run",
+      "seconds": 2.285,
+      "result": "FAIL"
+    },
+    {
+      "name": "extras-activate",
+      "seconds": 2.148,
+      "result": "PASS"
+    },
+    {
+      "name": "android-activate",
+      "seconds": 1.692,
+      "result": "PASS"
+    },
+    {
+      "name": "fixture-stop",
+      "seconds": 1.456,
+      "result": "PASS"
+    },
+    {
+      "name": "android-signing",
+      "seconds": 1.443,
+      "result": "PASS"
+    }
+  ]
+}

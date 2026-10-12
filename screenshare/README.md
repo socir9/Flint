@@ -81,4 +81,24 @@ drivers. Physical microphone checks are excluded from this headless command.
 No caches, prior logs, release packages or other worktrees are cleaned.
 See [Flint evidence](../docs/verification/flint-ui-2026-10-11.md).
 
+For a small updater repair, keep the focused test in the normal profile:
+
+```sh
+python screenshare/scripts/task-report.py start screenshare/artifacts/task-evidence
+python screenshare/scripts/headless-checks.py --target-dir <persistent-target> --evidence-dir screenshare/artifacts/task-evidence updater-regression -- cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p orbitchat-update --lib linux_launcher_alias_identity_regression
+python screenshare/scripts/task-report.py report screenshare/artifacts/task-evidence --output screenshare/artifacts/task-report.md
+```
+
+Use a new step name for a rerun: previous FAIL/PASS receipts are never overwritten.
+The runner reports progress every 30 seconds, separates cache-lock wait from child
+time, and preserves Cargo's per-package timing HTML beside the receipt. Release
+test flags require an explicit `--release-test-reason`; this is for regressions
+that actually depend on optimization, not ordinary unit tests. The report unions
+overlapping durations and generates the PR Test Evidence block automatically.
+Review/add task-specific limitations; missing platform receipts stay NOT RUN.
+The local runner needs Python only (no Node.js in the Arch build image). Linux
+receipts also include cgroup CPU limits/throttling when available; these are
+container-wide counters, not per-process attribution. Hosted CI continues to use
+its separate machine-evidence wrapper. See [measured bottlenecks](docs/TASK_PERFORMANCE.md).
+
 Android client: [build, privacy and limits](android/README.md). The 0.2.2 GUI also includes the supplied custom palette editor.

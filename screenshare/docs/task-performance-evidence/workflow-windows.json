@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"C:/Python312/python.exe\",\"-m\",\"unittest\",\"discover\",\"-s\",\"screenshare/scripts\",\"-p\",\"test_task_workflow.py\",\"-v\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-12T16:35:51.839Z",
+  "finished": "2026-10-12T16:35:52.890Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

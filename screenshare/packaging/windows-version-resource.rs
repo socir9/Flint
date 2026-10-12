@@ -1,8 +1,22 @@
 //! Build-owned Windows VERSIONINFO, compiled before packaging/signing without credentials.
 use std::{env, fs, path::PathBuf, process::Command};
 
-pub fn compile(binary: &str, description: &str) -> Result<(), String> {
-    println!("cargo:rerun-if-changed={}", file!());
+pub fn compile(
+    binary: &str,
+    description: &str,
+    source_relative_to_manifest: &str,
+) -> Result<(), String> {
+    // file!() is relative to the workspace when a member includes this module.
+    // Cargo interprets rerun-if-changed relative to the member, so using file!()
+    // duplicated update-helper/ and made every invocation dirty (even on Linux).
+    let manifest = PathBuf::from(
+        env::var_os("CARGO_MANIFEST_DIR").ok_or("Cargo manifest directory is required")?,
+    );
+    let watched_source = manifest
+        .join(source_relative_to_manifest)
+        .canonicalize()
+        .map_err(|error| format!("Cannot locate shared version resource source: {error}"))?;
+    println!("cargo:rerun-if-changed={}", watched_source.display());
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return Ok(());
     }
