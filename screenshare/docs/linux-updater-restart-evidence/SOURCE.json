@@ -1,0 +1,12 @@
+{
+  "package": "flint-chat",
+  "version": "0.2.9-3",
+  "application_source_commit": "0ffaec1d183b904dcc8ce57bf9a615d75a3d4419",
+  "helper_source_commit": "c6a41b293c8588bcc9908a1fdbde54c82d52816f",
+  "application_sha256": "53dfde3b7a6241a57db6c3a3bf9eb83feadf73e366585adb844e6ac53e0236cb",
+  "helper_sha256": "afca6e79f3ab57dbb85321051b44948dba457dd275eed8905ea302cba08c7bfc",
+  "artifact": "flint-chat-0.2.9-3-x86_64.pkg.tar.zst",
+  "bytes": 67725922,
+  "sha256": "a537a5a34bd6340f0c474c3c7aeaf330566ebaa35c93f29be390e8f984178e83",
+  "result": "PASS"
+}

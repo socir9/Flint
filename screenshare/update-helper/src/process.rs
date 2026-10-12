@@ -491,7 +491,56 @@ pub fn read_invoking_context(
         profile,
         directory,
         Path::new("/usr/bin/orbitchat-rust"),
+        Some(Path::new("/usr/bin/flint")),
     )
+}
+// Packaging installs Flint and the legacy name as separate regular files. Accept
+// only that explicit alias, with identical bytes and the live installed inode.
+// A copied binary elsewhere, a replaced executable, or an unrelated PID fails.
+#[cfg(target_os = "linux")]
+fn invoking_image_matches(image: &Path, expected: &Path, alias: Option<&Path>) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let actual = std::fs::read_link(image)?;
+    let expected = expected.canonicalize()?;
+    let installed = if actual == expected {
+        expected.clone()
+    } else if let Some(alias) = alias {
+        if actual != alias || alias.canonicalize()? != alias {
+            return Ok(false);
+        }
+        alias.to_path_buf()
+    } else {
+        return Ok(false);
+    };
+    let mut live = std::fs::File::open(image)?;
+    let current = std::fs::File::open(&installed)?;
+    let live_meta = live.metadata()?;
+    let current_meta = current.metadata()?;
+    if !current_meta.is_file()
+        || (live_meta.dev(), live_meta.ino()) != (current_meta.dev(), current_meta.ino())
+    {
+        return Ok(false);
+    }
+    if installed == expected {
+        return Ok(true);
+    }
+    let mut legacy = std::fs::File::open(expected)?;
+    if live_meta.len() != legacy.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut left = [0u8; 65536];
+    let mut right = [0u8; 65536];
+    let mut remaining = live_meta.len();
+    while remaining > 0 {
+        let count = remaining.min(left.len() as u64) as usize;
+        live.read_exact(&mut left[..count])?;
+        legacy.read_exact(&mut right[..count])?;
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
+        remaining -= count as u64;
+    }
+    Ok(true)
 }
 #[cfg(target_os = "linux")]
 fn capture_context_for_image(
@@ -500,12 +549,13 @@ fn capture_context_for_image(
     profile: &str,
     directory: &Path,
     expected: &Path,
+    alias: Option<&Path>,
 ) -> Result<orbitchat_update_core::pacman::RestartContext> {
     use std::os::unix::fs::MetadataExt;
     let proc = std::path::PathBuf::from(format!("/proc/{pid}"));
     let before = std::fs::metadata(&proc)?;
     let identity = (before.ino(), before.ctime(), before.ctime_nsec());
-    if before.uid() != uid || std::fs::read_link(proc.join("exe"))? != expected.canonicalize()? {
+    if before.uid() != uid || !invoking_image_matches(&proc.join("exe"), expected, alias)? {
         return Err(Error::new(
             "context",
             "Restart context does not belong to invoking app",
@@ -545,7 +595,10 @@ fn capture_context_for_image(
     bytes.fill(0);
     let values = parsed?;
     let after = std::fs::metadata(&proc)?;
-    if after.uid() != uid || (after.ino(), after.ctime(), after.ctime_nsec()) != identity {
+    if after.uid() != uid
+        || (after.ino(), after.ctime(), after.ctime_nsec()) != identity
+        || !invoking_image_matches(&proc.join("exe"), expected, alias)?
+    {
         return Err(Error::new(
             "context",
             "Invoking app changed during context capture",
@@ -1144,6 +1197,71 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[test]
+    fn linux_launcher_alias_identity_regression() {
+        let temp = tempfile::tempdir().unwrap();
+        let legacy = temp.path().join("orbitchat-rust");
+        let alias = temp.path().join("flint");
+        let elsewhere = temp.path().join("copied-flint");
+        for path in [&legacy, &alias, &elsewhere] {
+            std::fs::copy("/usr/bin/sleep", path).unwrap();
+        }
+        struct Child(std::process::Child);
+        impl Drop for Child {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let spawn = |path: &Path| Child(Command::new(path).arg("30").spawn().unwrap());
+        let from_menu = spawn(&alias);
+        let image = std::path::PathBuf::from(format!("/proc/{}/exe", from_menu.0.id()));
+        assert!(
+            !invoking_image_matches(&image, &legacy, None).unwrap(),
+            "Legacy single-name guard reproduces the menu-launch rejection"
+        );
+        assert!(invoking_image_matches(&image, &legacy, Some(&alias)).unwrap());
+        let old_name = spawn(&legacy);
+        assert!(
+            invoking_image_matches(
+                Path::new(&format!("/proc/{}/exe", old_name.0.id())),
+                &legacy,
+                Some(&alias)
+            )
+            .unwrap()
+        );
+        let copied = spawn(&elsewhere);
+        assert!(
+            !invoking_image_matches(
+                Path::new(&format!("/proc/{}/exe", copied.0.id())),
+                &legacy,
+                Some(&alias)
+            )
+            .unwrap(),
+            "Equal bytes outside the installed paths are not authorized"
+        );
+        // Simulate an external package update while the previous app is running.
+        let retired = temp.path().join("retired-flint");
+        std::fs::rename(&alias, &retired).unwrap();
+        std::fs::copy(&legacy, &alias).unwrap();
+        assert!(!invoking_image_matches(&image, &legacy, Some(&alias)).unwrap());
+        drop(old_name);
+        std::fs::remove_file(&legacy).unwrap();
+        let mut different = std::fs::read(&alias).unwrap();
+        *different.last_mut().unwrap() ^= 1;
+        std::fs::write(&legacy, different).unwrap();
+        let mismatched = spawn(&alias);
+        assert!(
+            !invoking_image_matches(
+                Path::new(&format!("/proc/{}/exe", mismatched.0.id())),
+                &legacy,
+                Some(&alias)
+            )
+            .unwrap(),
+            "The allowed alias must match the packaged legacy executable"
+        );
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
     fn unprivileged_context_reader_probe() {
         let Some(pid) = std::env::var_os("ORBITCHAT_CONTEXT_PROBE_PID") else {
             return;
@@ -1159,6 +1277,7 @@ mod tests {
             "named-profile",
             &directory,
             Path::new("/usr/bin/python"),
+            None,
         )
         .unwrap();
         println!("{}", serde_json::to_string(&context).unwrap());

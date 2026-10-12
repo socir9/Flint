@@ -1,0 +1,25 @@
+{
+  "name": "linux-regression",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "-p",
+    "orbitchat-update",
+    "--lib",
+    "linux_launcher_alias_identity_regression",
+    "--",
+    "--nocapture"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T16:12:18.885860+00:00",
+  "duration_seconds": 97.67,
+  "log": "linux-regression.log"
+}
