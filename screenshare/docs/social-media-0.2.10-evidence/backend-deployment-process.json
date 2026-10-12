@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/deploy-backend.py\"]",
+  "started": "2026-10-12T19:04:51.555191+00:00",
+  "finished": "2026-10-12T19:06:29.736168+00:00",
+  "duration_seconds": 98.179952,
+  "exitCode": 1,
+  "result": "FAIL"
+}

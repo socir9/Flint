@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python\", \"screenshare/scripts/package-arch.py\", \"--input\", \"screenshare/artifacts/release-0.2.10/arch-runtime\", \"--output\", \"screenshare/artifacts/release-0.2.10/arch-package\"]",
+  "started": "2026-10-12T19:10:05.007281+00:00",
+  "finished": "2026-10-12T19:10:19.638136+00:00",
+  "duration_seconds": 14.62983,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "800000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 18963563,
+    "nr_periods_delta": 146,
+    "nr_throttled_delta": 4,
+    "throttled_usec_delta": 2872153
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/protected-publish.py\", \"activate\"]",
+  "started": "2026-10-12T19:18:24.715240+00:00",
+  "finished": "2026-10-12T19:18:37.799590+00:00",
+  "duration_seconds": 13.083315,
+  "exitCode": 0,
+  "result": "PASS"
+}

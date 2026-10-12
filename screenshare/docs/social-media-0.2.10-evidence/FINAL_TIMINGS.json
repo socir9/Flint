@@ -1,0 +1,267 @@
+{
+  "started": "2026-10-12T17:06:38.528166+00:00",
+  "finished": "2026-10-12T19:26:05.542041+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 8367.013875,
+  "command_seconds_sum": 1991.272941,
+  "measured_wall_seconds": 1733.553127,
+  "unmeasured_wall_seconds": 6633.460748,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "linux-release",
+      "seconds": 379.805095,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-release-fixed",
+      "seconds": 288.703,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-client-regressions-sdk",
+      "seconds": 188.579303,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-client-regressions",
+      "seconds": 175.555752,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-native",
+      "seconds": 110.984,
+      "result": "PASS"
+    },
+    {
+      "name": "client-check-initial",
+      "seconds": 62.125,
+      "result": "FAIL"
+    },
+    {
+      "name": "client-regressions-compile",
+      "seconds": 57.953,
+      "result": "PASS"
+    },
+    {
+      "name": "client-final-module-regressions",
+      "seconds": 51.469,
+      "result": "PASS"
+    },
+    {
+      "name": "audio-regressions",
+      "seconds": 50.344,
+      "result": "FAIL"
+    },
+    {
+      "name": "client-social-regressions-final",
+      "seconds": 48.156,
+      "result": "PASS"
+    },
+    {
+      "name": "client-social-ui-regressions",
+      "seconds": 46.625,
+      "result": "PASS"
+    },
+    {
+      "name": "android-gradle-sdk",
+      "seconds": 45.469,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-sign-and-package",
+      "seconds": 45.469,
+      "result": "PASS"
+    },
+    {
+      "name": "client-social-regressions",
+      "seconds": 41.282,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-regressions-final",
+      "seconds": 31.96814,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-regressions",
+      "seconds": 31.466975,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-health-regressions",
+      "seconds": 27.855926,
+      "result": "FAIL"
+    },
+    {
+      "name": "profile-swatch-actual-ui",
+      "seconds": 25.313,
+      "result": "FAIL"
+    },
+    {
+      "name": "backend-image",
+      "seconds": 24.914251,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-health-full-fixture",
+      "seconds": 22.950259,
+      "result": "PASS"
+    },
+    {
+      "name": "client-check-models-fixed",
+      "seconds": 21.75,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-production-build",
+      "seconds": 20.855745,
+      "result": "PASS"
+    },
+    {
+      "name": "client-check-ui-fixed",
+      "seconds": 20.281,
+      "result": "FAIL"
+    },
+    {
+      "name": "backend-health-image",
+      "seconds": 18.597842,
+      "result": "PASS"
+    },
+    {
+      "name": "android-gradle-fixed",
+      "seconds": 15.312,
+      "result": "FAIL"
+    },
+    {
+      "name": "library-profile-codecs",
+      "seconds": 14.938,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-package",
+      "seconds": 14.62983,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-deployment-recovered",
+      "seconds": 14.436176,
+      "result": "PASS"
+    },
+    {
+      "name": "native-activate",
+      "seconds": 13.083315,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-bridge-package",
+      "seconds": 12.985549,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-openapi",
+      "seconds": 12.682951,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-regressions-initial",
+      "seconds": 8.859,
+      "result": "FAIL"
+    },
+    {
+      "name": "backend-migration",
+      "seconds": 6.274164,
+      "result": "PASS"
+    },
+    {
+      "name": "native-publication-dry-run",
+      "seconds": 5.622549,
+      "result": "PASS"
+    },
+    {
+      "name": "native-metadata-sign",
+      "seconds": 4.765,
+      "result": "PASS"
+    },
+    {
+      "name": "public-release-readback",
+      "seconds": 3.953,
+      "result": "PASS"
+    },
+    {
+      "name": "profile-image-regressions",
+      "seconds": 3.829,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-fixture-network",
+      "seconds": 3.420429,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-bucket",
+      "seconds": 2.968866,
+      "result": "PASS"
+    },
+    {
+      "name": "linux-stage",
+      "seconds": 2.668131,
+      "result": "PASS"
+    },
+    {
+      "name": "android-sign",
+      "seconds": 1.953,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-image-recheck",
+      "seconds": 1.817074,
+      "result": "PASS"
+    },
+    {
+      "name": "extras-activate",
+      "seconds": 1.466648,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-image-cached",
+      "seconds": 1.466435,
+      "result": "PASS"
+    },
+    {
+      "name": "backend-lint-final",
+      "seconds": 1.427025,
+      "result": "PASS"
+    },
+    {
+      "name": "android-activate",
+      "seconds": 1.366015,
+      "result": "PASS"
+    },
+    {
+      "name": "fixture-stop",
+      "seconds": 1.317355,
+      "result": "PASS"
+    },
+    {
+      "name": "android-gradle",
+      "seconds": 0.797,
+      "result": "FAIL"
+    },
+    {
+      "name": "backend-fixture-fixed",
+      "seconds": 0.415043,
+      "result": "FAIL"
+    },
+    {
+      "name": "backend-fixture",
+      "seconds": 0.315098,
+      "result": "FAIL"
+    },
+    {
+      "name": "windows-release",
+      "seconds": 0.032,
+      "result": "FAIL"
+    }
+  ]
+}

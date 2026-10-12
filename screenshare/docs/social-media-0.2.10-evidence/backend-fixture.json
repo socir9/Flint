@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/setup-backend-test.py\"]",
+  "started": "2026-10-12T17:40:29.621268+00:00",
+  "finished": "2026-10-12T17:40:29.938008+00:00",
+  "duration_seconds": 0.315098,
+  "exitCode": 1,
+  "result": "FAIL"
+}

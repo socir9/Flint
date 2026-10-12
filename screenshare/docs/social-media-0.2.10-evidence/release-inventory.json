@@ -1,0 +1,38 @@
+{
+  "OrbitChat-Rust-0.2.10-native-runtime-windows-x86_64.zip": {
+    "bytes": 199029081,
+    "sha256": "beea42dd6077f41d75a96c4d6eacba0b2356353310da00713c9cd1fef33a1436"
+  },
+  "orbitchat-rust-0.2.10-1-x86_64.pkg.tar.zst": {
+    "bytes": 36234806,
+    "sha256": "4e57ddfef999b621d6f8780cabf6f45b3d8dee3958e7e97fbfb3d1b8c38a0e01"
+  },
+  "flint-chat-0.2.10-1-x86_64.pkg.tar.zst": {
+    "bytes": 72260361,
+    "sha256": "68d0c6ed29aef2b5138665b9d03d220c906b7361d2f9e36e89ced44acccd75c2"
+  },
+  "Flint-0.2.10-arm64.apk": {
+    "bytes": 66351818,
+    "sha256": "1ba833a5563a32b05b9aa2d644fe8893b3af6ec107e608bc3d2ae2f24f9feec6"
+  },
+  "native-update-manifest.json": {
+    "bytes": 993,
+    "sha256": "c1c3e7887c234e2c94b2b030f2a4d5f420c1b7dea868a6a37166daa4e17ea2ea"
+  },
+  "mobile-update-manifest.json": {
+    "bytes": 430,
+    "sha256": "baef77ccd6de17005a98d631d76cb7f512cc84a4960e4dcf32eeb15be5461fcc"
+  },
+  "SOURCE.json": {
+    "bytes": 314,
+    "sha256": "244982c9f85cef07bd3660a4a45a60c331c3d7d377a4bbca651ea3cb4f7fd0d8"
+  },
+  "SHA256SUMS.txt": {
+    "bytes": 698,
+    "sha256": "c6bb68128947e69fcfe67665ee6e9277def2e3d54a0bfdb647719a214fe81e34"
+  },
+  "download-index.html": {
+    "bytes": 943,
+    "sha256": "7f72b55e8bdbd11d004821fba5319bbfbef03b274697e56026b9a21190bbad5c"
+  }
+}

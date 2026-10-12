@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"build\", \"-t\", \"orbitchat-api:flint-0.2.10-profiles\", \"-f\", \"/home/scr/flint-social-media-20261012/backend-production/server/Dockerfile\", \"/home/scr/flint-social-media-20261012/backend-production/server\"]",
+  "started": "2026-10-12T19:01:53.991231+00:00",
+  "finished": "2026-10-12T19:02:14.848042+00:00",
+  "duration_seconds": 20.855745,
+  "exitCode": 0,
+  "result": "PASS"
+}

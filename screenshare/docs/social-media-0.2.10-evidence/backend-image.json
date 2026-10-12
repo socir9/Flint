@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"build\", \"-t\", \"flint-social-backend-test:0.2.10\", \"-f\", \"/home/scr/flint-social-media-20261012/backend-source/server/Dockerfile.test\", \"/home/scr/flint-social-media-20261012/backend-source/server\"]",
+  "started": "2026-10-12T17:40:04.591694+00:00",
+  "finished": "2026-10-12T17:40:29.507016+00:00",
+  "duration_seconds": 24.914251,
+  "exitCode": 0,
+  "result": "PASS"
+}

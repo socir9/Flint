@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T17:48:21.019312+00:00",
+  "finished": "2026-10-12T17:48:52.488084+00:00",
+  "child_wall_seconds": 31.466975,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "backend-regressions.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
