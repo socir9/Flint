@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/readback.py\", \"server\"]",
+  "started": "2026-10-12T19:21:41.384559+00:00",
+  "finished": "2026-10-12T19:21:46.156739+00:00",
+  "duration_seconds": 4.771171,
+  "exitCode": 0,
+  "result": "PASS"
+}

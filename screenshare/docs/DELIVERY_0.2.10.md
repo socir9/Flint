@@ -535,6 +535,27 @@ Download page: https://ghostdrive.zapto.org/native/downloads/0.2.10/
       "result": "PASS",
       "source": "self-reported",
       "artifact": "I:\\orbi chat\\.codex\\worktrees\\client-social-media\\screenshare\\docs\\social-media-0.2.10-evidence\\windows-sign-and-package.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/deploy-backend.py\"]",
+      "environment": "Owned Linux server process",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare\\docs\\social-media-0.2.10-evidence\\backend-deployment-process.json",
+      "reason": "Original readiness mismatch 0013/0014; failed receipt retained separately from the successful deployment report."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/readback.py\", \"server\"]",
+      "environment": "Owned Linux server process",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare\\docs\\social-media-0.2.10-evidence\\server-readback-process.json"
     }
   ],
   "limitations": [
