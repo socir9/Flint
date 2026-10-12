@@ -73,7 +73,7 @@ async def test_disabled_policy_readiness_has_no_scanner_dependency() -> None:
             return None
 
         async def migration_revision(self) -> str:
-            return "20261009_0013"
+            return "20261012_0014"
 
     resources = SimpleNamespace(
         database=Dependency(),
