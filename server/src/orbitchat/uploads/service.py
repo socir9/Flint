@@ -341,10 +341,13 @@ class UploadService:
             select(MessageAttachment.id).where(MessageAttachment.storage_object_id == upload.id)
         )
         avatar_profile = await self.session.scalar(
-            select(UserProfile.user_id).where(UserProfile.avatar_storage_id == upload.id)
+            select(UserProfile.user_id).where(
+                (UserProfile.avatar_storage_id == upload.id)
+                | (UserProfile.banner_storage_id == upload.id)
+            )
         )
         if avatar_profile is not None:
-            raise ApiError(409, "upload_in_use", "Change the profile avatar before deleting it")
+            raise ApiError(409, "upload_in_use", "Change the profile image before deleting it")
         if attached is not None:
             raise ApiError(409, "upload_in_use", "Attached uploads are deleted with their message")
         now = datetime.now(UTC)
@@ -487,7 +490,11 @@ class UploadService:
             profile = await UserService(self.session, self.settings).get_user(
                 user_id, upload.owner_id
             )
-            if profile.avatar_storage_id != upload.id:
+            stored = await self.session.get(UserProfile, upload.owner_id)
+            visible_banner = (
+                stored.banner_storage_id if stored is not None and stored.pill_style == 2 else None
+            )
+            if upload.id not in {profile.avatar_storage_id, visible_banner}:
                 raise ApiError(404, "upload_not_found", "Upload not found")
             return upload
         message = await self.session.scalar(

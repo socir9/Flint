@@ -13,6 +13,7 @@ from orbitchat.api.dependencies import (
 )
 from orbitchat.core.errors import ErrorEnvelope
 from orbitchat.users.schemas import (
+    PublicUserProfileResponse,
     UpdateMeRequest,
     UserProfileResponse,
     UserResponse,
@@ -71,6 +72,21 @@ async def search_users(
         context.user.id, q, limit=limit, cursor=cursor
     )
     return UserSearchResponse(items=result.items, next_cursor=result.next_cursor)
+
+
+@router.get(
+    "/{user_id}/profile",
+    response_model=PublicUserProfileResponse,
+    responses={**AUTH_ERRORS, 404: {"model": ErrorEnvelope, "description": "User not found"}},
+    operation_id="usersGetPublicProfile",
+)
+async def get_public_profile(
+    user_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> PublicUserProfileResponse:
+    return await UserService(session, settings).get_public_profile(context.user.id, user_id)
 
 
 @router.get(

@@ -26,7 +26,12 @@ from orbitchat.db.models import (
     UserProfile,
 )
 from orbitchat.realtime.outbox import enqueue_events
-from orbitchat.users.schemas import UpdateMeRequest, UserProfileResponse, UserResponse
+from orbitchat.users.schemas import (
+    PublicUserProfileResponse,
+    UpdateMeRequest,
+    UserProfileResponse,
+    UserResponse,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +52,8 @@ def _profile_response(user: User, profile: UserProfile) -> UserProfileResponse:
         accent_color=profile.accent_color,
         presence_preference=profile.presence_preference,
         status_text=profile.status_text,
+        pill_style=profile.pill_style,
+        pill_secondary_color=profile.pill_secondary_color,
     )
 
 
@@ -96,6 +103,20 @@ class UserService:
                 ):
                     raise ApiError(422, "avatar_invalid", "Choose a completed avatar upload")
             profile.avatar_storage_id = avatar_id
+        if "banner_upload_id" in update_request.model_fields_set:
+            banner_id = update_request.banner_upload_id
+            if banner_id is not None:
+                banner = await self.session.scalar(
+                    select(StorageObject).where(StorageObject.id == banner_id).with_for_update()
+                )
+                if (
+                    banner is None
+                    or banner.owner_id != user.id
+                    or banner.purpose is not UploadPurpose.AVATAR
+                    or banner.state is not UploadState.READY
+                ):
+                    raise ApiError(422, "banner_invalid", "Choose a completed profile image upload")
+            profile.banner_storage_id = banner_id
         now = datetime.now(UTC)
         changes = update_request.model_fields_set
         if "display_name" in changes:
@@ -106,6 +127,10 @@ class UserService:
             profile.bio = update_request.bio
         if "accent_color" in changes:
             profile.accent_color = update_request.accent_color
+        if "pill_style" in changes:
+            profile.pill_style = update_request.pill_style
+        if "pill_secondary_color" in changes:
+            profile.pill_secondary_color = update_request.pill_secondary_color
         if "presence_preference" in changes and update_request.presence_preference is not None:
             profile.presence_preference = update_request.presence_preference
         if "status_text" in changes:
@@ -166,6 +191,20 @@ class UserService:
         )
         recipients.add(user_id)
         return recipients
+
+    async def get_public_profile(
+        self, requester_id: UUID, user_id: UUID
+    ) -> PublicUserProfileResponse:
+        # Keep the same active-account and bidirectional block boundary as usersGet.
+        await self.get_user(requester_id, user_id)
+        user = await self.session.get(User, user_id)
+        profile = await self.session.get(UserProfile, user_id)
+        if user is None or profile is None:
+            raise ApiError(404, "user_not_found", "User not found")
+        public = _profile_response(user, profile).model_dump(exclude={"presence_preference"})
+        if profile.pill_style != 2:
+            public["banner_storage_id"] = None
+        return PublicUserProfileResponse.model_validate(public)
 
     async def get_user(self, requester_id: UUID, user_id: UUID) -> UserResponse:
         blocked = exists().where(
