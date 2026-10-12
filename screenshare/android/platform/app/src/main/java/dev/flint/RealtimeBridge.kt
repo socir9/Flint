@@ -14,6 +14,7 @@ import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.AudioTrack
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.*
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
@@ -32,6 +33,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     @Volatile private var id = ""
     @Volatile private var connected = false
     @Volatile private var remoteVideo = false
+    @Volatile private var remoteAudioTracks = 0
     @Volatile private var error = ""
     @Volatile private var frame: ByteArray? = null
     private var video: VideoTrack? = null
@@ -55,7 +57,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     fun request(action: String, payload: String): String {
         if (action == "rtcCodecs") return codecs()
         if (action == "rtcState") return if (payload != id) "{}" else JSONObject()
-            .put("connected", connected).put("remoteVideo", remoteVideo).put("error", error)
+            .put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error)
             .put("sender", JSONObject(senderStats)).put("receiver", JSONObject(receiverStats)).put("fallback", fallback).toString().also {
                 if(System.nanoTime()-lastStats > 1_000_000_000) {
                     lastStats=System.nanoTime(); val current=room
@@ -90,10 +92,12 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                                 video = event.track as VideoTrack
                                 video?.addRenderer(this@RealtimeBridge); remoteVideo = true
                             }
+                            else if(event.track is AudioTrack){remoteAudioTracks++}
                             is RoomEvent.TrackUnsubscribed -> if (event.track === video) {
                                 video?.removeRenderer(this@RealtimeBridge); video = null; remoteVideo = false; frame = null
                             }
-                            is RoomEvent.Disconnected -> { connected = false; remoteVideo = false; frame = null }
+                            else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1)}
+                            is RoomEvent.Disconnected -> { connected = false; remoteVideo = false; remoteAudioTracks = 0; frame = null }
                             else -> Unit
                         }
                     }
@@ -208,7 +212,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         eventJob?.cancel(); eventJob = null
         video?.removeRenderer(this); video = null
         room?.disconnect(); room?.release(); room = null
-        connected = false; remoteVideo = false; frame = null; id = ""; generation++
+        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame = null; id = ""; generation++
         senderStats="{}";receiverStats="{}";fallback=""
     }
     fun destroy() { close(); scope.cancel() }

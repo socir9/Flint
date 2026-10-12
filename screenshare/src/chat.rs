@@ -151,6 +151,8 @@ pub struct Message {
 /// Events accepted from a future network worker. The UI thread applies them.
 #[derive(Clone, Debug)]
 pub enum ChatEvent {
+    CallFailed { conversation:String,error:String },
+    ProfileImageShared(Result<(),String>),
     FriendRequests(Vec<Contact>),
     OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool },
     PublicProfile {
@@ -597,7 +599,7 @@ impl ChatBackend for DemoBackend {
 
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
+            ChatEvent::ProfileImageShared(_) | ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
             ChatEvent::IncomingCall {
                 conversation,
                 call_id,
@@ -636,6 +638,7 @@ impl ChatBackend for DemoBackend {
             | ChatEvent::EditFailed { .. }
             | ChatEvent::CaptureFailed(_)
             | ChatEvent::AttachmentReady { .. }
+            | ChatEvent::CallFailed { .. }
             | ChatEvent::CallEnded { .. } => {}
             ChatEvent::MessageUpsert(message) => {
                 if !self.contact_exists(&message.conversation) {
@@ -999,7 +1002,7 @@ impl ChatController {
             ChatEvent::CallInvitationClosed { .. } | ChatEvent::IncomingCall { .. } => {
                 return self.backend.apply_event(event);
             }
-            ChatEvent::AttachmentReady { .. } | ChatEvent::CallEnded { .. } => {
+            ChatEvent::AttachmentReady { .. } | ChatEvent::CallFailed { .. } | ChatEvent::CallEnded { .. } => {
                 return Ok(());
             }
             ChatEvent::TransferProgress(label) => {
@@ -1152,7 +1155,7 @@ impl ChatController {
                     id: c.id.clone().into(),
                     name: c.name.clone().into(),
                     presence: c.presence.label().into(),
-                    avatar: c.avatar_path.as_ref().and_then(|p| slint::Image::load_from_path(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
+                    avatar: c.avatar_path.as_ref().and_then(|p| screenshare::profile_images::load(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
                     unread: c.unread as i32,
                 })
                 .collect::<Vec<_>>(),
@@ -1168,7 +1171,7 @@ impl ChatController {
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
             active
-                .map(|c| c.avatar_path.as_ref().and_then(|p| slint::Image::load_from_path(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()))
+                .map(|c| c.avatar_path.as_ref().and_then(|p| screenshare::profile_images::load(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()))
                 .unwrap_or_default(),
         );
         let mut previous: Option<(bool, String)> = None;
@@ -2074,6 +2077,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
                 match &event {
+                    ChatEvent::ProfileImageShared(result) => { app.set_profile_feedback(match result {Ok(())=>"Profile image shared.".into(),Err(error)=>error.clone().into()});continue; }
                     ChatEvent::FriendRequests(requests) => {
                         let rows = requests.iter().map(|c| ChatContact { id:c.id.clone().into(),name:c.name.clone().into(),presence:c.presence.label().into(),avatar:Default::default(),unread:c.unread as i32 }).collect::<Vec<_>>();
                         app.set_chat_requests(ModelRc::new(VecModel::from(rows)));
@@ -2099,10 +2103,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         app.set_peer_profile_style(*style);
                         app.set_peer_profile_primary(crate::profile::public_color(primary));
                         app.set_peer_profile_secondary(crate::profile::public_color(secondary));
-                        let picture = avatar.as_ref().and_then(|p| slint::Image::load_from_path(p).ok());
+                        let picture = avatar.as_ref().and_then(|p| screenshare::profile_images::load(p).ok());
                         app.set_peer_profile_has_picture(picture.is_some());
                         app.set_peer_profile_picture(picture.unwrap_or_default());
-                        app.set_peer_profile_background(banner.as_ref().and_then(|p| slint::Image::load_from_path(p).ok()).unwrap_or_default());
+                        app.set_peer_profile_background(banner.as_ref().and_then(|p| screenshare::profile_images::load(p).ok()).unwrap_or_default());
                         continue;
                     }
                     ChatEvent::PublicProfileFailed { contact, request, error }
@@ -2176,6 +2180,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 }
                 if matches!(event, ChatEvent::Reset) {
                     app.set_incoming_call_id("".into());
+                }
+                if let ChatEvent::CallFailed {conversation,error}=&event {
+                    if app.get_call_active() && app.get_call_peer().id.as_str()==conversation {clear_call(&app);app.set_call_result(error.clone().into());app.set_page(0);app.invoke_call_sound(0);}
+                    continue;
                 }
                 if let ChatEvent::CallEnded { conversation } = &event {
                     if app.get_incoming_contact_id().as_str() == conversation {

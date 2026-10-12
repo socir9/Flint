@@ -11,8 +11,8 @@ android {
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
         minSdk 28
         targetSdk 35
-        versionCode 20211
-        versionName '0.2.11'
+        versionCode 20212
+        versionName '0.2.12'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildTypes {
@@ -24,6 +24,7 @@ android {
             manifestPlaceholders = [flintLabel: 'Flint UI preview']
         }
     }
+    if (project.hasProperty("flintTestAssets")) { sourceSets.androidTest.assets.srcDirs += project.property("flintTestAssets") }
     sourceSets.main.jniLibs.srcDirs = []
     sourceSets.release.jniLibs.srcDirs = ['src/main/jniLibs']
     sourceSets.uiPreview.jniLibs.srcDirs = ['src/uiPreview/jniLibs']

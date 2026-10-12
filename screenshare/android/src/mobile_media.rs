@@ -50,7 +50,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 Ok(Command::Open(path, generation, volume)) => {
                     let result = native::request(
                         "mediaOpen",
-                        &serde_json::json!({"path":path,"volume":volume}).to_string(),
+                        &serde_json::json!({"path":path,"volume":volume,"nativeVideo":kind(Path::new(&path))=="video"}).to_string(),
                     );
                     if let Err(error) = result {
                         let _ = events.try_send(Event::State(
@@ -84,6 +84,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 if let Ok(state) = native::request("mediaState", "") {
                     let json: serde_json::Value = serde_json::from_str(&state).unwrap_or_default();
                     if kind(Path::new(path)) == "video"
+                        && !json["nativeVideo"].as_bool().unwrap_or(false)
                         && json["playing"].as_bool().unwrap_or(false)
                     {
                         if let Ok(frame) =
@@ -126,7 +127,8 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 Ok(frame) => {
                     app.set_media_frame(frame);
                     app.set_media_kind("image".into());
-                    app.set_media_open(true);
+                    app.set_media_zoom(1.0);
+        app.set_media_open(true);
                     app.global::<ChatAudio>().set_path(path);
                 }
                 Err(error) => app.set_chat_status(error.to_string().into()),
@@ -265,6 +267,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     Event::State(id, state) if id == generation.get() && app.get_media_open() => {
                         let data: serde_json::Value =
                             serde_json::from_str(&state).unwrap_or_default();
+                        if data["closed"].as_bool().unwrap_or(false) {crate::media_state::reset(&app);continue;}
                         app.set_media_error(data["error"].as_str().unwrap_or("").into());
                         app.set_media_loading(data["loading"].as_bool().unwrap_or(false));
                         app.set_media_playing(data["playing"].as_bool().unwrap_or(false));

@@ -41,3 +41,5 @@ mod tests {
         }
     }
 }
+
+pub fn load(path:&Path)->Result<slint::Image,String>{let pixels=crate::media_types::original_image(path)?;Ok(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height())))}
