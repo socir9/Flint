@@ -1,0 +1,14 @@
+{
+  "name": "fixture-start",
+  "command": [
+    "python3",
+    "/home/scr/flint-audio-0.2.9-20261012/setup-fixture.py"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T14:29:41.743118+00:00",
+  "duration_seconds": 25.015,
+  "log": "fixture-start.log"
+}

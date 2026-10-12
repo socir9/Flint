@@ -1,6 +1,6 @@
 # Flint
 
-Flint 0.2.8 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.9 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 

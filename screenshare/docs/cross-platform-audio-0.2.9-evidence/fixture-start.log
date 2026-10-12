@@ -1,0 +1,16 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20260713_0001, initial backend schema
+INFO  [alembic.runtime.migration] Running upgrade 20260713_0001 -> 20260713_0002, add upload inspection metadata and attachment ordering
+INFO  [alembic.runtime.migration] Running upgrade 20260713_0002 -> 20260713_0003, add LiveKit media grants and webhook state
+INFO  [alembic.runtime.migration] Running upgrade 20260713_0003 -> 20260905_0004, Persist direct call invitations and atomic state transitions.
+INFO  [alembic.runtime.migration] Running upgrade 20260905_0004 -> 20260909_0005, Version reaction snapshots and index paginated reactions and reply references.
+INFO  [alembic.runtime.migration] Running upgrade 20260909_0005 -> 20260926_0006, Index accessible message search by text, scope, author and time.
+INFO  [alembic.runtime.migration] Running upgrade 20260926_0006 -> 20260928_0007, Persist server bans, member timeouts and durable voice evictions for moderation.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0007 -> 20260928_0008, Add authoritative per-channel slowmode and index last channel message per author.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0008 -> 20260928_0009, Scope existing audit entries to servers and index authorized timeline filters.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0009 -> 20260928_0010, Index active server bans for stable cursor pagination.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0010 -> 20260928_0011, Retain ban-target hierarchy for later unban authorization.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0011 -> 20260928_0012, Persist scope-authorized pinned messages.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0012 -> 20261009_0013, Allow zero-byte attachment objects without modifying existing rows.
+{"result": "PASS", "owned_container_prefix": "flint-audio-029-", "images": {"postgres": "sha256:04468c397044e22f2311a8fd8e5ddb478ab686b67634da068b9bd4b2d2eb3252", "redis": "sha256:cad4195a4376c1018dd6fdadbe7dc9febb799402851a014f006cc77eb27b3e46", "minio": "sha256:3164b2926b4d50a415c3271ba3e924f89025006cd3a4bb882bc97f739a0f0004", "livekit": "sha256:8507292e602649eb865cfd49575d1f2305a1893536deb37adb52a709cecf0509", "api": "sha256:c5b3347968737dca75b13b3d4e82238e280da9c1bc09b3b8247f8a17b36b5ded"}, "api_port": 38480, "signal_port": 38481, "rtc_tcp_port": 38482, "rtc_udp_port": 38483, "production_services_changed": false}

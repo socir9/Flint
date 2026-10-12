@@ -1,0 +1,22 @@
+{
+  "name": "windows-probe-build",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--example",
+    "cross-platform-audio"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T14:12:55.571169+00:00",
+  "duration_seconds": 14.621,
+  "log": "windows-probe-build.log"
+}

@@ -1,5 +1,14 @@
 //! Native LiveKit transport. Platform capture starts only after an accepted call.
 use futures_util::StreamExt;
+#[path = "rtc_audio_metrics.rs"]
+mod audio_metrics;
+#[cfg(feature = "synthetic-media-tests")]
+#[path = "rtc_synthetic.rs"]
+mod synthetic;
+use crate::diagnostics::{record, Value as Diagnostic};
+#[cfg(feature = "synthetic-media-tests")]
+pub use audio_metrics::Snapshot as SyntheticAudioSnapshot;
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 use libwebrtc::{
     video_frame::{
         native::VideoFrameBufferExt, I420Buffer, VideoFormatType, VideoFrame, VideoRotation,
@@ -9,6 +18,7 @@ use libwebrtc::{
 };
 use livekit::{
     options::TrackPublishOptions,
+    publication::RemoteTrackPublication,
     track::{
         LocalAudioTrack, LocalTrack, LocalVideoTrack, RemoteAudioTrack, RemoteTrack, TrackSource,
     },
@@ -50,10 +60,15 @@ struct CaptureRun {
     done: tokio::sync::oneshot::Receiver<()>,
 }
 pub struct Rtc {
+    connection: u64,
+    runtime: tokio::runtime::Handle,
+    #[cfg(feature = "synthetic-media-tests")]
+    synthetic: bool,
+    audio_metrics: Mutex<std::collections::HashMap<&'static str, audio_metrics::Snapshot>>,
     room: Arc<Room>,
     audio: Mutex<Option<PlatformAudio>>,
     mic: Mutex<Option<LocalAudioTrack>>,
-    remote_audio: Mutex<Vec<(RemoteAudioTrack, TrackSource)>>,
+    remote_audio: Mutex<Vec<(RemoteAudioTrack, TrackSource, RemoteTrackPublication)>>,
     receive_gains: Mutex<(f32, f32)>,
     capture: tokio::sync::Mutex<Option<CaptureRun>>,
     capture_permit: Mutex<Option<CancellationToken>>,
@@ -128,6 +143,26 @@ impl Rtc {
         bitrate: u64,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
+        Self::connect_internal(url, token, microphone, device, bitrate, cancel, false).await
+    }
+    async fn connect_internal(
+        url: &str,
+        token: &str,
+        microphone: bool,
+        device: &str,
+        bitrate: u64,
+        cancel: CancellationToken,
+        _synthetic: bool,
+    ) -> Result<Arc<Self>, String> {
+        let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
+        record(
+            "media_connect_started",
+            &[
+                ("connection", Diagnostic::Count(connection)),
+                ("microphone", Diagnostic::Bool(microphone)),
+                ("synthetic", Diagnostic::Bool(_synthetic)),
+            ],
+        );
         let audio = if microphone {
             Some(
                 PlatformAudio::new()
@@ -136,11 +171,39 @@ impl Rtc {
         } else {
             None
         };
-        let (room, mut events) = tokio::select! {
-            _=cancel.cancelled()=>return Err("Call was cancelled.".into()),
-            result=tokio::time::timeout(Duration::from_secs(20),Room::connect(url,token,RoomOptions::default()))=>result.map_err(|_|"Media connection timed out.")?.map_err(|_|"Media transport could not connect.")?,
+        let started = std::time::Instant::now();
+        let connected = tokio::select! {
+            _=cancel.cancelled()=>Err(("cancelled", "Call was cancelled.")),
+            result=tokio::time::timeout(Duration::from_secs(20),Room::connect(url,token,RoomOptions::default()))=>match result {
+                Err(_)=>Err(("timeout", "Media connection timed out.")),
+                Ok(Err(_))=>Err(("transport", "Media transport could not connect.")),
+                Ok(Ok(value))=>Ok(value),
+            },
         };
+        let (room, mut events) = connected.map_err(|(stage, message)| {
+            record(
+                "media_connect_failed",
+                &[
+                    ("connection", Diagnostic::Count(connection)),
+                    ("stage", Diagnostic::Code(stage)),
+                    (
+                        "elapsed_ms",
+                        Diagnostic::Count(started.elapsed().as_millis() as u64),
+                    ),
+                ],
+            );
+            message.to_owned()
+        })?;
+        record(
+            "media_connected",
+            &[("connection", Diagnostic::Count(connection))],
+        );
         let rtc = Arc::new(Self {
+            connection,
+            runtime: tokio::runtime::Handle::current(),
+            #[cfg(feature = "synthetic-media-tests")]
+            synthetic: _synthetic,
+            audio_metrics: Mutex::new(std::collections::HashMap::new()),
             room: Arc::new(room),
             audio: Mutex::new(None),
             mic: Mutex::new(None),
@@ -234,10 +297,17 @@ impl Rtc {
                         // Native WebRTC sinks play all subscribed audio, including
                         // ScreenShareAudio, independently of microphone state.
                         let mut audio = rtc.audio.lock().unwrap();
-                        if audio.is_none() {
+                        if audio.is_none() && !rtc.synthetic_mode() {
                             match PlatformAudio::new() {
                                 Ok(playout) => *audio = Some(playout),
                                 Err(_) => {
+                                    record(
+                                        "media_audio_device_failed",
+                                        &[
+                                            ("connection", Diagnostic::Count(rtc.connection)),
+                                            ("stage", Diagnostic::Code("playout")),
+                                        ],
+                                    );
                                     *rtc.error.lock().unwrap() =
                                         "Could not initialize call audio output.".into()
                                 }
@@ -245,13 +315,27 @@ impl Rtc {
                         }
                         drop(audio);
                         let source = publication.source();
+                        record(
+                            "media_audio_subscribed",
+                            &[
+                                ("connection", Diagnostic::Count(rtc.connection)),
+                                (
+                                    "source",
+                                    Diagnostic::Code(audio_metrics::source_name(source)),
+                                ),
+                            ],
+                        );
+                        rtc.monitor_audio(track.clone(), source, publication.clone());
                         let gains = rtc.receive_gains.lock().unwrap();
                         if receive_enabled(source, *gains) {
                             track.enable();
                         } else {
                             track.disable();
                         }
-                        rtc.remote_audio.lock().unwrap().push((track, source));
+                        rtc.remote_audio
+                            .lock()
+                            .unwrap()
+                            .push((track, source, publication));
                     }
                     RoomEvent::TrackUnsubscribed {
                         track: RemoteTrack::Audio(track),
@@ -260,7 +344,7 @@ impl Rtc {
                         rtc.remote_audio
                             .lock()
                             .unwrap()
-                            .retain(|(other, _)| other.sid() != track.sid());
+                            .retain(|(other, _, _)| other.sid() != track.sid());
                     }
                     RoomEvent::TrackSubscribed {
                         track: RemoteTrack::Video(track),
@@ -318,17 +402,33 @@ impl Rtc {
                         *rtc.remote.lock().unwrap() = None;
                     }
                     RoomEvent::TrackSubscriptionFailed { .. } => {
+                        record(
+                            "media_subscription_failed",
+                            &[("connection", Diagnostic::Count(rtc.connection))],
+                        );
                         *rtc.error.lock().unwrap()="Video subscription failed. The receiver may not support the published codec. Ask the sender to select H.264.".into();
                     }
                     RoomEvent::Reconnecting => {
+                        record(
+                            "media_reconnecting",
+                            &[("connection", Diagnostic::Count(rtc.connection))],
+                        );
                         rtc.connected.store(false, Ordering::Release);
                         *rtc.error.lock().unwrap() = "Reconnecting the media connection.".into();
                     }
                     RoomEvent::Reconnected => {
+                        record(
+                            "media_reconnected",
+                            &[("connection", Diagnostic::Count(rtc.connection))],
+                        );
                         rtc.connected.store(true, Ordering::Release);
                         rtc.error.lock().unwrap().clear();
                     }
                     RoomEvent::Disconnected { .. } => {
+                        record(
+                            "media_disconnected",
+                            &[("connection", Diagnostic::Count(rtc.connection))],
+                        );
                         rtc.connected.store(false, Ordering::Release);
                         *rtc.error.lock().unwrap() = "The media connection closed.".into();
                         break;
@@ -344,14 +444,39 @@ impl Rtc {
         Ok(rtc)
     }
     pub fn set_receive_volumes(&self, screen: f32, voice: f32) {
+        let _entered = self.runtime.enter();
+        record(
+            "media_receive_gates",
+            &[
+                ("connection", Diagnostic::Count(self.connection)),
+                (
+                    "screen_muted",
+                    Diagnostic::Bool(!screen.is_finite() || screen <= 0.0),
+                ),
+                (
+                    "voice_muted",
+                    Diagnostic::Bool(!voice.is_finite() || voice <= 0.0),
+                ),
+            ],
+        );
         let gains = (screen.clamp(0.0, 1.0), voice.clamp(0.0, 1.0));
         *self.receive_gains.lock().unwrap() = gains;
-        for (track, source) in self.remote_audio.lock().unwrap().iter() {
+        for (track, source, _) in self.remote_audio.lock().unwrap().iter() {
             if receive_enabled(*source, gains) {
                 track.enable();
             } else {
                 track.disable();
             }
+        }
+    }
+    fn synthetic_mode(&self) -> bool {
+        #[cfg(feature = "synthetic-media-tests")]
+        {
+            return self.synthetic;
+        }
+        #[cfg(not(feature = "synthetic-media-tests"))]
+        {
+            false
         }
     }
     pub fn is_muted(&self) -> bool {
@@ -361,20 +486,35 @@ impl Rtc {
         if self.is_muted() == muted {
             return Ok(());
         }
+        record(
+            "media_mute_requested",
+            &[
+                ("connection", Diagnostic::Count(self.connection)),
+                ("muted", Diagnostic::Bool(muted)),
+                (
+                    "caller_tokio",
+                    Diagnostic::Bool(tokio::runtime::Handle::try_current().is_ok()),
+                ),
+            ],
+        );
+        // Slint callbacks run outside Tokio; LiveKit mute callbacks spawn
+        // signaling work and must enter the runtime that owns this connection.
+        let _entered = self.runtime.enter();
         if self.mic.lock().unwrap().is_none() {
             return Err("This call has no microphone publication.".into());
         }
         let audio = self.audio.lock().unwrap();
-        let Some(audio) = audio.as_ref() else {
+        let audio = audio.as_ref();
+        if audio.is_none() && !self.synthetic_mode() {
             return Ok(());
-        };
+        }
         if muted {
             // Cut the published track even if the device refuses to stop.
             if let Some(track) = self.mic.lock().unwrap().as_ref() {
                 track.mute();
             }
             self.muted.store(true, Ordering::Release);
-            if audio.stop_recording().is_err() {
+            if audio.is_some_and(|audio| audio.stop_recording().is_err()) {
                 let error =
                     "Published microphone is muted, but the recording device could not stop."
                         .to_string();
@@ -382,20 +522,30 @@ impl Rtc {
                 return Err(error);
             }
         } else {
-            audio.start_recording().map_err(|_| {
-                let error =
-                    "Could not start microphone; published track remains muted.".to_string();
-                *self.audio_status.lock().unwrap() = error.clone();
-                error
-            })?;
+            if let Some(audio) = audio {
+                audio.start_recording().map_err(|_| {
+                    let error =
+                        "Could not start microphone; published track remains muted.".to_string();
+                    *self.audio_status.lock().unwrap() = error.clone();
+                    error
+                })?;
+            }
             if let Some(track) = self.mic.lock().unwrap().as_ref() {
                 track.unmute();
             }
             self.muted.store(false, Ordering::Release);
         }
+        record(
+            "media_mute_applied",
+            &[
+                ("connection", Diagnostic::Count(self.connection)),
+                ("muted", Diagnostic::Bool(muted)),
+            ],
+        );
         Ok(())
     }
     pub fn select_microphone(&self, wanted: &str) -> Result<(), String> {
+        let _entered = self.runtime.enter();
         if self.mic.lock().unwrap().is_none() {
             return Err("This call has no microphone publication.".into());
         }
@@ -896,6 +1046,13 @@ impl Rtc {
         self.stop_video_before(before).await;
     }
     pub fn cancel(&self) {
+        let _entered = self.runtime.enter();
+        if !self.cancel.is_cancelled() {
+            record(
+                "media_closed",
+                &[("connection", Diagnostic::Count(self.connection))],
+            );
+        }
         self.cancel.cancel();
         self.cancel_capture();
         self.connected.store(false, Ordering::Release);
@@ -903,7 +1060,7 @@ impl Rtc {
             let _ = audio.stop_recording();
         }
         self.mic.lock().unwrap().take();
-        for (track, _) in self.remote_audio.lock().unwrap().drain(..) {
+        for (track, _, _) in self.remote_audio.lock().unwrap().drain(..) {
             track.disable();
         }
     }

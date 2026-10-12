@@ -1,0 +1,19 @@
+{
+  "name": "fixture-api-image",
+  "command": [
+    "docker",
+    "build",
+    "--tag",
+    "flint-audio-backend:0.2.9",
+    "--file",
+    "server/Dockerfile.test",
+    "server"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T14:19:23.854966+00:00",
+  "duration_seconds": 38.197,
+  "log": "fixture-api-image.log"
+}

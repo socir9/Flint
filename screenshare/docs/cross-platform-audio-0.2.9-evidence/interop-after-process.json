@@ -1,0 +1,30 @@
+{
+  "name": "interop-after-process",
+  "command": [
+    "C:/Python312/python.exe",
+    "screenshare/scripts/cross-platform-audio.py",
+    "--linux-host",
+    "192.168.1.16",
+    "--ssh-user",
+    "scr",
+    "--vendor",
+    "I:/orbi chat/.codex/updater-server-task/vendor",
+    "--linux-source",
+    "/home/scr/flint-audio-0.2.9-20261012/source",
+    "--linux-target",
+    "/home/scr/flint-build-0.2.5-273f5c9-20261011/target",
+    "--linux-image",
+    "flint-release:0.2.5",
+    "--windows-peer",
+    "I:/orbi chat/.codex/updater-server-task/target-tests/debug/examples/cross-platform-audio.exe",
+    "--output",
+    "I:/orbi chat/.codex/cross-platform-audio-0.2.9/evidence/interop-after"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 1,
+  "result": "FAIL",
+  "started_at": "2026-10-12T14:42:05.827633+00:00",
+  "duration_seconds": 41.43,
+  "log": "interop-after-process.log"
+}

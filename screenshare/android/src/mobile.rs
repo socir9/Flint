@@ -79,6 +79,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
 
 #[cfg(not(feature = "ui-preview"))]
 fn run_authenticated() -> Result<(), slint::PlatformError> {
+    let _ = crate::diagnostics::initialize(&crate::config_dir().join("screenshare"));
+    crate::diagnostics::install_panic_hook();
+    crate::diagnostics::record(
+        "client_started",
+        &[("platform", crate::diagnostics::Value::Code("android"))],
+    );
     let app = AppWindow::new()?;
     APP.get_or_init(|| Mutex::new(None))
         .lock()
