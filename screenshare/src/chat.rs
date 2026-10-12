@@ -154,7 +154,7 @@ pub enum ChatEvent {
     CallFailed { conversation:String,error:String },
     ProfileImageShared(Result<(),String>),
     FriendRequests(Vec<Contact>),
-    OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool },
+    OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool, image_intents: [u64; 2] },
     PublicProfile {
         contact: String, request: i32, user: String, name: String, bio: String,
         status: String, style: i32, primary: String, secondary: String,
@@ -2083,7 +2083,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         app.set_chat_requests(ModelRc::new(VecModel::from(rows)));
                         continue;
                     }
-                    ChatEvent::OwnProfileImages { avatar, banner, clear_missing } if !app.get_login_visible() => {
+                    ChatEvent::OwnProfileImages { avatar, banner, clear_missing, .. } if !app.get_login_visible() => {
                         if avatar.is_some() || *clear_missing {
                             app.invoke_profile_image_loaded(avatar.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into(), false);
                         }

@@ -391,8 +391,11 @@ fn start_picker(app: &AppWindow, shared: &Rc<RefCell<State>>, kind: Picker) {
             state.picker.stop();
             state.busy = false;
             match result {
-                Ok(Some(Picked::Image(path))) => match slint::Image::load_from_path(&path) {
-                    Ok(image) => {
+                Ok(Some(Picked::Image(path))) => {
+                    let directory = state.path.parent().unwrap_or(Path::new(".")).join("images");
+                    let saved = screenshare::profile_images::persist(&path, &directory, matches!(kind, Picker::Background));
+                    match saved.and_then(|path| screenshare::profile_images::load(&path).map(|image| (path, image))) {
+                    Ok((path, image)) => {
                         match kind {
                             Picker::Picture => {
                                 state.avatar = image;
@@ -408,9 +411,10 @@ fn start_picker(app: &AppWindow, shared: &Rc<RefCell<State>>, kind: Picker) {
                         state.commit(&app);
                         app.invoke_profile_sync_image(path.to_string_lossy().into_owned().into(), matches!(kind, Picker::Background));
                     }
-                    Err(_) => {
-                        state.feedback = "That file is not a supported image.".into();
+                    Err(error) => {
+                        state.feedback = error;
                         state.publish(&app);
+                    }
                     }
                 },
                 Ok(None) => {
@@ -457,7 +461,7 @@ pub fn setup_account(
     let avatar = profile
         .picture
         .as_ref()
-        .and_then(|path| slint::Image::load_from_path(path).ok())
+        .and_then(|path| screenshare::profile_images::load(path).ok())
         .unwrap_or_else(|| {
             if profile.picture.is_some() {
                 feedback = "Saved profile picture is missing; using the default picture.".into();
@@ -467,8 +471,8 @@ pub fn setup_account(
     let loaded_background = profile
         .background
         .as_ref()
-        .and_then(|path| slint::Image::load_from_path(path).ok());
-    if profile.style == 2 && loaded_background.is_none() {
+        .and_then(|path| screenshare::profile_images::load(path).ok());
+    if profile.style == 2 && loaded_background.is_none() && user.is_none_or(|u| u.banner_storage_id.is_none()) {
         profile.style = 1;
         profile.background = None;
         feedback = "Saved background is missing or unreadable; using a gradient.".into();
@@ -504,8 +508,20 @@ pub fn setup_account(
     app.on_profile_image_loaded(move |path, banner| {
         let Some(app) = weak.upgrade() else { return };
         let mut state = images.borrow_mut();
-        let path = if path.is_empty() { None } else { Some(PathBuf::from(path.as_str())) };
-        let decoded = path.as_ref().and_then(|p| slint::Image::load_from_path(p).ok());
+        let path = if path.is_empty() {
+            None
+        } else {
+            let directory = state.path.parent().unwrap_or(Path::new(".")).join("images");
+            match screenshare::profile_images::persist(Path::new(path.as_str()), &directory, banner) {
+                Ok(path) => Some(path),
+                Err(error) => {
+                    state.feedback = error;
+                    state.publish(&app);
+                    return;
+                }
+            }
+        };
+        let decoded = path.as_ref().and_then(|p| screenshare::profile_images::load(p).ok());
         if banner {
             state.background = decoded.unwrap_or_default();
             state.profile.background = path;
@@ -514,7 +530,10 @@ pub fn setup_account(
             state.avatar = decoded.unwrap_or_default();
             state.profile.picture = path;
         }
-        let _ = save(&state.profile, &state.path);
+        state.feedback = match save(&state.profile, &state.path) {
+            Ok(()) => String::new(),
+            Err(_) => "Profile image is available, but the profile could not be saved.".into(),
+        };
         state.publish(&app);
     });
     let weak = app.as_weak();

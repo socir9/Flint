@@ -37,7 +37,7 @@ public class FlintActivity extends NativeActivity {
     private OriginalVideoDialog originalVideo;
     private volatile float soundVolume = 1f;
     private volatile AudioRecord recorder;
-    private int preferredInput;
+    private volatile String preferredInput="";
     private RealtimeBridge rtc;
     private SessionStore sessions;
     private AndroidUpdater updater;
@@ -114,7 +114,7 @@ public class FlintActivity extends NativeActivity {
                 case "pick": return picker(payload,null,null);
                 case "save": { JSONObject data=new JSONObject(payload); return picker("application/octet-stream",data.getString("path"),data.getString("name")); }
                 case "devices": return devices().toString();
-                case "audioRoute": preferredInput=Integer.parseInt(payload); return "OK";
+                case "audioRoute": {String result=rtc.selectInputDevice(payload);if(result.equals("OK")||payload.isEmpty())preferredInput=payload;return result;}
                 case "sound": { JSONObject data=new JSONObject(payload); ui(()->playSound(data)); return "OK"; }
                 case "notification": { JSONObject data=new JSONObject(payload); ui(()->playNotification(data)); return "OK"; }
                 case "soundVolume": soundVolume=gain(Double.parseDouble(payload)); ui(()->{if(callSound!=null)callSound.setVolume(soundVolume,soundVolume); if(notificationSound!=null)notificationSound.setVolume(soundVolume,soundVolume);}); return "OK";
@@ -130,6 +130,7 @@ public class FlintActivity extends NativeActivity {
                 case "mediaSeek": ui(()->{if(media!=null&&!mediaLoading){media.seekTo((int)Long.parseLong(payload));mediaPosition=(int)Long.parseLong(payload);}}); return "OK";
                 case "mediaVolume": {float volume=gain(Double.parseDouble(payload));ui(()->{if(originalVideo!=null)originalVideo.setVolume(volume);else if(media!=null)media.setVolume(volume,volume);});return "OK";}
                 case "mediaStop": ui(this::stopMedia); return "OK";
+                case "imageInfo": return imageInfo(payload).toString();
                 case "mediaInfo": { MediaMetadataRetriever r=new MediaMetadataRetriever(); try { r.setDataSource(payload); int w=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)); int h=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)); String rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION); if("90".equals(rotation)||"270".equals(rotation)){int swap=w;w=h;h=swap;} return new JSONObject().put("width",w).put("height",h).toString(); }finally{r.release();} }
                 case "mediaState": if(originalVideo!=null)return originalVideo.state().toString(); return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
                 case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)); return "OK";
@@ -139,6 +140,15 @@ public class FlintActivity extends NativeActivity {
                 default: return "ERROR:Unknown native request: "+action;
             }
         } catch(Exception error) { return "ERROR:"+error.toString(); }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==75)rtc.microphonePermissionResult();
+    }
+    public void stopMicrophoneForCall(){
+        stopMicrophone();
+        micError="Microphone test stopped for the call.";
     }
 
     public void requestRtcShare(String id,long generation){
@@ -188,6 +198,14 @@ public class FlintActivity extends NativeActivity {
     }
     private static void copy(InputStream input,OutputStream output)throws IOException{byte[] buffer=new byte[65536];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);}
 
+    public AudioDeviceInfo inputDevice(String id){
+        if(id.isEmpty())return null;
+        AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        for(AudioDeviceInfo device:audio.getDevices(AudioManager.GET_DEVICES_INPUTS))
+            if(Integer.toString(device.getId()).equals(id))return device;
+        return null;
+    }
+
     private JSONObject devices()throws Exception{
         JSONArray microphones=new JSONArray(),cameras=new JSONArray();AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
         for(AudioDeviceInfo device:audio.getDevices(AudioManager.GET_DEVICES_INPUTS))microphones.put(new JSONObject().put("id",String.valueOf(device.getId())).put("name",device.getProductName().toString()));
@@ -212,6 +230,7 @@ public class FlintActivity extends NativeActivity {
         try{notificationSound=soundPlayer(data,"notification");notificationSound.setOnPreparedListener(MediaPlayer::start);notificationSound.setOnCompletionListener(p->{p.release();if(notificationSound==p)notificationSound=null;});notificationSound.prepareAsync();}catch(Exception error){lastError=error.toString();}
     }
     private String startMicrophone(){
+        if(rtc.isConnected())return "ERROR:Leave the call before starting a separate microphone test.";
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){ui(()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},73));return "ERROR:Allow microphone access, then tap Check microphone again.";}
         stopMicrophone();final int generation=micGeneration.incrementAndGet();micError="";listening=true;
         new Thread(()->{
@@ -219,7 +238,8 @@ public class FlintActivity extends NativeActivity {
             try{
                 int buffer=Math.max(960,AudioRecord.getMinBufferSize(48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT));
                 record=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,buffer);recorder=record;
-                AudioDeviceInfo[] inputs=((AudioManager)getSystemService(AUDIO_SERVICE)).getDevices(AudioManager.GET_DEVICES_INPUTS);if(preferredInput>0&&preferredInput<=inputs.length)record.setPreferredDevice(inputs[preferredInput-1]);
+                AudioDeviceInfo selected=inputDevice(preferredInput);
+                if(selected!=null&&!record.setPreferredDevice(selected))throw new IOException("Selected microphone is unavailable.");
                 if(micGeneration.get()!=generation)return;
                 record.startRecording();short[] samples=new short[480];long deadline=SystemClock.elapsedRealtime()+15000;
                 while(listening&&micGeneration.get()==generation&&SystemClock.elapsedRealtime()<deadline){int count=record.read(samples,0,samples.length);if(count<=0)throw new IOException("Microphone could not be read.");double sum=0;for(int i=0;i<count;i++){double value=samples[i]/32768.0;sum+=value*value;}double rms=Math.sqrt(sum/count);micLevel=rms<=0.000001?0:Math.max(0,Math.min(100,(20*Math.log10(rms)+60)/60*100));}
@@ -228,7 +248,11 @@ public class FlintActivity extends NativeActivity {
         },"flint-microphone").start();
         return "OK";
     }
-    private void stopMicrophone(){micGeneration.incrementAndGet();listening=false;micLevel=0;}
+    private void stopMicrophone(){
+        micGeneration.incrementAndGet();listening=false;micLevel=0;
+        AudioRecord current=recorder;
+        if(current!=null){try{current.stop();}catch(IllegalStateException ignored){}}
+    }
     private String shareOptions="{}";
     private void requestShare(JSONObject options){if(CaptureService.state.equals("active"))return;shareOptions=options.toString();CaptureService.state="pending";MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(manager.createScreenCaptureIntent(),72);}
     private void stopMedia(){if(originalVideo!=null){originalVideo.dismiss();originalVideo=null;}if(media!=null){media.release();media=null;}mediaLoading=false;mediaPlaying=false;mediaPosition=0;mediaDuration=0;}
@@ -242,19 +266,72 @@ public class FlintActivity extends NativeActivity {
         }catch(Exception error){mediaError=error.toString();mediaLoading=false;mediaPlaying=false;}
     }
     private void pollMedia(MediaPlayer player){if(media!=player)return;try{if(!mediaLoading)mediaPosition=player.getCurrentPosition();}catch(Exception ignored){}handler.postDelayed(()->pollMedia(player),100);}
+    private static void checkImageDimensions(int width,int height){
+        if(width<=0||height<=0||width>16384||height>16384||(long)width*height>64L*1024*1024)
+            throw new IllegalArgumentException("Image dimensions exceed the supported decoding budget.");
+    }
+    private static JSONObject imageInfo(String path)throws Exception{
+        int[] size=new int[2];
+        Bitmap probe=ImageDecoder.decodeBitmap(ImageDecoder.createSource(new File(path)),(decoder,info,source)->{
+            size[0]=info.getSize().getWidth();size[1]=info.getSize().getHeight();
+            checkImageDimensions(size[0],size[1]);
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            decoder.setTargetSize(1,1);
+        });
+        probe.recycle();
+        return new JSONObject().put("width",size[0]).put("height",size[1]);
+    }
+    private static Bitmap decodeImage(String path,int width,int height)throws IOException{
+        checkImageDimensions(width,height);
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(new File(path)),(decoder,info,source)->{
+            int originalWidth=info.getSize().getWidth(),originalHeight=info.getSize().getHeight();
+            checkImageDimensions(originalWidth,originalHeight);
+            float scale=Math.min(1f,Math.min((float)width/originalWidth,(float)height/originalHeight));
+            int targetWidth=Math.max(1,Math.round(originalWidth*scale)),targetHeight=Math.max(1,Math.round(originalHeight*scale));
+            Runtime runtime=Runtime.getRuntime();
+            long available=runtime.maxMemory()-runtime.totalMemory()+runtime.freeMemory();
+            long required=8L*targetWidth*targetHeight+4L*targetWidth+4L*1024*1024;
+            if(required>available)throw new IllegalArgumentException("Not enough memory to decode this image at the requested resolution.");
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+            decoder.setTargetSize(targetWidth,targetHeight);
+        });
+    }
+
     public byte[] frame(String path,long position,int width,int height){
         if(path.equals("rtc"))return rtc.frame();
         Bitmap source=null;
         try{
             if(path.equals("screen"))return CaptureService.frame(width,height);
-            String lower=path.toLowerCase(Locale.ROOT);
-            if(lower.matches(".*\\.(png|jpg|jpeg|webp|gif|bmp|avif)$")){BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,options);options.inSampleSize=Math.max(1,Math.min(options.outWidth/width,options.outHeight/height));options.inJustDecodeBounds=false;source=BitmapFactory.decodeFile(path,options);}
+            BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,bounds);
+            if(bounds.outWidth>0&&bounds.outHeight>0){source=decodeImage(path,width,height);}
             else synchronized(decoders){MediaMetadataRetriever decoder=decoders.get(path);if(decoder==null){decoder=new MediaMetadataRetriever();decoder.setDataSource(path);decoders.put(path,decoder);if(decoders.size()>8){String oldest=decoders.keySet().iterator().next();decoders.remove(oldest).release();}}source=Build.VERSION.SDK_INT>=27?decoder.getScaledFrameAtTime(position*1000,MediaMetadataRetriever.OPTION_CLOSEST,width,height):decoder.getFrameAtTime(position*1000,MediaMetadataRetriever.OPTION_CLOSEST);}
             if(source==null)return null;return rgba(source,width,height);
         }catch(Exception error){return null;}finally{if(source!=null)source.recycle();}
     }
     static byte[] rgba(Bitmap source,int width,int height){
-        Bitmap target=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(target);canvas.drawColor(Color.BLACK);float scale=Math.min((float)width/source.getWidth(),(float)height/source.getHeight());float w=source.getWidth()*scale,h=source.getHeight()*scale;canvas.drawBitmap(source,null,new RectF((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2),new Paint(Paint.FILTER_BITMAP_FLAG));
-        int[] pixels=new int[width*height];target.getPixels(pixels,0,width,0,0,width,height);target.recycle();byte[] bytes=new byte[pixels.length*4];for(int i=0;i<pixels.length;i++){int color=pixels[i];bytes[i*4]=(byte)(color>>16);bytes[i*4+1]=(byte)(color>>8);bytes[i*4+2]=(byte)color;bytes[i*4+3]=(byte)(color>>>24);}return bytes;
+        checkImageDimensions(width,height);
+        Bitmap target=source;
+        if(source.getWidth()!=width||source.getHeight()!=height){
+            target=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+            Canvas canvas=new Canvas(target);canvas.drawColor(Color.BLACK);
+            float scale=Math.min((float)width/source.getWidth(),(float)height/source.getHeight());
+            float w=source.getWidth()*scale,h=source.getHeight()*scale;
+            canvas.drawBitmap(source,null,new RectF((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2),new Paint(Paint.FILTER_BITMAP_FLAG));
+        }
+        try{
+            int[] row=new int[width];
+            byte[] bytes=new byte[width*height*4];
+            for(int y=0;y<height;y++){
+                target.getPixels(row,0,width,0,y,width,1);
+                for(int x=0;x<width;x++){
+                    int color=row[x],offset=(y*width+x)*4;
+                    bytes[offset]=(byte)(color>>16);bytes[offset+1]=(byte)(color>>8);
+                    bytes[offset+2]=(byte)color;bytes[offset+3]=(byte)(color>>>24);
+                }
+            }
+            return bytes;
+        }finally{if(target!=source)target.recycle();}
     }
+
 }

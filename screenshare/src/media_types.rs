@@ -27,6 +27,9 @@ pub fn path(path: &Path) -> &'static str {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xff,0xd8,0xff])
         || bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
         || bytes.starts_with(b"BM") || (size>=12 && &header[..4]==b"RIFF" && &header[8..12]==b"WEBP")
+        || (size>=12 && &header[4..8]==b"ftyp"
+            && [b"avif", b"avis", b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"]
+                .iter().any(|brand| &header[8..12] == *brand))
     { "image" } else { "file" }
 }
 #[cfg(test)]
@@ -39,6 +42,8 @@ mod tests {
         assert_eq!(filename(&file),"file");assert_eq!(path(&file),"image");
         assert_eq!(mime("image/jpeg; charset=binary"),"image");
         std::fs::write(&file,b"%PDF-1.4").unwrap();assert_eq!(path(&file),"file");
+        std::fs::write(&file,b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00").unwrap();assert_eq!(path(&file),"image");
+        std::fs::write(&file,b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00").unwrap();assert_eq!(path(&file),"file");
     }
 }
 
@@ -53,4 +58,30 @@ pub fn original_image(path: &Path) -> Result<image::RgbaImage, String> {
     let mut image=image::DynamicImage::from_decoder(decoder).map_err(|e|e.to_string())?;
     image.apply_orientation(orientation);
     Ok(image.into_rgba8())
+}
+
+/// Keep chat previews sharp on displays with high pixel density without
+/// enlarging smaller images. Opening media still uses the authorized original.
+pub fn chat_image_preview(pixels: image::RgbaImage) -> image::RgbaImage {
+    if pixels.width() <= 2048 && pixels.height() <= 2048 {
+        return pixels;
+    }
+    image::DynamicImage::ImageRgba8(pixels)
+        .resize(2048, 2048, image::imageops::FilterType::Lanczos3)
+        .into_rgba8()
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn chat_preview_preserves_small_original_pixels_and_large_aspect_ratio() {
+        let small = image::RgbaImage::from_fn(320, 180, |x, y|
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, 100, 255]));
+        assert_eq!(chat_image_preview(small.clone()), small);
+        let large = image::RgbaImage::from_pixel(3840, 2160, image::Rgba([30, 80, 160, 255]));
+        let preview = chat_image_preview(large);
+        assert_eq!(preview.dimensions(), (2048, 1152));
+    }
 }

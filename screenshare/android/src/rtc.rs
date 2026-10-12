@@ -36,6 +36,10 @@ pub struct Rtc {
     error_reported: AtomicBool,
     cancel: CancellationToken,
     muted: AtomicBool,
+    requested_muted: AtomicBool,
+    mute_request: AtomicU64,
+    handled_mute_failure: AtomicU64,
+    mute_error: Mutex<Option<String>>,
     capture: AtomicBool,
     generation: AtomicU64,
     permit: Mutex<Option<CancellationToken>>,
@@ -52,7 +56,7 @@ impl Rtc {
         url: &str,
         token: &str,
         microphone: bool,
-        _device: &str,
+        device: &str,
         bitrate: u64,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
@@ -65,13 +69,17 @@ impl Rtc {
                 ("microphone", Diagnostic::Bool(microphone)),
             ],
         );
-        native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"bitrate":bitrate}).to_string())?;
+        native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string())?;
         let rtc = Arc::new(Self {
             id: id.clone(),
             connection,
             error_reported: AtomicBool::new(false),
             cancel: cancel.clone(),
-            muted: AtomicBool::new(false),
+            muted: AtomicBool::new(!microphone),
+            requested_muted: AtomicBool::new(!microphone),
+            mute_request: AtomicU64::new(0),
+            handled_mute_failure: AtomicU64::new(0),
+            mute_error: Mutex::new(None),
             capture: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             permit: Mutex::new(None),
@@ -83,7 +91,8 @@ impl Rtc {
             stats: Mutex::new(Default::default()),
             receive_stats: Mutex::new(Default::default()),
         });
-        for _ in 0..300 {
+        // Include time for Android's permission dialog before the media handshake.
+        for _ in 0..900 {
             if cancel.is_cancelled() {
                 rtc.cancel();
                 return Err("Media connection cancelled.".into());
@@ -116,6 +125,17 @@ impl Rtc {
                     "media_disconnected"
                 },
                 &[("connection", Diagnostic::Count(self.connection))],
+            );
+        }
+        if connected {
+            if let Some(enabled) = state["microphoneEnabled"].as_bool() {
+                self.muted.store(!enabled, Ordering::Release);
+            }
+        }
+        let failed_request = state["microphoneFailureRequest"].as_u64().unwrap_or(0);
+        if failed_request > 0 && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request {
+            *self.mute_error.lock().unwrap() = Some(
+                state["error"].as_str().unwrap_or("Microphone change failed.").to_owned()
             );
         }
         self.remote_sharing.store(
@@ -179,14 +199,18 @@ impl Rtc {
         self.muted.load(Ordering::Acquire)
     }
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
-        if muted != self.is_muted() {
+        if let Some(error) = self.mute_error.lock().unwrap().take() {
+            return Err(error);
+        }
+        if muted != self.requested_muted.load(Ordering::Acquire) {
+            let request = self.mute_request.fetch_add(1, Ordering::AcqRel) + 1;
             native::request(
                 "rtcMute",
-                &serde_json::json!({"id":self.id,"muted":muted}).to_string(),
+                &serde_json::json!({"id":self.id,"muted":muted,"muteRequest":request}).to_string(),
             )?;
-            self.muted.store(muted, Ordering::Release);
+            self.requested_muted.store(muted, Ordering::Release);
             record(
-                "media_mute_applied",
+                "media_mute_requested",
                 &[
                     ("connection", Diagnostic::Count(self.connection)),
                     ("muted", Diagnostic::Bool(muted)),
@@ -195,8 +219,8 @@ impl Rtc {
         }
         Ok(())
     }
-    pub fn select_microphone(&self, _: &str) -> Result<(), String> {
-        Ok(())
+    pub fn select_microphone(&self, device: &str) -> Result<(), String> {
+        native::request("audioRoute", device).map(|_| ())
     }
     pub fn capture_request(&self) -> (CancellationToken, u64) {
         self.cancel_capture();

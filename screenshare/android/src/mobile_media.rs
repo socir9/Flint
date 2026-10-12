@@ -10,6 +10,19 @@ use std::{
 };
 
 pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
+fn native_image(path: &str, preview: bool) -> Result<slint::Image, String> {
+    let info: serde_json::Value = serde_json::from_str(&native::request("imageInfo", path)?)
+        .map_err(|_| "Original image dimensions unavailable.")?;
+    let width = info["width"].as_u64().filter(|value| (1..=16384).contains(value))
+        .ok_or("Original image width unavailable.")?;
+    let height = info["height"].as_u64().filter(|value| (1..=16384).contains(value))
+        .ok_or("Original image height unavailable.")?;
+    if width * height > 64 * 1024 * 1024 { return Err("Image exceeds the supported decoding budget.".into()); }
+    let scale = if preview { (2048.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
+    native::frame(path, 0, (width as f64 * scale).round().max(1.0) as u32,
+        (height as f64 * scale).round().max(1.0) as u32)
+}
+
 enum Command {
     Open(String, u64, f32),
     Thumbnail(String),
@@ -19,7 +32,7 @@ enum Command {
 enum Event {
     State(u64, String),
     Frame(u64, u32, u32, Vec<u8>),
-    Thumbnail(String, Vec<u8>),
+    Thumbnail(String, u32, u32, Vec<u8>),
 }
 // Image is UI-thread-owned. Workers transfer RGBA bytes rather than Slint handles.
 fn pixels(image: slint::Image) -> Vec<u8> {
@@ -28,8 +41,8 @@ fn pixels(image: slint::Image) -> Vec<u8> {
         .map(|p| p.as_bytes().to_vec())
         .unwrap_or_default()
 }
-fn image(bytes: &[u8]) -> slint::Image {
-    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(bytes, 960, 540))
+fn image(bytes: &[u8], width: u32, height: u32) -> slint::Image {
+    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(bytes, width, height))
 }
 pub struct Runtime {
     _timer: slint::Timer,
@@ -66,8 +79,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     } else {active=Some((path,generation,0,0));}
                 }
                 Ok(Command::Thumbnail(path)) => {
-                    if let Ok(frame) = native::frame(&path, 0, 960, 540) {
-                        let _ = events.send(Event::Thumbnail(path, pixels(frame)));
+                    if kind(Path::new(&path)) == "image" {
+                        if let Ok(original) = screenshare::media_types::original_image(Path::new(&path)) {
+                            let preview = screenshare::media_types::chat_image_preview(original);
+                            let _ = events.send(Event::Thumbnail(path, preview.width(), preview.height(), preview.into_raw()));
+                        } else if let Ok(frame) = native_image(&path, true) {
+                            // Native AVIF/HEIF decoding retains orientation and aspect ratio.
+                            let size = frame.size();
+                            let _ = events.send(Event::Thumbnail(path, size.width, size.height, pixels(frame)));
+                        }
+                    } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
+                        let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));
                     }
                 }
                 Ok(Command::Stop) => {
@@ -123,7 +145,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
         crate::media_state::reset(&app);
         app.set_mobile_drawer_open(false);
         if media_kind == "image" {
-            match screenshare::media_types::original_image(Path::new(path.as_str())).map(|pixels|slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height()))) {
+            match screenshare::media_types::original_image(Path::new(path.as_str()))
+                .map(|pixels|slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height())))
+                .or_else(|_| native_image(path.as_str(), false)) {
                 Ok(frame) => {
                     app.set_media_frame(frame);
                     app.set_media_kind("image".into());
@@ -257,7 +281,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
             let visible: HashSet<String> = app
                 .get_chat_messages()
                 .iter()
-                .map(|m| m.attachment_path.to_string())
+                .flat_map(|m| {
+                    let mut paths = vec![m.attachment_path.to_string()];
+                    paths.extend(m.extra_attachments.iter().map(|a| a.path.to_string()));
+                    paths
+                })
                 .filter(|p| !p.is_empty())
                 .collect();
             requested.retain(|p| visible.contains(p));
@@ -293,10 +321,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     {
                         app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&bytes,width,height)))
                     }
-                    Event::Thumbnail(path, bytes)
-                        if visible.contains(&path) && bytes.len() == 960 * 540 * 4 =>
+                    Event::Thumbnail(path, width, height, bytes)
+                        if visible.contains(&path) && width > 0 && height > 0
+                            && bytes.len() == width as usize * height as usize * 4 =>
                     {
-                        previews.insert(path, image(&bytes));
+                        previews.insert(path, image(&bytes, width, height));
                     }
                     _ => {}
                 }
@@ -304,19 +333,39 @@ pub fn setup(app: &AppWindow) -> Runtime {
             let model = app.get_chat_messages();
             let mut replacements = Vec::new();
             for (index, mut message) in model.iter().enumerate() {
-                if message.attachment_path.is_empty()
-                    || !matches!(message.attachment_kind.as_str(), "image" | "video")
+                let mut changed = false;
+                if !message.attachment_path.is_empty()
+                    && matches!(message.attachment_kind.as_str(), "image" | "video")
                 {
-                    continue;
-                }
-                if let Some(preview) = previews.get(message.attachment_path.as_str()) {
-                    if message.attachment_preview != *preview {
-                        message.attachment_preview = preview.clone();
-                        replacements.push((index, message));
+                    if let Some(preview) = previews.get(message.attachment_path.as_str()) {
+                        if message.attachment_preview != *preview {
+                            message.attachment_preview = preview.clone();
+                            changed = true;
+                        }
+                    } else if requested.insert(message.attachment_path.to_string()) {
+                        let _ = sender.send(Command::Thumbnail(message.attachment_path.to_string()));
                     }
-                } else if requested.insert(message.attachment_path.to_string()) {
-                    let _ = sender.send(Command::Thumbnail(message.attachment_path.to_string()));
                 }
+                let mut extras: Vec<_> = message.extra_attachments.iter().collect();
+                let mut extras_changed = false;
+                for attachment in &mut extras {
+                    if attachment.path.is_empty() || !matches!(attachment.kind.as_str(), "image" | "video") {
+                        continue;
+                    }
+                    if let Some(preview) = previews.get(attachment.path.as_str()) {
+                        if attachment.preview != *preview {
+                            attachment.preview = preview.clone();
+                            extras_changed = true;
+                        }
+                    } else if requested.insert(attachment.path.to_string()) {
+                        let _ = sender.send(Command::Thumbnail(attachment.path.to_string()));
+                    }
+                }
+                if extras_changed {
+                    message.extra_attachments = ModelRc::new(VecModel::from(extras));
+                    changed = true;
+                }
+                if changed { replacements.push((index, message)); }
             }
             if !replacements.is_empty() {
                 if let Some(rows) = model

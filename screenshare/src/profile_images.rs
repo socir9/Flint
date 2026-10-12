@@ -1,5 +1,6 @@
 //! Bounded profile images, encoded privately before authenticated upload.
-use std::{io::Write, path::Path};
+use std::{io::Write, path::{Path, PathBuf}};
+use sha2::{Digest, Sha256};
 use image::ImageDecoder;
 
 pub fn prepare(path: &Path, banner: bool) -> Result<tempfile::NamedTempFile, String> {
@@ -25,9 +26,43 @@ pub fn prepare(path: &Path, banner: bool) -> Result<tempfile::NamedTempFile, Str
     Ok(output)
 }
 
+/// Save an immutable image under the account's persistent profile directory.
+/// The profile JSON must never refer to a picker or verified-download tempfile.
+pub fn persist(path: &Path, directory: &Path, banner: bool) -> Result<PathBuf, String> {
+    let prepared = prepare(path, banner)?;
+    let bytes = std::fs::read(prepared.path()).map_err(|_| "Could not read profile image.")?;
+    std::fs::create_dir_all(directory).map_err(|_| "Could not create profile image directory.")?;
+    let kind = if banner { "banner" } else { "avatar" };
+    let destination = directory.join(format!("{kind}-{:x}.png", Sha256::digest(&bytes)));
+    let mut file = tempfile::NamedTempFile::new_in(directory)
+        .map_err(|_| "Could not create private profile image.")?;
+    file.write_all(&bytes).map_err(|_| "Could not save profile image.")?;
+    file.as_file().sync_all().map_err(|_| "Could not finish profile image.")?;
+    file.persist(&destination).map_err(|_| "Could not retain profile image.")?;
+    Ok(destination)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn persistent_images_survive_source_and_download_cleanup() {
+        let account = tempfile::tempdir().unwrap();
+        let source = tempfile::Builder::new().suffix(".bin").tempfile().unwrap();
+        image::RgbImage::from_pixel(128, 96, image::Rgb([30, 80, 160]))
+            .save_with_format(source.path(), image::ImageFormat::Png).unwrap();
+        let avatar = persist(source.path(), &account.path().join("images"), false).unwrap();
+        let same = persist(source.path(), &account.path().join("images"), false).unwrap();
+        let banner = persist(source.path(), &account.path().join("images"), true).unwrap();
+        drop(source);
+        assert_eq!(avatar, same);
+        assert_ne!(avatar, banner);
+        assert_eq!(image::image_dimensions(&avatar).unwrap(), (512, 512));
+        assert_eq!(image::image_dimensions(&banner).unwrap(), (1280, 320));
+        assert!(load(&avatar).is_ok());
+        assert!(load(&banner).is_ok());
+    }
+
     #[test]
     fn avatar_and_banner_are_valid_bounded_png_images() {
         let temp = tempfile::tempdir().unwrap();

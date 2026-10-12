@@ -1,6 +1,7 @@
 //! Local attachment previews. FFmpeg decodes pixels; Slint displays them inside
 //! the app. ffplay runs audio-only, with no external player window.
 use crate::{AppWindow, ChatAudio};
+use screenshare::media_types::chat_image_preview;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::{Cell, RefCell},
@@ -124,7 +125,7 @@ fn still_original(path: &Path) -> Result<StillFrame, String> {
 fn still_preview(path: &Path) -> Result<StillFrame, String> {
     let frame=still_original(path)?;
     let pixels=image::RgbaImage::from_raw(frame.width,frame.height,frame.bytes).ok_or("Invalid image")?;
-    let pixels=image::DynamicImage::ImageRgba8(pixels).resize(640,640,image::imageops::FilterType::Lanczos3).into_rgba8();
+    let pixels=chat_image_preview(pixels);
     Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
 }
 fn original_decoder(path:&Path, position:f32) -> Command {
@@ -770,7 +771,7 @@ mod tests {
         assert!(status.success());
         let full=original_frame(&video,0.0).unwrap();assert_eq!((full.width,full.height),(3840,2160));assert_eq!(full.bytes,frame.bytes);
         let playback=original_decoder(&video,0.0).args(["-frames:v","1","pipe:1"]).output().unwrap();assert!(playback.status.success());assert_eq!(playback.stdout,frame.bytes);
-        let thumb=still_preview(&photo).unwrap();assert!(thumb.width<=640 && thumb.height<=640);
+        let thumb=still_preview(&photo).unwrap();assert_eq!((thumb.width,thumb.height),(2048,1152));
 
     }
     #[cfg(feature = "synthetic-media-tests")]
