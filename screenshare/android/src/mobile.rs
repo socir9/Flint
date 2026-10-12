@@ -264,6 +264,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
                 rtc.poll();
                 if let Err(error) = rtc.set_muted(app.get_call_muted()) {
                     app.set_calling_feedback(error.into());
+                    app.set_call_muted(rtc.is_muted());
                 }
                 if let Some(frame) = rtc.remote.lock().unwrap().clone() {
                     app.set_call_remote_frame(crate::backend::frame_image(frame));

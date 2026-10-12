@@ -92,7 +92,7 @@ Regression code covers fixed-IP public LiveKit rejection, persistent images afte
       "platform": "Android",
       "kind": "manual",
       "area": "integration",
-      "command": "1. Join VC with RECORD_AUDIO revoked and grant permission. 2. Verify microphone publication and mute/unmute. 3. Deny permission and cancel during the prompt. 4. Join receive-only without permission. 5. Start microphone test, then join VC. 6. Measure two-peer speech delay over Wi-Fi and mobile data.",
+      "command": "1. Join VC with RECORD_AUDIO revoked and grant permission. 2. Verify microphone publication and mute/unmute. 3. Deny permission and cancel during the prompt. 4. Join receive-only without permission. 5. Start microphone test, then join VC. 6. Measure two-peer speech delay over Wi-Fi and mobile data. 7. Unmute, deny permission, and verify there is no automatic reprompt. 8. Unmute then mute while the permission prompt is pending and verify it never enables a superseded request.",
       "environment": "Physical Android phone and second authorized peer unavailable",
       "result": "NOT RUN",
       "source": "self-reported",
@@ -127,7 +127,21 @@ Regression code covers fixed-IP public LiveKit rejection, persistent images afte
     "No runtime, physical Android, Windows/Linux package, production network, or end-to-end latency acceptance was performed.",
     "The production examples already use wss://ghostdrive.zapto.org:9447; the new validation rejects stale fixed-IP public signaling URLs. ICE still needs dynamically discovered numeric transport addresses and open RTC ports.",
     "The uploaded Sediment text could not be downloaded because no execution workspace became ready; implementation scope follows the explicit chat request.",
-    "No installer/APK or production configuration was published."
+    "No installer/APK or production configuration was published.",
+    "Initial GitHub Actions jobs failed before any steps ran. Logs were unavailable; the cause could not be retrieved through supported connector endpoints."
   ]
 }
 ```
+
+## Review follow-ups and CI startup
+
+Standards review found no confirmed blocking regression. Spec review found an Android AVIF fallback regression and repeated permission requests after failed unmute; both were corrected before the final candidate. Android retains native image decoding when the bounded Rust decoder does not support the device's format. Requested and actual mute state are tracked separately, failure is delivered once per request, the UI restores actual mute state after failure, and stale permission continuations cannot enable a superseded mute intent.
+
+The initial candidate `fb6a48cce78cb6ead5c401535d5080043526fa7e` triggered these workflows, all of which failed before test steps ran:
+
+- [ScreenShare Windows/Linux](https://github.com/socir9/OrbitChat/actions/runs/38316418521): failed jobs; queried Windows job had an empty steps list.
+- [Backend](https://github.com/socir9/OrbitChat/actions/runs/38316418645): failed job; empty steps list and log endpoint returned BlobNotFound.
+- [Compose](https://github.com/socir9/OrbitChat/actions/runs/38316418434): failed check.
+- [Evidence format](https://github.com/socir9/OrbitChat/actions/runs/38316418559): failed check.
+
+No build/test result was produced. Check annotations were not accessible through supported connector endpoints; no billing, runner or code-failure cause is inferred. GitGuardian reported no detected secrets for that initial commit; this does not establish functional correctness.

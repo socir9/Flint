@@ -36,6 +36,10 @@ pub struct Rtc {
     error_reported: AtomicBool,
     cancel: CancellationToken,
     muted: AtomicBool,
+    requested_muted: AtomicBool,
+    mute_request: AtomicU64,
+    handled_mute_failure: AtomicU64,
+    mute_error: Mutex<Option<String>>,
     capture: AtomicBool,
     generation: AtomicU64,
     permit: Mutex<Option<CancellationToken>>,
@@ -72,6 +76,10 @@ impl Rtc {
             error_reported: AtomicBool::new(false),
             cancel: cancel.clone(),
             muted: AtomicBool::new(!microphone),
+            requested_muted: AtomicBool::new(!microphone),
+            mute_request: AtomicU64::new(0),
+            handled_mute_failure: AtomicU64::new(0),
+            mute_error: Mutex::new(None),
             capture: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             permit: Mutex::new(None),
@@ -123,6 +131,12 @@ impl Rtc {
             if let Some(enabled) = state["microphoneEnabled"].as_bool() {
                 self.muted.store(!enabled, Ordering::Release);
             }
+        }
+        let failed_request = state["microphoneFailureRequest"].as_u64().unwrap_or(0);
+        if failed_request > 0 && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request {
+            *self.mute_error.lock().unwrap() = Some(
+                state["error"].as_str().unwrap_or("Microphone change failed.").to_owned()
+            );
         }
         self.remote_sharing.store(
             state["remoteVideo"].as_bool().unwrap_or(false),
@@ -185,14 +199,18 @@ impl Rtc {
         self.muted.load(Ordering::Acquire)
     }
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
-        if muted != self.is_muted() {
+        if let Some(error) = self.mute_error.lock().unwrap().take() {
+            return Err(error);
+        }
+        if muted != self.requested_muted.load(Ordering::Acquire) {
+            let request = self.mute_request.fetch_add(1, Ordering::AcqRel) + 1;
             native::request(
                 "rtcMute",
-                &serde_json::json!({"id":self.id,"muted":muted}).to_string(),
+                &serde_json::json!({"id":self.id,"muted":muted,"muteRequest":request}).to_string(),
             )?;
-            self.muted.store(muted, Ordering::Release);
+            self.requested_muted.store(muted, Ordering::Release);
             record(
-                "media_mute_applied",
+                "media_mute_requested",
                 &[
                     ("connection", Diagnostic::Count(self.connection)),
                     ("muted", Diagnostic::Bool(muted)),

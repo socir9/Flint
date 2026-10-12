@@ -70,6 +70,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         if let Ok(original) = screenshare::media_types::original_image(Path::new(&path)) {
                             let preview = screenshare::media_types::chat_image_preview(original);
                             let _ = events.send(Event::Thumbnail(path, preview.width(), preview.height(), preview.into_raw()));
+                        } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
+                            // Android's decoder also supports device formats such as AVIF.
+                            let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));
                         }
                     } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
                         let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));

@@ -48,6 +48,8 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     @Volatile private var fallback = ""
     private var lastStats = 0L
     private var microphonePermission: CompletableDeferred<Boolean>? = null
+    private val microphoneIntent = AtomicLong(0)
+    @Volatile private var microphoneFailureRequest = 0L
 
     private suspend fun ensureMicrophonePermission(): Boolean {
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
@@ -81,6 +83,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         if (action == "rtcState") return if (payload != id) "{}" else JSONObject()
             .put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error)
             .put("microphoneEnabled", room?.localParticipant?.isMicrophoneEnabled == true)
+            .put("microphoneFailureRequest", microphoneFailureRequest)
             .put("sender", JSONObject(senderStats)).put("receiver", JSONObject(receiverStats)).put("fallback", fallback).toString().also {
                 if(System.nanoTime()-lastStats > 1_000_000_000) {
                     lastStats=System.nanoTime(); val current=room
@@ -150,6 +153,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         }
         if (id != commandId) return "ERROR:Call is no longer active."
         if (action == "rtcClose") connectionEpoch.incrementAndGet()
+        val muteIntent = if (action == "rtcMute") microphoneIntent.incrementAndGet() else microphoneIntent.get()
         if (action == "rtcVideo" && data.optBoolean("camera") &&
             activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), 74) }
@@ -176,15 +180,20 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                 when(action) {
                     "rtcClose" -> close()
                     "rtcMute" -> {
+                        if (muteIntent != microphoneIntent.get()) return@launch
+                        microphoneFailureRequest = 0L
+                        error = ""
                         val enabled = !data.getBoolean("muted")
                         if (enabled && !ensureMicrophonePermission()) {
-                            if (room === current && id == commandId) error = "Microphone permission was denied or timed out."
+                            if (room === current && id == commandId && muteIntent == microphoneIntent.get()) {
+                                error = "Microphone permission was denied or timed out."
+                                microphoneFailureRequest = data.optLong("muteRequest")
+                            }
                             return@launch
                         }
-                        if (room !== current || id != commandId) return@launch
+                        if (room !== current || id != commandId || muteIntent != microphoneIntent.get()) return@launch
                         if (enabled) activity.stopMicrophoneForCall()
                         check(current.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone publication failed" }
-                        if (room === current && id == commandId) error = ""
                     }
                     "rtcVideo" -> {
                         generation = data.getLong("generation")
@@ -209,7 +218,14 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                         current.localParticipant.setScreenShareEnabled(false)
                     }
                 }
-            } catch (_: Exception) { if(id == commandId) error = "Android media action failed. Retry after checking permissions." }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (id == commandId && (action != "rtcMute" || muteIntent == microphoneIntent.get())) {
+                    error = "Android media action failed. Retry after checking permissions."
+                    if (action == "rtcMute") microphoneFailureRequest = data.optLong("muteRequest")
+                }
+            }
         }
         return "OK"
     }
@@ -254,6 +270,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         } finally { buffer.release() }
     }
     fun close() {
+        microphoneIntent.incrementAndGet(); microphoneFailureRequest = 0L
         microphonePermission?.complete(false); microphonePermission = null
         eventJob?.cancel(); eventJob = null
         video?.removeRenderer(this); video = null
