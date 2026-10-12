@@ -54,3 +54,29 @@ pub fn original_image(path: &Path) -> Result<image::RgbaImage, String> {
     image.apply_orientation(orientation);
     Ok(image.into_rgba8())
 }
+
+/// Keep chat previews sharp on displays with high pixel density without
+/// enlarging smaller images. Opening media still uses the authorized original.
+pub fn chat_image_preview(pixels: image::RgbaImage) -> image::RgbaImage {
+    if pixels.width() <= 2048 && pixels.height() <= 2048 {
+        return pixels;
+    }
+    image::DynamicImage::ImageRgba8(pixels)
+        .resize(2048, 2048, image::imageops::FilterType::Lanczos3)
+        .into_rgba8()
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn chat_preview_preserves_small_original_pixels_and_large_aspect_ratio() {
+        let small = image::RgbaImage::from_fn(320, 180, |x, y|
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, 100, 255]));
+        assert_eq!(chat_image_preview(small.clone()), small);
+        let large = image::RgbaImage::from_pixel(3840, 2160, image::Rgba([30, 80, 160, 255]));
+        let preview = chat_image_preview(large);
+        assert_eq!(preview.dimensions(), (2048, 1152));
+    }
+}

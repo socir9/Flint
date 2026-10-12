@@ -152,3 +152,16 @@ def test_development_keeps_the_loopback_renderer_origin() -> None:
     )
 
     assert settings.allowed_origins == ["http://127.0.0.1:5173"]
+
+@pytest.mark.parametrize(
+    "url",
+    ["wss://203.0.113.10:9447", "wss://[2001:db8::10]:9447", "wss://livekit.example.test"],
+)
+def test_production_livekit_rejects_fixed_ips_and_other_hosts(url: str) -> None:
+    with pytest.raises(ValidationError, match="must use ghostdrive.zapto.org DDNS"):
+        _canonical_production_settings(livekit_public_url=url)
+
+
+def test_development_livekit_still_accepts_local_signaling() -> None:
+    settings = Settings(livekit_public_url="ws://127.0.0.1:7880")
+    assert settings.livekit_public_url.host == "127.0.0.1"

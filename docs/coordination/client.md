@@ -206,3 +206,8 @@ Bounded private JSONL adds connection/audio diagnostics without payloads or toke
 ## 2026-10-12 — friends, public profiles and media 0.2.10
 
 Fixed shared user search query, added session-safe profile appearance/image sharing and viewer, improved old/large photo and video previews, removed white swatch outline and reduced microphone-test buffering. Backend contract request and separate owner implementation retained. See [evidence](../../screenshare/docs/SOCIAL_MEDIA_0.2.10.md).
+
+
+## 2026-10-13 — DDNS/media/Android/profile persistence candidate
+
+Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate behavior and Test Evidence](../verification/ddns-media-android-profiles-2026-10-13.md). Public LiveKit production configuration rejects fixed-IP signaling endpoints. Client changes retain own profile images in the account data directory, improve chat image previews, and continue Android calls after microphone consent with low-latency WebRTC audio. No HTTP/realtime schema, authorization, storage data or migration changes. Executor startup failed; compilation, local tests, physical acceptance and production deployment are **NOT RUN**. Merge/release remains pending verification.

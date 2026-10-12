@@ -155,6 +155,8 @@ class Settings(BaseSettings):
             raise ValueError('production allowed hosts must be exactly ["ghostdrive.zapto.org"]')
         if self.allowed_origins != ["orbitchat://app"]:
             raise ValueError('production allowed origins must be exactly ["orbitchat://app"]')
+        if self.livekit_public_url.host != "ghostdrive.zapto.org":
+            raise ValueError("production public LiveKit URL must use ghostdrive.zapto.org DDNS")
         return self
 
 

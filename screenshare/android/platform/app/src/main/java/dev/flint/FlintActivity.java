@@ -141,6 +141,15 @@ public class FlintActivity extends NativeActivity {
         } catch(Exception error) { return "ERROR:"+error.toString(); }
     }
 
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==75)rtc.microphonePermissionResult();
+    }
+    public void stopMicrophoneForCall(){
+        stopMicrophone();
+        micError="Microphone test stopped for the call.";
+    }
+
     public void requestRtcShare(String id,long generation){
         rtcShareId=id;rtcShareGeneration=generation;
         MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
@@ -212,6 +221,7 @@ public class FlintActivity extends NativeActivity {
         try{notificationSound=soundPlayer(data,"notification");notificationSound.setOnPreparedListener(MediaPlayer::start);notificationSound.setOnCompletionListener(p->{p.release();if(notificationSound==p)notificationSound=null;});notificationSound.prepareAsync();}catch(Exception error){lastError=error.toString();}
     }
     private String startMicrophone(){
+        if(rtc.isConnected())return "ERROR:Leave the call before starting a separate microphone test.";
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){ui(()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},73));return "ERROR:Allow microphone access, then tap Check microphone again.";}
         stopMicrophone();final int generation=micGeneration.incrementAndGet();micError="";listening=true;
         new Thread(()->{
@@ -228,7 +238,11 @@ public class FlintActivity extends NativeActivity {
         },"flint-microphone").start();
         return "OK";
     }
-    private void stopMicrophone(){micGeneration.incrementAndGet();listening=false;micLevel=0;}
+    private void stopMicrophone(){
+        micGeneration.incrementAndGet();listening=false;micLevel=0;
+        AudioRecord current=recorder;
+        if(current!=null){try{current.stop();}catch(IllegalStateException ignored){}}
+    }
     private String shareOptions="{}";
     private void requestShare(JSONObject options){if(CaptureService.state.equals("active"))return;shareOptions=options.toString();CaptureService.state="pending";MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(manager.createScreenCaptureIntent(),72);}
     private void stopMedia(){if(originalVideo!=null){originalVideo.dismiss();originalVideo=null;}if(media!=null){media.release();media=null;}mediaLoading=false;mediaPlaying=false;mediaPosition=0;mediaDuration=0;}

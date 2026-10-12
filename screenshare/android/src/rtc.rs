@@ -71,7 +71,7 @@ impl Rtc {
             connection,
             error_reported: AtomicBool::new(false),
             cancel: cancel.clone(),
-            muted: AtomicBool::new(false),
+            muted: AtomicBool::new(!microphone),
             capture: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             permit: Mutex::new(None),
@@ -83,7 +83,8 @@ impl Rtc {
             stats: Mutex::new(Default::default()),
             receive_stats: Mutex::new(Default::default()),
         });
-        for _ in 0..300 {
+        // Include time for Android's permission dialog before the media handshake.
+        for _ in 0..900 {
             if cancel.is_cancelled() {
                 rtc.cancel();
                 return Err("Media connection cancelled.".into());
@@ -117,6 +118,11 @@ impl Rtc {
                 },
                 &[("connection", Diagnostic::Count(self.connection))],
             );
+        }
+        if connected {
+            if let Some(enabled) = state["microphoneEnabled"].as_bool() {
+                self.muted.store(!enabled, Ordering::Release);
+            }
         }
         self.remote_sharing.store(
             state["remoteVideo"].as_bool().unwrap_or(false),

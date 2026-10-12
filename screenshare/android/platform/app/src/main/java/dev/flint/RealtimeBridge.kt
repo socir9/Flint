@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
+import io.livekit.android.AudioOptions
 import io.livekit.android.RoomOptions
 import io.livekit.android.room.participant.AudioTrackPublishDefaults
 import io.livekit.android.room.participant.VideoTrackPublishDefaults
@@ -45,6 +47,26 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     @Volatile private var receiverStats = "{}"
     @Volatile private var fallback = ""
     private var lastStats = 0L
+    private var microphonePermission: CompletableDeferred<Boolean>? = null
+
+    private suspend fun ensureMicrophonePermission(): Boolean {
+        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        val pending = microphonePermission ?: CompletableDeferred<Boolean>().also {
+            microphonePermission = it
+            activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 75)
+        }
+        return try {
+            withTimeoutOrNull(60_000) { pending.await() } == true
+        } finally {
+            if (microphonePermission === pending) microphonePermission = null
+        }
+    }
+
+    fun microphonePermissionResult() {
+        microphonePermission?.complete(
+            activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
 
     fun codecs(): String {
         val probe = LiveKit.create(activity.applicationContext)
@@ -58,6 +80,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         if (action == "rtcCodecs") return codecs()
         if (action == "rtcState") return if (payload != id) "{}" else JSONObject()
             .put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error)
+            .put("microphoneEnabled", room?.localParticipant?.isMicrophoneEnabled == true)
             .put("sender", JSONObject(senderStats)).put("receiver", JSONObject(receiverStats)).put("fallback", fallback).toString().also {
                 if(System.nanoTime()-lastStats > 1_000_000_000) {
                     lastStats=System.nanoTime(); val current=room
@@ -68,18 +91,25 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         val data = if (payload.startsWith("{")) JSONObject(payload) else JSONObject().put("id", payload)
         val commandId = data.getString("id")
         if (action == "rtcConnect") {
-            if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 75) }
-                return "ERROR:Allow microphone access, then reconnect the call."
-            }
             val epoch = connectionEpoch.incrementAndGet()
             id = commandId
             scope.launch {
                 if (epoch != connectionEpoch.get()) return@launch
                 close()
                 id = commandId; error = ""
-                val next = LiveKit.create(activity.applicationContext, options = RoomOptions(
-                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",128000),dtx=false),
+                val microphone = data.optBoolean("microphone", true)
+                if (microphone && !ensureMicrophonePermission()) {
+                    if (epoch == connectionEpoch.get()) error = "Microphone permission was denied or timed out."
+                    return@launch
+                }
+                if (epoch != connectionEpoch.get() || id != commandId) return@launch
+                activity.stopMicrophoneForCall()
+                val next = LiveKit.create(activity.applicationContext, overrides = LiveKitOverrides(
+                    audioOptions = AudioOptions(javaAudioDeviceModuleCustomizer = { builder ->
+                        builder.setUseLowLatency(true)
+                    })
+                ), options = RoomOptions(
+                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",48000).coerceIn(16000,128000),dtx=true,red=true),
                     videoTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false),
                     screenShareTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false)))
                 room = next
@@ -105,7 +135,11 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                 try {
                     next.connect(data.getString("url"), data.getString("token"))
                     if (room !== next || id != commandId || epoch != connectionEpoch.get()) { next.disconnect(); return@launch }
-                    next.localParticipant.setMicrophoneEnabled(data.optBoolean("microphone", true))
+                    check(next.localParticipant.setMicrophoneEnabled(microphone)) { "Microphone publication failed" }
+                    if (room !== next || id != commandId || epoch != connectionEpoch.get()) {
+                        next.disconnect()
+                        return@launch
+                    }
                     connected = true
                 } catch (_: Exception) {
                     if (room === next) { error = "Android media connection failed. Reconnect the call."; connected = false }
@@ -141,7 +175,17 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                 val current = room ?: return@launch
                 when(action) {
                     "rtcClose" -> close()
-                    "rtcMute" -> current.localParticipant.setMicrophoneEnabled(!data.getBoolean("muted"))
+                    "rtcMute" -> {
+                        val enabled = !data.getBoolean("muted")
+                        if (enabled && !ensureMicrophonePermission()) {
+                            if (room === current && id == commandId) error = "Microphone permission was denied or timed out."
+                            return@launch
+                        }
+                        if (room !== current || id != commandId) return@launch
+                        if (enabled) activity.stopMicrophoneForCall()
+                        check(current.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone publication failed" }
+                        if (room === current && id == commandId) error = ""
+                    }
                     "rtcVideo" -> {
                         generation = data.getLong("generation")
                         val camera=data.getBoolean("camera")
@@ -177,6 +221,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
             catch (_: Exception) { error = "Screen sharing could not start." }
         }
     }
+    fun isConnected(): Boolean = connected
     fun frame(): ByteArray? = frame
     private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
         val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
@@ -209,6 +254,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         } finally { buffer.release() }
     }
     fun close() {
+        microphonePermission?.complete(false); microphonePermission = null
         eventJob?.cancel(); eventJob = null
         video?.removeRenderer(this); video = null
         room?.disconnect(); room?.release(); room = null
