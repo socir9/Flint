@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"-v\", \"/home/scr/flint-social-media-20261012/backend-source/server:/work:ro\", \"-w\", \"/work\", \"-e\", \"PYTHONPATH=/work/src\", \"flint-social-backend-test:0.2.10\", \"pytest\", \"-q\", \"tests/integration/test_relationships_api.py::test_friend_request_lifecycle_and_direct_conversation_authorization\", \"tests/integration/test_direct_calls.py::test_direct_call_lifecycle_and_authorization\", \"tests/integration/test_uploads_api.py::test_avatar_assignment_access_replacement_and_profile_events\"]",
+  "started": "2026-10-12T19:57:52.742339+00:00",
+  "finished": "2026-10-12T19:58:21.355466+00:00",
+  "duration_seconds": 28.612126,
+  "exitCode": 0,
+  "result": "PASS"
+}
