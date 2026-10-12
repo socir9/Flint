@@ -190,6 +190,8 @@ class UserProfile(TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("storage_objects.id", ondelete="SET NULL")
     )
     accent_color: Mapped[str | None] = mapped_column(String(7))
+    pill_style: Mapped[int | None] = mapped_column(Integer)
+    pill_secondary_color: Mapped[str | None] = mapped_column(String(7))
     presence_preference: Mapped[PresencePreference] = mapped_column(
         enum_type(PresencePreference, "presence_preference"),
         nullable=False,
@@ -200,6 +202,13 @@ class UserProfile(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint(
             "accent_color IS NULL OR accent_color ~ '^#[0-9A-Fa-f]{6}$'", name="accent_color_hex"
+        ),
+        CheckConstraint(
+            "pill_style IS NULL OR pill_style BETWEEN 0 AND 2", name="pill_style_range"
+        ),
+        CheckConstraint(
+            "pill_secondary_color IS NULL OR pill_secondary_color ~ '^#[0-9A-Fa-f]{6}$'",
+            name="pill_secondary_color_hex",
         ),
     )
 

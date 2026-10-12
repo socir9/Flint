@@ -650,8 +650,8 @@ paths:
                 bio: Computing pioneer
                 banner_storage_id: 019f5b20-0000-7000-8000-000000000001
                 accent_color: '#A1B2C3'
-                presence_preference: everyone
                 status_text: Building the Analytical Engine
+                presence_preference: everyone
         '401':
           description: Authentication required
           content:
@@ -693,8 +693,8 @@ paths:
                 bio: Computing pioneer
                 banner_storage_id: 019f5b20-0000-7000-8000-000000000001
                 accent_color: '#A1B2C3'
-                presence_preference: everyone
                 status_text: Building the Analytical Engine
+                presence_preference: everyone
         '401':
           description: Authentication required
           content:
@@ -812,6 +812,68 @@ paths:
                   message: Unprocessable Entity
                   request_id: 019f5b20-0000-7000-8000-000000000001
           description: Unprocessable Entity
+  /users/{user_id}/profile:
+    get:
+      tags:
+      - users
+      summary: Get Public Profile
+      operationId: usersGetPublicProfile
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicUserProfileResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                username: ada.lovelace
+                display_name: Ada Lovelace
+                avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                bio: Computing pioneer
+                banner_storage_id: 019f5b20-0000-7000-8000-000000000001
+                accent_color: '#A1B2C3'
+                status_text: Building the Analytical Engine
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: User not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+              example: {}
   /users/{user_id}:
     get:
       tags:
@@ -10259,6 +10321,71 @@ components:
       - friends
       - hidden
       title: PresencePreference
+    PublicUserProfileResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+        avatar_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Avatar Storage Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        bio:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bio
+        banner_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Banner Storage Id
+        accent_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accent Color
+        status_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status Text
+        pill_style:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pill Style
+        pill_secondary_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pill Secondary Color
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      - avatar_storage_id
+      - created_at
+      - bio
+      - banner_storage_id
+      - accent_color
+      - status_text
+      title: PublicUserProfileResponse
     ReactionCreate:
       properties:
         emoji:
@@ -10956,6 +11083,12 @@ components:
             format: uuid
           - type: 'null'
           title: Avatar Upload Id
+        banner_upload_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Banner Upload Id
         display_name:
           anyOf:
           - type: string
@@ -10975,6 +11108,19 @@ components:
             pattern: ^#[0-9A-Fa-f]{6}$
           - type: 'null'
           title: Accent Color
+        pill_style:
+          anyOf:
+          - type: integer
+            maximum: 2.0
+            minimum: 0.0
+          - type: 'null'
+          title: Pill Style
+        pill_secondary_color:
+          anyOf:
+          - type: string
+            pattern: ^#[0-9A-Fa-f]{6}$
+          - type: 'null'
+          title: Pill Secondary Color
         presence_preference:
           anyOf:
           - $ref: '#/components/schemas/PresencePreference'
@@ -11326,13 +11472,23 @@ components:
           - type: string
           - type: 'null'
           title: Accent Color
-        presence_preference:
-          $ref: '#/components/schemas/PresencePreference'
         status_text:
           anyOf:
           - type: string
           - type: 'null'
           title: Status Text
+        pill_style:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pill Style
+        pill_secondary_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pill Secondary Color
+        presence_preference:
+          $ref: '#/components/schemas/PresencePreference'
       type: object
       required:
       - id
@@ -11343,8 +11499,8 @@ components:
       - bio
       - banner_storage_id
       - accent_color
-      - presence_preference
       - status_text
+      - presence_preference
       title: UserProfileResponse
     UserResponse:
       properties:

@@ -1245,3 +1245,8 @@ old-room events cannot close a newer call. Legacy room grants remain supported
 with an acceptance-time guard. No migration or permission relaxation. Targeted
 Docker tests cover finish/restart/stale webhook and least-privilege voice grants.
 [Structured evidence](../../screenshare/docs/ISSUE_167.md).
+
+
+## 2026-10-12 — public profile appearance
+
+Added authorized public profile endpoint, two nullable appearance columns and guarded banner assignment/download/deletion. Existing minimal user routes remain compatible. See [evidence](../verification/public-profile-sharing.md).
