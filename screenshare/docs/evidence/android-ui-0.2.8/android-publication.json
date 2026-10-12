@@ -1,0 +1,14 @@
+{
+  "name": "android-publication",
+  "command": [
+    "python3",
+    "/home/scr/flint-android-0.2.8-ui-20261012/publish-android.py"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:57:07.837772+00:00",
+  "duration_seconds": 1.222,
+  "log": "android-publication.log"
+}

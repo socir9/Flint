@@ -1,0 +1,14 @@
+{
+  "name": "android-public-readback",
+  "command": [
+    "C:/Python312/python.exe",
+    "I:/orbi chat/.codex/android-ui-audit-0.2.8/public-readback.py"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:57:30.083311+00:00",
+  "duration_seconds": 1.219,
+  "log": "android-public-readback.log"
+}

@@ -186,6 +186,39 @@ recorded separately after activating the update feed.
       "source": "self-reported",
       "artifact": "none",
       "reason": "No backend contracts or code changed; network/download integration not exercised."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python3 /home/scr/flint-android-0.2.8-ui-20261012/publish-android.py",
+      "environment": "Authorized updater server over SSH",
+      "result": "PASS",
+      "source": "self-reported",
+      "exit_code": 0,
+      "artifact": "evidence/android-ui-0.2.8/android-publication.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python3 /home/scr/flint-android-0.2.8-ui-20261012/readback.py",
+      "environment": "Authorized updater server over SSH",
+      "result": "PASS",
+      "source": "self-reported",
+      "exit_code": 0,
+      "artifact": "evidence/android-ui-0.2.8/android-server-readback.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "C:/Python312/python.exe \"I:/orbi chat/.codex/android-ui-audit-0.2.8/public-readback.py\"",
+      "environment": "Windows HTTPS download of the public Android feed and all four published files",
+      "result": "PASS",
+      "source": "self-reported",
+      "exit_code": 0,
+      "artifact": "evidence/android-ui-0.2.8/android-public-readback.json"
     }
   ],
   "limitations": [
@@ -197,3 +230,16 @@ recorded separately after activating the update feed.
   ]
 }
 ```
+
+## Published update
+
+Android 0.2.8 (versionCode 20208) is active on 192.168.1.16. Source commit:
+1968aabdb9a413e66037337a9d73382378ca3a74. The signed APK is 62,288,586 bytes;
+SHA-256: 12a82f59e2a14280c884288ce93bebcb5b7810258a8cbd2632699fc8b32231f3.
+[Public APK](https://ghostdrive.zapto.org/native/android/releases/0.2.8/Flint-0.2.8-arm64.apk).
+
+Server and independent Windows HTTPS readback matched all four release files.
+The existing native Windows/Linux 0.2.8 manifest was unchanged; Android 0.2.7
+remains available for rollback. Publication used the prior Android manifest hash
+as a compare-and-swap condition, retained the original signer, and restored the
+web parent's original owner, group and mode. No server restart was required.

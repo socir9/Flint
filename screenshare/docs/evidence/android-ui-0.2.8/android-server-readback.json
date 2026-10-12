@@ -1,0 +1,14 @@
+{
+  "name": "android-server-readback",
+  "command": [
+    "python3",
+    "/home/scr/flint-android-0.2.8-ui-20261012/readback.py"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:57:29.347150+00:00",
+  "duration_seconds": 0.951,
+  "log": "android-server-readback.log"
+}
