@@ -191,7 +191,7 @@ impl Player {
         }
         self.gain.store(volume.clamp(0.0,100.0) as u32,Ordering::Release);
         if self.has_audio {
-            let mut output=crate::process::command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-f","s16le","-ar","48000","-ac","2","-i","pipe:0"])
+            let mut output=crate::process::command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-f","s16le","-ar","48000","-ch_layout","stereo","-i","pipe:0"])
                 .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"Audio playback requires FFplay.")?;
             let source=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
                 .args(["-vn","-f","s16le","-ar","48000","-ac","2","pipe:1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
