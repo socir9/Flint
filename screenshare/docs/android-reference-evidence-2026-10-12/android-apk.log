@@ -1,0 +1,30 @@
+    Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 1m 04s
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:buildKotlinToolingMetadata
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:checkReleaseAarMetadata FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:checkReleaseAarMetadata'.
+> Could not resolve all files for configuration ':app:releaseRuntimeClasspath'.
+   > Could not resolve com.github.davidliu:audioswitch:039a35aefab7747c557242fa216c9ea11743b604.
+     Required by:
+         project :app > io.livekit:livekit-android:2.29.0
+      > Could not resolve com.github.davidliu:audioswitch:039a35aefab7747c557242fa216c9ea11743b604.
+         > Could not get resource 'https://jitpack.io/com/github/davidliu/audioswitch/039a35aefab7747c557242fa216c9ea11743b604/audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom'.
+            > Could not GET 'https://jitpack.io/com/github/davidliu/audioswitch/039a35aefab7747c557242fa216c9ea11743b604/audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom'. Received status code 403 from server: Forbidden
+
+* Try:
+> Run with --stacktrace2 actionable tasks: 2 executed
+ option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 20s

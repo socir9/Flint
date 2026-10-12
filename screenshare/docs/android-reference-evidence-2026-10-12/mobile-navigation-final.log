@@ -1,0 +1,4 @@
+   Compiling flint-mobile-layout-check v0.2.2 (/workspace/OrbitChat/screenshare/android/preview)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.43s
+     Running `workspace/work/target/debug/flint-mobile-layout-check`
+Mobile pages, login and registration rendered; touch navigation passed at phone, landscape and tablet sizes.
