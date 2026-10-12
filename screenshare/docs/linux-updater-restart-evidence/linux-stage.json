@@ -1,0 +1,21 @@
+{
+  "name": "linux-stage",
+  "command": [
+    "python",
+    "screenshare/scripts/package-runtime.py",
+    "stage-arch",
+    "--binary",
+    "/previous/orbitchat-rust",
+    "--helper",
+    "/build/release/orbitchat-update",
+    "--output",
+    "screenshare/artifacts/updater-restart/runtime"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T16:17:21.544276+00:00",
+  "duration_seconds": 2.683,
+  "log": "linux-stage.log"
+}

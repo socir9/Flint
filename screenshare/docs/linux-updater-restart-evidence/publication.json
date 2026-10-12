@@ -1,0 +1,20 @@
+{
+  "result": "PASS",
+  "feed_pointers_unchanged": true,
+  "web_parent_restored": true,
+  "url": "https://ghostdrive.zapto.org/native/arch/0.2.9-3/",
+  "files": {
+    "SHA256SUMS.txt": {
+      "bytes": 182,
+      "sha256": "21720eb28e0e58edf53bba42c5c6f183f46a0efd072c2f6d5536b166a829e58f"
+    },
+    "SOURCE.json": {
+      "bytes": 554,
+      "sha256": "5a30498f3f9bf0428c3bd04afd2949be554787ee7d0d8e2e787959392ec4e5c9"
+    },
+    "flint-chat-0.2.9-3-x86_64.pkg.tar.zst": {
+      "bytes": 67725922,
+      "sha256": "a537a5a34bd6340f0c474c3c7aeaf330566ebaa35c93f29be390e8f984178e83"
+    }
+  }
+}

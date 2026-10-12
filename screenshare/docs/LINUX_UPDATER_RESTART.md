@@ -35,11 +35,91 @@ fixed merely by publishing another candidate to the feed.
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
+      "command": "[\"cargo\", \"build\", \"--offline\", \"--locked\", \"--release\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"orbitchat-update\", \"--bin\", \"orbitchat-update\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-helper-build-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"build\", \"--offline\", \"--locked\", \"--release\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"orbitchat-update\", \"--bin\", \"orbitchat-update\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-helper-build.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python\", \"/verify-package.py\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-package-verify.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python\", \"screenshare/scripts/package-arch.py\", \"--input\", \"screenshare/artifacts/updater-restart/runtime\", \"--output\", \"screenshare/artifacts/updater-restart/package\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-package.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/home/scr/flint-updater-restart-20261012/publish.py\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-publish.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--release\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"orbitchat-update\", \"--lib\", \"linux_launcher_alias_identity_regression\", \"--\", \"--nocapture\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-regression-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
       "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--release\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"orbitchat-update\", \"--lib\", \"linux_launcher_alias_identity_regression\", \"--\", \"--nocapture\"]",
       "environment": "Owned headless environment; no display or host media devices",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "linux-updater-restart-evidence/linux-regression.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python\", \"screenshare/scripts/package-runtime.py\", \"stage-arch\", \"--binary\", \"/previous/orbitchat-rust\", \"--helper\", \"/build/release/orbitchat-update\", \"--output\", \"screenshare/artifacts/updater-restart/runtime\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/linux-stage.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"C:/Python312/python.exe\", \"I:/orbi chat/.codex/linux-updater-restart/readback.py\"]",
+      "environment": "Owned headless environment; no display or host media devices",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "linux-updater-restart-evidence/public-readback.json"
     },
     {
       "platform": "Windows",
@@ -61,3 +141,7 @@ fixed merely by publishing another candidate to the feed.
   ]
 }
 ```
+
+Corrective package: https://ghostdrive.zapto.org/native/arch/0.2.9-3/flint-chat-0.2.9-3-x86_64.pkg.tar.zst
+
+Hosted Windows/Linux jobs did not start because the Actions budget prevents further use (NOT RUN): https://github.com/socir9/OrbitChat/actions/runs/38276443732 . Annotations are retained; local PASS is not CI PASS.
