@@ -18,7 +18,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -198,6 +198,7 @@ enum Command {
         remove: bool,
     },
     Profile(Value),
+    RespondFriend { id: Uuid, accept: bool },
     Video(Option<screenshare::rtc::VideoSettings>),
 }
 #[derive(Default)]
@@ -225,6 +226,8 @@ pub struct Hub {
     desired_presence: Mutex<&'static str>,
     logout_feedback: Mutex<Option<String>>,
     call: Mutex<Option<CallState>>,
+    call_sync_pending: AtomicBool,
+    call_sync_at: Mutex<Instant>,
     files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
     presence: Mutex<HashMap<Uuid, Presence>>,
     peers: Mutex<HashMap<Uuid, Uuid>>,
@@ -285,6 +288,8 @@ impl Hub {
             desired_presence: Mutex::new("online"),
             logout_feedback: Mutex::new(None),
             call: Mutex::new(None),
+            call_sync_pending: AtomicBool::new(false),
+            call_sync_at: Mutex::new(Instant::now()),
             files: Mutex::new(HashMap::new()),
             presence: Mutex::new(HashMap::new()),
             peers: Mutex::new(HashMap::new()),
@@ -451,6 +456,18 @@ impl Hub {
                 self.work.fetch_sub(1, Ordering::AcqRel);
                 "Network queue is busy. Try again shortly.".into()
             })
+    }
+    fn reconcile_call(self:&Arc<Self>) {
+        let Some((id,conversation,ringing))=self.call.lock().unwrap().as_ref().filter(|c| c.state=="ringing" || c.state=="accepted").map(|c|(c.id,c.conversation,c.state=="ringing")) else{return};
+        let mut last=self.call_sync_at.lock().unwrap();
+        if last.elapsed()<Duration::from_secs(if ringing {1}else{5}) || self.call_sync_pending.swap(true,Ordering::AcqRel){return;}
+        *last=Instant::now();drop(last);
+        let epoch=self.api.epoch();let hub=self.clone();
+        self.runtime.spawn(async move {
+            let result=hub.api.scoped(epoch).get::<models::Page<models::DirectCall>>("media/direct-calls").await;
+            if let Ok(calls)=result {if let Some(call)=calls.items.into_iter().find(|c|c.call_id==id && c.conversation_id==conversation){hub.accept_call(epoch,call);}}
+            hub.call_sync_pending.store(false,Ordering::Release);
+        });
     }
     fn request_refresh(&self, epoch: u64) {
         if epoch != self.api.epoch() || self.refresh_pending.swap(true, Ordering::AcqRel) {
@@ -866,7 +883,7 @@ impl Hub {
             }
         });
     }
-    async fn snapshot(&self, epoch: u64) -> Result<(), String> {
+    async fn snapshot(self: &Arc<Self>, epoch: u64) -> Result<(), String> {
         let api = self.api.scoped(epoch);
         let start = self.revisions.lock().unwrap().revision;
         let user = self.current_user().ok_or("Sign in again.")?;
@@ -874,6 +891,16 @@ impl Hub {
             .get("direct-conversations")
             .await
             .map_err(|e| e.to_string())?;
+        let requests: Value = api.get("friends/requests").await.map_err(|e| e.to_string())?;
+        let mut request_rows = Vec::new();
+        for item in requests["items"].as_array().into_iter().flatten().filter(|r| r["state"] == "pending") {
+            let incoming = item["direction"] == "incoming";
+            let peer = &item[if incoming { "sender" } else { "recipient" }];
+            request_rows.push(Contact { id:item["id"].as_str().ok_or("Invalid request.")?.into(),name:format!("{} · {}",peer["username"].as_str().unwrap_or("User"),if incoming { "Incoming" } else { "Pending" }),presence:Presence::Unknown,avatar:0,avatar_path:None,unread:if incoming { 1 } else { 0 } });
+        }
+        self.emit(epoch, ChatEvent::FriendRequests(request_rows));
+        let calls: models::Page<models::DirectCall> = api.get("media/direct-calls").await.map_err(|e| e.to_string())?;
+        for call in calls.items { self.accept_call(epoch, call); }
         let friends: Value = api.get("friends").await.map_err(|e| e.to_string())?;
         for friend in friends["items"].as_array().into_iter().flatten() {
             let peer: models::User = serde_json::from_value(friend["user"].clone())
@@ -907,6 +934,17 @@ impl Hub {
                 .lock()
                 .unwrap()
                 .insert(peer.id, peer.username.clone());
+            let avatar_path = if let Some(id) = peer.avatar_storage_id {
+                if let Some(file) = self.files.lock().unwrap().get(&id) { Some(file.path().to_path_buf()) } else { None }
+            } else { None };
+            let avatar_path = if avatar_path.is_some() || peer.avatar_storage_id.is_none() { avatar_path } else {
+                let cache = self.profile.join("cache").join(user.id.to_string()).join("profiles");
+                tokio::fs::create_dir_all(&cache).await.map_err(|e| e.to_string())?;
+                match api.download_verified_file(peer.avatar_storage_id.unwrap(),Some(&cache),CancellationToken::new(),Arc::new(|_,_|{})).await {
+                    Ok(download) => { let path=download.file.path().to_path_buf(); self.files.lock().unwrap().insert(peer.avatar_storage_id.unwrap(),download.file); Some(path) },
+                    Err(_) => None,
+                }
+            };
             contacts.push(Contact {
                 id: conversation.id.to_string(),
                 name: peer.display_name.clone(),
@@ -918,6 +956,7 @@ impl Hub {
                     .cloned()
                     .unwrap_or(Presence::Unknown),
                 avatar: 0,
+                avatar_path,
                 unread: 0,
             });
             let history: models::Page<models::Message> = api
@@ -1332,13 +1371,9 @@ impl Hub {
                     self.accept_call(epoch, call);
                 }
             }
-            "friend.requested" => self.emit(
-                epoch,
-                ChatEvent::Failure(
-                    "A friend request arrived. Add that username to accept it.".into(),
-                ),
-            ),
-            "friend.request.accepted"
+            "friend.requested"
+            | "friend.request.rejected"
+            | "friend.request.accepted"
             | "friend.removed"
             | "conversation.created"
             | "conversation.updated"
@@ -1379,6 +1414,8 @@ impl Hub {
         let accepted = call.state == "accepted";
         let conversation = call.conversation_id;
         let mut current = self.call.lock().unwrap();
+        // An older HTTP snapshot/start response must not reverse WebSocket acceptance.
+        if current.as_ref().is_some_and(|active| active.id == call.call_id && active.state == "accepted" && call.state == "ringing") { return; }
         if current.as_ref().is_some_and(|active| {
             active.id != call.call_id && *self.allowed_call.lock().unwrap() == Some(active.id)
         }) {
@@ -1794,6 +1831,7 @@ impl Hub {
                         )
                         .await
                         .map_err(|e| e.to_string())?;
+                    self.request_refresh(epoch);
                     self.emit(
                         epoch,
                         ChatEvent::Failure(
@@ -1875,6 +1913,10 @@ impl Hub {
                     return Err("Reaction scope changed.".into());
                 }
                 self.upsert_message(epoch, message)?;
+            }
+            Command::RespondFriend { id, accept } => {
+                let _: Value = api.mutate(Method::POST, &format!("friends/requests/{id}/{}",if accept { "accept" } else { "reject" }),None).await.map_err(|e|e.to_string())?;
+                self.request_refresh(epoch);
             }
             Command::Profile(patch) => {
                 let user = api
@@ -2023,10 +2065,14 @@ impl ChatAdapter {
     }
 }
 impl ChatBackend for ChatAdapter {
+    fn respond_friend(&mut self, id:&str, accept:bool) -> Result<(),String> {
+        self.hub.queue(Command::RespondFriend { id:Uuid::parse_str(id).map_err(|_|"Invalid request.")?, accept })
+    }
     fn view_profile(&mut self, contact: &str, request: i32) -> Result<(), String> {
         self.hub.view_profile(contact, request)
     }
     fn poll_events(&mut self) -> Vec<ChatEvent> {
+        self.hub.reconcile_call();
         self.hub.retain_display(&self.messages);
         let epoch = self.hub.api.epoch();
         let mut output = Vec::new();
@@ -2049,7 +2095,7 @@ impl ChatBackend for ChatAdapter {
     }
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
+            ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
             ChatEvent::Reset => {
                 self.contacts.clear();
                 self.messages.clear();
@@ -2671,6 +2717,7 @@ impl ChatBackend for ChatAdapter {
             .as_ref()
             .filter(|c| c.conversation.to_string() == contact)
             .map(|c| CallSnapshot {
+                accepted: c.state == "accepted",
                 connected: rtc
                     .as_ref()
                     .is_some_and(|rtc| rtc.connected.load(Ordering::Acquire))
@@ -2819,6 +2866,7 @@ pub fn frame_image(frame: screenshare::rtc::Frame) -> slint::Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::Model;
     fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
         serde_json::from_value(json!({"id":server,"author_id":Uuid::nil(),"direct_conversation_id":scope,"channel_id":null,"content":content,"reply_to_id":null,"created_at":"2026-10-10T12:00:00Z"})).unwrap()
     }
@@ -2840,6 +2888,50 @@ mod tests {
         hub
     }
 
+    #[test]
+    fn delivery_friend_request_snapshot_and_response_use_existing_routes() {
+        use axum::{routing::get, Json, Router};
+        let directory=tempfile::tempdir().unwrap();let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
+        let hub=fixture_hub(directory.path().into(),&format!("http://{}/api/v1/",listener.local_addr().unwrap()));
+        let runtime=hub.runtime.clone();
+        runtime.block_on(async {
+            let id=Uuid::new_v4(); let pending=Arc::new(AtomicBool::new(true)); let state=pending.clone();let response=pending.clone();
+            let app=Router::new()
+                .route("/api/v1/direct-conversations",get(||async{Json(json!({"items":[]}))}))
+                .route("/api/v1/friends",get(||async{Json(json!({"items":[]}))}))
+                .route("/api/v1/media/direct-calls",get(||async{Json(json!({"items":[]}))}))
+                .route("/api/v1/friends/requests",get(move||{let state=state.clone();async move{Json(json!({"items":if state.load(Ordering::Acquire){vec![json!({"id":id,"direction":"incoming","state":"pending","sender":{"username":"alice"}})]}else{vec![]}}))}}))
+                .route("/api/v1/friends/requests/{id}/accept",axum::routing::post(move|axum::extract::Path(actual):axum::extract::Path<Uuid>|{let response=response.clone();async move{assert_eq!(actual,id);response.store(false,Ordering::Release);Json(json!({"state":"accepted"}))}}));
+            let listener=tokio::net::TcpListener::from_std(listener).unwrap();let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+            hub.snapshot(0).await.unwrap();
+            assert!(hub.events.lock().unwrap().iter().any(|(_,e)|matches!(e,ChatEvent::FriendRequests(rows) if rows.len()==1 && rows[0].id==id.to_string() && rows[0].name.contains("alice") && rows[0].unread==1)));
+            hub.execute(0,Command::RespondFriend{id,accept:true}).await.unwrap();hub.snapshot(0).await.unwrap();
+            assert!(!pending.load(Ordering::Acquire));
+            assert!(hub.events.lock().unwrap().iter().any(|(_,e)|matches!(e,ChatEvent::FriendRequests(rows) if rows.is_empty())));
+            server.abort();
+        });
+    }
+    #[test]
+    fn delivery_call_resync_recovers_acceptance_and_rejects_old_ringing() {
+        use axum::{routing::get,Json,Router};
+        let directory=tempfile::tempdir().unwrap();let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
+        let hub=fixture_hub(directory.path().into(),&format!("http://{}/api/v1/",listener.local_addr().unwrap()));
+        let id=Uuid::new_v4();let conversation=Uuid::new_v4();
+        *hub.call.lock().unwrap()=Some(CallState{conversation,id,state:"ringing".into(),started:Instant::now()});
+        *hub.allowed_call.lock().unwrap()=Some(id);
+        let runtime=hub.runtime.clone();runtime.block_on(async {
+            let attempted=Arc::new(AtomicBool::new(false));let seen=attempted.clone();
+            let app=Router::new().route("/api/v1/media/direct-calls",get(move||async move{Json(json!({"items":[{"conversation_id":conversation,"call_id":id,"caller_id":Uuid::nil(),"state":"accepted","expires_at":"2099-01-01T00:00:00Z"}]}))}))
+                .route("/api/v1/media/token",axum::routing::post(move||{let seen=seen.clone();async move{seen.store(true,Ordering::Release);(axum::http::StatusCode::FORBIDDEN,Json(json!({"error":{"code":"fixture_denied","message":"No physical audio in this signaling test"}})))}}));
+            let listener=tokio::net::TcpListener::from_std(listener).unwrap();let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+            *hub.call_sync_at.lock().unwrap()=Instant::now()-Duration::from_secs(2);hub.reconcile_call();
+            tokio::time::timeout(Duration::from_secs(8),async{while !attempted.load(Ordering::Acquire){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
+            let adapter=ChatAdapter::new(hub.clone());let status=adapter.call_snapshot(&conversation.to_string()).unwrap();assert!(status.accepted);assert!(!status.connected);
+            let call=|state:&str|models::DirectCall{conversation_id:conversation,call_id:id,caller_id:Uuid::nil(),state:state.into(),expires_at:chrono::Utc::now()+chrono::Duration::hours(1)};
+            hub.accept_call(0,call("ringing"));assert_eq!(hub.call.lock().unwrap().as_ref().unwrap().state,"accepted");
+            hub.accept_call(0,call("ended"));assert!(hub.call.lock().unwrap().is_none());assert!(hub.allowed_call.lock().unwrap().is_none());server.abort();
+        });
+    }
     #[test]
     fn social_friend_request_uses_actual_api_query_contract() {
         use axum::{extract::Query, routing::get, Json, Router};
@@ -2867,7 +2959,7 @@ mod tests {
         });
     }
     #[test]
-    fn social_public_profile_discards_stale_result_and_logout_images() {
+    fn delivery_profile_avatar_refresh_and_logout_images() {
         use slint::platform::{software_renderer::{MinimalSoftwareWindow,RepaintBufferType},Platform,WindowAdapter};
         use std::rc::Rc;
         struct Headless(Rc<MinimalSoftwareWindow>);
@@ -2879,6 +2971,14 @@ mod tests {
         let app=crate::AppWindow::new().unwrap();app.set_login_visible(false);app.set_page(1);
         crate::profile::setup_at(&app,directory.path().join("local-profile.json"));
         let runtime=crate::chat::setup(&app);
+        runtime.events.send(ChatEvent::ContactUpsert(Contact{id:"avatar-peer".into(),name:"Avatar peer".into(),presence:Presence::Online,avatar:0,avatar_path:Some(photo.clone()),unread:0})).unwrap();
+        for _ in 0..8 {std::thread::sleep(Duration::from_millis(15));slint::platform::update_timers_and_animations();}
+        assert_eq!(app.get_chat_contacts().iter().find(|c|c.id=="avatar-peer").unwrap().avatar.size().width,16);
+        let changed=directory.path().join("changed.png");image::RgbImage::from_pixel(32,32,image::Rgb([20,220,80])).save(&changed).unwrap();
+        runtime.events.send(ChatEvent::ContactUpsert(Contact{id:"avatar-peer".into(),name:"Avatar peer".into(),presence:Presence::Online,avatar:0,avatar_path:Some(changed),unread:0})).unwrap();
+        for _ in 0..8 {std::thread::sleep(Duration::from_millis(15));slint::platform::update_timers_and_animations();}
+        assert_eq!(app.get_chat_contacts().iter().find(|c|c.id=="avatar-peer").unwrap().avatar.size().width,32);
+
         app.set_peer_profile_open(true);app.set_peer_profile_request(2);app.set_peer_profile_contact("fixture".into());
         let event=|request,name:&str|ChatEvent::PublicProfile{contact:"fixture".into(),request,user:"peer".into(),name:name.into(),bio:"Shared biography".into(),status:"Hello".into(),style:2,primary:"#a140e8".into(),secondary:"#ef70ff".into(),avatar:Some(photo.clone()),banner:Some(photo.clone())};
         runtime.events.send(event(1,"Stale peer")).unwrap();
@@ -3069,6 +3169,7 @@ mod tests {
                     let conversations = conversations.clone();
                     async move { axum::Json(conversations) }
                 }))
+                .route("/api/v1/media/direct-calls", axum::routing::get(||async{axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/friends", get(|| async { axum::Json(json!({"items":[]})) }))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || {
                     let tombstone = tombstone.clone();
@@ -3149,6 +3250,7 @@ mod tests {
             name: "Peer".into(),
             presence: Presence::Unknown,
             avatar: 0,
+            avatar_path: None,
             unread: 1,
         });
         adapter.messages.push(
@@ -3321,6 +3423,7 @@ mod tests {
             let count = call_requests.clone();
             let app = Router::new()
                 .route("/api/v1/direct-conversations", get(move || {let value=conversations.clone();async move {axum::Json(value)}}))
+                .route("/api/v1/media/direct-calls", axum::routing::get(||async{axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/direct-conversations/{id}/read-state", get(|| async {axum::Json(json!({"unread_count":0,"last_read_message_id":null}))}))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || {let entered=history_entered.clone();let release=history_release.clone();async move {entered.notify_one();release.notified().await;axum::Json(json!({"items":[]}))}}))
@@ -3377,6 +3480,7 @@ mod tests {
             let conversations = json!({"items":[{"id":scope,"participants":[hub.current_user().unwrap(),peer],"last_activity_at":"2026-10-10T12:00:00Z"}]});
             let app = Router::new()
                 .route("/api/v1/direct-conversations", get(move || { let value=conversations.clone(); async move {axum::Json(value)} }))
+                .route("/api/v1/media/direct-calls", axum::routing::get(||async{axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/direct-conversations/{id}/read-state", get(|| async {axum::Json(json!({"unread_count":7,"last_read_message_id":null}))}))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || { let value=history.clone(); let entered=history_entered.clone(); let release=history_release.clone(); async move { entered.notify_one(); release.notified().await; axum::Json(value) } }));
@@ -3393,7 +3497,7 @@ mod tests {
             release.notify_one();
             snapshot.await.unwrap().unwrap();
             let mut adapter = ChatAdapter::new(hub.clone());
-            adapter.contacts.push(Contact { id:scope.to_string(), name:"Contact".into(), presence:Presence::Unknown, avatar:0, unread:7 });
+            adapter.contacts.push(Contact { id:scope.to_string(), name:"Contact".into(), presence:Presence::Unknown, avatar:0, avatar_path: None, unread:7 });
             for event in adapter.poll_events() { adapter.apply_event(event).unwrap(); }
             let messages = adapter.messages(&scope.to_string());
             assert_eq!(messages.len(), 3);

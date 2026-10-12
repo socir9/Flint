@@ -42,6 +42,7 @@ export component CallingScreen inherits Rectangle {
     in property <ChatContact> contact;
     in property <float> wave-phase;
     in property <bool> connected;
+    in property <string> connection-status;
     in property <string> duration: "00:00";
     in property <bool> remote-sharing;
     in property <string> screen-error;
@@ -83,7 +84,7 @@ export component CallingScreen inherits Rectangle {
             }
             Text { x: 104px; y: 0px; width: parent.width - 124px; height: parent.height; text: root.contact.name; color: #ffffff; font-size: 26px; vertical-alignment: center; overflow: elide; }
         }
-        Text { x: 0px; y: 118px; width: parent.width; height: 32px; text: root.connected ? root.duration : "Calling…"; color: Theme.muted; font-size: 21px; horizontal-alignment: center; vertical-alignment: center; }
+        Text { x: 0px; y: 118px; width: parent.width; height: 32px; text: root.connected ? root.duration : (root.connection-status == "" ? "Calling…" : root.connection-status); color: Theme.muted; font-size: 21px; horizontal-alignment: center; vertical-alignment: center; }
         wave := Path {
             visible: !root.connected;
             x: (parent.width - self.width) / 2; y: 174px; width: min(270px, parent.width - 40px); height: 60px;

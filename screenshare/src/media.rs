@@ -2,7 +2,6 @@
 //! the app. ffplay runs audio-only, with no external player window.
 use crate::{AppWindow, ChatAudio};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use image::ImageDecoder;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -64,6 +63,7 @@ fn preview(path: &Path) -> Result<Vec<u8>, String> {
 struct Info {
     duration: f32,
     audio: bool,
+    fps: f32,
 }
 fn probe(path: &Path) -> Result<Info, String> {
     if !path.is_file() {
@@ -74,7 +74,7 @@ fn probe(path: &Path) -> Result<Info, String> {
             "-v",
             "error",
             "-show_entries",
-            "format=duration:stream=codec_type",
+            "format=duration:stream=codec_type,avg_frame_rate",
             "-of",
             "json",
         ])
@@ -94,7 +94,10 @@ fn probe(path: &Path) -> Result<Info, String> {
     let audio = json["streams"]
         .as_array()
         .is_some_and(|streams| streams.iter().any(|s| s["codec_type"] == "audio"));
-    Ok(Info { duration, audio })
+    let fps=json["streams"].as_array().into_iter().flatten().find(|s|s["codec_type"]=="video")
+        .and_then(|s|s["avg_frame_rate"].as_str()).and_then(|s|s.split_once('/')).and_then(|(a,b)|Some(a.parse::<f32>().ok()?/b.parse::<f32>().ok()?))
+        .filter(|v|v.is_finite() && *v>0.0).unwrap_or(30.0);
+    Ok(Info { duration, audio, fps })
 }
 
 fn image(bytes: &[u8]) -> slint::Image {
@@ -114,22 +117,32 @@ impl StillFrame {
         slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&self.bytes, self.width, self.height))
     }
 }
-fn still_preview(path: &Path) -> Result<StillFrame, String> {
-    let mut reader = image::ImageReader::open(path).map_err(|_| "File is no longer available.")?
-        .with_guessed_format().map_err(|_| "Unsupported image.")?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(16384); limits.max_image_height = Some(16384);
-    limits.max_alloc = Some(256 * 1024 * 1024); reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(|_| "Image is unsupported or exceeds the preview memory limit.")?;
-    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut decoded = image::DynamicImage::from_decoder(decoder).map_err(|_| "Could not decode this image.")?;
-    decoded.apply_orientation(orientation);
-    let decoded = if decoded.width() > 2048 || decoded.height() > 2048 {
-        decoded.resize(2048, 2048, image::imageops::FilterType::Lanczos3)
-    } else { decoded };
-    let pixels = decoded.into_rgba8();
-    Ok(StillFrame { width: pixels.width(), height: pixels.height(), bytes: pixels.into_raw() })
+fn still_original(path: &Path) -> Result<StillFrame, String> {
+    let pixels=screenshare::media_types::original_image(path)?;
+    Ok(StillFrame {width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
 }
+fn still_preview(path: &Path) -> Result<StillFrame, String> {
+    let frame=still_original(path)?;
+    let pixels=image::RgbaImage::from_raw(frame.width,frame.height,frame.bytes).ok_or("Invalid image")?;
+    let pixels=image::DynamicImage::ImageRgba8(pixels).resize(640,640,image::imageops::FilterType::Lanczos3).into_rgba8();
+    Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
+}
+fn original_decoder(path:&Path, position:f32) -> Command {
+    let mut cmd=crate::process::command("ffmpeg");
+    cmd.args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()]).arg("-i").arg(path)
+        .args(["-an","-pix_fmt","rgba","-threads","2","-f","rawvideo"]);
+    cmd.stdin(Stdio::null()).stderr(Stdio::null()); cmd
+}
+fn original_frame(path:&Path, position:f32) -> Result<StillFrame,String> {
+    let output=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()])
+        .arg("-i").arg(path).args(["-frames:v","1","-f","image2pipe","-vcodec","png","pipe:1"]).output().map_err(|e|e.to_string())?;
+    if !output.status.success() {return Err("Original media could not be decoded.".into());}
+    let mut reader=image::ImageReader::new(std::io::Cursor::new(output.stdout)).with_guessed_format().map_err(|e|e.to_string())?;
+    let mut limits=image::Limits::default(); limits.max_alloc=Some(256*1024*1024); reader.limits(limits);
+    let pixels=reader.decode().map_err(|e|e.to_string())?.into_rgba8();
+    Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
+}
+
 enum Event {
     Loaded(u64, Result<(Info, Option<StillFrame>), String>),
     Frame(u64, Vec<u8>),
@@ -142,6 +155,9 @@ struct Player {
     offset: f32,
     started: Option<Instant>,
     has_audio: bool,
+    width: u32,
+    height: u32,
+    fps: f32,
     audio: Option<Child>,
     video: Option<Child>,
     sender: mpsc::SyncSender<Event>,
@@ -195,7 +211,7 @@ impl Player {
         }
         if kind(&self.path) == "video" {
             // Pace the decoded frames at 20fps; the pipe applies backpressure.
-            let mut cmd = decoder(&self.path, self.offset);
+            let mut cmd = original_decoder(&self.path, self.offset);
             let mut child = match cmd.arg("pipe:1").stdout(Stdio::piped()).spawn() {
                 Ok(child) => child,
                 Err(_) => {
@@ -206,15 +222,17 @@ impl Player {
             let mut output = child.stdout.take().unwrap();
             let sender = self.sender.clone();
             let generation = self.generation;
+            let frame_bytes=self.width as usize*self.height as usize*4;
+            let fps=self.fps;
             std::thread::spawn(move || {
                 let started = Instant::now();
                 let mut count = 0;
                 loop {
-                    let mut frame = vec![0; FRAME_BYTES];
+                    let mut frame = vec![0; frame_bytes];
                     if output.read_exact(&mut frame).is_err() {
                         break;
                     }
-                    let due = Duration::from_millis(count * 50);
+                    let due = Duration::from_secs_f64(count as f64 / fps as f64);
                     if let Some(delay) = due.checked_sub(started.elapsed()) {
                         std::thread::sleep(delay);
                     }
@@ -324,6 +342,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         offset: 0.0,
         started: None,
         has_audio: false,
+        width: WIDTH, height: HEIGHT, fps:30.0,
         audio: None,
         video: None,
         sender,
@@ -380,11 +399,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
         app.set_media_time("00:00 / 00:00".into());
         std::thread::spawn(move || {
             let loaded = if kind(&path) == "image" {
-                still_preview(&path).or_else(|_| preview(&path).map(StillFrame::video)).map(|frame| {
+                still_original(&path).or_else(|_| original_frame(&path,0.0)).map(|frame| {
                     (
                         Info {
                             duration: 0.0,
-                            audio: false,
+                            audio: false, fps:30.0,
                         },
                         Some(frame),
                     )
@@ -392,7 +411,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
             } else {
                 probe(&path).and_then(|info| {
                     if kind(&path) == "video" {
-                        preview(&path).map(|frame| (info, Some(StillFrame::video(frame))))
+                        original_frame(&path,0.0).map(|frame| (info,Some(frame)))
                     } else {
                         Ok((info, None))
                     }
@@ -445,14 +464,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
             let generation = player.generation;
             let sender = player.sender.clone();
             std::thread::spawn(move || {
-                if let Ok(frame) = decoder(&path, offset)
-                    .args(["-frames:v", "1", "pipe:1"])
-                    .output()
-                {
-                    if frame.status.success() && frame.stdout.len() == FRAME_BYTES {
-                        let _ = sender.send(Event::Frame(generation, frame.stdout));
-                    }
-                }
+                if let Ok(frame)=original_frame(&path,offset) { let _=sender.send(Event::Frame(generation,frame.bytes)); }
             });
         }
     });
@@ -655,6 +667,8 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             Ok((info, frame)) => {
                                 player.duration = info.duration;
                                 player.has_audio = info.audio;
+                                player.fps=info.fps;
+                                if let Some(frame)=&frame { player.width=frame.width; player.height=frame.height; }
                                 app.set_media_duration(info.duration);
                                 if kind(&player.path) == "audio" || kind(&player.path) == "video" {
                                     match player.play(app.get_media_volume()) {
@@ -671,10 +685,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     }
                     Event::Frame(generation, frame)
                         if generation == player.generation
-                            && frame.len() == FRAME_BYTES
+                            && frame.len() == player.width as usize * player.height as usize * 4
                             && app.get_media_open() =>
                     {
-                        app.set_media_frame(image(&frame))
+                        app.set_media_frame(StillFrame{width:player.width,height:player.height,bytes:frame}.image())
                     }
                     _ => {}
                 }
@@ -727,20 +741,27 @@ pub fn setup(app: &AppWindow) -> Runtime {
 mod tests {
     use super::*;
     #[test]
-    fn social_legacy_photo_keeps_native_detail_and_aspect_ratio() {
+    fn delivery_legacy_photo_keeps_native_detail_and_aspect_ratio() {
         let directory = tempfile::tempdir().unwrap();
         let photo = directory.path().join("legacy.bin");
-        let original = image::RgbaImage::from_fn(1536,1024,|x,y| {
+        let original = image::RgbaImage::from_fn(3840,2160,|x,y| {
             let value = if (x+y)%2 == 0 { 20 } else { 220 };
             image::Rgba([value,50,140,255])
         });
         original.save_with_format(&photo,image::ImageFormat::Png).unwrap();
         assert_eq!(kind(&photo),"image");
-        let frame = still_preview(&photo).unwrap();
-        assert_eq!((frame.width,frame.height),(1536,1024));
+        let frame = still_original(&photo).unwrap();
+        assert_eq!((frame.width,frame.height),(3840,2160));
         assert_eq!(frame.bytes,original.into_raw());
         let decoded=frame.image();
-        assert_eq!((decoded.size().width,decoded.size().height),(1536,1024));
+        assert_eq!((decoded.size().width,decoded.size().height),(3840,2160));
+        let video=directory.path().join("original.mkv");
+        let status=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-i"]).arg(&photo).args(["-frames:v","1","-c:v","ffv1","-pix_fmt","bgra"]).arg(&video).status().unwrap();
+        assert!(status.success());
+        let full=original_frame(&video,0.0).unwrap();assert_eq!((full.width,full.height),(3840,2160));assert_eq!(full.bytes,frame.bytes);
+        let playback=original_decoder(&video,0.0).args(["-frames:v","1","pipe:1"]).output().unwrap();assert!(playback.status.success());assert_eq!(playback.stdout,frame.bytes);
+        let thumb=still_preview(&photo).unwrap();assert!(thumb.width<=640 && thumb.height<=640);
+
     }
     #[cfg(feature = "synthetic-media-tests")]
     fn for_global(app: &AppWindow, clicks: Rc<Cell<usize>>) {
@@ -908,6 +929,7 @@ mod tests {
                     name: "Fixture".into(),
                     presence: Presence::Online,
                     avatar: 0,
+                    avatar_path: None,
                     unread: 0,
                 }],
                 messages: vec![fixture_message(&photo, true)],

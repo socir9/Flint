@@ -91,6 +91,7 @@ pub struct Contact {
     pub name: String,
     pub presence: Presence,
     pub avatar: usize,
+    pub avatar_path: Option<PathBuf>,
     pub unread: usize,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +151,7 @@ pub struct Message {
 /// Events accepted from a future network worker. The UI thread applies them.
 #[derive(Clone, Debug)]
 pub enum ChatEvent {
+    FriendRequests(Vec<Contact>),
     OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool },
     PublicProfile {
         contact: String, request: i32, user: String, name: String, bio: String,
@@ -228,6 +230,7 @@ pub enum FriendRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallSnapshot {
     pub connected: bool,
+    pub accepted: bool,
     pub elapsed_seconds: u64,
     pub remote_sharing: bool,
     pub screen_error: String,
@@ -236,6 +239,7 @@ fn demo_call_snapshot(contact: &str, elapsed: std::time::Duration) -> CallSnapsh
     let connected = contact != "mika" && elapsed.as_secs() >= 2;
     let remote_sharing = contact == "ren" && elapsed.as_secs() >= 3;
     CallSnapshot {
+        accepted: connected,
         connected,
         elapsed_seconds: if connected { elapsed.as_secs() - 2 } else { 0 },
         remote_sharing,
@@ -335,6 +339,7 @@ pub trait ChatBackend {
     }
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String>;
     fn contacts(&self) -> Vec<Contact>;
+    fn respond_friend(&mut self, _id: &str, _accept: bool) -> Result<(), String> { Err("Friend requests unavailable.".into()) }
     /// Queue a call for this stable contact ID; return immediately.
     fn start_call(&mut self, _contact: &str) -> Result<(), String> {
         Err("Calling is not connected yet. A call service is needed to start this call.".into())
@@ -433,6 +438,7 @@ impl DemoBackend {
             name: name.into(),
             presence,
             avatar,
+            avatar_path: None,
             unread: 0,
         })
         .collect();
@@ -591,7 +597,7 @@ impl ChatBackend for DemoBackend {
 
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
+            ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
             ChatEvent::IncomingCall {
                 conversation,
                 call_id,
@@ -717,6 +723,7 @@ impl ChatBackend for DemoBackend {
             name: name.into(),
             presence: Presence::Offline,
             avatar: 3,
+            avatar_path: None,
             unread: 0,
         });
         Ok(id)
@@ -1145,7 +1152,7 @@ impl ChatController {
                     id: c.id.clone().into(),
                     name: c.name.clone().into(),
                     presence: c.presence.label().into(),
-                    avatar: avatars[c.avatar.min(3)].clone(),
+                    avatar: c.avatar_path.as_ref().and_then(|p| slint::Image::load_from_path(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
                     unread: c.unread as i32,
                 })
                 .collect::<Vec<_>>(),
@@ -1161,7 +1168,7 @@ impl ChatController {
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
             active
-                .map(|c| avatars[c.avatar.min(3)].clone())
+                .map(|c| c.avatar_path.as_ref().and_then(|p| slint::Image::load_from_path(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()))
                 .unwrap_or_default(),
         );
         let mut previous: Option<(bool, String)> = None;
@@ -1401,8 +1408,16 @@ pub fn setup(app: &AppWindow) -> ChatRuntime {
 }
 pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> ChatRuntime {
     emoji::setup(app);
+
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
+    let weak_response = app.as_weak();
+    let response_state = state.clone();
+    app.on_chat_respond_friend(move |id, accept| {
+        if let Err(error) = response_state.borrow_mut().backend.respond_friend(id.as_str(), accept) {
+            if let Some(app) = weak_response.upgrade() { app.set_chat_status(error.into()); }
+        }
+    });
     let weak = app.as_weak();
     app.on_start_clicked(move || {
         if let Some(app) = weak.upgrade() {
@@ -2059,6 +2074,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
                 match &event {
+                    ChatEvent::FriendRequests(requests) => {
+                        let rows = requests.iter().map(|c| ChatContact { id:c.id.clone().into(),name:c.name.clone().into(),presence:c.presence.label().into(),avatar:Default::default(),unread:c.unread as i32 }).collect::<Vec<_>>();
+                        app.set_chat_requests(ModelRc::new(VecModel::from(rows)));
+                        continue;
+                    }
                     ChatEvent::OwnProfileImages { avatar, banner, clear_missing } if !app.get_login_visible() => {
                         if avatar.is_some() || *clear_missing {
                             app.invoke_profile_image_loaded(avatar.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into(), false);
@@ -2094,6 +2114,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     _ => {}
                 }
                 if matches!(event, ChatEvent::Reset) {
+                    app.set_chat_requests(ModelRc::new(VecModel::from(Vec::<ChatContact>::new())));
+                    app.set_chat_requests_open(false);
                     app.set_peer_profile_open(false);
                     app.set_peer_profile_picture(slint::Image::default());
                     app.set_peer_profile_background(slint::Image::default());
@@ -2256,10 +2278,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     app.set_call_stream_diagnostics(diagnostics.label().into());
                 }
                 if let Some(snapshot) = state.backend.call_snapshot(&app.get_call_peer().id) {
-                    if snapshot.connected && !app.get_call_connected() {
+                    if snapshot.accepted && state.ringing_started.is_some() {
                         state.ringing_started = None;
                         app.invoke_call_sound(0);
                     }
+                    app.set_call_status(if snapshot.connected { "Connected" } else if snapshot.accepted { "Connecting…" } else { "Ringing…" }.into());
                     app.set_call_connected(snapshot.connected);
                     app.set_call_duration(call_duration(snapshot.elapsed_seconds).into());
                     if app.get_call_fullscreen() && !(snapshot.connected && snapshot.remote_sharing)
@@ -2669,6 +2692,7 @@ mod tests {
             name: "Sam".into(),
             presence: Presence::Online,
             avatar: 2,
+            avatar_path: None,
             unread: 0,
         }))
         .unwrap();

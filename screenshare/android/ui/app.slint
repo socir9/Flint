@@ -5,7 +5,7 @@ import "fonts/TwemojiMozilla.ttf";
 import "fonts/FlintChatEmoji.ttf";
 import "../../ui/fonts/FlintTextEmoji.ttf";
 import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard } from "widgets.slint";
-import { ChatPanel, ChatContact, ChatMessage, ChatReaction, ChatAttachment, AddFriendDialog } from "chat.slint";
+import { ChatPanel, ChatContact, ChatMessage, ChatReaction, ChatAttachment, AddFriendDialog, FriendRequestsDialog } from "chat.slint";
 import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, ProfileRendering } from "profile.slint";
 import { CallingScreen } from "calling.slint";
 import { StartCallDialog } from "call.slint";
@@ -235,6 +235,9 @@ export component AppWindow inherits Window {
     callback chat-select-contact(string);
     callback chat-add-contact(string);
     callback chat-add-friend(string, bool);
+    callback chat-respond-friend(string, bool);
+    in property <[ChatContact]> chat-requests;
+    in-out property <bool> chat-requests-open;
     in-out property <bool> chat-friend-open: false;
     in-out property <string> chat-friend-error: "";
     callback chat-send-message(string);
@@ -343,7 +346,7 @@ export component AppWindow inherits Window {
         if root.page == 0 && root.call-active: CallingScreen {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             contact: root.call-peer; wave-phase: root.call-wave-phase;
-            connected: root.call-connected; duration: root.call-duration;
+            connected: root.call-connected; connection-status: root.call-status; duration: root.call-duration;
             remote-sharing: root.call-remote-sharing; screen-error: root.call-screen-error;
             remote-frame: root.call-remote-frame;
             muted <=> root.call-muted; camera <=> root.call-camera; sharing <=> root.call-sharing;
@@ -373,7 +376,7 @@ export component AppWindow inherits Window {
             status <=> root.chat-status; scroll-revision: root.chat-scroll-revision; at-bottom <=> root.chat-at-bottom;
             select-contact(id) => { root.chat-select-contact(id); }
             view-profile(id) => { root.chat-view-profile(id); }
-            request-add-friend => { root.chat-friend-error = ""; root.chat-friend-open = true; }
+            request-add-friend => { root.chat-requests-open = true; }
             send-message(text) => { root.chat-send-message(text); }
             draft-updated(text) => { root.chat-draft-updated(text); }
             insert-emoji(text, start, end) => { root.chat-insert-emoji(text, start, end); }
@@ -646,6 +649,12 @@ export component AppWindow inherits Window {
         selected(id) => { root.call-selected(id); }
         call(id) => { root.call-requested(id); }
         dismissed => { root.call-open = false; }
+    }
+    if root.chat-requests-open: FriendRequestsDialog {
+        width: parent.width; height: parent.height; requests: root.chat-requests;
+        respond(id, accept) => { root.chat-respond-friend(id, accept); }
+        add => { root.chat-requests-open = false; root.chat-friend-error = ""; root.chat-friend-open = true; }
+        dismissed => { root.chat-requests-open = false; }
     }
     if root.chat-friend-open: AddFriendDialog {
         width: parent.width; height: parent.height; error: root.chat-friend-error;

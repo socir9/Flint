@@ -129,6 +129,7 @@ public class FlintActivity extends NativeActivity {
                 case "mediaSeek": ui(()->{if(media!=null&&!mediaLoading){media.seekTo((int)Long.parseLong(payload));mediaPosition=(int)Long.parseLong(payload);}}); return "OK";
                 case "mediaVolume": {float volume=gain(Double.parseDouble(payload));ui(()->{if(media!=null)media.setVolume(volume,volume);});return "OK";}
                 case "mediaStop": ui(this::stopMedia); return "OK";
+                case "mediaInfo": { MediaMetadataRetriever r=new MediaMetadataRetriever(); try { r.setDataSource(payload); int w=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)); int h=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)); String rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION); if("90".equals(rotation)||"270".equals(rotation)){int swap=w;w=h;h=swap;} return new JSONObject().put("width",w).put("height",h).toString(); }finally{r.release();} }
                 case "mediaState": return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
                 case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)); return "OK";
                 case "lastError": {String value=lastError;lastError="";return value;}
