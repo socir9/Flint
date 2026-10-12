@@ -1,0 +1,8 @@
+{
+  "source_commit": "0ffaec1d183b904dcc8ce57bf9a615d75a3d4419",
+  "base_commit": "41c3951c661f2db478ecd9b389c6259e766a4478",
+  "version": "0.2.9",
+  "android_version_code": 20209,
+  "production_features": [],
+  "build_archive_sha256": "b6316cc7ac4944c5cf5d63e0f57e98232cdad635d2ed8ab97f65d136e0409718"
+}
