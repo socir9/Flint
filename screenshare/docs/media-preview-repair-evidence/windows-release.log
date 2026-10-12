@@ -1,0 +1,14 @@
+   Compiling orbitchat-update-core v0.2.8 (I:\orbi chat\.codex\worktrees\legacy-media-preview\screenshare\update-core)
+   Compiling screenshare v0.2.8 (I:\orbi chat\.codex\worktrees\legacy-media-preview\screenshare)
+   Compiling orbitchat-update v0.2.8 (I:\orbi chat\.codex\worktrees\legacy-media-preview\screenshare\update-helper)
+   Compiling orbitchat-release v0.2.8 (I:\orbi chat\.codex\worktrees\legacy-media-preview\screenshare\release-tool)
+warning: function `pulse_source` is never used
+  --> src\audio.rs:59:4
+   |
+59 | fn pulse_source(sources: &serde_json::Value, id: &str, label: &str) -> Result<String, String> {
+   |    ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `screenshare` (bin "screenshare") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 2m 48s

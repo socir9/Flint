@@ -171,6 +171,7 @@ export component AppWindow inherits Window {
     in property <bool> chat-select-edit-text;
     in property <int> chat-cursor-offset;
     in property <string> chat-attachment;
+    in property <[ChatAttachment]> chat-draft-attachments;
     in property <bool> chat-picking-attachment;
     in-out property <string> chat-status;
     in property <int> chat-scroll-revision;
@@ -179,6 +180,7 @@ export component AppWindow inherits Window {
     callback chat-notification();
     callback chat-open-media(string);
     callback chat-preview-attachment(int);
+    callback chat-preview-attachment-at(int,int);
     callback chat-download-attachment(int);
     in-out property <bool> media-open;
     in property <string> media-filename;

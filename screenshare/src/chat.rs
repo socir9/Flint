@@ -275,6 +275,9 @@ pub trait ChatBackend {
     fn pending_extras(&self, _conversation: &str) -> Vec<Attachment> {
         vec![]
     }
+    fn pending_attachments(&self, _conversation: &str) -> Vec<Attachment> {
+        vec![]
+    }
     fn cancel_send(&mut self, _conversation: &str) -> Result<(), String> {
         Err("No active upload.".into())
     }
@@ -761,6 +764,22 @@ pub struct ChatController {
     follow_incoming: bool,
     hidden_messages: HashSet<(String, i32)>,
 }
+// Preserve delegate identity while transfer progress or thumbnails update data.
+// Replacing ModelRc cancels a TouchArea press before its release event arrives.
+fn stable_rows<T: Clone + PartialEq + 'static>(current: &ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+    if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
+        if model.row_count() == rows.len() {
+            for (index, row) in rows.into_iter().enumerate() {
+                if model.row_data(index).as_ref() != Some(&row) {
+                    model.set_row_data(index, row);
+                }
+            }
+            return current.clone();
+        }
+    }
+    ModelRc::new(VecModel::from(rows))
+}
+
 impl ChatController {
     pub fn new(backend: Box<dyn ChatBackend>) -> Self {
         let active = backend
@@ -1013,6 +1032,37 @@ impl ChatController {
         Ok(())
     }
     fn publish(&self, app: &AppWindow) {
+        let same_conversation = app.get_chat_active_id().as_str() == self.active;
+        let current_messages = app.get_chat_messages();
+        let previous_messages: HashMap<_, _> = if same_conversation {
+            current_messages.iter().map(|m| (m.id, m)).collect()
+        } else {
+            HashMap::new()
+        };
+        let mut previews = HashMap::new();
+        for message in app.get_chat_messages().iter() {
+            previews.insert(
+                message.attachment_path.to_string(),
+                message.attachment_preview,
+            );
+            for file in message.extra_attachments.iter() {
+                previews.insert(file.path.to_string(), file.preview);
+            }
+        }
+        for file in app.get_chat_draft_attachments().iter() {
+            previews.insert(file.path.to_string(), file.preview);
+        }
+        let attachment_model = |index: usize, a: &Attachment| crate::ChatAttachment {
+            index: index as i32,
+            name: a.name.clone().into(),
+            size: a.size_label().into(),
+            path: a.path.to_string_lossy().into_owned().into(),
+            kind: a.preview_kind().into(),
+            preview: previews
+                .get(a.path.to_string_lossy().as_ref())
+                .cloned()
+                .unwrap_or_default(),
+        };
         app.set_chat_sending(self.backend.is_sending(&self.active));
         app.set_chat_transferring(self.backend.transfers_active(&self.active));
         app.set_chat_can_discard(self.backend.can_discard_send(&self.active));
@@ -1045,7 +1095,6 @@ impl ChatController {
             }
         }
         refresh_call_contacts(app);
-        let same_conversation = app.get_chat_active_id().as_str() == self.active;
         app.set_chat_active_id(self.active.clone().into());
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
@@ -1054,8 +1103,7 @@ impl ChatController {
                 .unwrap_or_default(),
         );
         let mut previous: Option<(bool, String)> = None;
-        let old_rows = app.get_chat_messages();
-        let mut new_rows = self
+        let messages = self
             .visible_messages()
             .into_iter()
             .map(|m| {
@@ -1063,22 +1111,20 @@ impl ChatController {
                     .as_ref()
                     .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
                 previous = Some((m.outgoing, m.time.clone()));
+                let old = previous_messages.get(&m.id).cloned().unwrap_or_default();
                 ChatMessage {
-                    extra_attachments: ModelRc::new(VecModel::from(
+                    extra_attachments: stable_rows(
+                        &old.extra_attachments,
                         self.backend
                             .attachments(&m.conversation, m.id)
                             .into_iter()
                             .enumerate()
                             .skip(1)
-                            .map(|(index, a)| crate::ChatAttachment {
-                                index: index as i32,
-                                name: a.name.clone().into(),
-                                size: a.size_label().into(),
-                                path: a.path.to_string_lossy().into_owned().into(),
-                            })
+                            .map(|(index, a)| attachment_model(index, &a))
                             .collect::<Vec<_>>(),
-                    )),
-                    reactions: ModelRc::new(VecModel::from(
+                    ),
+                    reactions: stable_rows(
+                        &old.reactions,
                         self.backend
                             .reactions(&m.conversation, m.id)
                             .into_iter()
@@ -1088,7 +1134,7 @@ impl ChatController {
                                 own: r.own,
                             })
                             .collect::<Vec<_>>(),
-                    )),
+                    ),
                     id: m.id,
                     author: m.author.into(),
                     emoji_only: m.attachment.is_none() && emoji::is_emoji_only(&m.body),
@@ -1126,47 +1172,46 @@ impl ChatController {
                         .map(Attachment::preview_kind)
                         .unwrap_or("file")
                         .into(),
-                    attachment_preview: slint::Image::default(),
+                    attachment_preview: m
+                        .attachment
+                        .as_ref()
+                        .and_then(|a| previews.get(a.path.to_string_lossy().as_ref()))
+                        .cloned()
+                        .unwrap_or_default(),
                 }
             })
             .collect::<Vec<_>>();
-        let same_rows = same_conversation
-            && old_rows.row_count() == new_rows.len()
-            && old_rows
+        // A changed order/conversation must cancel a press rather than retarget
+        // it to a different message. Progress-only changes preserve the rows.
+        let same_ids = same_conversation
+            && current_messages.row_count() == messages.len()
+            && current_messages
                 .iter()
-                .zip(&new_rows)
+                .zip(messages.iter())
                 .all(|(old, new)| old.id == new.id);
-        if same_rows {
-            for (old, new) in old_rows.iter().zip(&mut new_rows) {
-                if old.attachment_path == new.attachment_path {
-                    new.attachment_preview = old.attachment_preview;
-                }
-                if old
-                    .extra_attachments
-                    .iter()
-                    .eq(new.extra_attachments.iter())
-                {
-                    new.extra_attachments = old.extra_attachments;
-                }
-                if old.reactions.iter().eq(new.reactions.iter()) {
-                    new.reactions = old.reactions;
-                }
-            }
-        }
-        if let Some(rows) = old_rows
-            .as_any()
-            .downcast_ref::<VecModel<ChatMessage>>()
-            .filter(|_| same_rows)
-        {
-            for (index, new) in new_rows.into_iter().enumerate() {
-                if rows.row_data(index).as_ref() != Some(&new) {
-                    rows.set_row_data(index, new);
-                }
-            }
+        app.set_chat_messages(if same_ids {
+            stable_rows(&current_messages, messages)
         } else {
-            app.set_chat_messages(ModelRc::new(VecModel::from(new_rows)));
-        }
+            ModelRc::new(VecModel::from(messages))
+        });
         let draft = self.drafts.get(&self.active).cloned().unwrap_or_default();
+        let mut draft_files: Vec<_> = draft
+            .attachment
+            .iter()
+            .chain(draft.extra.iter())
+            .cloned()
+            .collect();
+        if draft_files.is_empty() && self.backend.is_sending(&self.active) {
+            draft_files = self.backend.pending_attachments(&self.active);
+        }
+        app.set_chat_draft_attachments(stable_rows(
+            &app.get_chat_draft_attachments(),
+            draft_files
+                .iter()
+                .enumerate()
+                .map(|(index, a)| attachment_model(index, a))
+                .collect::<Vec<_>>(),
+        ));
         app.set_chat_draft(draft.text.into());
         app.set_chat_editing(draft.editing.is_some());
         app.set_chat_attachment(
@@ -1823,24 +1868,45 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             state.publish(&app);
         }
     });
+    // False means background preload; true means the user asked to open/play.
     let preview_requests = Rc::new(RefCell::new(HashMap::new()));
     let previews = preview_requests.clone();
     let weak = app.as_weak();
-    app.on_chat_preview_attachment(move |id| {
+    app.on_chat_preview_attachment_at(move |id, index| {
         if let Some(app) = weak.upgrade() {
-            if let Some(message) = app.get_chat_messages().iter().find(|m| m.id == id) {
-                if !message.attachment_path.is_empty() {
-                    app.invoke_chat_open_media(message.attachment_path);
-                    return;
-                }
+            let path = app
+                .get_chat_messages()
+                .iter()
+                .find(|m| m.id == id)
+                .and_then(|m| {
+                    if index == 0 {
+                        Some(m.attachment_path)
+                    } else {
+                        m.extra_attachments
+                            .iter()
+                            .find(|a| a.index == index)
+                            .map(|a| a.path)
+                    }
+                })
+                .unwrap_or_default();
+            if !path.is_empty() {
+                app.invoke_chat_open_media(path);
+                return;
             }
             previews
                 .borrow_mut()
-                .insert((app.get_chat_active_id().to_string(), id), true);
-            app.invoke_chat_fetch_attachment_at(id, 0);
+                .insert((app.get_chat_active_id().to_string(), id, index), true);
+            app.invoke_chat_fetch_attachment_at(id, index);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_chat_preview_attachment(move |id| {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_chat_preview_attachment_at(id, 0);
         }
     });
     let mut auto_previews = std::collections::HashSet::new();
+    let mut preview_conversation = String::new();
     let (events, receiver) = std::sync::mpsc::channel();
     let weak = app.as_weak();
     let incoming_timer = slint::Timer::default();
@@ -1852,6 +1918,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             let mut state = state.borrow_mut();
             state.viewing = app.get_page() == 1;
             state.follow_incoming = app.get_chat_at_bottom();
+            if preview_conversation != state.active {
+                preview_conversation = state.active.clone();
+                auto_previews.clear();
+            }
             let mut updated = false;
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
@@ -1866,22 +1936,14 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 } = &event
                 {
                     state.publish(&app);
-                    let preview = if *index == 0 {
+                    let intent =
                         preview_requests
                             .borrow_mut()
-                            .remove(&(conversation.clone(), *id))
-                    } else {
-                        None
-                    };
-                    if let Some(open) = preview {
+                            .remove(&(conversation.clone(), *id, *index));
+                    if let Some(open) = intent {
+                        // Only an explicit click starts playback; preload never saves or plays.
                         if open && conversation == &state.active {
-                            if let Some(message) =
-                                app.get_chat_messages().iter().find(|m| m.id == *id)
-                            {
-                                if !message.attachment_path.is_empty() {
-                                    app.invoke_chat_open_media(message.attachment_path);
-                                }
-                            }
+                            app.invoke_chat_preview_attachment_at(*id, *index);
                         }
                     } else if conversation == &state.active {
                         app.invoke_chat_download_attachment_at(*id, *index);
@@ -1926,17 +1988,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             }
             if app.get_page() == 1 {
                 for message in state.visible_messages() {
-                    if let Some(file) = &message.attachment {
+                    for (index, file) in state
+                        .backend
+                        .attachments(&state.active, message.id)
+                        .iter()
+                        .enumerate()
+                    {
                         if file.path.as_os_str().is_empty()
                             && file.preview_kind() != "file"
                             && file.bytes <= 8 * 1024 * 1024
-                            && auto_previews.insert((state.active.clone(), message.id))
+                            && auto_previews.insert((state.active.clone(), message.id, index))
                         {
                             preview_requests
                                 .borrow_mut()
-                                .entry((state.active.clone(), message.id))
+                                .entry((state.active.clone(), message.id, index as i32))
                                 .or_insert(false);
-                            app.invoke_chat_fetch_attachment_at(message.id, 0);
+                            app.invoke_chat_fetch_attachment_at(message.id, index as i32);
                         }
                     }
                 }

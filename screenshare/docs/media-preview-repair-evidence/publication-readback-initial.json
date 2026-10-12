@@ -1,0 +1,10 @@
+{
+  "platform": "Linux",
+  "command": "python3 /home/scr/flint-build-0.2.8-preview-fix-20261012/readback.py",
+  "exit_code": 1,
+  "result": "FAIL",
+  "source": "self-reported",
+  "reason": "A copied terminal-wrapped Android fingerprint contained one duplicated hex character. Replaced the expected fingerprint with the exact value from the prior Android publication receipt; no published file changed.",
+  "invalid_expected": "c7afb84d886f236fbb0c8af8f82d4fb0a39b5f0c0b2c3079703e66697bce7a4e4",
+  "correct_expected": "c7afb84d886f236fbb0c8af8f82d4fb0a39b5f0c0b2c3079703e6697bce7a4e4"
+}

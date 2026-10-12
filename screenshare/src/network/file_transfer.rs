@@ -1,7 +1,7 @@
 //! File bodies are verified on disk; the preview cache keeps its RAM budget.
 use super::*;
 use std::path::Path;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub struct DownloadedFile {
     pub file: tempfile::NamedTempFile,
@@ -34,6 +34,75 @@ fn preview_suffix(filename: &str) -> String {
 }
 
 impl ApiClient {
+    /// Retain an outgoing media preview only when it matches the completed
+    /// upload's server-confirmed size and checksum. The selected file may have
+    /// changed during upload; in that case the caller uses a verified download.
+    pub async fn cache_uploaded_preview(
+        &self,
+        source: &Path,
+        upload: &crate::network::models::Upload,
+        directory: &Path,
+        cancel: CancellationToken,
+    ) -> Result<tempfile::NamedTempFile, ApiError> {
+        use sha2::{Digest, Sha256};
+        let epoch = self.operation_epoch()?;
+        let session = self.cancel_token().await;
+        let expected = upload
+            .actual_size
+            .ok_or_else(|| ApiError::local("media_integrity", "Upload size unavailable"))?;
+        let checksum = upload
+            .checksum_sha256
+            .as_deref()
+            .ok_or_else(|| ApiError::local("media_integrity", "Upload checksum unavailable"))?;
+        tokio::fs::create_dir_all(directory)
+            .await
+            .map_err(|_| ApiError::local("file", "Could not prepare preview cache"))?;
+        let file = tempfile::Builder::new()
+            .prefix("upload-preview-")
+            .suffix(&preview_suffix(&upload.filename))
+            .tempfile_in(directory)
+            .map_err(|_| ApiError::local("file", "Could not create preview cache"))?;
+        let mut writer = tokio::fs::File::from_std(
+            file.reopen()
+                .map_err(|_| ApiError::local("file", "Could not open preview cache"))?,
+        );
+        let mut reader = tokio::fs::File::open(source)
+            .await
+            .map_err(|_| ApiError::local("file", "Selected file unavailable"))?;
+        let mut hash = Sha256::new();
+        let mut received = 0u64;
+        let mut buffer = vec![0; 65536];
+        loop {
+            let count = tokio::select! {
+                _ = cancel.cancelled() => return Err(ApiError::cancelled()),
+                _ = session.cancelled() => return Err(ApiError::cancelled()),
+                result = reader.read(&mut buffer) => result.map_err(|_| ApiError::local("file", "Could not read preview source"))?,
+            };
+            if count == 0 {
+                break;
+            }
+            received += count as u64;
+            if received > expected {
+                return Err(ApiError::local("media_integrity", "Selected file changed"));
+            }
+            hash.update(&buffer[..count]);
+            writer
+                .write_all(&buffer[..count])
+                .await
+                .map_err(|_| ApiError::local("file", "Could not store preview"))?;
+        }
+        if received != expected || format!("{:x}", hash.finalize()) != checksum {
+            return Err(ApiError::local("media_integrity", "Selected file changed"));
+        }
+        writer
+            .flush()
+            .await
+            .map_err(|_| ApiError::local("file", "Could not finish preview"))?;
+        if self.epoch() != epoch || cancel.is_cancelled() || session.is_cancelled() {
+            return Err(ApiError::cancelled());
+        }
+        Ok(file)
+    }
     /// Authorize fresh metadata, receive the exact body into a private file,
     /// and expose it only after size and SHA256 verification. No per-file byte
     /// ceiling; RAM stays bounded by the transport chunk rather than file size.

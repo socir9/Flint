@@ -1,0 +1,26 @@
+{
+  "name": "windows-release-initial",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--workspace",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--bin",
+    "screenshare",
+    "--bin",
+    "orbitchat-update",
+    "--bin",
+    "orbitchat-release"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 101,
+  "result": "FAIL",
+  "started_at": "2026-10-12T10:03:35.531708+00:00",
+  "duration_seconds": 6.833,
+  "log": "windows-release-initial.log"
+}

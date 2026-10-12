@@ -175,3 +175,11 @@ reset and stable chat rows prevent stale overlays and lost pointer actions. No
 backend contract changes. [Structured evidence](../../screenshare/docs/ANDROID_UI_0.2.8.md)
 records the failing baseline, short authorized headless review and APK build/signing.
 Physical Android and desktop Windows/Linux tests are NOT RUN.
+
+## 2026-10-12 — Windows/Linux attachment previews, 0.2.7
+
+Client-owned draft/message attachment cards retain previews during upload, cache completed outgoing media only after size/hash verification, and open/play verified downloads after an explicit click. Background preload does not save or play. Additional attachments have index-aware preview/download callbacks; shared Android declarations retain the adapter ABI, with Android publication unchanged at 0.2.6. Backend/contracts unchanged. Tests skipped at the owner's request; see screenshare/docs/ATTACHMENT_PREVIEWS.md and its process evidence.
+
+## 2026-10-12 — preserve attachment presses during refresh, 0.2.8
+
+A bounded headless reproduction confirmed that progress-triggered ModelRc replacement swallowed an attachment mouse release. Client message, nested attachment/reaction, thumbnail and draft models now update in place when identity is unchanged; a conversation/order change still cancels the press. Old-chat preload attempts reset on conversation changes. Read-only backend inspection found all 15 ready attachment objects present with matching sizes and populated checksums; no backend/contract changes are needed for this defect. The owner authorized only the focused click/decode probe. See screenshare/docs/MEDIA_PREVIEW_REPAIR.md for retained red/green receipts and platform limits.
