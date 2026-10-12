@@ -1,0 +1,16 @@
+{
+  "name": "windows-packaging",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    "I:/orbi chat/.codex/media-preview-repair-0.2.8/package-windows.ps1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:13:30.983599+00:00",
+  "duration_seconds": 40.422,
+  "log": "windows-packaging.log"
+}

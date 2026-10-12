@@ -1,0 +1,18 @@
+{
+  "name": "linux-package",
+  "command": [
+    "python",
+    "screenshare/scripts/package-arch.py",
+    "--input",
+    "screenshare/artifacts/release-0.2.8/arch-runtime",
+    "--output",
+    "screenshare/artifacts/release-0.2.8/arch-package"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:18:16.556560+00:00",
+  "duration_seconds": 14.275,
+  "log": "linux-package.log"
+}

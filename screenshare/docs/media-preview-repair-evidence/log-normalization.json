@@ -1,0 +1,54 @@
+{
+  "attachment-probe-after.log": {
+    "raw_sha256": "0c0fabb1e80bbe9cd41bb34dc1b976b825cf145dd57ceba425d9e67de3eda50c",
+    "normalized_sha256": "b946ec4e2460f19c364c27dbbe0f4cc556d84a21dd9e424eb09d0890b7b3181f"
+  },
+  "attachment-probe-before.log": {
+    "raw_sha256": "6ea60817f322c849bcff0462a255c63c4cb8a1a14f9e35d262fdfdeef762077c",
+    "normalized_sha256": "ed13c7716377668b577869b0cf9b3b1a594889be83d99a289474fde2bda1ea5d"
+  },
+  "attachment-probe-progress-before.log": {
+    "raw_sha256": "2f7b15e3bf830d3d04e4fe15bbdfe65f32ed16f6ea672d04acfd5aeb6a8b84e6",
+    "normalized_sha256": "2f7b15e3bf830d3d04e4fe15bbdfe65f32ed16f6ea672d04acfd5aeb6a8b84e6"
+  },
+  "attachment-probe-runtime-before.log": {
+    "raw_sha256": "e1860b7de0e08b83f27cd227f76f7ee326d2783f2a8e71923be7fd3aa08b3c78",
+    "normalized_sha256": "022372e317b63dcbc0afd00c6d547cb2a003ee25d3d984907fb19850a85d074d"
+  },
+  "extras-activation.log": {
+    "raw_sha256": "b40ef9058581c093e1c08da9dc9dea76b49b38f3b106a1dbf129e83f40ea6582",
+    "normalized_sha256": "b40ef9058581c093e1c08da9dc9dea76b49b38f3b106a1dbf129e83f40ea6582"
+  },
+  "linux-package.log": {
+    "raw_sha256": "2f3133b5e1853430d823195117c96715be898e00b433c2a499366f64d60bfe99",
+    "normalized_sha256": "2f3133b5e1853430d823195117c96715be898e00b433c2a499366f64d60bfe99"
+  },
+  "linux-release.log": {
+    "raw_sha256": "8525cdd5f314d10601378b4ad2f45112c2fa035f7f68a1d384b24f2527ff092d",
+    "normalized_sha256": "8525cdd5f314d10601378b4ad2f45112c2fa035f7f68a1d384b24f2527ff092d"
+  },
+  "linux-stage.log": {
+    "raw_sha256": "9d8af9d53f48e7480e43d3f0701f4ccb38b1c753a051d5e60f5c8a7a38d484bd",
+    "normalized_sha256": "9d8af9d53f48e7480e43d3f0701f4ccb38b1c753a051d5e60f5c8a7a38d484bd"
+  },
+  "linux-updater-package.log": {
+    "raw_sha256": "3edd01ee94c9bb99a8fa4b9304ba180f56d2bde2a7a20761a4d9c6e2c469d864",
+    "normalized_sha256": "3edd01ee94c9bb99a8fa4b9304ba180f56d2bde2a7a20761a4d9c6e2c469d864"
+  },
+  "native-activation.log": {
+    "raw_sha256": "50862b9c2a6b1c7f576d0bc21316341e7eb1cd0d99b2bf038a49baf2640d278c",
+    "normalized_sha256": "50862b9c2a6b1c7f576d0bc21316341e7eb1cd0d99b2bf038a49baf2640d278c"
+  },
+  "native-signing.log": {
+    "raw_sha256": "a61227aa96de8d8e91992eded04acbcda2d465361389b33dd828c829c5b1976d",
+    "normalized_sha256": "a61227aa96de8d8e91992eded04acbcda2d465361389b33dd828c829c5b1976d"
+  },
+  "windows-packaging.log": {
+    "raw_sha256": "c08201c79fe23f7fe56280a13a41c327053fdba20715da223acd8498c45363c1",
+    "normalized_sha256": "57dc979a2a0bfe201b7605b32d886b821cb7917d3bfe5ffe07bf246945ad051b"
+  },
+  "windows-release.log": {
+    "raw_sha256": "55476b4c47d7c038d7f8a1d752f2fd9327bd83f6ec21634d9bb9d1f3ef3ab3a6",
+    "normalized_sha256": "55476b4c47d7c038d7f8a1d752f2fd9327bd83f6ec21634d9bb9d1f3ef3ab3a6"
+  }
+}

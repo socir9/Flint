@@ -54,3 +54,7 @@ Native packages are built from the recorded release tree.
   "limitations":["No physical Windows/Linux GUI, actual speaker playback or authenticated download acceptance on user accounts was run.","Backend objects were inspected read-only; permission policy and backend code were not changed.","Hosted CI was not run."]
 }
 ```
+
+## Publication
+
+Native 0.2.8 from code commit 6c4367e669572c73e8748d299e8f0ae9568220bb is active on 192.168.1.16. Windows and Linux release builds, signing and publication exited 0. Eight published paths match their inventory; prior 0.2.7 and Android metadata are retained. Exact commands and outcomes are in [TEST-EVIDENCE.json](media-preview-repair-evidence/TEST-EVIDENCE.json). Tracked log renderings normalize trailing whitespace; original streams remain in the task evidence directory and hashes are recorded. An initial readback expected a mistyped Android fingerprint; corrected from the prior publication receipt without changing published files, and the failed attempt is retained.
