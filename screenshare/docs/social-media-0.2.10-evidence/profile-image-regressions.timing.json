@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T17:57:07.106573+00:00",
+  "finished": "2026-10-12T17:57:11.000205+00:00",
+  "child_wall_seconds": 3.829,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "profile-image-regressions.json",
+  "cargo_timing_report": "profile-image-regressions.cargo-timing.html",
+  "release_test_reason": null
+}

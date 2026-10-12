@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T18:39:53.159945+00:00",
+  "finished": "2026-10-12T18:40:43.575617+00:00",
+  "child_wall_seconds": 50.344,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 101,
+  "receipt": "audio-regressions.json",
+  "cargo_timing_report": "audio-regressions.cargo-timing.html",
+  "release_test_reason": null
+}

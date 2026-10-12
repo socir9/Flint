@@ -58,6 +58,7 @@ impl Rtc {
             .publish_track(
                 LocalTrack::Audio(track.clone()),
                 TrackPublishOptions {
+                    dtx: false,
                     source: if screen {
                         TrackSource::ScreenshareAudio
                     } else {

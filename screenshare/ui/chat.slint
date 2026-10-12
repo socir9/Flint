@@ -62,11 +62,13 @@ component Avatar inherits Rectangle {
 component ContactChip inherits Action {
     in property <ChatContact> contact;
     in property <bool> selected;
+    callback view-profile();
     width: selected ? 150px : 126px; height: 64px;
     border-radius: 32px; border-width: 1px;
     border-color: selected ? Theme.accent.with-alpha(0.55) : Theme.line;
     background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.06) : Theme.surface.with-alpha(0.6);
     Avatar { x: 12px; y: 10px; image: root.contact.avatar; presence: root.contact.presence; show-presence: true; }
+    TouchArea { x: 12px; y: 10px; width: 44px; height: 44px; mouse-cursor: pointer; clicked => { root.view-profile(); } }
     Text { x: 68px; width: parent.width - 80px; height: parent.height; text: root.contact.name; color: root.selected ? Theme.text : Theme.muted; font-size: 16px; vertical-alignment: center; overflow: elide; }
     if root.contact.unread > 0: Rectangle {
         x: parent.width - 23px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: Theme.accent;
@@ -272,6 +274,7 @@ export component ChatPanel inherits Rectangle {
     in property <int> scroll-revision;
     in-out property <bool> at-bottom: history.content-y <= -history.max-scroll + 2px;
     callback select-contact(string);
+    callback view-profile(string);
     callback request-add-friend();
     callback send-message(string);
     callback draft-updated(string);
@@ -314,6 +317,7 @@ export component ChatPanel inherits Rectangle {
                 contact: contact; selected: root.active-id == contact.id;
                 label: "Chat with " + contact.name + ", " + contact.presence;
                 clicked => { root.select-contact(contact.id); }
+                view-profile => { root.view-profile(contact.id); }
             }
         }
     }

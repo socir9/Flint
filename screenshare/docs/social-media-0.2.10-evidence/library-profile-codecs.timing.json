@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T18:45:19.032242+00:00",
+  "finished": "2026-10-12T18:45:34.030499+00:00",
+  "child_wall_seconds": 14.938,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "library-profile-codecs.json",
+  "cargo_timing_report": "library-profile-codecs.cargo-timing.html",
+  "release_test_reason": null
+}

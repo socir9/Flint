@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T18:57:59.586086+00:00",
+  "finished": "2026-10-12T18:58:45.106518+00:00",
+  "child_wall_seconds": 45.469,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "windows-sign-and-package.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

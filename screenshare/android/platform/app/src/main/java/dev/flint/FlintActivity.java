@@ -215,11 +215,11 @@ public class FlintActivity extends NativeActivity {
         new Thread(()->{
             AudioRecord record=null;
             try{
-                int buffer=Math.max(4096,AudioRecord.getMinBufferSize(48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT));
+                int buffer=Math.max(960,AudioRecord.getMinBufferSize(48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT));
                 record=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,48000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,buffer);recorder=record;
                 AudioDeviceInfo[] inputs=((AudioManager)getSystemService(AUDIO_SERVICE)).getDevices(AudioManager.GET_DEVICES_INPUTS);if(preferredInput>0&&preferredInput<=inputs.length)record.setPreferredDevice(inputs[preferredInput-1]);
                 if(micGeneration.get()!=generation)return;
-                record.startRecording();short[] samples=new short[1024];long deadline=SystemClock.elapsedRealtime()+15000;
+                record.startRecording();short[] samples=new short[480];long deadline=SystemClock.elapsedRealtime()+15000;
                 while(listening&&micGeneration.get()==generation&&SystemClock.elapsedRealtime()<deadline){int count=record.read(samples,0,samples.length);if(count<=0)throw new IOException("Microphone could not be read.");double sum=0;for(int i=0;i<count;i++){double value=samples[i]/32768.0;sum+=value*value;}double rms=Math.sqrt(sum/count);micLevel=rms<=0.000001?0:Math.max(0,Math.min(100,(20*Math.log10(rms)+60)/60*100));}
                 if(listening&&micGeneration.get()==generation)micError="Microphone test finished.";
             }catch(Exception error){if(micGeneration.get()==generation)micError=error.toString();}finally{if(micGeneration.get()==generation){listening=false;micLevel=0;}if(record!=null){try{record.stop();}catch(Exception ignored){}record.release();}if(recorder==record)recorder=null;}

@@ -1254,10 +1254,11 @@ dependencies = [
 
 [[package]]
 name = "flint-android"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "chrono",
  "futures-util",
+ "image",
  "jni 0.21.1",
  "percent-encoding",
  "reqwest",

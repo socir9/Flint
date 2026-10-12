@@ -22,6 +22,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use slint::ComponentHandle;
 
 #[derive(Default)]
 struct Identities {
@@ -243,6 +244,7 @@ pub struct Hub {
     history: Mutex<HashMap<Uuid, HistoryCursor>>,
     audio_settings: Mutex<crate::chat::AudioSettings>,
     receive_gains: Mutex<(f32, f32)>,
+    profile_read: Mutex<Option<CancellationToken>>,
 }
 impl Hub {
     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
@@ -302,6 +304,7 @@ impl Hub {
             history: Mutex::new(HashMap::new()),
             audio_settings: Mutex::new(Default::default()),
             receive_gains: Mutex::new((1.0, 1.0)),
+            profile_read: Mutex::new(None),
         });
         let weak = Arc::downgrade(&hub);
         hub.runtime.spawn(async move {
@@ -457,8 +460,127 @@ impl Hub {
             self.refresh_pending.store(false, Ordering::Release);
         }
     }
+    pub fn bind_profile_sync(self: &Arc<Self>, app: &crate::AppWindow) {
+        let hub = self.clone();
+        let weak = app.as_weak();
+        let timer = std::rc::Rc::new(slint::Timer::default());
+        app.on_profile_sync_appearance(move |style, primary, secondary| {
+            let epoch = hub.api.epoch();
+            let hub = hub.clone();
+            let weak = weak.clone();
+            timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(250), move || {
+                if hub.api.epoch() != epoch || !hub.session_alive() { return; }
+                if let Err(error) = hub.update_profile(json!({"pill_style":style,"accent_color":primary.as_str(),"pill_secondary_color":secondary.as_str()})) {
+                    if let Some(app) = weak.upgrade() { app.set_profile_feedback(error.into()); }
+                }
+            });
+        });
+        let hub = self.clone();
+        let weak = app.as_weak();
+        app.on_profile_sync_image(move |path, banner| {
+            if let Err(error) = hub.share_profile_image(PathBuf::from(path.as_str()), banner) {
+                if let Some(app) = weak.upgrade() { app.set_profile_feedback(error.into()); }
+            }
+        });
+        let hub = self.clone();
+        app.on_profile_sync_remove_picture(move || {
+            let _ = hub.update_profile(json!({"avatar_upload_id":null}));
+        });
+    }
+    pub fn sync_self_images(self: &Arc<Self>) {
+        let Some(user) = self.current_user() else { return };
+        if user.pill_style.is_none() && user.avatar_storage_id.is_none() && user.banner_storage_id.is_none() { return; }
+        let epoch = self.api.epoch();
+        let hub = self.clone();
+        self.runtime.spawn(async move {
+            let api = hub.api.scoped(epoch);
+            let cache = hub.profile.join("cache").join(user.id.to_string()).join("profiles");
+            if tokio::fs::create_dir_all(&cache).await.is_err() { return; }
+            let mut paths = Vec::new();
+            for image in [user.avatar_storage_id,user.banner_storage_id] {
+                if let Some(id) = image {
+                    match api.download_verified_file(id,Some(&cache),CancellationToken::new(),Arc::new(|_,_|{})).await {
+                        Ok(download) if hub.api.epoch() == epoch => {
+                            paths.push(Some(download.file.path().to_path_buf()));
+                            hub.files.lock().unwrap().insert(id,download.file);
+                        }
+                        _ => return,
+                    }
+                } else { paths.push(None); }
+            }
+            hub.emit(epoch, ChatEvent::OwnProfileImages { avatar: paths[0].clone(), banner: paths[1].clone(), clear_missing: user.pill_style.is_some() });
+        });
+    }
     pub fn update_profile(&self, patch: Value) -> Result<(), String> {
         self.queue(Command::Profile(patch))
+    }
+    pub fn share_profile_image(self: &Arc<Self>, path: PathBuf, banner: bool) -> Result<(), String> {
+        let epoch = self.api.epoch();
+        if !self.session_alive() { return Err("Sign in before sharing a profile image.".into()); }
+        let hub = self.clone();
+        self.work.fetch_add(1, Ordering::AcqRel);
+        self.runtime.spawn(async move {
+            struct Busy(Arc<Hub>);
+            impl Drop for Busy { fn drop(&mut self) { self.0.work.fetch_sub(1, Ordering::AcqRel); } }
+            let _busy = Busy(hub.clone());
+            let api = hub.api.scoped(epoch);
+            let result = async {
+                let image = tokio::task::spawn_blocking(move || screenshare::profile_images::prepare(&path, banner))
+                    .await.map_err(|_| "Could not prepare profile image.".to_string())??;
+                let upload = api.upload_file(image.path(), "image/png", "avatar", None, CancellationToken::new())
+                    .await.map_err(|e| e.to_string())?;
+                let field = if banner { "banner_upload_id" } else { "avatar_upload_id" };
+                let user: models::User = api.mutate(Method::PATCH, "users/me", Some(json!({(field):upload.id})))
+                    .await.map_err(|e| e.to_string())?;
+                if hub.api.epoch() == epoch { *hub.user.lock().unwrap() = Some(user); }
+                Ok::<_, String>(())
+            }.await;
+            if let Err(error) = result { hub.emit(epoch, ChatEvent::Failure(error)); }
+        });
+        Ok(())
+    }
+    pub fn view_profile(self: &Arc<Self>, contact: &str, request: i32) -> Result<(), String> {
+        let conversation = Uuid::parse_str(contact).map_err(|_| "Choose a connected contact.")?;
+        let peer = *self.peers.lock().unwrap().get(&conversation).ok_or("Contact is no longer available.")?;
+        let owner = self.current_user().ok_or("Sign in to view profiles.")?.id;
+        let epoch = self.api.epoch();
+        let cancel = CancellationToken::new();
+        if let Some(old) = self.profile_read.lock().unwrap().replace(cancel.clone()) { old.cancel(); }
+        let contact = contact.to_string();
+        let hub = self.clone();
+        self.runtime.spawn(async move {
+            let api = hub.api.scoped(epoch);
+            let result = async {
+                let user: models::User = api.get(&format!("users/{peer}/profile")).await.map_err(|e| e.to_string())?;
+                let cache = hub.profile.join("cache").join(owner.to_string()).join("profiles");
+                tokio::fs::create_dir_all(&cache).await.map_err(|_| "Could not prepare private profile cache.")?;
+                let mut paths = Vec::new();
+                for image in [user.avatar_storage_id, user.banner_storage_id] {
+                    if let Some(id) = image {
+                        let download = api.download_verified_file(id, Some(&cache), cancel.clone(), Arc::new(|_,_|{}))
+                            .await.map_err(|e| e.to_string())?;
+                        let path = download.file.path().to_path_buf();
+                        if hub.api.epoch() != epoch || cancel.is_cancelled() { return Err("Profile request cancelled.".into()); }
+                        hub.files.lock().unwrap().insert(id, download.file);
+                        paths.push(Some(path));
+                    } else { paths.push(None); }
+                }
+                Ok::<_, String>(ChatEvent::PublicProfile {
+                    contact: contact.clone(), request, user: user.username, name: user.display_name,
+                    bio: user.bio, status: user.status_text.unwrap_or_default(),
+                    style: user.pill_style.unwrap_or(0),
+                    primary: user.accent_color.unwrap_or_else(|| "#3066b8".into()),
+                    secondary: user.pill_secondary_color.unwrap_or_else(|| "#532bd4".into()),
+                    avatar: paths[0].clone(), banner: paths[1].clone(),
+                })
+            }.await;
+            if cancel.is_cancelled() { return; }
+            match result {
+                Ok(event) => hub.emit(epoch, event),
+                Err(error) => hub.emit(epoch, ChatEvent::PublicProfileFailed { contact, request, error }),
+            }
+        });
+        Ok(())
     }
     pub fn update_presence(&self, selection: i32) -> Result<(), String> {
         let status = match selection {
@@ -908,6 +1030,7 @@ impl Hub {
                     .unwrap_or_default(),
                 name: remote.filename.clone(),
                 bytes: remote.size,
+                mime: remote.content_type.clone(),
             });
         }
         Ok(Message {
@@ -1621,9 +1744,11 @@ impl Hub {
                         url.path().trim_start_matches('/').to_string()
                     }
                 };
+                let username = username.trim().to_string();
+                if !(3..=32).contains(&username.chars().count()) { return Err("Enter a username of 3–32 characters.".into()); }
                 let users: models::Page<models::User> = api
                     .get(&format!(
-                        "users/search?query={}",
+                        "users/search?q={}",
                         percent_encoding::utf8_percent_encode(
                             &username,
                             percent_encoding::NON_ALPHANUMERIC
@@ -1898,6 +2023,9 @@ impl ChatAdapter {
     }
 }
 impl ChatBackend for ChatAdapter {
+    fn view_profile(&mut self, contact: &str, request: i32) -> Result<(), String> {
+        self.hub.view_profile(contact, request)
+    }
     fn poll_events(&mut self) -> Vec<ChatEvent> {
         self.hub.retain_display(&self.messages);
         let epoch = self.hub.api.epoch();
@@ -1921,6 +2049,7 @@ impl ChatBackend for ChatAdapter {
     }
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
+            ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
             ChatEvent::Reset => {
                 self.contacts.clear();
                 self.messages.clear();
@@ -2050,6 +2179,7 @@ impl ChatBackend for ChatAdapter {
                     .unwrap_or_default(),
                 name: a.filename.clone(),
                 bytes: a.size,
+                mime: a.content_type.clone(),
             })
             .collect()
     }
@@ -2708,6 +2838,58 @@ mod tests {
         hub.authenticated_epoch
             .store(hub.api.epoch(), Ordering::Release);
         hub
+    }
+
+    #[test]
+    fn social_friend_request_uses_actual_api_query_contract() {
+        use axum::{extract::Query, routing::get, Json, Router};
+        let directory=tempfile::tempdir().unwrap();
+        let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();let address=listener.local_addr().unwrap();
+        let hub=fixture_hub(directory.path().into(),&format!("http://{address}/api/v1/"));
+        let runtime=hub.runtime.clone();
+        runtime.block_on(async {
+            let peer=Uuid::new_v4();
+            let user=models::User{id:peer,username:"bob.one".into(),display_name:"Bob".into(),..Default::default()};
+            let received=Arc::new(std::sync::atomic::AtomicBool::new(false));let seen=received.clone();
+            let app=Router::new()
+                .route("/api/v1/users/search",get(move |Query(query):Query<HashMap<String,String>>|{let user=user.clone();async move {
+                    assert_eq!(query.get("q").map(String::as_str),Some("bob.one"));
+                    assert!(!query.contains_key("query"));Json(json!({"items":[user]}))
+                }}))
+                .route("/api/v1/friends/requests",get(||async{Json(json!({"items":[]}))}).post(move|Json(body):Json<Value>|{let seen=seen.clone();async move {
+                    assert_eq!(body["recipient_id"],peer.to_string());seen.store(true,Ordering::Release);Json(json!({}))
+                }}));
+            let listener=tokio::net::TcpListener::from_std(listener).unwrap();
+            let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+            hub.execute(0,Command::AddFriend(FriendRequest::Username("  bob.one  ".into()))).await.unwrap();
+            assert!(received.load(Ordering::Acquire));server.abort();
+        });
+    }
+    #[test]
+    fn social_public_profile_discards_stale_result_and_logout_images() {
+        use slint::platform::{software_renderer::{MinimalSoftwareWindow,RepaintBufferType},Platform,WindowAdapter};
+        use std::rc::Rc;
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless { fn create_window_adapter(&self)->Result<Rc<dyn WindowAdapter>,slint::PlatformError>{Ok(self.0.clone())} }
+        let window=MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window))).unwrap();
+        let directory=tempfile::tempdir().unwrap();let photo=directory.path().join("profile.png");
+        image::RgbImage::from_pixel(16,16,image::Rgb([160,60,220])).save(&photo).unwrap();
+        let app=crate::AppWindow::new().unwrap();app.set_login_visible(false);app.set_page(1);
+        crate::profile::setup_at(&app,directory.path().join("local-profile.json"));
+        let runtime=crate::chat::setup(&app);
+        app.set_peer_profile_open(true);app.set_peer_profile_request(2);app.set_peer_profile_contact("fixture".into());
+        let event=|request,name:&str|ChatEvent::PublicProfile{contact:"fixture".into(),request,user:"peer".into(),name:name.into(),bio:"Shared biography".into(),status:"Hello".into(),style:2,primary:"#a140e8".into(),secondary:"#ef70ff".into(),avatar:Some(photo.clone()),banner:Some(photo.clone())};
+        runtime.events.send(event(1,"Stale peer")).unwrap();
+        runtime.events.send(event(2,"Correct peer")).unwrap();
+        for _ in 0..15 {slint::platform::update_timers_and_animations();std::thread::sleep(std::time::Duration::from_millis(10));}
+        assert_eq!(app.get_peer_profile_name().as_str(),"Correct peer");
+        assert_eq!(app.get_peer_profile_bio().as_str(),"Shared biography");
+        assert!(app.get_peer_profile_has_picture());assert_eq!(app.get_peer_profile_background().size().width,16);
+        runtime.events.send(ChatEvent::Reset).unwrap();
+        for _ in 0..10 {slint::platform::update_timers_and_animations();std::thread::sleep(std::time::Duration::from_millis(10));}
+        assert!(!app.get_peer_profile_open());assert_eq!(app.get_peer_profile_picture().size().width,0);
     }
 
     #[test]

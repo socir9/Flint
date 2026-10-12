@@ -21,6 +21,10 @@ pub mod native;
 pub mod network;
 #[path = "../../src/profile.rs"]
 pub mod profile;
+#[path = "../../src/profile_images.rs"]
+pub mod profile_images;
+#[path = "../../src/media_types.rs"]
+pub mod media_types;
 pub mod rtc;
 mod theme_maker;
 pub mod updates;

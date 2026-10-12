@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-Command\", \"C:\\\\Program Files\\\\Java\\\\jdk-17='I:/ACLib/.tools/jdk17'; ='I:/ACLib/.tools/sdk'; Set-Location screenshare/android/platform; ./gradlew.bat --offline assembleRelease --no-daemon\"]",
+  "started": "2026-10-12T18:50:50.379304+00:00",
+  "finished": "2026-10-12T18:50:51.246113+00:00",
+  "duration_seconds": 0.797,
+  "exitCode": 1,
+  "result": "FAIL"
+}

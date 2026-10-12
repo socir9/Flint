@@ -77,7 +77,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                 close()
                 id = commandId; error = ""
                 val next = LiveKit.create(activity.applicationContext, options = RoomOptions(
-                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",128000)),
+                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",128000),dtx=false),
                     videoTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false),
                     screenShareTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false)))
                 room = next
