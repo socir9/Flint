@@ -1,0 +1,27 @@
+{
+  "name": "backend-static-final",
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "--env",
+    "PYTHONPYCACHEPREFIX=/tmp/pycache",
+    "--mount",
+    "type=bind,src=I:/orbi chat/.codex/worktrees/issue-167/server,dst=/work,readonly",
+    "--workdir",
+    "/work",
+    "orbitchat-issue167-backend:local",
+    "sh",
+    "-c",
+    "ruff check --no-cache src/orbitchat/media/service.py src/orbitchat/media/rooms.py tests/integration/test_issue167.py tests/unit/test_media_unit.py && python -m compileall -q /work/src/orbitchat/media /work/tests/integration/test_issue167.py && pyright src/orbitchat/media/service.py src/orbitchat/media/rooms.py"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T12:57:49.208669+00:00",
+  "duration_seconds": 9.318,
+  "log": "backend-static-final.log"
+}

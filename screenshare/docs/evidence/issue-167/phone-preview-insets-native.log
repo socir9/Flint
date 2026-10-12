@@ -1,0 +1,127 @@
+   Compiling flint-android v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare\android)
+warning: unused import: `ChatAudio`
+ --> src\mobile.rs:1:32
+  |
+1 | use crate::{native, AppWindow, ChatAudio};
+  |                                ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `ComponentHandle` and `Model`
+ --> src\mobile.rs:2:13
+  |
+2 | use slint::{ComponentHandle, Model, ModelRc, VecModel};
+  |             ^^^^^^^^^^^^^^^  ^^^^^
+
+warning: unused import: `time::Duration`
+ --> src\mobile.rs:6:5
+  |
+6 |     time::Duration,
+  |     ^^^^^^^^^^^^^^
+
+warning: function `load` is never used
+ --> src\capture.rs:9:4
+  |
+9 | fn load(app: &AppWindow, path: &Path) {
+  |    ^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `save` is never used
+  --> src\capture.rs:67:4
+   |
+67 | fn save(app: &AppWindow, path: &Path) -> std::io::Result<()> {
+   |    ^^^^
+
+warning: function `setup` is never used
+  --> src\capture.rs:90:8
+   |
+90 | pub fn setup(app: &AppWindow) {
+   |        ^^^^^
+
+warning: function `setup` is never used
+ --> src\attachment_actions.rs:6:8
+  |
+6 | pub fn setup(app: &AppWindow, download: impl Fn(&str, i32, i32) -> Result<(), String> + 'static) {
+  |        ^^^^^
+
+warning: function `devices` is never used
+  --> src\mobile.rs:25:4
+   |
+25 | fn devices(app: &AppWindow) {
+   |    ^^^^^^^
+
+warning: function `save_devices` is never used
+  --> src\mobile.rs:57:4
+   |
+57 | fn save_devices(app: &AppWindow) {
+   |    ^^^^^^^^^^^^
+
+warning: constant `PRESETS` is never used
+ --> src\theme_maker.rs:6:7
+  |
+6 | const PRESETS: [[&str; 5]; 3] = [
+  |       ^^^^^^^
+
+warning: function `parse_hex` is never used
+  --> src\theme_maker.rs:11:4
+   |
+11 | fn parse_hex(text: &str) -> Option<Color> {
+   |    ^^^^^^^^^
+
+warning: function `hex` is never used
+  --> src\theme_maker.rs:19:4
+   |
+19 | fn hex(color: Color) -> String {
+   |    ^^^
+
+warning: function `model` is never used
+  --> src\theme_maker.rs:27:4
+   |
+27 | fn model(colors: [Color; 5]) -> ModelRc<Color> {
+   |    ^^^^^
+
+warning: function `colors` is never used
+  --> src\theme_maker.rs:30:4
+   |
+30 | fn colors(model: ModelRc<Color>) -> [Color; 5] {
+   |    ^^^^^^
+
+warning: function `on_accent` is never used
+  --> src\theme_maker.rs:37:4
+   |
+37 | fn on_accent(color: Color) -> Color {
+   |    ^^^^^^^^^
+
+warning: function `decode` is never used
+  --> src\theme_maker.rs:55:4
+   |
+55 | fn decode(text: &str) -> Option<(String, [Color; 5])> {
+   |    ^^^^^^
+
+warning: function `save` is never used
+  --> src\theme_maker.rs:68:4
+   |
+68 | fn save(path: &Path, mode: &str, palette: [Color; 5]) -> std::io::Result<()> {
+   |    ^^^^
+
+warning: function `apply` is never used
+  --> src\theme_maker.rs:77:4
+   |
+77 | fn apply(app: &AppWindow, mode: &str, palette: [Color; 5]) {
+   |    ^^^^^
+
+warning: function `refresh_hex` is never used
+  --> src\theme_maker.rs:85:4
+   |
+85 | fn refresh_hex(app: &AppWindow) {
+   |    ^^^^^^^^^^^
+
+warning: function `setup` is never used
+  --> src\theme_maker.rs:90:8
+   |
+90 | pub fn setup(app: &AppWindow, path: PathBuf) {
+   |        ^^^^^
+
+warning: `flint-android` (lib) generated 20 warnings (run `cargo fix --lib -p flint-android` to apply 3 suggestions)
+    Finished `release` profile [optimized] target(s) in 1m 37s

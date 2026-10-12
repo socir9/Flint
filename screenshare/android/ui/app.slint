@@ -17,8 +17,10 @@ export { CustomTheme, Theme, ChatAudio, EmojiPicker, EmojiEntry, ProfileRenderin
 
 export component AppWindow inherits Window {
     // Server adapter ABI; presentation follows the supplied Flint source.
-    in-out property <length> mobile-safe-top: 24px;
-    in-out property <length> mobile-safe-bottom: 24px;
+    in-out property <length> mobile-safe-top: 0px;
+    in-out property <length> mobile-safe-bottom: 0px;
+    in-out property <length> mobile-safe-left: 0px;
+    in-out property <length> mobile-safe-right: 0px;
     callback session-ready();
     callback session-cleared();
     callback profile-sync-name(string);
@@ -159,7 +161,7 @@ export component AppWindow inherits Window {
     in property <string> sound-status;
     callback sound-choose(int);
     callback sounds-reset();
-    out property <length> settings-scroll-range: max(0px, settings-content-height - self.height);
+    out property <length> settings-scroll-range: max(0px, settings-content-height - safe-area.height + 56px);
     in property <[ChatContact]> chat-contacts;
     in property <[ChatMessage]> chat-messages;
     in property <string> chat-active-id;
@@ -178,6 +180,13 @@ export component AppWindow inherits Window {
     in-out property <bool> chat-at-bottom: true;
     callback chat-opened();
     callback chat-notification();
+    in-out property <bool> desktop-notifications: true;
+    in-out property <string> incoming-call-id;
+    in-out property <string> incoming-contact-id;
+    in-out property <string> incoming-caller;
+    callback incoming-call-accepted();
+    callback incoming-call-declined();
+    callback incoming-call-notification(string);
     callback chat-open-media(string);
     callback chat-preview-attachment(int);
     callback chat-preview-attachment-at(int,int);
@@ -257,6 +266,11 @@ export component AppWindow inherits Window {
     private property <string> notice: "";
 
 
+    safe-area := Rectangle {
+        x: root.mobile-safe-left; y: root.mobile-safe-top;
+        width: max(0px, root.width - root.mobile-safe-left - root.mobile-safe-right);
+        height: max(0px, root.height - root.mobile-safe-top - root.mobile-safe-bottom);
+        clip: true;
     content := Rectangle {
         visible: !root.login-visible;
         x: 0px; y: root.call-fullscreen ? 0px : 56px; width: parent.width; height: parent.height - self.y;
@@ -648,6 +662,25 @@ export component AppWindow inherits Window {
         dismissed => { if root.media-fullscreen { root.media-fullscreen-toggled(ChatAudio.path); } else { root.media-dismissed(); } }
     }
 
+    if root.incoming-call-id != "" && !root.login-visible: Rectangle {
+        width: parent.width; height: parent.height; background: #00000080;
+        TouchArea { }
+        Rectangle {
+            width: min(420px, parent.width - 32px); height: min(196px, parent.height - 24px);
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: Theme.surface; border-radius: 14px;
+            Text { x: 20px; y: 20px; width: parent.width - 40px; height: 32px; text: root.incoming-caller + " is calling"; color: Theme.text; font-size: 20px; overflow: elide; }
+            Text { x: 20px; y: 60px; width: parent.width - 40px; height: 24px; text: root.call-status; color: Theme.muted; overflow: elide; }
+            Action { x: 20px; y: parent.height - 68px; width: (parent.width - 52px) / 2; height: 48px; label: "Decline"; background: Theme.background;
+                Text { text: "Decline"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                clicked => { root.incoming-call-declined(); }
+            }
+            Action { x: (parent.width + 12px) / 2; y: parent.height - 68px; width: (parent.width - 52px) / 2; height: 48px; label: "Accept"; background: Theme.accent;
+                Text { text: "Accept"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                clicked => { root.incoming-call-accepted(); }
+            }
+        }
+    }
     if root.login-visible: Flickable {
         width: parent.width; height: parent.height; content-width: self.width;
         content-height: max(560px, self.height); mouse-drag-pan-enabled: true;
@@ -671,4 +704,5 @@ export component AppWindow inherits Window {
     }
     }
 
+    } // safe-area
 }

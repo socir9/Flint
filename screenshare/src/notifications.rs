@@ -10,6 +10,17 @@ const SOUND: &[u8] = include_bytes!("../notification-sound.mp3");
 /// Keep audio decoding and playback off the UI thread. The bounded queue and
 /// drain coalesce message bursts rather than stacking sounds over one another.
 pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
+    let (calls, incoming) = mpsc::sync_channel::<String>(8);
+    std::thread::spawn(move || {
+        while let Ok(caller) = incoming.recv() {
+            if let Err(error) = show_incoming(&caller) {
+                eprintln!("Incoming call notification unavailable: {error}");
+            }
+        }
+    });
+    setup_incoming(app, move |caller| {
+        let _ = calls.try_send(caller);
+    });
     let (sender, receiver) = mpsc::sync_channel::<(Option<PathBuf>, f32)>(1);
     std::thread::spawn(move || {
         let mut reported_error = false;
@@ -32,6 +43,75 @@ pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
             }
         }
     });
+}
+
+// Separate dispatch from OS effects so headless regressions cannot show a toast.
+pub(crate) fn setup_incoming(app: &crate::AppWindow, dispatch: impl Fn(String) + 'static) {
+    let weak = app.as_weak();
+    app.on_incoming_call_notification(move |caller| {
+        if weak
+            .upgrade()
+            .is_some_and(|app| app.get_desktop_notifications())
+        {
+            dispatch(
+                caller
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(160)
+                    .collect(),
+            );
+        }
+    });
+}
+
+fn show_incoming(caller: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = crate::process::command("powershell");
+        // Caller text is data, never interpolated into PowerShell or XML source.
+        command.args(["-NoProfile", "-NonInteractive", "-Command", r#"
+$ErrorActionPreference='Stop'
+$key='HKCU:\Software\Classes\AppUserModelId\Flint'
+New-Item -Path $key -Force | Out-Null
+New-ItemProperty -Path $key -Name DisplayName -Value 'Flint' -PropertyType String -Force | Out-Null
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null
+$xml=New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Incoming call</text><text/></binding></visual><audio silent="true"/></toast>')
+$xml.GetElementsByTagName('text').Item(1).InnerText=$env:FLINT_INCOMING_CALLER
+$toast=[Windows.UI.Notifications.ToastNotification]::new($xml)
+$toast.ExpirationTime=[DateTimeOffset]::Now.AddSeconds(90)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Flint').Show($toast)
+"#]);
+        command.env("FLINT_INCOMING_CALLER", format!("{caller} is calling"));
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = crate::process::command("notify-send");
+        let caller = caller
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        command.args([
+            "--app-name=Flint",
+            "--expire-time=90000",
+            "--",
+            "Incoming call",
+            &format!("{caller} is calling"),
+        ]);
+        command
+    };
+    let status = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("system notification command failed"))
+    }
 }
 
 fn play(custom: Option<&Path>, volume: f32) -> std::io::Result<()> {
@@ -64,4 +144,75 @@ fn play(custom: Option<&Path>, volume: f32) -> std::io::Result<()> {
         return Err(std::io::Error::other("audio player exited unsuccessfully"));
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "synthetic-media-tests"))]
+mod issue167_ui_tests {
+    use super::*;
+    use slint::platform::{
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        Platform, WindowAdapter,
+    };
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+    struct Headless(Rc<MinimalSoftwareWindow>);
+    impl Platform for Headless {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+    fn tick() {
+        std::thread::sleep(Duration::from_millis(60));
+        slint::platform::update_timers_and_animations();
+    }
+    #[test]
+    fn issue167_incoming_notification_preferences_and_settings_keep_call_alive() {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app = crate::AppWindow::new().unwrap();
+        let runtime = crate::chat::setup(&app);
+        let observed = Rc::new(RefCell::new(Vec::new()));
+        let output = observed.clone();
+        setup_incoming(&app, move |name| output.borrow_mut().push(name));
+        let invitation = crate::chat::ChatEvent::IncomingCall {
+            conversation: "alex".into(),
+            call_id: "fixture-call".into(),
+            caller: "Fixture".into(),
+            expires_at: chrono::Utc::now() + chrono::Duration::seconds(90),
+        };
+        runtime.events.send(invitation.clone()).unwrap();
+        tick();
+        assert_eq!(&*observed.borrow(), &["Fixture"]);
+        assert_eq!(app.get_incoming_call_id(), "fixture-call");
+        runtime.events.send(invitation).unwrap();
+        tick();
+        assert_eq!(observed.borrow().len(), 1);
+        app.set_desktop_notifications(false);
+        app.invoke_incoming_call_notification("Hidden fixture".into());
+        assert_eq!(observed.borrow().len(), 1);
+        app.invoke_incoming_call_accepted();
+        assert!(app.get_incoming_call_id().is_empty());
+        assert!(app.get_call_active());
+        std::thread::sleep(Duration::from_millis(2050));
+        tick();
+        assert!(app.get_call_connected());
+        app.set_page(2);
+        tick();
+        assert!(app.get_call_active());
+        assert!(app.get_call_connected());
+        app.invoke_call_ended();
+        assert!(!app.get_call_active());
+        runtime
+            .events
+            .send(crate::chat::ChatEvent::IncomingCall {
+                conversation: "alex".into(),
+                call_id: "decline-fixture".into(),
+                caller: "Fixture".into(),
+                expires_at: chrono::Utc::now() + chrono::Duration::seconds(90),
+            })
+            .unwrap();
+        tick();
+        app.invoke_incoming_call_declined();
+        assert!(app.get_incoming_call_id().is_empty());
+        assert!(!app.get_call_active());
+    }
 }

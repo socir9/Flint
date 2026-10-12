@@ -1,0 +1,26 @@
+{
+  "name": "client-phone-ui-fixed",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--bin",
+    "screenshare",
+    "issue167_incoming_notification_preferences_and_settings_keep_call_alive",
+    "--",
+    "--nocapture",
+    "--test-threads=1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:14:50.046103+00:00",
+  "duration_seconds": 31.414,
+  "log": "client-phone-ui-fixed.log"
+}

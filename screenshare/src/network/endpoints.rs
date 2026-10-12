@@ -34,6 +34,13 @@ impl Endpoints {
         media_origin
             .set_scheme(if api.scheme() == "https" { "wss" } else { "ws" })
             .map_err(|_| "Invalid media scheme")?;
+        // Standard Compose exposes the API on 8000 and LiveKit on 7880.
+        // Remote deployments continue to require an explicit trusted origin.
+        if development && loopback && api.scheme() == "http" && api.port() == Some(8000) {
+            media_origin
+                .set_port(Some(7880))
+                .map_err(|_| "Invalid media port")?;
+        }
         let storage_origin = api.join("/").map_err(|_| "Invalid storage origin")?;
         Ok(Self {
             api,
@@ -92,6 +99,25 @@ impl Endpoints {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn issue167_compose_media_origin_and_explicit_tls_origins_remain_scoped() {
+        let e = Endpoints::new("http://127.0.0.1:8000/api/v1/", true).unwrap();
+        assert_eq!(e.media_origin.as_str(), "ws://127.0.0.1:7880/");
+        assert_eq!(
+            Endpoints::validate_origin("wss://media.private.example:9447", false, true)
+                .unwrap()
+                .port(),
+            Some(9447)
+        );
+        for bad in [
+            "ws://remote.example",
+            "wss://user:pass@example.org",
+            "wss://example.org/?token=x",
+            "wss://example.org/#x",
+        ] {
+            assert!(Endpoints::validate_origin(bad, true, true).is_err());
+        }
+    }
     #[test]
     fn production_preserves_exact_api_realtime_and_media_origins() {
         let endpoints = Endpoints::new("https://ghostdrive.zapto.org/api/v1/", false).unwrap();

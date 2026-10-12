@@ -20,6 +20,8 @@ from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
     Channel,
     ChannelType,
+    DirectCall,
+    DirectConversation,
     MediaParticipant,
     MediaParticipantState,
     MediaResourceType,
@@ -27,6 +29,7 @@ from orbitchat.db.models import (
     MediaWebhookEvent,
     Permission,
 )
+from orbitchat.media.calls import DirectCallResponse
 from orbitchat.media.rooms import (
     ParsedMediaRoom,
     direct_call_room,
@@ -224,8 +227,21 @@ class MediaService:
             )
             if scope.conversation is None:  # pragma: no cover - direct scope invariant
                 raise RuntimeError("direct call scope is unavailable")
+            # Share the signaling lock: a token must belong to the invitation
+            # observed here, even if another device starts/ends a call concurrently.
+            await self.session.scalar(
+                select(DirectConversation)
+                .where(DirectConversation.id == scope.conversation.id)
+                .with_for_update()
+            )
+            call = await self.session.get(DirectCall, scope.conversation.id, populate_existing=True)
+            if call is not None and (
+                call.state != "accepted" or call.expires_at <= datetime.now(UTC)
+            ):
+                raise ApiError(409, "call_unavailable", "This call is no longer available")
+            call_id = call.call_id if call is not None and call.state == "accepted" else None
             return AuthorizedMediaResource(
-                direct_call_room(scope.conversation.id),
+                direct_call_room(scope.conversation.id, call_id),
                 MediaResourceType.DIRECT_CALL,
                 scope.conversation.id,
             )
@@ -387,9 +403,23 @@ class MediaService:
     ) -> None:
         if room.resource_type is not MediaResourceType.DIRECT_CALL:
             return
-        recipients = await self._authorized_recipients(room, None)
-        if not recipients:
+        # A room name contains the invitation generation; delayed room_finished
+        # from a previous call cannot end a newer call in the same conversation.
+        await self.session.scalar(
+            select(DirectConversation)
+            .where(DirectConversation.id == room.resource_id)
+            .with_for_update()
+        )
+        grant = await self.session.scalar(
+            select(MediaRoomGrant)
+            .where(MediaRoomGrant.room_name == room_name)
+            .order_by(MediaRoomGrant.issued_at.desc())
+            .limit(1)
+        )
+        if grant is None:
             return
+        call = await self.session.get(DirectCall, room.resource_id, populate_existing=True)
+        call_data = None
         state = "started" if event_type == "room_started" else "ended"
         if state == "ended":
             await self.session.execute(
@@ -400,6 +430,26 @@ class MediaService:
                 )
                 .values(state=MediaParticipantState.LEFT, left_at=occurred_at)
             )
+            if room.call_id is not None:
+                if call is None or call.call_id != room.call_id or call.state != "accepted":
+                    return
+                call.state = "ended"
+                call_data = DirectCallResponse.model_validate(call).model_dump(mode="json")
+            elif (
+                call is not None
+                and call.state == "accepted"
+                and grant.issued_at >= call.expires_at - timedelta(hours=24)
+            ):
+                # Compatibility for a call already connected before this upgrade.
+                # The accepted-state TTL encodes its start; an older room grant
+                # cannot retire a newly accepted invitation.
+                call.state = "ended"
+                call_data = DirectCallResponse.model_validate(call).model_dump(mode="json")
+        elif room.call_id is not None and (call is None or call.call_id != room.call_id):
+            return
+        recipients = await self._authorized_recipients(room, None)
+        if not recipients:
+            return
         await enqueue_events(
             self.session,
             recipient_user_ids=recipients,
@@ -411,6 +461,7 @@ class MediaService:
                 "resource_id": str(room.resource_id),
                 "conversation_id": str(room.resource_id),
                 "state": state,
+                **({"call": call_data} if call_data is not None else {}),
             },
         )
 

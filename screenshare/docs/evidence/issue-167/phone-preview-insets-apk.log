@@ -1,0 +1,54 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build
+Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preUiPreviewBuild UP-TO-DATE
+> Task :app:mergeUiPreviewNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:checkUiPreviewAarMetadata UP-TO-DATE
+> Task :app:generateUiPreviewResValues UP-TO-DATE
+> Task :app:mapUiPreviewSourceSetPaths UP-TO-DATE
+> Task :app:generateUiPreviewResources UP-TO-DATE
+> Task :app:mergeUiPreviewResources UP-TO-DATE
+> Task :app:packageUiPreviewResources UP-TO-DATE
+> Task :app:parseUiPreviewLocalResources UP-TO-DATE
+> Task :app:createUiPreviewCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksUiPreview UP-TO-DATE
+> Task :app:processUiPreviewMainManifest UP-TO-DATE
+> Task :app:processUiPreviewManifest UP-TO-DATE
+> Task :app:processUiPreviewManifestForPackage UP-TO-DATE
+> Task :app:processUiPreviewResources UP-TO-DATE
+> Task :app:javaPreCompileUiPreview UP-TO-DATE
+> Task :app:mergeUiPreviewShaders UP-TO-DATE
+> Task :app:compileUiPreviewShaders NO-SOURCE
+> Task :app:generateUiPreviewAssets UP-TO-DATE
+> Task :app:mergeUiPreviewAssets UP-TO-DATE
+> Task :app:compressUiPreviewAssets UP-TO-DATE
+> Task :app:checkUiPreviewDuplicateClasses UP-TO-DATE
+> Task :app:desugarUiPreviewFileDependencies UP-TO-DATE
+> Task :app:mergeExtDexUiPreview UP-TO-DATE
+> Task :app:mergeLibDexUiPreview UP-TO-DATE
+> Task :app:mergeUiPreviewJniLibFolders
+> Task :app:mergeUiPreviewNativeLibs
+> Task :app:stripUiPreviewDebugSymbols
+> Task :app:validateSigningUiPreview UP-TO-DATE
+> Task :app:writeUiPreviewAppMetadata UP-TO-DATE
+> Task :app:writeUiPreviewSigningConfigVersions UP-TO-DATE
+> Task :app:compileUiPreviewKotlin
+
+> Task :app:compileUiPreviewJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :app:dexBuilderUiPreview
+> Task :app:mergeUiPreviewGlobalSynthetics UP-TO-DATE
+> Task :app:processUiPreviewJavaRes UP-TO-DATE
+> Task :app:mergeUiPreviewJavaResource UP-TO-DATE
+> Task :app:mergeProjectDexUiPreview
+> Task :app:packageUiPreview
+> Task :app:createUiPreviewApkListingFileRedirect UP-TO-DATE
+> Task :app:assembleUiPreview
+[Incubating] Problems report is available at: file:///I:/orbi%20chat/.codex/worktrees/issue-167/screenshare/android/platform/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 25s
+36 actionable tasks: 8 executed, 28 up-to-date

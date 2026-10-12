@@ -1600,6 +1600,39 @@ mod codec_contract_tests {
     use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
 
     #[tokio::test]
+    async fn issue167_voice_and_listen_requests_do_not_add_camera_or_screen() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let requests = seen.clone();
+        let scope = Uuid::new_v4();
+        let router = Router::new().route("/api/v1/media/token", post(move |axum::Json(body): axum::Json<Value>| {
+            let requests = requests.clone();
+            async move {
+                requests.lock().unwrap().push(body["publish_sources"].clone());
+                (StatusCode::CREATED, axum::Json(json!({"server_url":format!("ws://{address}"),"participant_token":"fixture-not-a-jwt","room_name":"fixture","resource_id":scope,"resource_type":"voice_channel","publish_sources":body["publish_sources"]})))
+            }
+        }));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            Arc::new(MemoryVault::default()),
+        )
+        .unwrap();
+        api.media_token(scope, "voice_channel", &["microphone"])
+            .await
+            .unwrap();
+        api.media_token(scope, "voice_channel", &[]).await.unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![json!(["microphone"]), json!([])]
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn old_backend_rejects_optional_capabilities_then_legacy_token_stays_origin_checked() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();

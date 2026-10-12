@@ -83,14 +83,28 @@ public class FlintActivity extends NativeActivity {
                 case "updateCheck": return updater.check();
                 case "updateInstall": return updater.install();
                 case "insets": {
+                    android.view.View content=findViewById(android.R.id.content);
+                    if(content instanceof android.view.ViewGroup && ((android.view.ViewGroup)content).getChildCount()>0)
+                        content=((android.view.ViewGroup)content).getChildAt(0);
+                    if(content==null)content=getWindow().getDecorView();
+                    int[] location=new int[2];content.getLocationOnScreen(location);
+                    android.graphics.Rect safe=new android.graphics.Rect();
+                    content.getWindowVisibleDisplayFrame(safe);
                     android.view.WindowInsets insets=getWindow().getDecorView().getRootWindowInsets();
+                    if(Build.VERSION.SDK_INT>=30 && insets!=null){
+                        android.graphics.Rect bounds=getWindowManager().getCurrentWindowMetrics().getBounds();
+                        android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                        android.graphics.Insets keyboard=insets.getInsets(android.view.WindowInsets.Type.ime());
+                        safe.set(bounds.left+bars.left,bounds.top+bars.top,bounds.right-bars.right,bounds.bottom-Math.max(bars.bottom,keyboard.bottom));
+                    }
+                    // Report only occlusion inside the actual NativeActivity viewport.
+                    // Consumed system bars or adjustResize must not be applied twice.
                     float density=getResources().getDisplayMetrics().density;
-                    int top=0,bottom=0;
-                    if(insets!=null){
-                        if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());android.graphics.Insets keyboard=insets.getInsets(android.view.WindowInsets.Type.ime());top=bars.top;bottom=Math.max(bars.bottom,keyboard.bottom);}
-                        else{top=insets.getSystemWindowInsetTop();bottom=insets.getSystemWindowInsetBottom();}
-                    }else{int id=getResources().getIdentifier("status_bar_height","dimen","android");if(id!=0)top=getResources().getDimensionPixelSize(id);}
-                    return new JSONObject().put("top",top/density).put("bottom",bottom/density).toString();
+                    int left=Math.max(0,safe.left-location[0]);
+                    int top=Math.max(0,safe.top-location[1]);
+                    int right=Math.max(0,location[0]+content.getWidth()-safe.right);
+                    int bottom=Math.max(0,location[1]+content.getHeight()-safe.bottom);
+                    return new JSONObject().put("left",left/density).put("top",top/density).put("right",right/density).put("bottom",bottom/density).toString();
                 }
                 case "files": return getFilesDir().getAbsolutePath();
                 case "clock": return new SimpleDateFormat("hh:mm a",Locale.ROOT).format(new Date());

@@ -1,0 +1,21 @@
+{
+  "name": "phone-preview-insets-native",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    "screenshare/android/scripts/build-native.ps1",
+    "-Sdk",
+    "I:/ACLib/.tools/sdk",
+    "-TargetDirectory",
+    "I:/orbi chat/.codex/updater-server-task/target-android",
+    "-UiPreview"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:24:00.765642+00:00",
+  "duration_seconds": 98.01,
+  "log": "phone-preview-insets-native.log"
+}

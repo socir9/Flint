@@ -1,0 +1,17 @@
+    Finished `test` profile [unoptimized] target(s) in 1.46s
+     Running unittests src\lib.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-81df648a62f1978f.exe)
+
+running 3 tests
+test network::api::codec_contract_tests::issue167_voice_and_listen_requests_do_not_add_camera_or_screen ... ok
+test network::endpoints::tests::issue167_compose_media_origin_and_explicit_tls_origins_remain_scoped ... ok
+test rtc::issue167_audio_tests::issue167_screen_audio_mute_is_independent_of_remote_microphone ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.09s
+
+     Running unittests src\main.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-d709b2059ab10d69.exe)
+
+running 2 tests
+test backend::tests::issue167_incoming_call_is_deduplicated_and_acceptance_clears_invitation ... ok
+test notifications::issue167_ui_tests::issue167_incoming_notification_preferences_and_settings_keep_call_alive ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 2.68s

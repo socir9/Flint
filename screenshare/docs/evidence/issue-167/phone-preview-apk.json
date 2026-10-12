@@ -1,0 +1,16 @@
+{
+  "name": "phone-preview-apk",
+  "command": [
+    "powershell.exe",
+    "-NoProfile",
+    "-Command",
+    "& C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat -p screenshare/android/platform assembleUiPreview --offline --no-daemon"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:17:09.327420+00:00",
+  "duration_seconds": 35.972,
+  "log": "phone-preview-apk.log"
+}

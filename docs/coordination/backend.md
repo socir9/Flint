@@ -1235,3 +1235,13 @@ permissions are preserved; `canPublishData` remains false. No migrations or
 production data changes. The exported OpenAPI is updated and the isolated scoped
 token integration asserts unchanged grants. See the [contract rationale](client-contract-requests.md)
 and [test evidence](../verification/native-codecs-p1-2026-10-11.md).
+
+## 2026-10-12 — issue 167: direct-call room lifecycle
+
+Accepted direct calls now use invitation-scoped opaque media room names. The
+webhook closes only the matching accepted call, under the same conversation lock
+as signaling, and emits the existing structured terminal call envelope. Replayed
+old-room events cannot close a newer call. Legacy room grants remain supported
+with an acceptance-time guard. No migration or permission relaxation. Targeted
+Docker tests cover finish/restart/stale webhook and least-privilege voice grants.
+[Structured evidence](../../screenshare/docs/ISSUE_167.md).

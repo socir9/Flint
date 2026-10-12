@@ -242,6 +242,7 @@ pub struct Hub {
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
     history: Mutex<HashMap<Uuid, HistoryCursor>>,
     audio_settings: Mutex<crate::chat::AudioSettings>,
+    receive_gains: Mutex<(f32, f32)>,
 }
 impl Hub {
     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
@@ -300,6 +301,7 @@ impl Hub {
             downloads: Mutex::new(HashMap::new()),
             history: Mutex::new(HashMap::new()),
             audio_settings: Mutex::new(Default::default()),
+            receive_gains: Mutex::new((1.0, 1.0)),
         });
         let weak = Arc::downgrade(&hub);
         hub.runtime.spawn(async move {
@@ -1248,9 +1250,24 @@ impl Hub {
         if self.api.epoch() != epoch || self.current_user().is_none() {
             return;
         }
+        let incoming = call.state == "ringing"
+            && call.expires_at > chrono::Utc::now()
+            && self.current_user().is_some_and(|u| u.id != call.caller_id);
         let accepted = call.state == "accepted";
         let conversation = call.conversation_id;
         let mut current = self.call.lock().unwrap();
+        if current.as_ref().is_some_and(|active| {
+            active.id != call.call_id && *self.allowed_call.lock().unwrap() == Some(active.id)
+        }) {
+            return;
+        }
+        let notify = incoming
+            && !current
+                .as_ref()
+                .is_some_and(|c| c.id == call.call_id && c.state == "ringing");
+        let incoming_id = call.call_id;
+        let incoming_expires = call.expires_at;
+        let caller = call.caller_id;
         if call.state == "ended" || call.state == "declined" || call.state == "expired" {
             if current
                 .as_ref()
@@ -1293,6 +1310,31 @@ impl Hub {
             });
         }
         drop(current);
+        if notify {
+            self.emit(
+                epoch,
+                ChatEvent::IncomingCall {
+                    conversation: conversation.to_string(),
+                    call_id: incoming_id.to_string(),
+                    expires_at: incoming_expires,
+                    caller: self
+                        .usernames
+                        .lock()
+                        .unwrap()
+                        .get(&caller)
+                        .cloned()
+                        .unwrap_or_else(|| "A friend".into()),
+                },
+            );
+        }
+        if !incoming {
+            self.emit(
+                epoch,
+                ChatEvent::CallInvitationClosed {
+                    call_id: incoming_id.to_string(),
+                },
+            );
+        }
         let current_id = self.call.lock().unwrap().as_ref().map(|call| call.id);
         let locally_allowed =
             current_id.is_some() && *self.allowed_call.lock().unwrap() == current_id;
@@ -1351,6 +1393,11 @@ impl Hub {
                 .await;
                 match result {
                     Ok(rtc) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
+                        #[cfg(not(target_os = "android"))]
+                        {
+                            let gains = *hub.receive_gains.lock().unwrap();
+                            rtc.set_receive_volumes(gains.0, gains.1);
+                        }
                         *hub.rtc.lock().unwrap() = Some(rtc);
                     }
                     Ok(rtc) => rtc.close().await,
@@ -1930,7 +1977,9 @@ impl ChatBackend for ChatAdapter {
             | ChatEvent::EditFailed { .. }
             | ChatEvent::AttachmentReady { .. }
             | ChatEvent::CaptureFailed(_) => {}
-            ChatEvent::CallEnded { .. } => {}
+            ChatEvent::IncomingCall { .. }
+            | ChatEvent::CallInvitationClosed { .. }
+            | ChatEvent::CallEnded { .. } => {}
         }
         Ok(())
     }
@@ -2417,6 +2466,27 @@ impl ChatBackend for ChatAdapter {
         }
         result
     }
+    fn answer_call(&mut self, contact: &str, call_id: &str, accept: bool) -> Result<(), String> {
+        let conversation = Uuid::parse_str(contact).map_err(|_| "Invalid call contact.")?;
+        let call_id = Uuid::parse_str(call_id).map_err(|_| "Invalid call invitation.")?;
+        if !self.hub.call.lock().unwrap().as_ref().is_some_and(|c| {
+            c.conversation == conversation && c.id == call_id && c.state == "ringing"
+        }) {
+            return Err("This incoming call is no longer available.".into());
+        }
+        if accept {
+            *self.hub.allowed_call.lock().unwrap() = Some(call_id);
+        }
+        let result = self.hub.queue(Command::Call {
+            conversation,
+            call_id,
+            action: if accept { "accept" } else { "decline" },
+        });
+        if result.is_err() && accept {
+            *self.hub.allowed_call.lock().unwrap() = None;
+        }
+        result
+    }
     fn call_snapshot(&self, contact: &str) -> Option<CallSnapshot> {
         let rtc = self.hub.rtc();
         self.hub
@@ -2527,6 +2597,14 @@ impl ChatBackend for ChatAdapter {
             ..Default::default()
         }
     }
+    fn set_call_volumes(&mut self, _contact: &str, screen: f32, voice: f32) -> Result<(), String> {
+        *self.hub.receive_gains.lock().unwrap() = (screen, voice);
+        #[cfg(not(target_os = "android"))]
+        if let Some(rtc) = self.hub.rtc() {
+            rtc.set_receive_volumes(screen, voice);
+        }
+        Ok(())
+    }
     fn end_call(&mut self, contact: &str) -> Result<(), String> {
         let intent = self.hub.allowed_call.lock().unwrap().take();
         if let Some(stop) = self.hub.media_join.lock().unwrap().take() {
@@ -2585,6 +2663,38 @@ mod tests {
         hub.authenticated_epoch
             .store(hub.api.epoch(), Ordering::Release);
         hub
+    }
+
+    #[test]
+    fn issue167_incoming_call_is_deduplicated_and_acceptance_clears_invitation() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().to_owned(), "http://127.0.0.1:1/api/v1/");
+        let mut call = models::DirectCall {
+            conversation_id: Uuid::new_v4(),
+            call_id: Uuid::new_v4(),
+            caller_id: Uuid::new_v4(),
+            state: "ringing".into(),
+            expires_at: chrono::Utc::now() + chrono::Duration::seconds(90),
+        };
+        hub.accept_call(0, call.clone());
+        hub.accept_call(0, call.clone());
+        assert_eq!(
+            hub.events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(_, e)| matches!(e, ChatEvent::IncomingCall { .. }))
+                .count(),
+            1
+        );
+        call.state = "accepted".into();
+        hub.accept_call(0, call.clone());
+        assert!(
+            hub.rtc().is_none(),
+            "Remote acceptance must not capture without local consent"
+        );
+        assert!(hub.events.lock().unwrap().iter().any(|(_, e)| matches!(e, ChatEvent::CallInvitationClosed { call_id } if call_id == &call.call_id.to_string())));
+        hub.shutdown();
     }
 
     #[test]

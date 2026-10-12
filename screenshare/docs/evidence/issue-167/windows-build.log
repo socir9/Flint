@@ -1,0 +1,65 @@
+   Compiling windows-sys v0.61.2
+   Compiling orbitchat-update-core v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare\update-core)
+   Compiling screenshare v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare)
+   Compiling mio v1.2.4
+   Compiling socket2 v0.6.5
+   Compiling schannel v0.1.29
+   Compiling tokio v1.53.2
+   Compiling rustls-native-certs v0.8.4
+   Compiling softbuffer v0.4.8
+   Compiling muda v0.19.3
+   Compiling cap-primitives v4.0.3
+   Compiling i-slint-backend-winit v1.18.1
+   Compiling cap-std v4.0.3
+   Compiling os_info v3.15.0
+   Compiling cap-fs-ext v4.0.3
+   Compiling dirs-sys v0.5.0
+   Compiling directories v6.0.0
+   Compiling tempfile v3.27.0
+   Compiling i-slint-backend-selector v1.18.1
+   Compiling slint v1.18.1
+   Compiling tokio-util v0.7.20
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper v1.12.0
+   Compiling hyper-util v0.1.21
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.10
+   Compiling tokio-stream v0.1.19
+   Compiling reqwest v0.12.28
+   Compiling tokio-tungstenite v0.29.0
+   Compiling bmrng v0.5.2
+   Compiling livekit-data-stream v0.1.7
+   Compiling libwebrtc v0.3.50
+   Compiling livekit-net v0.1.3
+   Compiling livekit-rpc v0.1.3
+   Compiling livekit-signaling v0.1.5
+   Compiling livekit-datatrack v0.2.2
+   Compiling livekit v0.9.3
+   Compiling tokio-tungstenite v0.28.0
+error[E0004]: non-exhaustive patterns: `ChatEvent::IncomingCall { .. }` and `ChatEvent::CallInvitationClosed { .. }` not covered
+    --> src\backend.rs:1873:15
+     |
+1873 |         match event {
+     |               ^^^^^ patterns `ChatEvent::IncomingCall { .. }` and `ChatEvent::CallInvitationClosed { .. }` not covered
+     |
+note: `ChatEvent` defined here
+    --> src\chat.rs:146:10
+     |
+ 146 | pub enum ChatEvent {
+     |          ^^^^^^^^^
+...
+ 170 |     IncomingCall {
+     |     ------------ not covered
+...
+ 176 |     CallInvitationClosed {
+     |     -------------------- not covered
+     = note: the matched value is of type `ChatEvent`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+     |
+1975 ~             ChatEvent::CallEnded { .. } => {},
+1976 +             ChatEvent::IncomingCall { .. } | ChatEvent::CallInvitationClosed { .. } => todo!()
+     |
+
+For more information about this error, try `rustc --explain E0004`.
+error: could not compile `screenshare` (bin "screenshare") due to 1 previous error

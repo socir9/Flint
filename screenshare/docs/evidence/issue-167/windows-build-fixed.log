@@ -1,0 +1,13 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling screenshare v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare)
+warning: function `pulse_source` is never used
+  --> src\audio.rs:59:4
+   |
+59 | fn pulse_source(sources: &serde_json::Value, id: &str, label: &str) -> Result<String, String> {
+   |    ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `screenshare` (bin "screenshare") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 2m 20s
