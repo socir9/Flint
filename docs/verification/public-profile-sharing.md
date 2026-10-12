@@ -39,7 +39,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--label\", \"orbitchat.task=social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"flint-social-backend-test:0.2.10\", \"python\", \"-c\", \"import os,time;from minio import Minio;m=Minio(os.environ[\\\"ORBITCHAT_MINIO_ENDPOINT\\\"],access_key=os.environ[\\\"ORBITCHAT_MINIO_ACCESS_KEY\\\"],secret_key=os.environ[\\\"ORBITCHAT_MINIO_SECRET_KEY\\\"],secure=False);m.make_bucket(\\\"orbitchat\\\") if not m.bucket_exists(\\\"orbitchat\\\") else None\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -49,7 +49,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/setup-backend-test.py\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
@@ -60,7 +60,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/setup-backend-test.py\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -70,7 +70,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/setup-backend-test.py\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
@@ -81,7 +81,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"build\", \"-t\", \"flint-social-backend-test:0.2.10\", \"-f\", \"/home/scr/flint-social-media-20261012/backend-source/server/Dockerfile.test\", \"/home/scr/flint-social-media-20261012/backend-source/server\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -91,7 +91,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"build\", \"-t\", \"flint-social-backend-test:0.2.10\", \"-f\", \"/home/scr/flint-social-media-20261012/backend-source/server/Dockerfile.test\", \"/home/scr/flint-social-media-20261012/backend-source/server\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -101,7 +101,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"build\", \"-t\", \"flint-social-backend-test:0.2.10\", \"-f\", \"/home/scr/flint-social-media-20261012/backend-source/server/Dockerfile.test\", \"/home/scr/flint-social-media-20261012/backend-source/server\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -111,7 +111,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"-v\", \"/home/scr/flint-social-media-20261012/backend-source/server:/work:ro\", \"-w\", \"/work\", \"flint-social-backend-test:0.2.10\", \"ruff\", \"check\", \"--no-cache\", \"src/orbitchat/users\", \"src/orbitchat/api/users.py\", \"src/orbitchat/db/models.py\", \"src/orbitchat/uploads/service.py\", \"migrations/versions/20261012_0014_profile_appearance.py\", \"tests/integration/test_public_profiles.py\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -121,7 +121,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--label\", \"orbitchat.task=social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"flint-social-backend-test:0.2.10\", \"alembic\", \"upgrade\", \"head\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -131,7 +131,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--label\", \"orbitchat.task=social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"-v\", \"/home/scr/flint-social-media-20261012/output:/result\", \"flint-social-backend-test:0.2.10\", \"python\", \"scripts/export_openapi.py\", \"--output\", \"/result/openapi.yaml\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -141,7 +141,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"-v\", \"/home/scr/flint-social-media-20261012/backend-source/server:/work:ro\", \"-w\", \"/work\", \"-e\", \"PYTHONPATH=/work/src\", \"flint-social-backend-test:0.2.10\", \"pytest\", \"-q\", \"tests/integration/test_public_profiles.py\", \"tests/integration/test_users_api.py\", \"tests/integration/test_relationships_api.py\", \"tests/integration/test_uploads_api.py::test_avatar_assignment_access_replacement_and_profile_events\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
@@ -151,7 +151,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Windows",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"compose\", \"-p\", \"flint-social-test-20261012\", \"-f\", \"compose.test.yaml\", \"--profile\", \"test\", \"run\", \"--build\", \"--rm\", \"backend-test\", \"pytest\", \"-q\", \"tests/integration/test_public_profiles.py\", \"tests/integration/test_users_api.py\", \"tests/integration/test_relationships_api.py\", \"tests/integration/test_uploads_api.py::test_avatar_assignment_access_replacement_and_profile_events\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
@@ -162,7 +162,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
     {
       "platform": "Linux",
       "kind": "automated",
-      "area": "client",
+      "area": "backend",
       "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--label\", \"orbitchat.task=social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"flint-social-backend-test:0.2.10\", \"pytest\", \"-q\", \"tests/integration/test_public_profiles.py\", \"tests/integration/test_users_api.py\", \"tests/integration/test_relationships_api.py\", \"tests/integration/test_uploads_api.py::test_avatar_assignment_access_replacement_and_profile_events\"]",
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
