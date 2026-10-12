@@ -92,7 +92,7 @@ Regression code covers fixed-IP public LiveKit rejection, persistent images afte
       "platform": "Android",
       "kind": "manual",
       "area": "integration",
-      "command": "1. Join VC with RECORD_AUDIO revoked and grant permission. 2. Verify microphone publication and mute/unmute. 3. Deny permission and cancel during the prompt. 4. Join receive-only without permission. 5. Start microphone test, then join VC. 6. Measure two-peer speech delay over Wi-Fi and mobile data. 7. Unmute, deny permission, and verify there is no automatic reprompt. 8. Unmute then mute while the permission prompt is pending and verify it never enables a superseded request.",
+      "command": "1. Join VC with RECORD_AUDIO revoked and grant permission. 2. Verify microphone publication and mute/unmute. 3. Deny permission and cancel during the prompt. 4. Join receive-only without permission. 5. Start microphone test, then join VC. 6. Measure two-peer speech delay over Wi-Fi and mobile data. 7. Unmute, deny permission, and verify there is no automatic reprompt. 8. Unmute then mute while the permission prompt is pending and verify it never enables a superseded request. 9. Mute during initial join/consent and verify no microphone publication occurs. 10. Select a connected USB/headset microphone and verify VC uses that device. 11. Open AVIF/HEIF originals, including an EXIF-rotated image. 12. Choose avatar A then B, and choose then remove during upload; verify the latest intent persists after restart.",
       "environment": "Physical Android phone and second authorized peer unavailable",
       "result": "NOT RUN",
       "source": "self-reported",
@@ -120,10 +120,32 @@ Regression code covers fixed-IP public LiveKit rejection, persistent images afte
       "source": "self-reported",
       "artifact": "none — not run",
       "reason": "Managed Linux executor failed to start."
+    },
+    {
+      "platform": "Android",
+      "kind": "automated",
+      "area": "client",
+      "command": "./gradlew :app:connectedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.flint.DeviceChecks#testNativeOriginalImageRetainsDimensionsAndPixels,dev.flint.DeviceChecks#testNativeOriginalImageAppliesExifRotation",
+      "environment": "screenshare/android/platform; required local executor/Android SDK/device unavailable",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "Managed executor failed to query configuration capabilities; no compiler or attached Android device is available."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml --bin screenshare queued_profile_download_does_not_overwrite_a_newer_image_choice",
+      "environment": "Managed Linux executor failed before shell became available",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "No local execution tool is available; regression code was authored but not executed."
     }
   ],
   "limitations": [
-    "Candidate changes only; do not claim green build or successful deployment.",
+    "User explicitly requested merge without GitHub CI. All subsequent commits and the merge carry [skip ci]; local and physical acceptance remain blocked, and no successful build or deployment is claimed.",
     "No runtime, physical Android, Windows/Linux package, production network, or end-to-end latency acceptance was performed.",
     "The production examples already use wss://ghostdrive.zapto.org:9447; the new validation rejects stale fixed-IP public signaling URLs. ICE still needs dynamically discovered numeric transport addresses and open RTC ports.",
     "The uploaded Sediment text could not be downloaded because no execution workspace became ready; implementation scope follows the explicit chat request.",
@@ -145,3 +167,22 @@ The initial candidate `fb6a48cce78cb6ead5c401535d5080043526fa7e` triggered these
 - [Evidence format](https://github.com/socir9/OrbitChat/actions/runs/38316418559): failed check.
 
 No build/test result was produced. Check annotations were not accessible through supported connector endpoints; no billing, runner or code-failure cause is inferred. GitGuardian reported no detected secrets for that initial commit; this does not establish functional correctness.
+
+## User-authorized merge and expanded source fixes
+
+The user explicitly requested integration merge, no GitHub CI, and important tests in the selected local environment. A new environment startup attempt still returned:
+
+`failed to query executor configuration capabilities for environment ccarenv_b64_Y2NhcmVudl82NDJlODg5YzAzZjA4MTkxOGVlMTU4ZmVlYjUwMzk5Yg`
+
+No shell, compiler, Docker runtime or Android device became accessible. Tests are **NOT RUN**, not passed.
+
+Expanded inspection identified and corrected these neighboring defects:
+
+- AVIF thumbnails could render, but original Android image opening still failed. Native `ImageDecoder` now supplies oriented original dimensions and software RGBA for supported device formats, with bounded decode size and memory checks. Native RGBA conversion uses one row of integer pixels and avoids a duplicate bitmap at original size. Recognized ISO-BMFF image signatures retain AVIF/HEIF classification for private `.bin` cache files.
+- Android originally published its microphone before the UI could apply a mute selected during join/consent. Android now initially joins receive-only; publication starts through the same guarded microphone-intent path used by the current UI mute state.
+- The selected Android microphone previously affected only its tester. Selection now uses physical device IDs and LiveKit 2.29.0's public `room.lkObjects.audioDeviceModule` / WebRTC `JavaAudioDeviceModule.setPreferredInputDevice` API. Saved IDs restore the matching UI selection; a missing device falls back to system selection at startup. Returning from a custom device to system routing during a call reports the need to reconnect because the underlying public WebRTC API cannot clear its preferred input with null.
+- Concurrent avatar uploads/removal could finish out of order. Avatar/banner intents are independent, older uploads are cancelled, profile PATCHes and their user snapshots are serialized, and logout invalidates pending work. A delayed own-profile download is rejected both before queueing and during delivery when a newer local selection/removal or pending write supersedes it.
+
+Added source regressions cover queued stale profile-image delivery, pending image-write delivery, AVIF versus video file signatures, native original pixels/dimensions and EXIF rotation. These regressions have not run.
+
+The source changes preserve production credentials, API authorization, release signing identities, account directories and API/realtime schemas. No installer, APK or production deployment was published.

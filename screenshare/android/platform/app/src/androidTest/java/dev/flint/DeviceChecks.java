@@ -10,6 +10,40 @@ import java.nio.charset.StandardCharsets;
 
 /** Own synthetic files only; no microphone, camera or personal media access. */
 public final class DeviceChecks extends InstrumentationTestCase {
+    public void testNativeOriginalImageRetainsDimensionsAndPixels() throws Exception {
+        Context context=getInstrumentation().getTargetContext();
+        File file=new File(context.getCacheDir(),"native-original-image.png");
+        Bitmap source=Bitmap.createBitmap(1536,1024,Bitmap.Config.ARGB_8888);
+        source.eraseColor(android.graphics.Color.rgb(30,80,160));
+        source.setPixel(900,600,android.graphics.Color.rgb(240,20,70));
+        try {
+            try(OutputStream output=new FileOutputStream(file)){assertTrue(source.compress(Bitmap.CompressFormat.PNG,100,output));}
+            FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            org.json.JSONObject info=new org.json.JSONObject(activity.request("imageInfo",file.getAbsolutePath()));
+            assertEquals(1536,info.getInt("width"));assertEquals(1024,info.getInt("height"));
+            byte[] pixels=activity.frame(file.getAbsolutePath(),0,1536,1024);
+            assertNotNull(pixels);assertEquals(1536*1024*4,pixels.length);
+            int offset=(600*1536+900)*4;
+            assertEquals(240,pixels[offset]&255);assertEquals(20,pixels[offset+1]&255);
+            assertEquals(70,pixels[offset+2]&255);assertEquals(255,pixels[offset+3]&255);
+        }finally{source.recycle();file.delete();}
+    }
+    public void testNativeOriginalImageAppliesExifRotation() throws Exception {
+        Context context=getInstrumentation().getTargetContext();
+        File file=new File(context.getCacheDir(),"native-rotated-image.jpg");
+        Bitmap source=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);
+        source.eraseColor(android.graphics.Color.rgb(30,80,160));
+        try {
+            try(OutputStream output=new FileOutputStream(file)){assertTrue(source.compress(Bitmap.CompressFormat.JPEG,95,output));}
+            android.media.ExifInterface exif=new android.media.ExifInterface(file.getAbsolutePath());
+            exif.setAttribute(android.media.ExifInterface.TAG_ORIENTATION,Integer.toString(android.media.ExifInterface.ORIENTATION_ROTATE_90));exif.saveAttributes();
+            FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            org.json.JSONObject info=new org.json.JSONObject(activity.request("imageInfo",file.getAbsolutePath()));
+            assertEquals(180,info.getInt("width"));assertEquals(320,info.getInt("height"));
+            assertEquals(180*320*4,activity.frame(file.getAbsolutePath(),0,180,320).length);
+        }finally{source.recycle();file.delete();}
+    }
+
     public void testOriginalVideoKeepsFramesDuringVolumeChanges() throws Exception {
         Context context=getInstrumentation().getTargetContext();File movie=new File(context.getCacheDir(),"flint-device-smooth.mp4");
         try(InputStream in=getInstrumentation().getContext().getAssets().open("smooth.mp4");OutputStream out=new FileOutputStream(movie)){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);}

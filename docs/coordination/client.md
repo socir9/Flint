@@ -211,3 +211,8 @@ Fixed shared user search query, added session-safe profile appearance/image shar
 ## 2026-10-13 — DDNS/media/Android/profile persistence candidate
 
 Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate behavior and Test Evidence](../verification/ddns-media-android-profiles-2026-10-13.md). Public LiveKit production configuration rejects fixed-IP signaling endpoints. Client changes retain own profile images in the account data directory, improve chat image previews, and continue Android calls after microphone consent with low-latency WebRTC audio. No HTTP/realtime schema, authorization, storage data or migration changes. Executor startup failed; compilation, local tests, physical acceptance and production deployment are **NOT RUN**. Merge/release remains pending verification.
+
+
+### Follow-up: explicit merge without GitHub CI
+
+User authorized merge to `integration` and requested no GitHub CI. Follow-up fixes cover native Android original-image decoding, actual microphone input selection, mute before initial publication, and ordered/cancelled avatar changes with stale-download rejection. Internal own-profile events now include image-intent revisions; no HTTP/realtime contract or migration changes. All intended local checks remain **NOT RUN** because the managed executor failed before exposing a shell. See the same verification report. Subsequent commits and the merge use `[skip ci]`; no runtime success or release acceptance is claimed.

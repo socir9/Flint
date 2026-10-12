@@ -27,6 +27,9 @@ pub fn path(path: &Path) -> &'static str {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xff,0xd8,0xff])
         || bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
         || bytes.starts_with(b"BM") || (size>=12 && &header[..4]==b"RIFF" && &header[8..12]==b"WEBP")
+        || (size>=12 && &header[4..8]==b"ftyp"
+            && [b"avif", b"avis", b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"]
+                .iter().any(|brand| &header[8..12] == *brand))
     { "image" } else { "file" }
 }
 #[cfg(test)]
@@ -39,6 +42,8 @@ mod tests {
         assert_eq!(filename(&file),"file");assert_eq!(path(&file),"image");
         assert_eq!(mime("image/jpeg; charset=binary"),"image");
         std::fs::write(&file,b"%PDF-1.4").unwrap();assert_eq!(path(&file),"file");
+        std::fs::write(&file,b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00").unwrap();assert_eq!(path(&file),"image");
+        std::fs::write(&file,b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00").unwrap();assert_eq!(path(&file),"file");
     }
 }
 

@@ -10,6 +10,19 @@ use std::{
 };
 
 pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
+fn native_image(path: &str, preview: bool) -> Result<slint::Image, String> {
+    let info: serde_json::Value = serde_json::from_str(&native::request("imageInfo", path)?)
+        .map_err(|_| "Original image dimensions unavailable.")?;
+    let width = info["width"].as_u64().filter(|value| (1..=16384).contains(value))
+        .ok_or("Original image width unavailable.")?;
+    let height = info["height"].as_u64().filter(|value| (1..=16384).contains(value))
+        .ok_or("Original image height unavailable.")?;
+    if width * height > 64 * 1024 * 1024 { return Err("Image exceeds the supported decoding budget.".into()); }
+    let scale = if preview { (2048.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
+    native::frame(path, 0, (width as f64 * scale).round().max(1.0) as u32,
+        (height as f64 * scale).round().max(1.0) as u32)
+}
+
 enum Command {
     Open(String, u64, f32),
     Thumbnail(String),
@@ -70,9 +83,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         if let Ok(original) = screenshare::media_types::original_image(Path::new(&path)) {
                             let preview = screenshare::media_types::chat_image_preview(original);
                             let _ = events.send(Event::Thumbnail(path, preview.width(), preview.height(), preview.into_raw()));
-                        } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
-                            // Android's decoder also supports device formats such as AVIF.
-                            let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));
+                        } else if let Ok(frame) = native_image(&path, true) {
+                            // Native AVIF/HEIF decoding retains orientation and aspect ratio.
+                            let size = frame.size();
+                            let _ = events.send(Event::Thumbnail(path, size.width, size.height, pixels(frame)));
                         }
                     } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
                         let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));
@@ -131,7 +145,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
         crate::media_state::reset(&app);
         app.set_mobile_drawer_open(false);
         if media_kind == "image" {
-            match screenshare::media_types::original_image(Path::new(path.as_str())).map(|pixels|slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height()))) {
+            match screenshare::media_types::original_image(Path::new(path.as_str()))
+                .map(|pixels|slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height())))
+                .or_else(|_| native_image(path.as_str(), false)) {
                 Ok(frame) => {
                     app.set_media_frame(frame);
                     app.set_media_kind("image".into());

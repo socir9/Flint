@@ -56,7 +56,8 @@ fn devices(app: &AppWindow) {
 
 fn save_devices(app: &AppWindow) {
     let path = crate::config_dir().join("flint/mobile-devices.json");
-    let data = serde_json::json!({"microphone":app.get_microphone_index(),"camera":app.get_camera_index()});
+    let device = app.get_microphone_ids().row_data(app.get_microphone_index().max(0) as usize).unwrap_or_default();
+    let data = serde_json::json!({"microphone":app.get_microphone_index(),"microphone_id":device.as_str(),"camera":app.get_camera_index()});
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -67,7 +68,9 @@ fn save_devices(app: &AppWindow) {
     {
         app.set_device_status("Device choice could not be saved.".into());
     }
-    let _ = native::request("audioRoute", &app.get_microphone_index().to_string());
+    if let Err(error) = native::request("audioRoute", device.as_str()) {
+        app.set_device_status(error.into());
+    }
 }
 
 pub fn run() -> Result<(), slint::PlatformError> {
@@ -100,6 +103,14 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         0,
         app.get_microphones().row_count().saturating_sub(1) as i32,
     ));
+    if let Some(id) = saved["microphone_id"].as_str() {
+        let index = app.get_microphone_ids().iter().position(|device| device.as_str() == id).unwrap_or(0);
+        app.set_microphone_index(index as i32);
+    }
+    let microphone = app.get_microphone_ids().row_data(app.get_microphone_index().max(0) as usize).unwrap_or_default();
+    if let Err(error) = native::request("audioRoute", microphone.as_str()) {
+        app.set_device_status(error.into());
+    }
     app.set_camera_index(
         (saved["camera"].as_i64().unwrap_or(0) as i32)
             .clamp(0, app.get_cameras().row_count().saturating_sub(1) as i32),

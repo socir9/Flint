@@ -248,6 +248,10 @@ pub struct Hub {
     audio_settings: Mutex<crate::chat::AudioSettings>,
     receive_gains: Mutex<(f32, f32)>,
     profile_read: Mutex<Option<CancellationToken>>,
+    profile_image_intents: [AtomicU64; 2],
+    profile_image_pending: [AtomicU64; 2],
+    profile_image_cancels: [Mutex<Option<CancellationToken>>; 2],
+    profile_image_write: tokio::sync::Mutex<()>,
 }
 impl Hub {
     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
@@ -310,6 +314,10 @@ impl Hub {
             audio_settings: Mutex::new(Default::default()),
             receive_gains: Mutex::new((1.0, 1.0)),
             profile_read: Mutex::new(None),
+            profile_image_intents: [AtomicU64::new(0), AtomicU64::new(0)],
+            profile_image_pending: [AtomicU64::new(0), AtomicU64::new(0)],
+            profile_image_cancels: [Mutex::new(None), Mutex::new(None)],
+            profile_image_write: tokio::sync::Mutex::new(()),
         });
         let weak = Arc::downgrade(&hub);
         hub.runtime.spawn(async move {
@@ -501,7 +509,7 @@ impl Hub {
         });
         let hub = self.clone();
         app.on_profile_sync_remove_picture(move || {
-            let _ = hub.update_profile(json!({"avatar_upload_id":null}));
+            let _ = hub.change_profile_image(None, false);
         });
     }
     fn retain_profile_file(&self,id:Uuid,file:tempfile::NamedTempFile)->PathBuf {
@@ -509,8 +517,18 @@ impl Hub {
         // refer to its path; a second profile read must not unlink that path.
         self.files.lock().unwrap().entry(id).or_insert(file).path().to_path_buf()
     }
+    fn profile_image_intents(&self) -> [u64; 2] {
+        std::array::from_fn(|index| self.profile_image_intents[index].load(Ordering::Acquire))
+    }
     pub fn sync_self_images(self: &Arc<Self>) {
-        let Some(user) = self.current_user() else { return };
+        let (image_intents, user) = {
+            let user = self.user.lock().unwrap();
+            if self.profile_image_pending.iter().any(|intent| intent.load(Ordering::Acquire) != 0) {
+                return;
+            }
+            let Some(user) = user.clone() else { return };
+            (self.profile_image_intents(), user)
+        };
         if user.pill_style.is_none() && user.avatar_storage_id.is_none() && user.banner_storage_id.is_none() { return; }
         let epoch = self.api.epoch();
         let hub = self.clone();
@@ -529,15 +547,34 @@ impl Hub {
                     }
                 } else { paths.push(None); }
             }
-            hub.emit(epoch, ChatEvent::OwnProfileImages { avatar: paths[0].clone(), banner: paths[1].clone(), clear_missing: user.pill_style.is_some() });
+            if hub.profile_image_intents() == image_intents {
+                hub.emit(epoch, ChatEvent::OwnProfileImages {
+                    avatar: paths[0].clone(), banner: paths[1].clone(),
+                    clear_missing: user.pill_style.is_some(), image_intents,
+                });
+            }
         });
     }
     pub fn update_profile(&self, patch: Value) -> Result<(), String> {
         self.queue(Command::Profile(patch))
     }
     pub fn share_profile_image(self: &Arc<Self>, path: PathBuf, banner: bool) -> Result<(), String> {
-        let epoch = self.api.epoch();
+        self.change_profile_image(Some(path), banner)
+    }
+    fn change_profile_image(self: &Arc<Self>, path: Option<PathBuf>, banner: bool) -> Result<(), String> {
         if !self.session_alive() { return Err("Sign in before sharing a profile image.".into()); }
+        let epoch = self.api.epoch();
+        let index = usize::from(banner);
+        let cancel = CancellationToken::new();
+        let intent = {
+            let _user = self.user.lock().unwrap();
+            let intent = self.profile_image_intents[index].fetch_add(1, Ordering::AcqRel) + 1;
+            self.profile_image_pending[index].store(intent, Ordering::Release);
+            if let Some(previous) = self.profile_image_cancels[index].lock().unwrap().replace(cancel.clone()) {
+                previous.cancel();
+            }
+            intent
+        };
         let hub = self.clone();
         self.work.fetch_add(1, Ordering::AcqRel);
         self.runtime.spawn(async move {
@@ -546,17 +583,37 @@ impl Hub {
             let _busy = Busy(hub.clone());
             let api = hub.api.scoped(epoch);
             let result = async {
-                let image = tokio::task::spawn_blocking(move || screenshare::profile_images::prepare(&path, banner))
-                    .await.map_err(|_| "Could not prepare profile image.".to_string())??;
-                let upload = api.upload_file(image.path(), "image/png", "avatar", None, CancellationToken::new())
-                    .await.map_err(|e| e.to_string())?;
+                if cancel.is_cancelled() { return Ok::<_, String>(false); }
+                let upload = if let Some(path) = path {
+                    let image = tokio::task::spawn_blocking(move || screenshare::profile_images::prepare(&path, banner))
+                        .await.map_err(|_| "Could not prepare profile image.".to_string())??;
+                    Some(api.upload_file(image.path(), "image/png", "avatar", None, cancel.clone())
+                        .await.map_err(|e| e.to_string())?.id)
+                } else { None };
+                // Serialize PATCH requests and their user snapshots; an older upload
+                // cannot finish after a newer removal and restore the removed image.
+                let _write = hub.profile_image_write.lock().await;
+                if hub.api.epoch() != epoch || hub.profile_image_intents[index].load(Ordering::Acquire) != intent {
+                    return Ok::<_, String>(false);
+                }
                 let field = if banner { "banner_upload_id" } else { "avatar_upload_id" };
-                let user: models::User = api.mutate(Method::PATCH, "users/me", Some(json!({(field):upload.id})))
+                let user: models::User = api.mutate(Method::PATCH, "users/me", Some(json!({(field):upload})))
                     .await.map_err(|e| e.to_string())?;
                 if hub.api.epoch() == epoch { *hub.user.lock().unwrap() = Some(user); }
-                Ok::<_, String>(())
+                Ok(hub.api.epoch() == epoch && hub.profile_image_intents[index].load(Ordering::Acquire) == intent)
             }.await;
-            hub.emit(epoch, ChatEvent::ProfileImageShared(result));
+            let _ = hub.profile_image_pending[index].compare_exchange(intent, 0, Ordering::AcqRel, Ordering::Acquire);
+            if hub.api.epoch() != epoch || hub.profile_image_intents[index].load(Ordering::Acquire) != intent {
+                return;
+            }
+            match result {
+                Ok(true) => {
+                    hub.emit(epoch, ChatEvent::ProfileImageShared(Ok(())));
+                    hub.sync_self_images();
+                }
+                Ok(false) => {}
+                Err(error) => hub.emit(epoch, ChatEvent::ProfileImageShared(Err(error))),
+            }
         });
         Ok(())
     }
@@ -802,6 +859,11 @@ impl Hub {
         self.rtc.lock().unwrap().clone()
     }
     fn clear_local(&self) {
+        for index in 0..2 {
+            self.profile_image_intents[index].fetch_add(1, Ordering::AcqRel);
+            self.profile_image_pending[index].store(0, Ordering::Release);
+            if let Some(cancel) = self.profile_image_cancels[index].lock().unwrap().take() { cancel.cancel(); }
+        }
         self.generation.fetch_add(1, Ordering::AcqRel);
         if let Some(stop) = self.media_join.lock().unwrap().take() {
             stop.cancel();
@@ -1579,7 +1641,9 @@ impl Hub {
                     screenshare::rtc::Rtc::connect_with_microphone(
                         &grant.server_url,
                         &grant.participant_token,
-                        true,
+                        // Android publishes only after the UI's current mute
+                        // intent is applied, including changes during consent.
+                        !cfg!(target_os = "android"),
                         &audio.microphone,
                         audio.bitrate_bps,
                         stop.clone(),
@@ -1929,6 +1993,7 @@ impl Hub {
                 self.request_refresh(epoch);
             }
             Command::Profile(patch) => {
+                let _write = self.profile_image_write.lock().await;
                 let user = api
                     .mutate(Method::PATCH, "users/me", Some(patch))
                     .await
@@ -2098,7 +2163,14 @@ impl ChatBackend for ChatAdapter {
                 .lock()
                 .unwrap()
                 .drain(..)
-                .filter(|(generation, _)| *generation == epoch)
+                .filter(|(generation, event)| {
+                    *generation == epoch && match event {
+                        ChatEvent::OwnProfileImages { image_intents, .. } =>
+                            *image_intents == self.hub.profile_image_intents()
+                                && self.hub.profile_image_pending.iter().all(|pending| pending.load(Ordering::Acquire) == 0),
+                        _ => true,
+                    }
+                })
                 .map(|(_, event)| event),
         );
         output
@@ -2897,6 +2969,32 @@ mod tests {
         hub.authenticated_epoch
             .store(hub.api.epoch(), Ordering::Release);
         hub
+    }
+
+    #[test]
+    fn queued_profile_download_does_not_overwrite_a_newer_image_choice() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:1/api/v1/");
+        let mut adapter = ChatAdapter::new(hub.clone());
+        hub.emit(0, ChatEvent::OwnProfileImages {
+            avatar: Some(directory.path().join("old.png")), banner: None,
+            clear_missing: true, image_intents: [0, 0],
+        });
+        hub.profile_image_intents[0].fetch_add(1, Ordering::AcqRel);
+        assert!(!adapter.poll_events().iter().any(|event| matches!(event, ChatEvent::OwnProfileImages { .. })));
+        hub.profile_image_pending[0].store(1, Ordering::Release);
+        hub.emit(0, ChatEvent::OwnProfileImages {
+            avatar: Some(directory.path().join("new.png")), banner: None,
+            clear_missing: true, image_intents: [1, 0],
+        });
+        assert!(!adapter.poll_events().iter().any(|event| matches!(event, ChatEvent::OwnProfileImages { .. })));
+        hub.profile_image_pending[0].store(0, Ordering::Release);
+        hub.emit(0, ChatEvent::OwnProfileImages {
+            avatar: Some(directory.path().join("new.png")), banner: None,
+            clear_missing: true, image_intents: [1, 0],
+        });
+        assert!(adapter.poll_events().iter().any(|event| matches!(event,
+            ChatEvent::OwnProfileImages { avatar: Some(path), .. } if path.ends_with("new.png"))));
     }
 
     #[test]

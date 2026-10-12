@@ -56,7 +56,7 @@ impl Rtc {
         url: &str,
         token: &str,
         microphone: bool,
-        _device: &str,
+        device: &str,
         bitrate: u64,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
@@ -69,7 +69,7 @@ impl Rtc {
                 ("microphone", Diagnostic::Bool(microphone)),
             ],
         );
-        native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"bitrate":bitrate}).to_string())?;
+        native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string())?;
         let rtc = Arc::new(Self {
             id: id.clone(),
             connection,
@@ -219,8 +219,8 @@ impl Rtc {
         }
         Ok(())
     }
-    pub fn select_microphone(&self, _: &str) -> Result<(), String> {
-        Ok(())
+    pub fn select_microphone(&self, device: &str) -> Result<(), String> {
+        native::request("audioRoute", device).map(|_| ())
     }
     pub fn capture_request(&self) -> (CancellationToken, u64) {
         self.cancel_capture();
