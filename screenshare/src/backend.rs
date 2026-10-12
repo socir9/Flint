@@ -1392,6 +1392,7 @@ impl Hub {
                 cancel,
             } => {
                 let mut uploads = Vec::new();
+                let mut previews = Vec::new();
                 for (file, attempt) in attachment
                     .into_iter()
                     .zip(std::iter::once(upload))
@@ -1439,6 +1440,22 @@ impl Hub {
                         )
                         .await
                         .map_err(|e| e.to_string())?;
+                    if crate::chat::media::kind(std::path::Path::new(&file.name)) != "file" {
+                        if let Some(user) = self.current_user() {
+                            let cache = self.profile.join("cache").join(user.id.to_string());
+                            if let Ok(preview) = api
+                                .cache_uploaded_preview(
+                                    &file.path,
+                                    &uploaded,
+                                    &cache,
+                                    cancel.clone(),
+                                )
+                                .await
+                            {
+                                previews.push((uploaded.id, preview));
+                            }
+                        }
+                    }
                     uploads.push(uploaded.id);
                 }
                 if cancel.is_cancelled() {
@@ -1454,7 +1471,13 @@ impl Hub {
                     )
                     .await
                     .map_err(|e| e.to_string())?;
-                self.upsert_message(epoch, message)?;
+                // Register the remote message before promoting its verified
+                // files, so snapshot pruning cannot mistake them for orphans.
+                self.upsert_message(epoch, message.clone())?;
+                if self.api.epoch() == epoch && !previews.is_empty() {
+                    self.files.lock().unwrap().extend(previews);
+                    self.upsert_message(epoch, message)?;
+                }
                 if self.api.epoch() == epoch {
                     let mut pending = self.pending.lock().unwrap();
                     if pending.get(&conversation).is_some_and(|p| p.nonce == nonce) {
@@ -1946,6 +1969,19 @@ impl ChatBackend for ChatAdapter {
                     .unwrap()
                     .get(&id)
                     .map(|p| p.extra.clone())
+            })
+            .unwrap_or_default()
+    }
+    fn pending_attachments(&self, conversation: &str) -> Vec<Attachment> {
+        Uuid::parse_str(conversation)
+            .ok()
+            .and_then(|id| {
+                self.hub
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .get(&id)
+                    .map(|p| p.attachment.iter().chain(p.extra.iter()).cloned().collect())
             })
             .unwrap_or_default()
     }

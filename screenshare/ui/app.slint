@@ -4,7 +4,7 @@ import "fonts/TwemojiMozilla.ttf";
 import "fonts/FlintChatEmoji.ttf";
 import "fonts/FlintTextEmoji.ttf";
 import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard } from "widgets.slint";
-import { ChatPanel, ChatContact, ChatMessage, ChatReaction, ChatAttachment, AddFriendDialog } from "chat.slint";
+import { ChatPanel, ChatContact, ChatMessage, ChatAttachment, ChatReaction, ChatAttachment, AddFriendDialog } from "chat.slint";
 import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, ProfileRendering } from "profile.slint";
 import { CallingScreen } from "calling.slint";
 import { StartCallDialog } from "call.slint";
@@ -166,6 +166,7 @@ export component AppWindow inherits Window {
     in property <bool> chat-select-edit-text;
     in property <int> chat-cursor-offset;
     in property <string> chat-attachment;
+    in property <[ChatAttachment]> chat-draft-attachments;
     in property <bool> chat-picking-attachment;
     in-out property <string> chat-status;
     in property <int> chat-scroll-revision;
@@ -174,8 +175,10 @@ export component AppWindow inherits Window {
     callback chat-notification();
     callback chat-open-media(string);
     callback chat-preview-attachment(int);
+    callback chat-preview-attachment-at(int,int);
     callback chat-download-attachment(int);
     in-out property <bool> media-open;
+    in property <bool> media-standalone;
     in property <string> media-filename;
     in property <string> media-kind;
     in property <image> media-frame;
@@ -352,7 +355,7 @@ export component AppWindow inherits Window {
             scroll-position <=> root.chat-scroll-position;
             scroll-range-changed(value) => { root.chat-scroll-range = value; }
             focus-revision: root.chat-focus-revision; select-edit-text: root.chat-select-edit-text; cursor-offset: root.chat-cursor-offset;
-            pending-attachment: root.chat-attachment; picking-attachment: root.chat-picking-attachment;
+            pending-attachment: root.chat-attachment; pending-attachments: root.chat-draft-attachments; picking-attachment: root.chat-picking-attachment;
             status <=> root.chat-status; scroll-revision: root.chat-scroll-revision; at-bottom <=> root.chat-at-bottom;
             select-contact(id) => { root.chat-select-contact(id); }
             request-add-friend => { root.chat-friend-error = ""; root.chat-friend-open = true; }
@@ -364,6 +367,8 @@ export component AppWindow inherits Window {
             hide-message(id) => { root.chat-hide-message(id); }
             open-media(path) => { root.chat-open-media(path); }
             preview-attachment(id) => { root.chat-preview-attachment(id); }
+            preview-attachment-at(id,index) => { root.chat-preview-attachment-at(id,index); }
+            download-attachment-at(id,index) => { root.chat-download-attachment-at(id,index); }
             download-attachment(id) => { root.chat-download-attachment(id); }
             cancel-edit => { root.chat-cancel-edit(); }
             pick-attachment => { root.chat-pick-attachment(); }
@@ -566,7 +571,7 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if root.media-open && (root.media-kind == "image" || root.media-fullscreen): MediaViewer {
+    if root.media-open && (root.media-kind == "image" || root.media-fullscreen || root.media-standalone): MediaViewer {
         fullscreen: root.media-fullscreen;
         width: parent.width; height: parent.height;
         filename: root.media-filename; kind: root.media-kind; frame: root.media-frame;

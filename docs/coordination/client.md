@@ -165,3 +165,8 @@ pill backgrounds and palette swatches use alpha masks for rounded gradients.
 [Structured local evidence](../../screenshare/docs/MEDIA_PROFILE_FIXES.md) records
 native checks, synthetic media tests, rendered UI checks and unavailable Windows,
 physical microphone and Android APK coverage.
+
+## 2026-10-12 — Windows/Linux attachment previews, 0.2.7
+
+Client-owned draft/message attachment cards retain previews during upload, cache completed outgoing media only after size/hash verification, and open/play verified downloads after an explicit click. Background preload does not save or play. Additional attachments have index-aware preview/download callbacks; shared Android declarations retain the adapter ABI, with Android publication unchanged at 0.2.6. Backend/contracts unchanged. Tests skipped at the owner's request; see screenshare/docs/ATTACHMENT_PREVIEWS.md and its process evidence.
+

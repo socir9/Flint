@@ -344,6 +344,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 .into(),
         );
         app.set_media_kind(kind(&path).into());
+        app.set_media_standalone(
+            app.get_chat_draft_attachments()
+                .iter()
+                .any(|a| a.path.as_str() == path.to_string_lossy()),
+        );
         app.global::<ChatAudio>()
             .set_path(if kind(&path) == "audio" || kind(&path) == "video" {
                 path.to_string_lossy().into_owned().into()
@@ -487,23 +492,63 @@ pub fn setup(app: &AppWindow) -> Runtime {
         Duration::from_millis(50),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            for (path, result) in result_receiver.try_iter() {
+            let model = app.get_chat_messages();
+            let drafts = app.get_chat_draft_attachments();
+            let mut visible_paths = HashSet::new();
+            for message in model.iter() {
+                if !message.attachment_path.is_empty()
+                    && matches!(message.attachment_kind.as_str(), "image" | "video")
+                {
+                    visible_paths.insert(PathBuf::from(message.attachment_path.as_str()));
+                }
+                for file in message.extra_attachments.iter() {
+                    if !file.path.is_empty() && matches!(file.kind.as_str(), "image" | "video") {
+                        visible_paths.insert(PathBuf::from(file.path.as_str()));
+                    }
+                }
+            }
+            for file in drafts.iter() {
+                if !file.path.is_empty() && matches!(file.kind.as_str(), "image" | "video") {
+                    visible_paths.insert(PathBuf::from(file.path.as_str()));
+                }
+            }
+            previews.retain(|path, _| visible_paths.contains(path));
+            requested.retain(|path| visible_paths.contains(path));
+            for path in &visible_paths {
+                if !previews.contains_key(path) && requested.insert(path.clone()) {
+                    let _ = thumb_sender.send(path.clone());
+                }
+            }
+            for (path, result) in result_receiver
+                .try_iter()
+                .filter(|(path, _)| visible_paths.contains(path))
+            {
                 previews.insert(path, result.map(|frame| image(&frame)).unwrap_or_default());
             }
-            let model = app.get_chat_messages();
             let mut replacements = Vec::new();
             for (index, mut message) in model.iter().enumerate() {
+                let mut changed = false;
                 if message.attachment_kind == "image" || message.attachment_kind == "video" {
                     let path = Path::new(message.attachment_path.as_str());
                     if let Some(preview) = previews.get(path) {
                         if message.attachment_preview != *preview {
                             message.attachment_preview = preview.clone();
-                            replacements.push((index, message));
+                            changed = true;
                         }
-                    } else if !requested.contains(path) {
-                        requested.insert(path.to_owned());
-                        let _ = thumb_sender.send(path.to_owned());
                     }
+                }
+                let mut files: Vec<_> = message.extra_attachments.iter().collect();
+                for file in &mut files {
+                    if let Some(preview) = previews.get(Path::new(file.path.as_str())) {
+                        if file.preview != *preview {
+                            file.preview = preview.clone();
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    message.extra_attachments = ModelRc::new(VecModel::from(files));
+                    replacements.push((index, message));
                 }
             }
             if !replacements.is_empty() {
@@ -513,15 +558,32 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
                 app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
             }
+            let mut draft_files: Vec<_> = drafts.iter().collect();
+            let mut draft_changed = false;
+            for file in &mut draft_files {
+                if let Some(preview) = previews.get(Path::new(file.path.as_str())) {
+                    if file.preview != *preview {
+                        file.preview = preview.clone();
+                        draft_changed = true;
+                    }
+                }
+            }
+            if draft_changed {
+                app.set_chat_draft_attachments(ModelRc::new(VecModel::from(draft_files)));
+            }
             let mut player = state.borrow_mut();
             if app.get_media_open()
-                && (app.get_media_kind() == "audio" || app.get_media_kind() == "video")
                 && (app.get_page() != 1
                     || app.get_chat_active_id().as_str() != player.conversation
-                    || !app
-                        .get_chat_messages()
+                    || !app.get_chat_messages().iter().any(|m| {
+                        m.attachment_path.as_str() == player.path.to_string_lossy()
+                            || m.extra_attachments
+                                .iter()
+                                .any(|a| a.path.as_str() == player.path.to_string_lossy())
+                    }) && !app
+                        .get_chat_draft_attachments()
                         .iter()
-                        .any(|m| m.attachment_path.as_str() == player.path.to_string_lossy()))
+                        .any(|a| a.path.as_str() == player.path.to_string_lossy()))
             {
                 exit_fullscreen(&app, &previous);
                 player.stop();

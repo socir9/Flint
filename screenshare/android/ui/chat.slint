@@ -10,7 +10,7 @@ export struct ChatContact {
     unread: int,
 }
 export struct ChatReaction { emoji:string,count:int,own:bool }
-export struct ChatAttachment {index:int,name:string,size:string,path:string}
+export struct ChatAttachment {index:int,name:string,size:string,path:string,kind:string,preview:image}
 export struct ChatMessage {
     // Additional server metadata does not change the reference message layout.
     extra-attachments: [ChatAttachment],
