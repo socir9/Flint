@@ -1,0 +1,12 @@
+FROM archlinux:base
+ENV DISABLE_TELEMETRY=1 CARGO_TERM_COLOR=never LANG=C.UTF-8
+RUN pacman -Syu --noconfirm --needed base-devel rust clang cmake ninja python \
+    pkgconf git curl openssl dbus glib2 fontconfig libxkbcommon wayland \
+    libxcb libxrandr libxfixes libxdamage libxtst libxi alsa-lib libpulse \
+    ffmpeg polkit zenity xorg-xrandr wmctrl \
+    && useradd --create-home --uid 10001 --user-group builder \
+    && mkdir -p /source /build /cargo \
+    && chown builder:builder /source /build /cargo
+ENV CARGO_HOME=/cargo CARGO_TARGET_DIR=/build CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0 CC=clang CXX=clang++
+USER builder
+WORKDIR /source

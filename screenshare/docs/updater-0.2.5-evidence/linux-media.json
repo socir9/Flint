@@ -1,0 +1,14 @@
+{
+  "name": "linux-media",
+  "command": [
+    "/build/release/screenshare",
+    "--verify-media"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:22:10.089382+00:00",
+  "duration_seconds": 0.163,
+  "log": "linux-media.log"
+}

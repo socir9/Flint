@@ -1,0 +1,22 @@
+{
+  "OrbitChat-Rust-0.2.8-native-runtime-windows-x86_64.zip": {
+    "bytes": 196832095,
+    "sha256": "29df61b1f101979603b1233e101572a4120cd67cb482724f692f5d53597b6864"
+  },
+  "orbitchat-rust-0.2.8-1-x86_64.pkg.tar.zst": {
+    "bytes": 33958773,
+    "sha256": "e231c2ff6677965ada436747c027dd845af902a8f37ec35fd4f5830286951bf0"
+  },
+  "flint-chat-0.2.8-2-x86_64.pkg.tar.zst": {
+    "bytes": 67688527,
+    "sha256": "dd6c230879222b35aa9db085ad17edf238db9fb0fb42ef9be1864cb826a156db"
+  },
+  "native-update-manifest.json": {
+    "bytes": 988,
+    "sha256": "50d9636c6f0f00f9e3a74109d592ba5d56acfd12ce37440dbd72347814e9cfb6"
+  },
+  "SOURCE.json": {
+    "bytes": 407,
+    "sha256": "a31e50703a7fd0b71f831712381c4f86024a549fff9c981317084074b6578fd9"
+  }
+}

@@ -1,0 +1,27 @@
+# One transition release for signed helpers that accept only legacy owned paths.
+# The current helper can subsequently migrate to the regular flint-chat package.
+pkgname=orbitchat-rust
+pkgver=0.2.8
+pkgrel=1
+conflicts=('flint-chat')
+replaces=('flint-chat')
+pkgdesc='Flint native desktop chat client (updater transition)'
+arch=('x86_64')
+url='https://github.com/socir9/OrbitChat'
+license=('custom')
+options=('!strip' '!debug')
+depends=('gcc-libs' 'glibc' 'libxkbcommon' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity' 'dbus' 'alsa-lib' 'libpulse' 'xorg-xrandr' 'wmctrl')
+optdepends=('gnome-keyring: Remember me requires an unlocked Secret Service provider')
+source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar')
+sha256sums=()
+
+package() {
+  install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/orbitchat-rust"
+  install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/orbitchat-update"
+  install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/orbitchat-rust/build-identity.json"
+  install -Dm644 "$srcdir/screenshare.desktop" "$pkgdir/usr/share/applications/orbitchat-rust.desktop"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/orbitchat-rust/LICENSE"
+  install -Dm644 "$srcdir/THIRD-PARTY-NOTICES.md" "$pkgdir/usr/share/licenses/orbitchat-rust/THIRD-PARTY-NOTICES.md"
+  mkdir -p "$pkgdir/usr/share/licenses/orbitchat-rust"
+  cp -r "$srcdir/licenses" "$pkgdir/usr/share/licenses/orbitchat-rust/dependencies"
+}

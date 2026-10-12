@@ -1,0 +1,71 @@
+{
+  "original_commit": "42f982d",
+  "operation": "line endings and trailing whitespace only; original streams retained locally and prior committed renderings retained in Git history",
+  "files": [
+    {
+      "file": "android-gradle-final.log",
+      "raw_sha256": "ea6ae0e143e797525c3701cf5c767806a22d9e07cbf3e0b6a760802a46f6a123",
+      "normalized_sha256": "27ac79376e11c0ad08a63977eb047d182fca03f86ba8a40dc95b77ee5b206787"
+    },
+    {
+      "file": "android-gradle.log",
+      "raw_sha256": "34cc2868c64f20b03b4ea588aee1579b651499ac6aa91af894f2999b522a727c",
+      "normalized_sha256": "446b34c69e85f4adc79c1d778e40487cc692fcaa0081a19814d77bd4eea1a44c"
+    },
+    {
+      "file": "android-package-verification.log",
+      "raw_sha256": "366cc3da0a3c29fb04bf516740ede64ae74e76e90b69212eb87d748065310978",
+      "normalized_sha256": "00143c6c769a26fdd490ca766d8b315774d122b1cb14a14e1a7742cce12a59d2"
+    },
+    {
+      "file": "android-signing.log",
+      "raw_sha256": "3a914f757808d8d6374c09a5cb4a9b26062714674ff985fe743d59a2305f5d3a",
+      "normalized_sha256": "e98078344262d01d608d0ce5efdfcdce0c623c0411e5657c602a1bbbaab91bc1"
+    },
+    {
+      "file": "bundle-verification.log",
+      "raw_sha256": "d473bc29d790e0d91dcbb4cbafc13f61e6c59ff19abcbbe5022d313eaa7be34b",
+      "normalized_sha256": "beb36f55a6556ee3d292579eacb21b3accfac5ee58d3ff94d0d6d9392824ea50"
+    },
+    {
+      "file": "linux-live-updater.log",
+      "raw_sha256": "85e2eb6c4030787442a29d4b9479a2b001cd8e3f001667deb49fff71f381f4e6",
+      "normalized_sha256": "327dca5638cc9d079d7f462044df67ea1c6e57ba1c64c9a41193c05b9236fde9"
+    },
+    {
+      "file": "linux-update-policy.log",
+      "raw_sha256": "3640f7f74cc5e3290fd15d3476209dfe7b9dedfdc364b0ad3d83260ce55948c7",
+      "normalized_sha256": "92abc6c533f3bedf198ae2be6a0f6ef65e5026b1e080c20fe69de7ceadd0ebcd"
+    },
+    {
+      "file": "public-readback.log",
+      "raw_sha256": "90e1ea68c4920c0608ba8301f592658450c657338eba8ae58ea4d2e55cf99df5",
+      "normalized_sha256": "3fa0d542d58fa8353026f38f7d30194d25f9330ba1a50d5c721b0410adb90665"
+    },
+    {
+      "file": "windows-live-updater.log",
+      "raw_sha256": "c17e60a01bd67bdd63510fa6c28bc2185f87bb1175276aab0b97ffb021a30b79",
+      "normalized_sha256": "f0ba13df3c45a8d27ddf8e29ab3748afa67706abbcc8781b3c71d490a0f5a743"
+    },
+    {
+      "file": "windows-package-policy.log",
+      "raw_sha256": "c080c0e9c208a205a3c3fec16f76fcd573f471fd21a46be3a468883c5fe09947",
+      "normalized_sha256": "37c38e81d40b79f56ee0e44f582a34d495d83e3375c6607b5cd169d4c8f3f0de"
+    },
+    {
+      "file": "windows-packaging-final.log",
+      "raw_sha256": "5a8aa521e50cbbf269717f29aedde625426ce1b2aa2cc5d1391638e7da7e34f9",
+      "normalized_sha256": "19878ce885d2b9857c8cbe79af0fce76bbf619f0202dbe7156ef2465e5acc9e6"
+    },
+    {
+      "file": "windows-packaging.log",
+      "raw_sha256": "99b66e1a2739d0fe1a6b0116d77b4905d6873910c7245db7838aeeb0019311a2",
+      "normalized_sha256": "f18bd410c6923a452822b80aa623977608d5d55b95aae03eda068bf597aba51e"
+    },
+    {
+      "file": "windows-update-policy.log",
+      "raw_sha256": "a0a8d99d7e702dcc43775a5ac09acdddc1bf94556383aede6e4ad2d13fd7e8bf",
+      "normalized_sha256": "214d48cd3c2722bebfd2cc657dda1eed86275263b9a5340feeb2d3d560943690"
+    }
+  ]
+}

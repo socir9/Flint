@@ -10,7 +10,7 @@ export struct ChatContact {
     unread: int,
 }
 export struct ChatReaction { emoji:string,count:int,own:bool }
-export struct ChatAttachment {index:int,name:string,size:string,path:string}
+export struct ChatAttachment {index:int,name:string,size:string,path:string,kind:string,preview:image}
 export struct ChatMessage {
     // Additional server metadata does not change the reference message layout.
     extra-attachments: [ChatAttachment],
@@ -326,11 +326,11 @@ export component ChatPanel inherits Rectangle {
             }
         }
     }
-    if root.messages.length == 0: Rectangle {
-        x: 24px; y: 220px; width: parent.width - 48px; height: 130px;
-        Image { x: (parent.width - 40px) / 2; width: 40px; height: 40px; source: @image-url("icons/meetings.svg"); colorize: Theme.accent; }
-        Text { y: 60px; width: parent.width; text: "Say hello to " + root.active-name; color: Theme.text; font-size: 20px; horizontal-alignment: center; }
-        Text { y: 95px; width: parent.width; text: "This is the start of your conversation."; color: Theme.muted; font-size: 13px; horizontal-alignment: center; }
+    if root.messages.length == 0 && history.height >= 160px: Rectangle {
+        x: 24px; y: min(220px, history.y + max(0px, history.height - 130px)); width: parent.width - 48px; height: 130px;
+        Image { x: (parent.width - 40px) / 2; y: 0px; width: 40px; height: 40px; source: @image-url("icons/meetings.svg"); colorize: Theme.accent; }
+        Text { y: 60px; width: parent.width; height: 28px; overflow: elide; text: "Say hello to " + root.active-name; color: Theme.text; font-size: 20px; horizontal-alignment: center; }
+        Text { y: 95px; width: parent.width; height: 22px; overflow: elide; text: "This is the start of your conversation."; color: Theme.muted; font-size: 13px; horizontal-alignment: center; }
     }
     Text { x: 26px; y: parent.height - (root.editing || root.pending-attachment != "" ? 146px : 110px); width: parent.width - 52px; height: 18px; text: root.status; color: Theme.muted; font-size: 11px; overflow: elide; }
     if root.editing || root.pending-attachment != "": Rectangle {
@@ -432,8 +432,12 @@ export component AddFriendDialog inherits Rectangle {
         }
         dialog := Rectangle {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            width: min(520px, parent.width - 40px); height: 392px;
+            width: min(520px, parent.width - 40px); height: min(392px, parent.height - 24px);
             background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.line;
+            Flickable {
+                width: parent.width; height: parent.height; content-width: self.width;
+                content-height: 392px; mouse-drag-pan-enabled: true;
+                Rectangle { width: parent.width; height: 392px;
             TouchArea { } // Prevent clicks inside the panel from dismissing it.
             Text { x: 24px; y: 22px; text: "Add friend"; color: Theme.text; font-size: 25px; font-weight: 600; }
             Text { x: 24px; y: 61px; width: parent.width - 48px; text: "Add a friend to start a conversation and share your screen."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
@@ -496,6 +500,8 @@ export component AddFriendDialog inherits Rectangle {
                 background: !self.enabled ? Theme.selected : self.down ? Theme.accent.darker(12%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
                 Text { width: parent.width; height: parent.height; text: "Add friend"; color: parent.enabled ? Theme.on-accent : Theme.muted; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
                 clicked => { root.send(); }
+            }
+                }
             }
         }
     }

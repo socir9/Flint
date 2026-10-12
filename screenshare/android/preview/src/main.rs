@@ -8,6 +8,11 @@ use slint::{
 use std::rc::Rc;
 slint::include_modules!();
 struct Headless(Rc<MinimalSoftwareWindow>);
+#[path = "../../src/attachment_actions.rs"]
+mod attachment_actions;
+#[path = "../../src/media_state.rs"]
+mod media_state;
+mod ui_audit;
 fn click(window: &slint::Window, x: f32, y: f32) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let position = slint::LogicalPosition::new(x, y);
@@ -27,6 +32,9 @@ impl Platform for Headless {
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(out) = std::env::args().skip_while(|v| v != "--ui-audit").nth(1) {
+        return ui_audit::run(std::path::Path::new(&out));
+    }
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
     let app = AppWindow::new()?;
@@ -55,6 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     delta_x: 0.0,
                     delta_y: 1000.0,
                 });
+            let nav_y = if h - 56 < 400 { 60.0 } else { 104.0 };
             let scroll = if index >= 2 {
                 app.window()
                     .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
@@ -62,11 +71,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         delta_x: 0.0,
                         delta_y: -1000.0,
                     });
-                (228.0 - (h as f32 - 56.0 - 104.0 - 92.0)).max(0.0)
+                (228.0 - (h as f32 - 56.0 - nav_y - 92.0)).max(0.0)
             } else {
                 0.0
             };
-            click(app.window(), 100.0, 187.0 + index as f32 * 58.0 - scroll);
+            click(
+                app.window(),
+                100.0,
+                56.0 + nav_y + 27.0 + index as f32 * 58.0 - scroll,
+            );
             assert_eq!(app.get_page(), page, "navigation destination");
             assert!(!app.get_mobile_drawer_open(), "selection must close drawer");
         }

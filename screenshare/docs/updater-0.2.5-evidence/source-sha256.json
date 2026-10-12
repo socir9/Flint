@@ -1,0 +1,1378 @@
+[
+  {
+    "path": "screenshare/.gitattributes",
+    "sha256": "54e99696a39529ae03405bf85deefb0563324250240d96ffab2bd8a1d29af307"
+  },
+  {
+    "path": "screenshare/.gitignore",
+    "sha256": "adafafa452b4f7c89802354cb68b15eeb59d360acae2ff3a63910349d98ce52f"
+  },
+  {
+    "path": "screenshare/Cargo.lock",
+    "sha256": "e57c76d07b6818dbf732a0cdb9dafdcb62d9936e0c6ca1770db76907346e82a4"
+  },
+  {
+    "path": "screenshare/Cargo.toml",
+    "sha256": "649de28bbbdff59dc6b727fd8fa81e04db1c3e64d3307860d1c7bf18656f9a0a"
+  },
+  {
+    "path": "screenshare/android/.gitignore",
+    "sha256": "3e919aac098bf28d976c95f47403e88afb5ff030df0c43d802c6bb6ad2bb524d"
+  },
+  {
+    "path": "screenshare/android/Cargo.lock",
+    "sha256": "7f758f8a802170f60e3751c5bf3c5c2ff90a9661349d1554798180a600f01eb3"
+  },
+  {
+    "path": "screenshare/android/Cargo.toml",
+    "sha256": "7ac2da72a2505754d27171f37cd5d7597ff6f5358b10424dac9bd5a2e55511dd"
+  },
+  {
+    "path": "screenshare/android/build.rs",
+    "sha256": "8a84c97a7dd8e4e4b2c7d8f21d2e0bcbd2008ce0855c905b9072120cf263c474"
+  },
+  {
+    "path": "screenshare/android/busy.mp3",
+    "sha256": "355b04c30c5f0647cfecbae0a93856c266931443a78f4d6edc21f6fbe01765c0"
+  },
+  {
+    "path": "screenshare/android/callend.mp3",
+    "sha256": "f944dd6db0834b48c7f276f538e84e8f4679850c8a2711e66b6f46466095520e"
+  },
+  {
+    "path": "screenshare/android/notification-sound.mp3",
+    "sha256": "a5bff45cc4ce9af02afc9a0eb3c9b70fa1b5c31b8f686d5483fb43ffb9440f91"
+  },
+  {
+    "path": "screenshare/android/platform/app/build.gradle",
+    "sha256": "fc5e2af44faec8e81789385e041ed7b00f067d0569db8685920e1c31214b17ac"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/androidTest/assets/av1.mp4",
+    "sha256": "81850b8c459ca2b92e1640692bc9025a25340c2ecdb8e84964433344b707d343"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/androidTest/assets/h264.mp4",
+    "sha256": "9cc02cfcae7dc8a6e35d14fec38f7325e666da28656b3da5587210dc57b4365e"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/androidTest/assets/hevc.mp4",
+    "sha256": "229c418369dbd01895e90cd757dbf9cdced43acfac66881488426c041bc9d6f0"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/androidTest/java/dev/flint/DeviceChecks.java",
+    "sha256": "9897f65c62d19268239bb0b0ca522adf05ba9c68ef03cc9b4c5da660323f686b"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/AndroidManifest.xml",
+    "sha256": "df22d9e03a6dce68808deabaaaf875e3eba27f85fc0510e296834614ca09583f"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/java/dev/flint/AndroidUpdater.java",
+    "sha256": "e5f449a2d57def65026140017bf4f54eab010cd69eaebde1944a941e509a9845"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/java/dev/flint/CaptureService.java",
+    "sha256": "1398c6a49ece903b5095a92620506fd686dc9490426026e1f12a17573011e8bb"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/java/dev/flint/FlintActivity.java",
+    "sha256": "f5274bd464626705d9cfbb1154c8587fde3951c66d9d0a2be3d2d00b16fca5a1"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/java/dev/flint/RealtimeBridge.kt",
+    "sha256": "e056e924598714c6266573926ed54f701a1d0a2b1a798ff03006993f85d12e84"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/java/dev/flint/SessionStore.java",
+    "sha256": "0e66e530413b0c50c608221259468e96468689a976072cb7f8ec95feae4a71b5"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/drawable/ic_flint.xml",
+    "sha256": "b5684bff783d9d660e745020f0258b20998b1f62a8a166132eb94325f64a3500"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/drawable/ic_flint_notification.xml",
+    "sha256": "3e7e191db02cfc57b3266df3cc73e902135fd37336b3e2f5a472af7e60575160"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/raw/busy.mp3",
+    "sha256": "355b04c30c5f0647cfecbae0a93856c266931443a78f4d6edc21f6fbe01765c0"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/raw/callend.mp3",
+    "sha256": "f944dd6db0834b48c7f276f538e84e8f4679850c8a2711e66b6f46466095520e"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/raw/notification.mp3",
+    "sha256": "a5bff45cc4ce9af02afc9a0eb3c9b70fa1b5c31b8f686d5483fb43ffb9440f91"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/raw/ring.mp3",
+    "sha256": "4aca8710bfad16a8ce6de5971e2efd8dbb818b01cbac2649d3d0dd051a4cec0a"
+  },
+  {
+    "path": "screenshare/android/platform/app/src/main/res/xml/update_paths.xml",
+    "sha256": "37ff7ce66e4a37c26d22a7bc2b90cde790af482923d9d599a6662c57877195f8"
+  },
+  {
+    "path": "screenshare/android/platform/build.gradle",
+    "sha256": "19d99feac2874d69bbb01415a77816711133fb746beef393affacf5f03e0db7f"
+  },
+  {
+    "path": "screenshare/android/platform/gradle.properties",
+    "sha256": "de439be243b49ee5b9b6afae38869c11ebcf3b07bb3c430e7a2e009d4acd4cad"
+  },
+  {
+    "path": "screenshare/android/platform/settings.gradle",
+    "sha256": "390be2020c1f2f60586e394429c94e3ba84c6cbfd81d7d25120bda399f240d78"
+  },
+  {
+    "path": "screenshare/android/preview/Cargo.lock",
+    "sha256": "575deb5c818c7d7102a70c203e17625d98be51d03e75c564ce6b0ec763ef3199"
+  },
+  {
+    "path": "screenshare/android/preview/Cargo.toml",
+    "sha256": "32874a0cf1a4d46c427d31f24f87ed8cb5f51780ebbfc1d452a10dc361366ff6"
+  },
+  {
+    "path": "screenshare/android/preview/build.rs",
+    "sha256": "2eaa6f7b842bbe6ec2469406e776e4b9d5b14c2874da5391f7e3e8b819712eb5"
+  },
+  {
+    "path": "screenshare/android/preview/src/main.rs",
+    "sha256": "f83772b9fa05f67960b17a23fdd58b3590d27aaa2bd1852fbb095deaaa05770c"
+  },
+  {
+    "path": "screenshare/android/ring.mp3",
+    "sha256": "4aca8710bfad16a8ce6de5971e2efd8dbb818b01cbac2649d3d0dd051a4cec0a"
+  },
+  {
+    "path": "screenshare/android/scripts/build-apk.sh",
+    "sha256": "cd76c3e61220257476ff9e2fad80cfa57bed83031b4ef39c5aed9a381ef70e16"
+  },
+  {
+    "path": "screenshare/android/scripts/build-native.ps1",
+    "sha256": "0ae64160c2bf9ef7f6ea36496b09fcc3a59144127935fe2dbf76a33beb32ab19"
+  },
+  {
+    "path": "screenshare/android/scripts/device-checks.py",
+    "sha256": "90a2e4b2a01e746873144d4fff3fab1d8e87298959428f4acddc73bfc707f8f1"
+  },
+  {
+    "path": "screenshare/android/src/capture.rs",
+    "sha256": "312162b4f569c2626fe867e39c30a71786c57f8c70f6150b633b6767abd2fba2"
+  },
+  {
+    "path": "screenshare/android/src/lib.rs",
+    "sha256": "0ce1c71c3abeda507eb0d8b37784fdf82ca38cbc8c935f670902601b95e01413"
+  },
+  {
+    "path": "screenshare/android/src/media_stats.rs",
+    "sha256": "c7718a6a54d08fccfb30f4502c1e5332d3e993aebd4d7e70fc96476bc5427e41"
+  },
+  {
+    "path": "screenshare/android/src/mobile.rs",
+    "sha256": "528925a8081474f2bee93ebadfc2a911fed3fe6bc8c873a143ebb1623f102a24"
+  },
+  {
+    "path": "screenshare/android/src/mobile_audio.rs",
+    "sha256": "e7464ddf807f0e03e28ab3e57befb57cd9895bbd7fe774f38c43a28a2d26b24f"
+  },
+  {
+    "path": "screenshare/android/src/mobile_downloads.rs",
+    "sha256": "8e52e190dc55ffc30350e5d9b50c71837c7aa6f4efbe6e472ea9fd73b14e949d"
+  },
+  {
+    "path": "screenshare/android/src/mobile_media.rs",
+    "sha256": "09f1c3fd51306ac40c39d4e2fcb4e3cb9aedf3404a19fea261107b50475e573e"
+  },
+  {
+    "path": "screenshare/android/src/mobile_sounds.rs",
+    "sha256": "9107cabde945523555ee7b0a45a33b765f15e72bdaebc97306db3e2370fd48e8"
+  },
+  {
+    "path": "screenshare/android/src/native.rs",
+    "sha256": "a38a77a38a7073819a86ffb8f8b88377c30ae2beafb3e673fe9fff45070badff"
+  },
+  {
+    "path": "screenshare/android/src/network/mod.rs",
+    "sha256": "d8056b9fe23141e4ce629da123fe6f46c29a3c5e86fb6004924f7435c63c785f"
+  },
+  {
+    "path": "screenshare/android/src/network/vault.rs",
+    "sha256": "f4a5500464e6c6f036c2af99e476be3d3ee20fc44642cf7dd9fc7168058b7d6b"
+  },
+  {
+    "path": "screenshare/android/src/rtc.rs",
+    "sha256": "035058373e917a727c399dc5d3aacf0e5658eea53cd88e9c1da78a11bdedb306"
+  },
+  {
+    "path": "screenshare/android/src/sound_settings.rs",
+    "sha256": "85e652269f586c17907f2de4e5a405221d3fbb861bfcb068dfee446f89539651"
+  },
+  {
+    "path": "screenshare/android/src/theme_maker.rs",
+    "sha256": "7169ad4ea427ed983d1b75e50840f042f3c0c9ad03a424d16a057d74670f8c7b"
+  },
+  {
+    "path": "screenshare/android/src/ui_preview.rs",
+    "sha256": "4210b2cb59f1fba0ed27889927636a89f0dbfd70d5c754b66edcb11b226f6049"
+  },
+  {
+    "path": "screenshare/android/src/updates.rs",
+    "sha256": "6d8082b9458c91770e04e396421e7e05c79877fa9cb00c98c30ebaec96e129e8"
+  },
+  {
+    "path": "screenshare/android/src/video_policy.rs",
+    "sha256": "3be085deb034c51817c812ee104165b1795d90b176fbbdf46b20e0d68a65e228"
+  },
+  {
+    "path": "screenshare/android/tests/settings_scroll.rs",
+    "sha256": "bdd2b548b1980c3d382dda85d2665e98f04a46d67d253ac7e77afda3836770f3"
+  },
+  {
+    "path": "screenshare/android/themes/matugen.conf",
+    "sha256": "e3bb15ad51a88479a535efbefcdb2b364a34f1596093cd326b746b633e9374a1"
+  },
+  {
+    "path": "screenshare/android/tools/make-chat-emoji-font.py",
+    "sha256": "b73c4d676cdd9b13cb92c7a88cf56b42834c17c4f50e16e3bb555ebb82ef1aef"
+  },
+  {
+    "path": "screenshare/android/ui/app.slint",
+    "sha256": "b4a46a27bca65bd1440d0167c3b5015af123f87756e1ff99754725bb5f27716d"
+  },
+  {
+    "path": "screenshare/android/ui/avatars/alex.svg",
+    "sha256": "f027b1174b00a17e2be23873d1a32c6ba34d2061f50058abfa3f87a0e7346e09"
+  },
+  {
+    "path": "screenshare/android/ui/avatars/kai.svg",
+    "sha256": "cc5f18c2908a547e35f1400e59e6a78dcf73b6a83664155d2b68872b84be9293"
+  },
+  {
+    "path": "screenshare/android/ui/avatars/mika.svg",
+    "sha256": "5175cc5f6f4e47eb44b35f245701be8b6eefb5ea5d458472c00bd23c451f9dea"
+  },
+  {
+    "path": "screenshare/android/ui/avatars/ren.svg",
+    "sha256": "bac153e694088800905bb400399f8650008baf0f004ffe2ae6f689754a7a08b8"
+  },
+  {
+    "path": "screenshare/android/ui/call.slint",
+    "sha256": "a8ff50a8312316eb05e2125b82686b5d7288650de0913d47a4daa45902a556ff"
+  },
+  {
+    "path": "screenshare/android/ui/calling.slint",
+    "sha256": "07a56de747181de53c42ef4663ed1b05df7ab97897e45ed9f61b3a85131b3a05"
+  },
+  {
+    "path": "screenshare/android/ui/chat.slint",
+    "sha256": "4fa4ec62977d6993a73fe5c13a71ef6bf5fc8a353d673eb72dbe6d46b561b1ae"
+  },
+  {
+    "path": "screenshare/android/ui/custom-theme.slint",
+    "sha256": "3289b66bc2733692363337a2fa86f3ef210f02ca1dd9b915be91c4d211d93f14"
+  },
+  {
+    "path": "screenshare/android/ui/emoji-LICENSE.txt",
+    "sha256": "d4c8904e47aa55090ddc10a82e859d2adde3c205ef220c90e75bebd19715147e"
+  },
+  {
+    "path": "screenshare/android/ui/emoji-catalog.json",
+    "sha256": "241efc600c48e06c94ec20fc3a92ffbd03db3b2e4bfcb43e7eba2ba2444a9926"
+  },
+  {
+    "path": "screenshare/android/ui/emoji.slint",
+    "sha256": "9190f234f18ab8e567a3b8a478dc1cd90425fa35e75f22bc996fa9b634dc8769"
+  },
+  {
+    "path": "screenshare/android/ui/fonts/FlintChatEmoji.ttf",
+    "sha256": "35a2fb18f016656eb02962b39fe63761c578f79c51c48a21db7e9269233c379e"
+  },
+  {
+    "path": "screenshare/android/ui/fonts/LICENSE.txt",
+    "sha256": "0c2fae72f2cfe129afbbbbfde016f0f6ed3519302c0df79a51dc4a82273e0fca"
+  },
+  {
+    "path": "screenshare/android/ui/fonts/TwemojiMozilla.ttf",
+    "sha256": "6d90152ee0d29e82fe2a87793af5aa4b7ad13e6538360889e141e81ed299ee8e"
+  },
+  {
+    "path": "screenshare/android/ui/icons/arrow-right.svg",
+    "sha256": "dc715a0c809ee80f0aac7dd391f06c09f787f6ca1b7c0bcaee55419c047f75a9"
+  },
+  {
+    "path": "screenshare/android/ui/icons/audio.svg",
+    "sha256": "fef56b53181702e71ba59c4068c4764fa1e20cd572034ea945e9b8f3878536ef"
+  },
+  {
+    "path": "screenshare/android/ui/icons/bitrate.svg",
+    "sha256": "7bfbbf941265a4e755f00d0bba9b07de9a3cd4d00d237dd3fddffebd5be803b7"
+  },
+  {
+    "path": "screenshare/android/ui/icons/check.svg",
+    "sha256": "42b8bdea07792c4c780f9b68d27e8c42d6435fa9576c8946889efb8c7e9a7428"
+  },
+  {
+    "path": "screenshare/android/ui/icons/chevron.svg",
+    "sha256": "45de1fd108eca6385eb4983078203e0347b60633f6cf513cd7b50507973879f0"
+  },
+  {
+    "path": "screenshare/android/ui/icons/close.svg",
+    "sha256": "8e2cb442cfe20b63753e02baa1be1bbacfaf1462acfc6bd708602330790d9788"
+  },
+  {
+    "path": "screenshare/android/ui/icons/codec.svg",
+    "sha256": "b810722e082376d92bb9fc6de6d5d821e6f4df141696395eaea6243748567714"
+  },
+  {
+    "path": "screenshare/android/ui/icons/copy.svg",
+    "sha256": "503d8edba7aac0dd3fc9037d0fe252eb995330279b6278e4378b9a5095d2d69f"
+  },
+  {
+    "path": "screenshare/android/ui/icons/delete.svg",
+    "sha256": "4c9c1e07f59300e4f0d275f447ab4c2d77f36e7b2120cf34815831b5d3bc2a8a"
+  },
+  {
+    "path": "screenshare/android/ui/icons/download.svg",
+    "sha256": "032afb1fbca7a35f125fd81d8dca0476ee4ec34b13c1ebf52985f6c22248cc15"
+  },
+  {
+    "path": "screenshare/android/ui/icons/edit.svg",
+    "sha256": "4aa8012446f8f6087a2443981f72dc433ea8425a45c73fe1f26d855cbdd41d8c"
+  },
+  {
+    "path": "screenshare/android/ui/icons/email.svg",
+    "sha256": "594da47d35d555da338bad64d8a419db4286c6520f380669bb15e54f815250de"
+  },
+  {
+    "path": "screenshare/android/ui/icons/expand.svg",
+    "sha256": "916fa5e8218b76a210a860c991eb8447cfbf86e6cb9f5e714924de5c59acd69e"
+  },
+  {
+    "path": "screenshare/android/ui/icons/eye-off.svg",
+    "sha256": "cb027f314a37e8aa5fe5b940d7224a23e38ef551003dc302abd9f994b28dd3ec"
+  },
+  {
+    "path": "screenshare/android/ui/icons/eye.svg",
+    "sha256": "52e4f774cfa78161a7baf967a650031875f55d695efe80e49cfaa93355ee2fa4"
+  },
+  {
+    "path": "screenshare/android/ui/icons/file.svg",
+    "sha256": "58c64c9655eb572ea4ac6aedf03def0105a81a33e65491229ba3b23842d4e391"
+  },
+  {
+    "path": "screenshare/android/ui/icons/flint.svg",
+    "sha256": "9441708ba233ced05c979a85bf0ce7fa305572ff6c2f7f5c98a15eb6d5d91424"
+  },
+  {
+    "path": "screenshare/android/ui/icons/framerate.svg",
+    "sha256": "e07e26757ee6a5099ea262650b67ed96cab3314ddd35530f3b6b62ebc802136f"
+  },
+  {
+    "path": "screenshare/android/ui/icons/hangup.svg",
+    "sha256": "620ddfe3115cf3271b1a91feb229c76aefe07fb49b7f44cb10e7f48ea4ce366c"
+  },
+  {
+    "path": "screenshare/android/ui/icons/home.svg",
+    "sha256": "6643a84aa13876c2a3cadc1030a4a85cba740812acf2c64f6337fd3e7e88bf57"
+  },
+  {
+    "path": "screenshare/android/ui/icons/leaf.svg",
+    "sha256": "1af764ebbf808e33ed00f695c166cb62e436d6b28dd31a14aad1c7e750911b55"
+  },
+  {
+    "path": "screenshare/android/ui/icons/link.svg",
+    "sha256": "f4a1466ed349581f246063f9250923a5356657fa7e0a60ee12a6019a51129bd1"
+  },
+  {
+    "path": "screenshare/android/ui/icons/lock.svg",
+    "sha256": "230b5e295a9562cadd4e666e47b67e314d1c08ed03c5dbd60aeeb696d16eca4c"
+  },
+  {
+    "path": "screenshare/android/ui/icons/logout.svg",
+    "sha256": "1dff875ad226ae2ae29196d61866fb87e172c82b9c1aca1fe0a7f77d5f57bff2"
+  },
+  {
+    "path": "screenshare/android/ui/icons/meetings.svg",
+    "sha256": "6c0437bb45c3d21cf822204eb4f6825b8075c2ad97c2b5ee8d90da9a657c32a0"
+  },
+  {
+    "path": "screenshare/android/ui/icons/menu.svg",
+    "sha256": "e66cbe6f558eafde47b72d6e77121d7f699dd6a6f8c75fda32692bbdee3a5e06"
+  },
+  {
+    "path": "screenshare/android/ui/icons/mic-off.svg",
+    "sha256": "ef6473f4c14039c13fd02275734ae4a8ce6a213dba44b24d7ff9c04a61e32a2b"
+  },
+  {
+    "path": "screenshare/android/ui/icons/microphone.svg",
+    "sha256": "22e3f32adb684badab4aceb44227a3fb420a00545f8e3d035eeaedb9dded3d4e"
+  },
+  {
+    "path": "screenshare/android/ui/icons/monitor.svg",
+    "sha256": "17ecfb957aed3ddd8d4a3c035549a236eb39a30201fdaa7736f7a05cad9c1fe2"
+  },
+  {
+    "path": "screenshare/android/ui/icons/moon.svg",
+    "sha256": "b5b0aba4cbe2415d30a6c9ab7dcd8b54dae02159869959c51f9a97c5eb39428f"
+  },
+  {
+    "path": "screenshare/android/ui/icons/more.svg",
+    "sha256": "dcda5c248142648d3d23658d061c93817291fbfcc3ba33e0ef3a2deaf0dc04cb"
+  },
+  {
+    "path": "screenshare/android/ui/icons/palette.svg",
+    "sha256": "b77df8190d59bac4fd771341d3054776bc8359a17c3b5ef612a42b0202597caa"
+  },
+  {
+    "path": "screenshare/android/ui/icons/paperclip.svg",
+    "sha256": "cdef413eeb648162b5df3f54d53c01600588ea11c9bd03e056683af6015c0f45"
+  },
+  {
+    "path": "screenshare/android/ui/icons/pause.svg",
+    "sha256": "380209ef6765053d12577b2580fa72b6319509eaa3f35253db1aef404548a88e"
+  },
+  {
+    "path": "screenshare/android/ui/icons/phone.svg",
+    "sha256": "f9a0bec61ba209840a110b3d88da47055731e4c2cc02a3bd9bb69f487de3fc13"
+  },
+  {
+    "path": "screenshare/android/ui/icons/picture.svg",
+    "sha256": "2aff85623e04e347f495ad00e676b0d5a70053f44aa2c1c4463bc1e2f0c317c2"
+  },
+  {
+    "path": "screenshare/android/ui/icons/play.svg",
+    "sha256": "8cb3183f476cbb302f765c63adeda367890bb7dda21b5d6a9baa0c0afba65150"
+  },
+  {
+    "path": "screenshare/android/ui/icons/plus.svg",
+    "sha256": "9d9c5f8412e0e979ece2cda6f3ae38478db55ea243b1db3a7c45970cca4e1395"
+  },
+  {
+    "path": "screenshare/android/ui/icons/reduce.svg",
+    "sha256": "8cebee0882521b9183872e7e8bcf05f4f73d5b0b866b124213bd02f8ae75d7f2"
+  },
+  {
+    "path": "screenshare/android/ui/icons/refresh.svg",
+    "sha256": "12eb00b972cc65af580ead2c63d5b6976fd098e1cfba1f401ebacd2e64d97f2d"
+  },
+  {
+    "path": "screenshare/android/ui/icons/search.svg",
+    "sha256": "ffc459136b6138fc660ee4a23a4f47a9024b3740bdebc180202a0b8e0ba29aa0"
+  },
+  {
+    "path": "screenshare/android/ui/icons/send.svg",
+    "sha256": "f1fd16b12fe2dd2f36c4c9ac4539690526686b93d174338c3cdbcfc1124dbcdb"
+  },
+  {
+    "path": "screenshare/android/ui/icons/settings.svg",
+    "sha256": "6be54b240a3aca3567f0fe4425c5d74003150714aaaaa2cc5ee191618b698c7a"
+  },
+  {
+    "path": "screenshare/android/ui/icons/smile.svg",
+    "sha256": "04c7fed755695fce70792be2b83029aeb65eeaf69cdee6cb4b331808fb5ee9f2"
+  },
+  {
+    "path": "screenshare/android/ui/icons/sun.svg",
+    "sha256": "e299257b42784c8033eab4737e8224cfacde7bf410d7db27ad2297ad12406e2a"
+  },
+  {
+    "path": "screenshare/android/ui/icons/updates.svg",
+    "sha256": "997f08b0a50539aaac586f610be16a3d56e16eb2b384c35adb096d9ae51e8681"
+  },
+  {
+    "path": "screenshare/android/ui/icons/user.svg",
+    "sha256": "9f44073bce106647735a6ad501b8db13c44850fe9403a4f1b510cd2a16577563"
+  },
+  {
+    "path": "screenshare/android/ui/icons/video-off.svg",
+    "sha256": "0e9f621af44fb68fcdd593d415db6b8a82d89fcb7b084f8f91505412e3725dd4"
+  },
+  {
+    "path": "screenshare/android/ui/icons/video.svg",
+    "sha256": "90840995efa94a33d4880aa6fb784d3b9a4679647b6bdf38529ed9eb316a6d44"
+  },
+  {
+    "path": "screenshare/android/ui/login.slint",
+    "sha256": "fccff64e8b0aee11f444a5e3186ac746e1524109c9ef4de9af03fb49e1dd0add"
+  },
+  {
+    "path": "screenshare/android/ui/media.slint",
+    "sha256": "708c66069c5a40773c3abbdb6de188ae158ee8c3eb71a35cf69ce5f0aadf8608"
+  },
+  {
+    "path": "screenshare/android/ui/play.svg",
+    "sha256": "d4a34529e5f723d3c5032b43e787f83ae4d01ab7aa121b6aac145378be09fe20"
+  },
+  {
+    "path": "screenshare/android/ui/profile.slint",
+    "sha256": "4500c3a323de7c57e359cdad7a7adee7c6725fb0bf8fbedc5218fb0b19c0715c"
+  },
+  {
+    "path": "screenshare/android/ui/settings.slint",
+    "sha256": "5dda28c691a2511ccc020ca2cca51d5e39819f4bdade9502b9316149898ca9aa"
+  },
+  {
+    "path": "screenshare/android/ui/theme-data.slint",
+    "sha256": "02f026e4635d8e5c59e7a8c2b730c1b64e0f1954be680644bf166cbb270c57bb"
+  },
+  {
+    "path": "screenshare/android/ui/updates.slint",
+    "sha256": "51b4b5a9145f1ba8611662fdce66823de5e9188ccedcf30052132bbc623c8712"
+  },
+  {
+    "path": "screenshare/android/ui/widgets.slint",
+    "sha256": "aea8a15150e6f84d67e19a806d9fd260e478103818c652215a631b49582a24d8"
+  },
+  {
+    "path": "screenshare/assets/flint-installer.png",
+    "sha256": "0db283c1b130024457bfeac1a20cd525cc7daf95f9a3eff711d80bd38745baa3"
+  },
+  {
+    "path": "screenshare/assets/flint.png",
+    "sha256": "596d4f901272ed5635bd07cb2568bceba94d24c4d08f24fe893294c21f182b03"
+  },
+  {
+    "path": "screenshare/assets/flint.svg",
+    "sha256": "83022be7431a6a940ffc086cfed5a00a9b251b12818ec29854dd54cfe221b306"
+  },
+  {
+    "path": "screenshare/assets/icons/128/flint.png",
+    "sha256": "4e3e723f0f875150ea1d6b03d469edf99f63e333ee74807cb60e59dc65925008"
+  },
+  {
+    "path": "screenshare/assets/icons/16/flint.png",
+    "sha256": "ecf14e4dad89b835366e4315691c134312a9f46bf793832ca342a0791a0937c4"
+  },
+  {
+    "path": "screenshare/assets/icons/256/flint.png",
+    "sha256": "cae56226d6082c2be743c3e2f6b5ce3916ccb047c17d4e15b17afb7d5220cbc3"
+  },
+  {
+    "path": "screenshare/assets/icons/32/flint.png",
+    "sha256": "aa6d303fef0f75d26da5ca73e8d3a3fde4d6b723c61ca73b9e6c46c5290a69a3"
+  },
+  {
+    "path": "screenshare/assets/icons/48/flint.png",
+    "sha256": "20542cc3a0a4f8693e586062019636d34ec7f29d9986fbb91be12512445e12fd"
+  },
+  {
+    "path": "screenshare/assets/icons/512/flint.png",
+    "sha256": "596d4f901272ed5635bd07cb2568bceba94d24c4d08f24fe893294c21f182b03"
+  },
+  {
+    "path": "screenshare/assets/icons/64/flint.png",
+    "sha256": "f6338e03294ae756515a1505bc8d063684411b21f2d2e07f694df2d65d046609"
+  },
+  {
+    "path": "screenshare/build.rs",
+    "sha256": "e337cfc7239da50cfcb502f6bdabfc6dd050d2d10855ae13dc20978a8e7a61b2"
+  },
+  {
+    "path": "screenshare/busy.mp3",
+    "sha256": "355b04c30c5f0647cfecbae0a93856c266931443a78f4d6edc21f6fbe01765c0"
+  },
+  {
+    "path": "screenshare/callend.mp3",
+    "sha256": "f944dd6db0834b48c7f276f538e84e8f4679850c8a2711e66b6f46466095520e"
+  },
+  {
+    "path": "screenshare/examples/app-sounds-preview.rs",
+    "sha256": "b18da65d4872124126d804732ee9cc3c4a8e7da9c6860eb8ebb4537bdf2b8b9d"
+  },
+  {
+    "path": "screenshare/examples/backend-preview.rs",
+    "sha256": "f19de4b1c96430b33beb96f58c094726fd1458363d55103dafc9d9424bbf3090"
+  },
+  {
+    "path": "screenshare/examples/call-preview.rs",
+    "sha256": "676b601cb732c783da4c1535b509cac664c669799593ddaed587920cc4a8f2c7"
+  },
+  {
+    "path": "screenshare/examples/call-sounds-preview.rs",
+    "sha256": "d93de415defd77c5f4962007650c45de323a5673360bad4f1a010241e7acd4a0"
+  },
+  {
+    "path": "screenshare/examples/chat-preview.rs",
+    "sha256": "94fa7821c337d53d136cd030d8c96b4761695e3ebb00fafd098863b23303d314"
+  },
+  {
+    "path": "screenshare/examples/login-preview.rs",
+    "sha256": "01f95c8e4734fddf182bf54dc1cf8352e153ee2484ca6811c9c5ef7f3ff50169"
+  },
+  {
+    "path": "screenshare/examples/media-preview.rs",
+    "sha256": "b89604237d5957650fd9359b07670ec803a748178f0a509d1a5ea26a485dd14a"
+  },
+  {
+    "path": "screenshare/examples/native-media-probe.rs",
+    "sha256": "14725dd0a31f839fdb8952463deee22395dbae0427698e148eb45c5fb71b9a09"
+  },
+  {
+    "path": "screenshare/examples/preview-benchmark.rs",
+    "sha256": "0343963e82570cc59b49e80654989b37041f588e44eea82672f3436d561c030d"
+  },
+  {
+    "path": "screenshare/examples/profile-preview.rs",
+    "sha256": "6292ee96374ccf6192f18db967079194cbd45ac432ffdb10398072066b15f0ea"
+  },
+  {
+    "path": "screenshare/examples/settings-preview.rs",
+    "sha256": "9883f0709eb1fdc7e26387fda6981d5cd6859001478cbca949cc3efc4fe1f342"
+  },
+  {
+    "path": "screenshare/examples/support/outputs.rs",
+    "sha256": "f68c0de7205214a48ca5c0d147af40f8c1ad57e2a1cdf1014f4fb112303ac3f2"
+  },
+  {
+    "path": "screenshare/examples/theme-preview.rs",
+    "sha256": "d6cec673dd36e4749e990cd7a8b94eebd69d919ec20b2c2eedef2b15fab53062"
+  },
+  {
+    "path": "screenshare/examples/ui-polish-preview.rs",
+    "sha256": "575f9b9cc2355800e098672d156e09167e3bd7d55c9a35997c367b19631a7d6d"
+  },
+  {
+    "path": "screenshare/examples/updates-preview.rs",
+    "sha256": "d30b38df3e85b0d59a4c29a31f010c3f5fb87865f84190d931b8611294016a2e"
+  },
+  {
+    "path": "screenshare/notification-sound.mp3",
+    "sha256": "a5bff45cc4ce9af02afc9a0eb3c9b70fa1b5c31b8f686d5483fb43ffb9440f91"
+  },
+  {
+    "path": "screenshare/packaging/Dockerfile.arch",
+    "sha256": "d3a8d065dc7f251a497105f51ba84da3a8aa05b2e1d667081172305037d3f8b6"
+  },
+  {
+    "path": "screenshare/packaging/PKGBUILD",
+    "sha256": "68d5491f6a1b86c9d88b6817279efe5a9af48d846ecb060c88a0617b1af1d37f"
+  },
+  {
+    "path": "screenshare/packaging/screenshare.desktop",
+    "sha256": "93917d5df3099377ac68bcbf663611ff59bbaed32325fb57b061e875a7f3cad1"
+  },
+  {
+    "path": "screenshare/packaging/windows-installer.iss",
+    "sha256": "d464c27ea163f1f4a7a527cee17077658120f7339c92cfd342a89c093397396e"
+  },
+  {
+    "path": "screenshare/packaging/windows-version-resource.rs",
+    "sha256": "d0f7187ade2e744324849dc1119359c1c75cc47667307c7a775e6a7f4e7599cc"
+  },
+  {
+    "path": "screenshare/release-tool/Cargo.toml",
+    "sha256": "ed05419bf86256ad806562ca630ded03f314f96c6899594e56be2b50615250c4"
+  },
+  {
+    "path": "screenshare/release-tool/src/lib.rs",
+    "sha256": "5ecc18c7176d28cccc5be8ad3ce18c3e9b84fbac32b97a68c070c2bedf8ce839"
+  },
+  {
+    "path": "screenshare/release-tool/src/main.rs",
+    "sha256": "9e2a1efb12c9db08fe2b808b9e5d239b654af90e889aad2640951b7b6c300cc1"
+  },
+  {
+    "path": "screenshare/release-tool/tests/publication.rs",
+    "sha256": "17ad05b756f58217b0d63602244657dbc960b41cf30536c5843d72c1de8010dc"
+  },
+  {
+    "path": "screenshare/ring.mp3",
+    "sha256": "4aca8710bfad16a8ce6de5971e2efd8dbb818b01cbac2649d3d0dd051a4cec0a"
+  },
+  {
+    "path": "screenshare/scripts/build-windows-installer.py",
+    "sha256": "9af0844dd03581a2409bb94dd1ed99fc94da866d5e0d9ca1e9a319ef0a0e43ea"
+  },
+  {
+    "path": "screenshare/scripts/check-flint-reference.py",
+    "sha256": "a8769405925d5d3374c57ad99058f8be7b32f8258854085b1bde89f283e76ccf"
+  },
+  {
+    "path": "screenshare/scripts/headless-checks.py",
+    "sha256": "d74032e53edacc572d69086ed7bb1ab9acdcfef257ba2e44c92bd90f947da72f"
+  },
+  {
+    "path": "screenshare/scripts/installer-sign-callback.py",
+    "sha256": "fa0e2cd8f9d2559809992cfdb6249055a131b690c28ea630a95f7df7b86756b4"
+  },
+  {
+    "path": "screenshare/scripts/package-arch.py",
+    "sha256": "a660fe159f64568c7e3cd5a6c38067a4020bae86bac30ab03f9f7d78ab907a2a"
+  },
+  {
+    "path": "screenshare/scripts/package-runtime.py",
+    "sha256": "32995f5b10c64c2d1763ee8bf57020d5fa6e0d084050b0d0d4065330aa87a07f"
+  },
+  {
+    "path": "screenshare/scripts/repack-signed-windows.py",
+    "sha256": "33408f577ee675b81341359663d06f16b53de2b740be2b9c174a0f00bf40260d"
+  },
+  {
+    "path": "screenshare/scripts/test_package_runtime.py",
+    "sha256": "a8bd065a8a36aafaee607188f3e78eef046e09928f3d8f051c60febfa1313b91"
+  },
+  {
+    "path": "screenshare/scripts/test_windows_installer.py",
+    "sha256": "39818896e58a7ecc64f791a062d4b4a0888b3b8106f13bfe0adf399a051270ab"
+  },
+  {
+    "path": "screenshare/scripts/windows-authenticode-sign.ps1",
+    "sha256": "f91d7be81c4c731868fff6906fa9fafb747981b8dc76eed9de52df19d4964e21"
+  },
+  {
+    "path": "screenshare/src/audio.rs",
+    "sha256": "6295d3f5b70b8e9e552dc9317f14db4851c801703886e066e5ecbabfcd69be93"
+  },
+  {
+    "path": "screenshare/src/audio_devices.rs",
+    "sha256": "717b95e4a92cbb1b2f634df481e06cc1d3c5e82ded9a954ad03eee99d3f77b4c"
+  },
+  {
+    "path": "screenshare/src/backend.rs",
+    "sha256": "e0d08360fd0a2c59ae41c21ce2d35721a9b2efb744049f12e13c5256f6b2cdd1"
+  },
+  {
+    "path": "screenshare/src/call_sounds.rs",
+    "sha256": "9241911cdbb7e8c156e1c50de42b87733935f1de8f12a99dda6f6bb753752abe"
+  },
+  {
+    "path": "screenshare/src/capture.rs",
+    "sha256": "b5245f9513f57104eb4209db0855f077cfce16b66fa625c96d1510f58c788c37"
+  },
+  {
+    "path": "screenshare/src/capture_settings.rs",
+    "sha256": "41727c8f9240734e5b9f5c1697ac993442cabfa8ab1254400bd74995e6f4b0e5"
+  },
+  {
+    "path": "screenshare/src/capture_sources.rs",
+    "sha256": "8ff97b9bc16653645ab7c7c19a03257a9301da5875ce042705af77e7c8a85609"
+  },
+  {
+    "path": "screenshare/src/chat.rs",
+    "sha256": "399be51f21aa8cb0740d52d5df7b75ce181de43b53c950cab174b4f251884a27"
+  },
+  {
+    "path": "screenshare/src/devices.rs",
+    "sha256": "256fb20f07ea16a4e3bcd1cbed1bfe6b3308de20d6b274e63428063736221fdb"
+  },
+  {
+    "path": "screenshare/src/diagnostics.rs",
+    "sha256": "3b9e6676aa475a155968795afe4eecb5b7482e6b659c3e6183d3697f39588648"
+  },
+  {
+    "path": "screenshare/src/downloads.rs",
+    "sha256": "a0f7800a8054fa94cc762cacb9da381c9b703a0950d070d03b0ef272dedd3a18"
+  },
+  {
+    "path": "screenshare/src/emoji.rs",
+    "sha256": "e2837be1153a97edb732823a69f7df30ba3932fb99bef549ade2269e22c1717f"
+  },
+  {
+    "path": "screenshare/src/lib.rs",
+    "sha256": "427eaf2e01429829baf0503c655792591a258dbe70806912bba4dd74fa813584"
+  },
+  {
+    "path": "screenshare/src/login.rs",
+    "sha256": "6686097e73b7af676c8a935f6e3985888492930829e79ac24c894fe547458630"
+  },
+  {
+    "path": "screenshare/src/main.rs",
+    "sha256": "61b9d5227105c7e12634fc24037c3222ec858d6e9ae9cb75dc3e92f9ef12c00f"
+  },
+  {
+    "path": "screenshare/src/media.rs",
+    "sha256": "b128fac332f35cdb9881153e9d4fb8a5013e726b8aa83946bb1226761469386c"
+  },
+  {
+    "path": "screenshare/src/media_stats.rs",
+    "sha256": "39a205ba72da4d36c03b742fe451aa0b23d552c0656191e7a9dce150175f4725"
+  },
+  {
+    "path": "screenshare/src/network/api.rs",
+    "sha256": "af9babe7b4315ebe81d76a7395d4ca0bf374948cc5a71f42c6177ce728cddde9"
+  },
+  {
+    "path": "screenshare/src/network/endpoints.rs",
+    "sha256": "d028a483a02f2d462ac462e4613e8fa69007c8cc519f3c58cf72825a213a0f96"
+  },
+  {
+    "path": "screenshare/src/network/file_transfer.rs",
+    "sha256": "3d0d957961fec9ab36620fa12aad39aff701110037e8955b3c13f394ed6230bd"
+  },
+  {
+    "path": "screenshare/src/network/mod.rs",
+    "sha256": "e0cf4ab285d0d928541e401d98cd875050f577cd3dda319675ebc9d4b7ecf5bb"
+  },
+  {
+    "path": "screenshare/src/network/models.rs",
+    "sha256": "096c6bdc8813921709ee67a6d5d1c83566010df1195868edad95165ebcdb397e"
+  },
+  {
+    "path": "screenshare/src/network/realtime.rs",
+    "sha256": "1976e6253e2ae083524aaa8493f64de6cb4bfa872f5659af7d3e3128cd0d6d41"
+  },
+  {
+    "path": "screenshare/src/network/vault.rs",
+    "sha256": "bbb709b71ad1e9395c93dc269bdffa80590832bb13b29b88d036207c982c39b0"
+  },
+  {
+    "path": "screenshare/src/notifications.rs",
+    "sha256": "8b0085b4d81d63a119e8dc5f7b57623c21ebaf22e7718667c24b5f0f3a30223b"
+  },
+  {
+    "path": "screenshare/src/process.rs",
+    "sha256": "87ac080781d20bf83e29110a82e404caa1c6190b27c5a8a5db22d8e2ff578df4"
+  },
+  {
+    "path": "screenshare/src/profile.rs",
+    "sha256": "8afd37fcb01bc6165ebdb56e9d5514b94a55266754fadf3a84341d7c680b99d9"
+  },
+  {
+    "path": "screenshare/src/profile_lock.rs",
+    "sha256": "d31ee2bf2638b006d7f3d85131ffdd3920d9b0e187724e4b26b46f01bd179234"
+  },
+  {
+    "path": "screenshare/src/rtc.rs",
+    "sha256": "1374f5a2798012292fb454e9aaf79532a9c2c663095da41c99a0536f3b2b0ebe"
+  },
+  {
+    "path": "screenshare/src/sound_settings.rs",
+    "sha256": "5884f259e9f791e0a1b32c6e794aeace106fed92f77b019aba212e36bc4e3922"
+  },
+  {
+    "path": "screenshare/src/startup.rs",
+    "sha256": "18032f7db6b90d8b8b0d4534f6603b0caff7441a232e70850c7de5dd65c6b4fa"
+  },
+  {
+    "path": "screenshare/src/theme_maker.rs",
+    "sha256": "7169ad4ea427ed983d1b75e50840f042f3c0c9ad03a424d16a057d74670f8c7b"
+  },
+  {
+    "path": "screenshare/src/updates.rs",
+    "sha256": "8d61e1b170d855b93c8fb52bb246a5ec03aede6e8b7d8ed3e1f5b4786795e1f0"
+  },
+  {
+    "path": "screenshare/src/video_policy.rs",
+    "sha256": "188192f3a60a76dd7741ed0c3c0d3aa86805ebf7c9cd3a3afb197b95d7ae7b48"
+  },
+  {
+    "path": "screenshare/tests/backend-live.rs",
+    "sha256": "5c6960ddac9988f125fadb56273c9e339a4e13f0cf793da52c275cd8bbe164e9"
+  },
+  {
+    "path": "screenshare/tests/call-feedback.rs",
+    "sha256": "579db875f50deafc99e804a4e6065a38a8f16b8bdc7689f7a9110b681a9fc88c"
+  },
+  {
+    "path": "screenshare/tests/chat-history-scroll.rs",
+    "sha256": "c1ee34677fe8bc23347b3e9dc1fcbe2475fa382bda8823992750c1a0d9b81db6"
+  },
+  {
+    "path": "screenshare/tests/emoji-rendering.rs",
+    "sha256": "b161dd3b2406698ba679ea8625be1d5236800134e7eb6ac15014854e6952ab77"
+  },
+  {
+    "path": "screenshare/tests/flint-parity/Cargo.lock",
+    "sha256": "1b8a7ac951034792a62ff22039d9b6c5f9654023ca18a1e9b8e79962782dae7b"
+  },
+  {
+    "path": "screenshare/tests/flint-parity/Cargo.toml",
+    "sha256": "04488b894c345fd3da8215010874e48dfcc5b93bd4ed7c6b359d210010743bb2"
+  },
+  {
+    "path": "screenshare/tests/flint-parity/build.rs",
+    "sha256": "af77764c6391ac402e9fba6fd2d0f45285f5db3f7a8aaa87d1b0c66dba32262a"
+  },
+  {
+    "path": "screenshare/tests/flint-parity/reference.json",
+    "sha256": "316854eb64948c6a354c0dfc115a114618e004c357e5daafd77a55888106f9f7"
+  },
+  {
+    "path": "screenshare/tests/flint-parity/src/main.rs",
+    "sha256": "db8c562a216494c91d97126ee6cdd21b76f578038ed6f22d833bef6583e286a6"
+  },
+  {
+    "path": "screenshare/tests/live_volume.rs",
+    "sha256": "a0a53418cb7eeb04e559b74d8850f4d98c9eeb7bd7f3e56344ebf74aae4e3daa"
+  },
+  {
+    "path": "screenshare/tests/native-video.rs",
+    "sha256": "5126698cf102be7b2991e1ca6d23309dcb8f8ad8472692ca0f3d3ff41a01a37c"
+  },
+  {
+    "path": "screenshare/tests/settings_scroll.rs",
+    "sha256": "e7d1400f64622eab6767220f9a6b61253293bb627909bb1d8a2ccc130556514f"
+  },
+  {
+    "path": "screenshare/themes/matugen.conf",
+    "sha256": "e3bb15ad51a88479a535efbefcdb2b364a34f1596093cd326b746b633e9374a1"
+  },
+  {
+    "path": "screenshare/tools/make-chat-emoji-font.py",
+    "sha256": "b73c4d676cdd9b13cb92c7a88cf56b42834c17c4f50e16e3bb555ebb82ef1aef"
+  },
+  {
+    "path": "screenshare/tools/make-emoji-svg.py",
+    "sha256": "e7d0a0819a57fce74f729a7be83d638bad8d6d4fb0775b441bf1d841c76209b3"
+  },
+  {
+    "path": "screenshare/tools/make-text-emoji-font.py",
+    "sha256": "d35176f4057d5a4cb9e866cf05ee2223a3e865a97132ac83f4b7a49c51739a40"
+  },
+  {
+    "path": "screenshare/ui/app.slint",
+    "sha256": "d21dcd4f744e07c4f5b689c69d123e0f92117094ca72efb306d5eae34f40f076"
+  },
+  {
+    "path": "screenshare/ui/avatars/alex.svg",
+    "sha256": "f027b1174b00a17e2be23873d1a32c6ba34d2061f50058abfa3f87a0e7346e09"
+  },
+  {
+    "path": "screenshare/ui/avatars/kai.svg",
+    "sha256": "cc5f18c2908a547e35f1400e59e6a78dcf73b6a83664155d2b68872b84be9293"
+  },
+  {
+    "path": "screenshare/ui/avatars/mika.svg",
+    "sha256": "5175cc5f6f4e47eb44b35f245701be8b6eefb5ea5d458472c00bd23c451f9dea"
+  },
+  {
+    "path": "screenshare/ui/avatars/ren.svg",
+    "sha256": "bac153e694088800905bb400399f8650008baf0f004ffe2ae6f689754a7a08b8"
+  },
+  {
+    "path": "screenshare/ui/call.slint",
+    "sha256": "524d587c6bdbf570204b8b833de9aa9f5479ce1d9532bdd01b08087200899138"
+  },
+  {
+    "path": "screenshare/ui/calling.slint",
+    "sha256": "d27a8b5c7253df3bf83275ded97bbeac585bd05b51baca86dcd5b5cbac5e044f"
+  },
+  {
+    "path": "screenshare/ui/chat.slint",
+    "sha256": "818cff1d69ead3f630839ddd027c4fb1827e4d16b03f68c42536d0cbbde5d3ab"
+  },
+  {
+    "path": "screenshare/ui/custom-theme.slint",
+    "sha256": "3289b66bc2733692363337a2fa86f3ef210f02ca1dd9b915be91c4d211d93f14"
+  },
+  {
+    "path": "screenshare/ui/emoji-LICENSE.txt",
+    "sha256": "d4c8904e47aa55090ddc10a82e859d2adde3c205ef220c90e75bebd19715147e"
+  },
+  {
+    "path": "screenshare/ui/emoji-catalog.json",
+    "sha256": "241efc600c48e06c94ec20fc3a92ffbd03db3b2e4bfcb43e7eba2ba2444a9926"
+  },
+  {
+    "path": "screenshare/ui/emoji-svg.json",
+    "sha256": "9d9189e46ee80b58ea62f74d06c72a8d2940552167291c74b16a8f60eee70548"
+  },
+  {
+    "path": "screenshare/ui/emoji.slint",
+    "sha256": "e7f6d3fbb6a9bcb26495f12ee206d928845a2a4d5832f8630e4505ddc52af8a0"
+  },
+  {
+    "path": "screenshare/ui/fonts/FlintChatEmoji.ttf",
+    "sha256": "35a2fb18f016656eb02962b39fe63761c578f79c51c48a21db7e9269233c379e"
+  },
+  {
+    "path": "screenshare/ui/fonts/FlintTextEmoji.ttf",
+    "sha256": "838550c5c5936e2bea3525e5f44a8f28ffeb5e9c9b251fe372548246debf7f8c"
+  },
+  {
+    "path": "screenshare/ui/fonts/LICENSE.txt",
+    "sha256": "0c2fae72f2cfe129afbbbbfde016f0f6ed3519302c0df79a51dc4a82273e0fca"
+  },
+  {
+    "path": "screenshare/ui/fonts/NotoEmoji-OFL.txt",
+    "sha256": "500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b"
+  },
+  {
+    "path": "screenshare/ui/fonts/NotoEmoji-provenance.json",
+    "sha256": "00c82d983f368f12de5abc56c04a30e0596e00067d7a686c2d5d7bf4299a9f5d"
+  },
+  {
+    "path": "screenshare/ui/fonts/NotoEmoji.ttf",
+    "sha256": "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551"
+  },
+  {
+    "path": "screenshare/ui/fonts/TwemojiMozilla.ttf",
+    "sha256": "6d90152ee0d29e82fe2a87793af5aa4b7ad13e6538360889e141e81ed299ee8e"
+  },
+  {
+    "path": "screenshare/ui/icons/arrow-right.svg",
+    "sha256": "dc715a0c809ee80f0aac7dd391f06c09f787f6ca1b7c0bcaee55419c047f75a9"
+  },
+  {
+    "path": "screenshare/ui/icons/audio.svg",
+    "sha256": "fef56b53181702e71ba59c4068c4764fa1e20cd572034ea945e9b8f3878536ef"
+  },
+  {
+    "path": "screenshare/ui/icons/bitrate.svg",
+    "sha256": "7bfbbf941265a4e755f00d0bba9b07de9a3cd4d00d237dd3fddffebd5be803b7"
+  },
+  {
+    "path": "screenshare/ui/icons/check.svg",
+    "sha256": "42b8bdea07792c4c780f9b68d27e8c42d6435fa9576c8946889efb8c7e9a7428"
+  },
+  {
+    "path": "screenshare/ui/icons/chevron.svg",
+    "sha256": "45de1fd108eca6385eb4983078203e0347b60633f6cf513cd7b50507973879f0"
+  },
+  {
+    "path": "screenshare/ui/icons/close.svg",
+    "sha256": "8e2cb442cfe20b63753e02baa1be1bbacfaf1462acfc6bd708602330790d9788"
+  },
+  {
+    "path": "screenshare/ui/icons/codec.svg",
+    "sha256": "b810722e082376d92bb9fc6de6d5d821e6f4df141696395eaea6243748567714"
+  },
+  {
+    "path": "screenshare/ui/icons/copy.svg",
+    "sha256": "503d8edba7aac0dd3fc9037d0fe252eb995330279b6278e4378b9a5095d2d69f"
+  },
+  {
+    "path": "screenshare/ui/icons/delete.svg",
+    "sha256": "4c9c1e07f59300e4f0d275f447ab4c2d77f36e7b2120cf34815831b5d3bc2a8a"
+  },
+  {
+    "path": "screenshare/ui/icons/download.svg",
+    "sha256": "032afb1fbca7a35f125fd81d8dca0476ee4ec34b13c1ebf52985f6c22248cc15"
+  },
+  {
+    "path": "screenshare/ui/icons/edit.svg",
+    "sha256": "4aa8012446f8f6087a2443981f72dc433ea8425a45c73fe1f26d855cbdd41d8c"
+  },
+  {
+    "path": "screenshare/ui/icons/email.svg",
+    "sha256": "594da47d35d555da338bad64d8a419db4286c6520f380669bb15e54f815250de"
+  },
+  {
+    "path": "screenshare/ui/icons/expand.svg",
+    "sha256": "916fa5e8218b76a210a860c991eb8447cfbf86e6cb9f5e714924de5c59acd69e"
+  },
+  {
+    "path": "screenshare/ui/icons/eye-off.svg",
+    "sha256": "cb027f314a37e8aa5fe5b940d7224a23e38ef551003dc302abd9f994b28dd3ec"
+  },
+  {
+    "path": "screenshare/ui/icons/eye.svg",
+    "sha256": "52e4f774cfa78161a7baf967a650031875f55d695efe80e49cfaa93355ee2fa4"
+  },
+  {
+    "path": "screenshare/ui/icons/file.svg",
+    "sha256": "58c64c9655eb572ea4ac6aedf03def0105a81a33e65491229ba3b23842d4e391"
+  },
+  {
+    "path": "screenshare/ui/icons/flint.svg",
+    "sha256": "9441708ba233ced05c979a85bf0ce7fa305572ff6c2f7f5c98a15eb6d5d91424"
+  },
+  {
+    "path": "screenshare/ui/icons/framerate.svg",
+    "sha256": "e07e26757ee6a5099ea262650b67ed96cab3314ddd35530f3b6b62ebc802136f"
+  },
+  {
+    "path": "screenshare/ui/icons/hangup.svg",
+    "sha256": "620ddfe3115cf3271b1a91feb229c76aefe07fb49b7f44cb10e7f48ea4ce366c"
+  },
+  {
+    "path": "screenshare/ui/icons/home.svg",
+    "sha256": "6643a84aa13876c2a3cadc1030a4a85cba740812acf2c64f6337fd3e7e88bf57"
+  },
+  {
+    "path": "screenshare/ui/icons/leaf.svg",
+    "sha256": "1af764ebbf808e33ed00f695c166cb62e436d6b28dd31a14aad1c7e750911b55"
+  },
+  {
+    "path": "screenshare/ui/icons/link.svg",
+    "sha256": "f4a1466ed349581f246063f9250923a5356657fa7e0a60ee12a6019a51129bd1"
+  },
+  {
+    "path": "screenshare/ui/icons/lock.svg",
+    "sha256": "230b5e295a9562cadd4e666e47b67e314d1c08ed03c5dbd60aeeb696d16eca4c"
+  },
+  {
+    "path": "screenshare/ui/icons/logout.svg",
+    "sha256": "1dff875ad226ae2ae29196d61866fb87e172c82b9c1aca1fe0a7f77d5f57bff2"
+  },
+  {
+    "path": "screenshare/ui/icons/meetings.svg",
+    "sha256": "6c0437bb45c3d21cf822204eb4f6825b8075c2ad97c2b5ee8d90da9a657c32a0"
+  },
+  {
+    "path": "screenshare/ui/icons/mic-off.svg",
+    "sha256": "ef6473f4c14039c13fd02275734ae4a8ce6a213dba44b24d7ff9c04a61e32a2b"
+  },
+  {
+    "path": "screenshare/ui/icons/microphone.svg",
+    "sha256": "22e3f32adb684badab4aceb44227a3fb420a00545f8e3d035eeaedb9dded3d4e"
+  },
+  {
+    "path": "screenshare/ui/icons/monitor.svg",
+    "sha256": "17ecfb957aed3ddd8d4a3c035549a236eb39a30201fdaa7736f7a05cad9c1fe2"
+  },
+  {
+    "path": "screenshare/ui/icons/moon.svg",
+    "sha256": "b5b0aba4cbe2415d30a6c9ab7dcd8b54dae02159869959c51f9a97c5eb39428f"
+  },
+  {
+    "path": "screenshare/ui/icons/more.svg",
+    "sha256": "dcda5c248142648d3d23658d061c93817291fbfcc3ba33e0ef3a2deaf0dc04cb"
+  },
+  {
+    "path": "screenshare/ui/icons/palette.svg",
+    "sha256": "b77df8190d59bac4fd771341d3054776bc8359a17c3b5ef612a42b0202597caa"
+  },
+  {
+    "path": "screenshare/ui/icons/paperclip.svg",
+    "sha256": "cdef413eeb648162b5df3f54d53c01600588ea11c9bd03e056683af6015c0f45"
+  },
+  {
+    "path": "screenshare/ui/icons/pause.svg",
+    "sha256": "380209ef6765053d12577b2580fa72b6319509eaa3f35253db1aef404548a88e"
+  },
+  {
+    "path": "screenshare/ui/icons/phone.svg",
+    "sha256": "f9a0bec61ba209840a110b3d88da47055731e4c2cc02a3bd9bb69f487de3fc13"
+  },
+  {
+    "path": "screenshare/ui/icons/picture.svg",
+    "sha256": "2aff85623e04e347f495ad00e676b0d5a70053f44aa2c1c4463bc1e2f0c317c2"
+  },
+  {
+    "path": "screenshare/ui/icons/play.svg",
+    "sha256": "8cb3183f476cbb302f765c63adeda367890bb7dda21b5d6a9baa0c0afba65150"
+  },
+  {
+    "path": "screenshare/ui/icons/plus.svg",
+    "sha256": "9d9c5f8412e0e979ece2cda6f3ae38478db55ea243b1db3a7c45970cca4e1395"
+  },
+  {
+    "path": "screenshare/ui/icons/reduce.svg",
+    "sha256": "8cebee0882521b9183872e7e8bcf05f4f73d5b0b866b124213bd02f8ae75d7f2"
+  },
+  {
+    "path": "screenshare/ui/icons/refresh.svg",
+    "sha256": "12eb00b972cc65af580ead2c63d5b6976fd098e1cfba1f401ebacd2e64d97f2d"
+  },
+  {
+    "path": "screenshare/ui/icons/search.svg",
+    "sha256": "ffc459136b6138fc660ee4a23a4f47a9024b3740bdebc180202a0b8e0ba29aa0"
+  },
+  {
+    "path": "screenshare/ui/icons/send.svg",
+    "sha256": "f1fd16b12fe2dd2f36c4c9ac4539690526686b93d174338c3cdbcfc1124dbcdb"
+  },
+  {
+    "path": "screenshare/ui/icons/settings.svg",
+    "sha256": "6be54b240a3aca3567f0fe4425c5d74003150714aaaaa2cc5ee191618b698c7a"
+  },
+  {
+    "path": "screenshare/ui/icons/smile.svg",
+    "sha256": "04c7fed755695fce70792be2b83029aeb65eeaf69cdee6cb4b331808fb5ee9f2"
+  },
+  {
+    "path": "screenshare/ui/icons/sun.svg",
+    "sha256": "e299257b42784c8033eab4737e8224cfacde7bf410d7db27ad2297ad12406e2a"
+  },
+  {
+    "path": "screenshare/ui/icons/updates.svg",
+    "sha256": "997f08b0a50539aaac586f610be16a3d56e16eb2b384c35adb096d9ae51e8681"
+  },
+  {
+    "path": "screenshare/ui/icons/user.svg",
+    "sha256": "9f44073bce106647735a6ad501b8db13c44850fe9403a4f1b510cd2a16577563"
+  },
+  {
+    "path": "screenshare/ui/icons/video-off.svg",
+    "sha256": "0e9f621af44fb68fcdd593d415db6b8a82d89fcb7b084f8f91505412e3725dd4"
+  },
+  {
+    "path": "screenshare/ui/icons/video.svg",
+    "sha256": "90840995efa94a33d4880aa6fb784d3b9a4679647b6bdf38529ed9eb316a6d44"
+  },
+  {
+    "path": "screenshare/ui/login.slint",
+    "sha256": "9be579e260fd4a8f0e7d9fe0f7f16adf410e5706bedb0ee026157771f1c449fb"
+  },
+  {
+    "path": "screenshare/ui/media.slint",
+    "sha256": "708c66069c5a40773c3abbdb6de188ae158ee8c3eb71a35cf69ce5f0aadf8608"
+  },
+  {
+    "path": "screenshare/ui/play.svg",
+    "sha256": "d4a34529e5f723d3c5032b43e787f83ae4d01ab7aa121b6aac145378be09fe20"
+  },
+  {
+    "path": "screenshare/ui/profile.slint",
+    "sha256": "f23109d38205baa7b23258fc5a8220a0f7b09f9165e8e88d035409496700aa5d"
+  },
+  {
+    "path": "screenshare/ui/settings.slint",
+    "sha256": "7d3f1ccc36263be98c0d86d06b65b33b6dbf65f20d55ed73cca8c321cc552c08"
+  },
+  {
+    "path": "screenshare/ui/theme-data.slint",
+    "sha256": "02f026e4635d8e5c59e7a8c2b730c1b64e0f1954be680644bf166cbb270c57bb"
+  },
+  {
+    "path": "screenshare/ui/updates.slint",
+    "sha256": "51b4b5a9145f1ba8611662fdce66823de5e9188ccedcf30052132bbc623c8712"
+  },
+  {
+    "path": "screenshare/ui/widgets.slint",
+    "sha256": "d66a6702275d4a92fd00c3296e412b448cb5a2295abc1066c562e7bc30d7e0b4"
+  },
+  {
+    "path": "screenshare/update-core/Cargo.toml",
+    "sha256": "c93b2cfa5a3b2179cb403781bab6743203dfaaf59879af68524335bf208deb91"
+  },
+  {
+    "path": "screenshare/update-core/build.rs",
+    "sha256": "b3bf22a09878e1690b073c2053924ee171806c0424c59f0d529a7a0a600ee99f"
+  },
+  {
+    "path": "screenshare/update-core/src/archive.rs",
+    "sha256": "a04fa7a4e9f006999441eb41371632b8b17f7c469b46a8378835620d647bb772"
+  },
+  {
+    "path": "screenshare/update-core/src/authority.rs",
+    "sha256": "c86dec78261246b2c5610c2ed658a77297f92cb3635e3da46e5798be113361b9"
+  },
+  {
+    "path": "screenshare/update-core/src/config.rs",
+    "sha256": "09d3f8d7dcab921c47553e0d11f68cb38cb4a0c4c5e85d71d7ca4ccd840f0358"
+  },
+  {
+    "path": "screenshare/update-core/src/download.rs",
+    "sha256": "a484c9badc136daf7bd4009b3d7348773436b127f8fce99574e48403bdae3343"
+  },
+  {
+    "path": "screenshare/update-core/src/fs.rs",
+    "sha256": "8c79f0fb7e0b3d4cd070d1dbb778201a97c377b21d20fc465499d1797b68332c"
+  },
+  {
+    "path": "screenshare/update-core/src/install.rs",
+    "sha256": "30ca3670b6d17ab6a8edac811f6dad7c6981acbdd0ac7b854e0f6f96326ded7c"
+  },
+  {
+    "path": "screenshare/update-core/src/lib.rs",
+    "sha256": "ef4c3efff349c1bb9ee29e668d6bc6f89c9841b573c5fe98d900400734ab1257"
+  },
+  {
+    "path": "screenshare/update-core/src/manifest.rs",
+    "sha256": "48b4e1a2d19f5e5360d5035494157be36a1e6d13e93ea85acc5dc7fa962c8c4a"
+  },
+  {
+    "path": "screenshare/update-core/src/pacman.rs",
+    "sha256": "8c241bbf22b1f01cb71fab97dc6db49a653d31418021cd8e67b8051a375cc54d"
+  },
+  {
+    "path": "screenshare/update-core/src/store.rs",
+    "sha256": "d791762f695ff95022b596713d9e6c35991caadf316cf301208db398b5bc3ffe"
+  },
+  {
+    "path": "screenshare/update-core/src/strict_json.rs",
+    "sha256": "d889de31d46de72d8d085747335aef36dd876178314c446a4e243905967a9601"
+  },
+  {
+    "path": "screenshare/update-core/src/windows_metadata.rs",
+    "sha256": "66cc932ce89573d0227705689aadbeb011f119e0766aa283fb3ab634db0e45cf"
+  },
+  {
+    "path": "screenshare/update-core/tests/archive.rs",
+    "sha256": "68e1d04699eea84e035c36effd2b30af02286170e4cdb1555c23e6f7690501f0"
+  },
+  {
+    "path": "screenshare/update-core/tests/authority.rs",
+    "sha256": "48de130bb6d551782048e8867e44285c551bbc307186bd9ce2b4ae449a2656fb"
+  },
+  {
+    "path": "screenshare/update-core/tests/common/mod.rs",
+    "sha256": "238efbc3b234614f2f5c3cf23b2bb192f523a0654f2be40725c197dc4abf6fe6"
+  },
+  {
+    "path": "screenshare/update-core/tests/config.rs",
+    "sha256": "689b11f40e93734b94ca50b2f539c35c59a85bce3c545d8e6197c63ac8ce1dd4"
+  },
+  {
+    "path": "screenshare/update-core/tests/download.rs",
+    "sha256": "3f2a0bcb6f4409e532ba4dabc12ad58aee776c6e957d558e731482a5db56e00b"
+  },
+  {
+    "path": "screenshare/update-core/tests/fixtures/ed25519-node.json",
+    "sha256": "c7975d0cbbce93126c5022bf03bebc1ed57d4ef4a2898d371c9518473ec0b752"
+  },
+  {
+    "path": "screenshare/update-core/tests/install.rs",
+    "sha256": "055716e6738e2d542ef297766f09a5654d130bbf5fe64574645f92c8dda26ca3"
+  },
+  {
+    "path": "screenshare/update-core/tests/installer.rs",
+    "sha256": "b4e2e7ced4dfe77afc2fffb65ee77ce7161c863ed853ea4a8bcebab28fa14115"
+  },
+  {
+    "path": "screenshare/update-core/tests/installer_transport.rs",
+    "sha256": "f532489a3ce192ea5a589ea736d014b541ce76a22a12f2bd1af2cb69f64c3a08"
+  },
+  {
+    "path": "screenshare/update-core/tests/manifest.rs",
+    "sha256": "e04445e1ce533b152360fe95ffe80eb69d44a1ecc9e1500236b36689eaacfb0c"
+  },
+  {
+    "path": "screenshare/update-core/tests/store.rs",
+    "sha256": "5ab88ac34af51fb9a6eb6a7992308b5e6aac99873e4ed4abde55394a2019fe56"
+  },
+  {
+    "path": "screenshare/update-core/update-trust.json",
+    "sha256": "172d5ec10825f5f436e64da300a09029a548dea1e02640e65529f5b0d779013c"
+  },
+  {
+    "path": "screenshare/update-helper/Cargo.toml",
+    "sha256": "03338e2be22ecb5b4c78adad9d867f53f2d083a675f0212bc9c40c5f34ca48a7"
+  },
+  {
+    "path": "screenshare/update-helper/build.rs",
+    "sha256": "1c1bd04ebbaa639a6fcca9b01fb83ffccbd0e8df9ff1eccec8bf1ee7586127ff"
+  },
+  {
+    "path": "screenshare/update-helper/src/arch.rs",
+    "sha256": "0887480c83e208f3134bfe908626ecbcdd1dcefdbeda173bc894b9546b3116b0"
+  },
+  {
+    "path": "screenshare/update-helper/src/handoff.rs",
+    "sha256": "88463a4852f11e0ceef7c11a74319826f2d91d415d7c49ed1e053a9475194d8b"
+  },
+  {
+    "path": "screenshare/update-helper/src/installer.rs",
+    "sha256": "fb6fdb011a9923ea3727a369783f0c123ad8de8e45b944351683c035c3687c49"
+  },
+  {
+    "path": "screenshare/update-helper/src/lib.rs",
+    "sha256": "4bb584ae55c7b7ef703c058482eca5edc37516524da82626b555b786889bb356"
+  },
+  {
+    "path": "screenshare/update-helper/src/main.rs",
+    "sha256": "4b33c5637e6b2a2a67329c39c40934215847cdb2b90affe35813d62fcb07eb50"
+  },
+  {
+    "path": "screenshare/update-helper/src/process.rs",
+    "sha256": "1870cf424f312621fa4980a1705017bd1d532ad6e3b891add692ac6fcefb94d4"
+  },
+  {
+    "path": "screenshare/update-helper/src/progress.rs",
+    "sha256": "17befa80d1558a7b981facfafbbea269395a6af176840e09fb233d8fb32ffad3"
+  },
+  {
+    "path": "screenshare/update-helper/tests/arch-native.rs",
+    "sha256": "c5e2044e81ca4fe5c2d88b5e08f7362f3846956855cc1ffa5dc5429e251a4830"
+  },
+  {
+    "path": "screenshare/packaging/PKGBUILD.updater-bridge",
+    "sha256": "8503cdd41221810ec650a53aa96fa01e509982750724fbf834a371bef0307d0f"
+  }
+]

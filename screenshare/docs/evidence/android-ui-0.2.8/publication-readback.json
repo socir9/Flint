@@ -1,0 +1,33 @@
+{
+  "date_utc": "2026-10-12T11:57:30.280756+00:00",
+  "result": "PASS",
+  "exit_code": 0,
+  "release": "0.2.8",
+  "version_code": 20208,
+  "source_commit": "1968aabdb9a413e66037337a9d73382378ca3a74",
+  "files": [
+    {
+      "path": "/var/www/html/orbitchat-native/android/releases/0.2.8/Flint-0.2.8-arm64.apk",
+      "bytes": 62288586,
+      "sha256": "12a82f59e2a14280c884288ce93bebcb5b7810258a8cbd2632699fc8b32231f3"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/android/releases/0.2.8/mobile-update-manifest.json",
+      "bytes": 427,
+      "sha256": "7236351744f08b37fe810678d5c372f55991aad4f8c887ec19a2aaabc5254fda"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/android/releases/0.2.8/SOURCE.json",
+      "bytes": 250,
+      "sha256": "ef66c2870ac12ba18a7abfdd30dbc85170124ac6c414e693c759591af04e3f35"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/android/releases/0.2.8/SHA256SUMS.txt",
+      "bytes": 263,
+      "sha256": "aecf70b96532bfac45da712da05ee1f64a591f0733e4228afbb765f62cac975e"
+    }
+  ],
+  "previous_0.2.7_retained": true,
+  "native_feed_unchanged": true,
+  "manifest_sha256": "7236351744f08b37fe810678d5c372f55991aad4f8c887ec19a2aaabc5254fda"
+}

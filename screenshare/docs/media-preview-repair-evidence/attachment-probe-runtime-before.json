@@ -1,0 +1,26 @@
+{
+  "name": "attachment-probe-runtime-before",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--bin",
+    "screenshare",
+    "cached_image_video_and_audio_decode_from_owned_fixtures",
+    "--",
+    "--nocapture",
+    "--test-threads=1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T10:58:56.610515+00:00",
+  "duration_seconds": 28.629,
+  "log": "attachment-probe-runtime-before.log"
+}

@@ -5,7 +5,7 @@ fn save(app: &AppWindow, id: i32, index: Option<i32>) {
     let Some(message) = app.get_chat_messages().iter().find(|m| m.id == id) else {
         return;
     };
-    let (path, name) = if let Some(index) = index {
+    let (path, name) = if let Some(index) = index.filter(|index| *index != 0) {
         let Some(file) = message.extra_attachments.iter().find(|a| a.index == index) else {
             return;
         };

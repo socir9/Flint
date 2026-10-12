@@ -1,0 +1,14 @@
+{
+  "name": "linux-ui",
+  "command": [
+    "/build/release/screenshare",
+    "--verify-ui"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:22:09.996949+00:00",
+  "duration_seconds": 0.035,
+  "log": "linux-ui.log"
+}
