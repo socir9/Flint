@@ -1,0 +1,43 @@
+//! Bounded profile images, encoded privately before authenticated upload.
+use std::{io::Write, path::Path};
+use image::ImageDecoder;
+
+pub fn prepare(path: &Path, banner: bool) -> Result<tempfile::NamedTempFile, String> {
+    let mut reader = image::ImageReader::open(path)
+        .map_err(|_| "Profile image is no longer available.")?
+        .with_guessed_format().map_err(|_| "Unsupported profile image.")?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|_| "Choose a valid profile image up to 4096 × 4096 pixels.")?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut decoded = image::DynamicImage::from_decoder(decoder).map_err(|_| "Unsupported profile image.")?;
+    decoded.apply_orientation(orientation);
+    let (width, height) = if banner { (1280, 320) } else { (512, 512) };
+    let resized = decoded.resize_to_fill(width, height, image::imageops::FilterType::Lanczos3);
+    let mut output = tempfile::Builder::new().suffix(".png").tempfile()
+        .map_err(|_| "Could not prepare private profile image.")?;
+    resized.write_to(output.as_file_mut(), image::ImageFormat::Png)
+        .map_err(|_| "Could not encode profile image.")?;
+    output.flush().map_err(|_| "Could not save profile image.")?;
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn avatar_and_banner_are_valid_bounded_png_images() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("input.jpg");
+        image::RgbImage::from_fn(700, 500, |x,y| image::Rgb([(x%255) as u8,(y%255) as u8,70]))
+            .save(&path).unwrap();
+        for (banner, size) in [(false,(512,512)),(true,(1280,320))] {
+            let result = prepare(&path,banner).unwrap();
+            assert_eq!(image::image_dimensions(result.path()).unwrap(),size);
+            assert!(result.as_file().metadata().unwrap().len() < 2*1024*1024);
+        }
+    }
+}

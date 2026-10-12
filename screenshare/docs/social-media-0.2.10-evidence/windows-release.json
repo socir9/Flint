@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"--release\", \"--\", \"cargo\", \"build\", \"--offline\", \"--locked\", \"--workspace\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--bin\", \"orbitchat-update\", \"--bin\", \"orbitchat-release\"]",
+  "started": "2026-10-12T18:49:33.652093+00:00",
+  "finished": "2026-10-12T18:49:33.736266+00:00",
+  "duration_seconds": 0.032,
+  "exitCode": 127,
+  "result": "FAIL",
+  "reason": "[WinError 2] Nie mo\u017cna odnale\u017a\u0107 okre\u015blonego pliku"
+}

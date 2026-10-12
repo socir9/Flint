@@ -72,3 +72,13 @@ change is needed. A signed room_finished closes the matching DirectCall and uses
 the existing nested call payload in call.state_changed. The same conversation-row
 lock serializes token creation, signaling and room completion. Tests prove an old
 room cannot terminate a newer accepted invitation. [Evidence](../../screenshare/docs/ISSUE_167.md).
+
+## 2026-10-12 — shared public profile appearance
+
+User requested other users' customized profile pills and background images on all
+platforms. Implemented backend work is isolated on `agent/backend-public-profiles`.
+Request: authenticated `GET /users/{id}/profile` (public appearance only, normal
+block checks), optional `pill_style` (0–2), `pill_secondary_color` (#RRGGBB), and
+`banner_upload_id` in PATCH /users/me. Banner uploads reuse the validated PNG/JPEG
+profile-image upload policy; foreign/unready uploads must be rejected. Referenced
+banner files must use the same authorization and delete-in-use protection as avatars.

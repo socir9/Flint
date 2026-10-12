@@ -253,6 +253,9 @@ impl Rtc {
                     LocalTrack::Audio(track.clone()),
                     TrackPublishOptions {
                         source: TrackSource::Microphone,
+                        // Keep packet flow continuous so a speech onset does not
+                        // resume after a discontinuous-transmission interval.
+                        dtx: false,
                         audio_encoding: Some(livekit::options::AudioEncoding {
                             max_bitrate: bitrate.clamp(64_000, 320_000),
                         }),

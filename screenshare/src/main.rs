@@ -157,6 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    hub.bind_profile_sync(&app);
     let sounds = call_sounds::settings::setup(&app, config_dir().join("screenshare/sounds.json"));
     notifications::setup(&app, sounds.preferences.clone());
     let _call_sounds = call_sounds::setup_with_preferences(&app, sounds.preferences.clone());
@@ -179,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(&user),
             );
             app.invoke_profile_sync_presence(app.get_profile_status());
+            profile_hub.sync_self_images();
         }
     });
     let weak = app.as_weak();

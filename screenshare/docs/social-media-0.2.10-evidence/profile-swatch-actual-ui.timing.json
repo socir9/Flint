@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T18:16:15.483341+00:00",
+  "finished": "2026-10-12T18:16:40.856862+00:00",
+  "child_wall_seconds": 25.313,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 101,
+  "receipt": "profile-swatch-actual-ui.json",
+  "cargo_timing_report": "profile-swatch-actual-ui.cargo-timing.html",
+  "release_test_reason": null
+}

@@ -9,21 +9,7 @@ use std::{
     time::Duration,
 };
 
-pub fn kind(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif" => "image",
-        "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" | "ts"
-        | "ogv" | "flv" | "wmv" | "asf" | "3gp" | "3g2" | "vob" => "video",
-        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "opus" => "audio",
-        _ => "file",
-    }
-}
+pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
 enum Command {
     Open(String, u64, f32),
     Thumbnail(String),
@@ -43,7 +29,7 @@ fn pixels(image: slint::Image) -> Vec<u8> {
         .unwrap_or_default()
 }
 fn image(bytes: &[u8]) -> slint::Image {
-    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(bytes, 480, 270))
+    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(bytes, 960, 540))
 }
 pub struct Runtime {
     _timer: slint::Timer,
@@ -60,7 +46,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     std::thread::spawn(move || {
         let mut active: Option<(String, u64)> = None;
         loop {
-            match receiver.recv_timeout(Duration::from_millis(100)) {
+            match receiver.recv_timeout(Duration::from_millis(50)) {
                 Ok(Command::Open(path, generation, volume)) => {
                     let result = native::request(
                         "mediaOpen",
@@ -75,7 +61,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     active = Some((path, generation));
                 }
                 Ok(Command::Thumbnail(path)) => {
-                    if let Ok(frame) = native::frame(&path, 0, 480, 270) {
+                    if let Ok(frame) = native::frame(&path, 0, 960, 540) {
                         let _ = events.send(Event::Thumbnail(path, pixels(frame)));
                     }
                 }
@@ -96,7 +82,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         && json["playing"].as_bool().unwrap_or(false)
                     {
                         if let Ok(frame) =
-                            native::frame(path, json["position"].as_i64().unwrap_or(0), 480, 270)
+                            native::frame(path, json["position"].as_i64().unwrap_or(0), 960, 540)
                         {
                             let _ = events.try_send(Event::Frame(*generation, pixels(frame)));
                         }
@@ -258,7 +244,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(100),
+        Duration::from_millis(50),
         move || {
             let Some(app) = weak.upgrade() else { return };
             let visible: HashSet<String> = app
@@ -295,12 +281,12 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     Event::Frame(id, bytes)
                         if id == generation.get()
                             && app.get_media_open()
-                            && bytes.len() == 480 * 270 * 4 =>
+                            && bytes.len() == 960 * 540 * 4 =>
                     {
                         app.set_media_frame(image(&bytes))
                     }
                     Event::Thumbnail(path, bytes)
-                        if visible.contains(&path) && bytes.len() == 480 * 270 * 4 =>
+                        if visible.contains(&path) && bytes.len() == 960 * 540 * 4 =>
                     {
                         previews.insert(path, image(&bytes));
                     }

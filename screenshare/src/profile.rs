@@ -166,6 +166,9 @@ fn color(value: &str) -> Option<slint::Color> {
         rgb as u8,
     ))
 }
+pub fn public_color(value: &str) -> slint::Color {
+    color(value).unwrap_or_else(|| slint::Color::from_rgb_u8(48, 102, 184))
+}
 fn load(path: &Path) -> Profile {
     let mut p = Profile::default();
     let Ok(source) = std::fs::read(path) else {
@@ -222,6 +225,7 @@ struct State {
     picker: slint::Timer,
     busy: bool,
     feedback: String,
+    appearance_published: Option<(i32, String, String)>,
 }
 impl State {
     fn publish(&self, app: &AppWindow) {
@@ -254,6 +258,11 @@ impl State {
             Err(_) => "Changes apply for this session, but the profile could not be saved.".into(),
         };
         self.publish(app);
+        let appearance = (self.profile.style, color_hex(app.get_profile_primary()), color_hex(app.get_profile_secondary()));
+        if self.appearance_published.as_ref() != Some(&appearance) {
+            app.invoke_profile_sync_appearance(appearance.0, appearance.1.clone().into(), appearance.2.clone().into());
+            self.appearance_published = Some(appearance);
+        }
     }
 }
 #[derive(Clone, Copy)]
@@ -275,7 +284,7 @@ fn dialog(args: &[String], fallback: &[String]) -> Result<Option<String>, String
         let _ = (args, fallback);
         return Ok(rfd::FileDialog::new()
             .set_title("Choose a profile image")
-            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "svg"])
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
             .pick_file()
             .map(|p| p.to_string_lossy().into_owned()));
     }
@@ -387,16 +396,17 @@ fn start_picker(app: &AppWindow, shared: &Rc<RefCell<State>>, kind: Picker) {
                         match kind {
                             Picker::Picture => {
                                 state.avatar = image;
-                                state.profile.picture = Some(path);
+                                state.profile.picture = Some(path.clone());
                                 state.profile.has_picture = true;
                             }
                             _ => {
                                 state.background = image;
-                                state.profile.background = Some(path);
+                                state.profile.background = Some(path.clone());
                                 state.profile.style = 2;
                             }
                         }
                         state.commit(&app);
+                        app.invoke_profile_sync_image(path.to_string_lossy().into_owned().into(), matches!(kind, Picker::Background));
                     }
                     Err(_) => {
                         state.feedback = "That file is not a supported image.".into();
@@ -436,6 +446,12 @@ pub fn setup_account(
         profile.name = user.display_name.clone();
         profile.email.clear();
         profile.has_picture = profile.picture.is_some();
+        if let Some(style) = user.pill_style {
+            profile.style = style.clamp(0, 2);
+            profile.palette = -1;
+            if let Some(value) = &user.accent_color { if color(value).is_some() { profile.primary = value.clone(); } }
+            if let Some(value) = &user.pill_secondary_color { if color(value).is_some() { profile.secondary = value.clone(); } }
+        }
     }
     let mut feedback = String::new();
     let avatar = profile
@@ -468,8 +484,39 @@ pub fn setup_account(
         picker: slint::Timer::default(),
         busy: false,
         feedback,
+        appearance_published: None,
     }));
     state.borrow().publish(app);
+    if let Some(user) = user {
+        let state = state.borrow();
+        if user.pill_style.is_none() {
+            app.invoke_profile_sync_appearance(state.profile.style, color_hex(app.get_profile_primary()).into(), color_hex(app.get_profile_secondary()).into());
+            if user.banner_storage_id.is_none() {
+                if let Some(path) = &state.profile.background { app.invoke_profile_sync_image(path.to_string_lossy().into_owned().into(), true); }
+            }
+        }
+        if user.pill_style.is_none() && user.avatar_storage_id.is_none() {
+            if let Some(path) = &state.profile.picture { app.invoke_profile_sync_image(path.to_string_lossy().into_owned().into(), false); }
+        }
+    }
+    let weak = app.as_weak();
+    let images = state.clone();
+    app.on_profile_image_loaded(move |path, banner| {
+        let Some(app) = weak.upgrade() else { return };
+        let mut state = images.borrow_mut();
+        let path = if path.is_empty() { None } else { Some(PathBuf::from(path.as_str())) };
+        let decoded = path.as_ref().and_then(|p| slint::Image::load_from_path(p).ok());
+        if banner {
+            state.background = decoded.unwrap_or_default();
+            state.profile.background = path;
+        } else {
+            state.profile.has_picture = decoded.is_some();
+            state.avatar = decoded.unwrap_or_default();
+            state.profile.picture = path;
+        }
+        let _ = save(&state.profile, &state.path);
+        state.publish(&app);
+    });
     let weak = app.as_weak();
     let shared = state.clone();
     app.on_profile_name_edited(move |value| {
@@ -495,6 +542,7 @@ pub fn setup_account(
             state.profile.picture = None;
             state.profile.has_picture = false;
             state.commit(&app);
+            app.invoke_profile_sync_remove_picture();
         }
     });
     let weak = app.as_weak();
@@ -651,8 +699,12 @@ mod tests {
     use super::*;
     mod rendered {
         slint::slint! {
-            import { ProfilePill } from "../ui/profile.slint";
+            import { ProfilePill, ProfileSwatch } from "../ui/profile.slint";
             export { ProfileRendering } from "../ui/profile.slint";
+            export component SwatchHarness inherits Window {
+                background: #101010;
+                ProfileSwatch { x: 8px; y: 8px; width: 38px; height: 38px; primary: #a140e8; gradient: false; selected: true; }
+            }
             export component Harness inherits Window {
                 background: #101010;
                 ProfilePill { x: 10px; y: 10px; width: 220px; height: 72px;
@@ -699,6 +751,21 @@ mod tests {
             );
         }
         assert_ne!(pixels[46 * 240 + 180], background);
+    }
+    #[test]
+    fn social_selected_swatch_has_no_white_outline_in_actual_renderer() {
+        use slint::platform::{software_renderer::{MinimalSoftwareWindow, RepaintBufferType},Platform,WindowAdapter};
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless { fn create_window_adapter(&self)->Result<Rc<dyn WindowAdapter>,slint::PlatformError>{Ok(self.0.clone())} }
+        let window=MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app=rendered::SwatchHarness::new().unwrap();
+        let renderer=app.global::<rendered::ProfileRendering>();renderer.on_swatch(circle_swatch);renderer.set_ready(true);
+        window.set_size(slint::LogicalSize::new(54.0,54.0));app.show().unwrap();
+        let mut pixels=vec![slint::Rgb8Pixel::default();54*54];
+        assert!(window.draw_if_needed(|r|{ r.render(&mut pixels,54); }));
+        assert_eq!(pixels[27*54+27],slint::Rgb8Pixel{r:161,g:64,b:232});
+        assert!(pixels.iter().all(|p| !(p.r>210 && p.g>210 && p.b>210)),"Selected color must contain no white border pixels");
     }
     #[test]
     fn software_gradient_pill_and_swatch_have_alpha_masked_corners() {

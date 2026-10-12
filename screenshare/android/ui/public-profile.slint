@@ -1,0 +1,44 @@
+import { Theme, Action } from "widgets.slint";
+import { ProfilePill } from "profile.slint";
+export component PublicProfileDialog inherits Rectangle {
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> username;
+    in property <string> bio;
+    in property <string> status;
+    in property <string> initial;
+    in property <int> style;
+    in property <color> primary;
+    in property <color> secondary;
+    in property <image> picture;
+    in property <image> background-picture;
+    in property <bool> has-picture;
+    callback dismissed();
+    background: #00000080;
+    TouchArea { clicked => { root.dismissed(); } }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => { if event.text == Key.Escape { root.dismissed(); return accept; } reject }
+    }
+    init => { keys.focus(); }
+    Rectangle {
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+        width: min(480px,parent.width - 24px); height: min(360px,parent.height - 24px);
+        background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.line;
+        TouchArea { pointer-event(event) => { EventResult.accept } }
+        ProfilePill {
+            x: 20px; y: 12px; width: parent.width - 40px; height: min(88px,parent.height / 3);
+            label: "Profile of " + root.name; name: root.name; initial: root.initial;
+            picture: root.picture; has-picture: root.has-picture; show-presence: false; background-picture: root.background-picture;
+            style: root.style; primary: root.primary; secondary: root.secondary;
+        }
+        Text { visible: parent.height >= 180px; x: 24px; y: 24px + min(88px,parent.height / 3); width: parent.width - 48px; text: root.loading ? "Loading profile…" : root.username; color: Theme.muted; font-size: 14px; overflow: elide; }
+        Text { visible: parent.height >= 240px; x: 24px; y: 52px + min(88px,parent.height / 3); width: parent.width - 48px; text: root.status; color: Theme.accent; font-size: 14px; overflow: elide; }
+        Text { visible: parent.height >= 280px; x: 24px; y: 82px + min(88px,parent.height / 3); width: parent.width - 48px; height: max(30px,parent.height - 254px); text: root.error == "" ? root.bio : root.error; color: Theme.text; font-size: 14px; wrap: word-wrap; overflow: elide; }
+        Action { x: parent.width - 112px; y: parent.height - 60px; width: 88px; height: 40px; label: "Close profile"; background: Theme.background;
+            Text { text: "Close"; color: Theme.text; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.dismissed(); }
+        }
+    }
+}

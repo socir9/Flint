@@ -98,6 +98,7 @@ pub struct Attachment {
     pub path: PathBuf,
     pub name: String,
     pub bytes: u64,
+    pub mime: String,
 }
 impl Attachment {
     pub fn from_path(path: PathBuf) -> Result<Self, String> {
@@ -114,10 +115,15 @@ impl Attachment {
             path,
             name,
             bytes: metadata.len(),
+            mime: String::new(),
         })
     }
     fn preview_kind(&self) -> &'static str {
-        media::kind(Path::new(&self.name))
+        let named = screenshare::media_types::filename(Path::new(&self.name));
+        if named != "file" { named }
+        else if screenshare::media_types::mime(&self.mime) != "file" { screenshare::media_types::mime(&self.mime) }
+        else if !self.path.as_os_str().is_empty() { media::kind(&self.path) }
+        else { "file" }
     }
     fn size_label(&self) -> String {
         if self.bytes < 1024 {
@@ -144,6 +150,13 @@ pub struct Message {
 /// Events accepted from a future network worker. The UI thread applies them.
 #[derive(Clone, Debug)]
 pub enum ChatEvent {
+    OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool },
+    PublicProfile {
+        contact: String, request: i32, user: String, name: String, bio: String,
+        status: String, style: i32, primary: String, secondary: String,
+        avatar: Option<PathBuf>, banner: Option<PathBuf>,
+    },
+    PublicProfileFailed { contact: String, request: i32, error: String },
     Reset,
     OlderPage {
         conversation: String,
@@ -253,6 +266,9 @@ pub struct Reaction {
     pub own: bool,
 }
 pub trait ChatBackend {
+    fn view_profile(&mut self, _contact: &str, _request: i32) -> Result<(), String> {
+        Err("Public profiles require a connected account.".into())
+    }
     fn load_older(&mut self, _conversation: &str) -> Result<(), String> {
         Ok(())
     }
@@ -575,6 +591,7 @@ impl ChatBackend for DemoBackend {
 
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
+            ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
             ChatEvent::IncomingCall {
                 conversation,
                 call_id,
@@ -1706,6 +1723,30 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         }
     });
     let weak = app.as_weak();
+    let profile_state = state.clone();
+    app.on_chat_view_profile(move |contact| {
+        let Some(app) = weak.upgrade() else { return };
+        let request = app.get_peer_profile_request().wrapping_add(1);
+        app.set_peer_profile_request(request);
+        app.set_peer_profile_contact(contact.clone());
+        app.set_peer_profile_open(true);
+        app.set_peer_profile_loading(true);
+        app.set_peer_profile_error("".into());
+        app.set_peer_profile_name("".into());
+        app.set_peer_profile_username("".into());
+        app.set_peer_profile_status("".into());
+        app.set_peer_profile_initial("?".into());
+        app.set_peer_profile_style(0);
+        app.set_peer_profile_bio("".into());
+        app.set_peer_profile_picture(slint::Image::default());
+        app.set_peer_profile_background(slint::Image::default());
+        app.set_peer_profile_has_picture(false);
+        if let Err(error) = profile_state.borrow_mut().backend.view_profile(contact.as_str(), request) {
+            app.set_peer_profile_loading(false);
+            app.set_peer_profile_error(error.into());
+        }
+    });
+    let weak = app.as_weak();
     let older_state = state.clone();
     app.on_chat_load_older(move || {
         let Some(app) = weak.upgrade() else { return };
@@ -2017,7 +2058,45 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             let mut updated = false;
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
+                match &event {
+                    ChatEvent::OwnProfileImages { avatar, banner, clear_missing } if !app.get_login_visible() => {
+                        if avatar.is_some() || *clear_missing {
+                            app.invoke_profile_image_loaded(avatar.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into(), false);
+                        }
+                        if banner.is_some() || *clear_missing {
+                            app.invoke_profile_image_loaded(banner.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into(), true);
+                        }
+                        continue;
+                    }
+                    ChatEvent::PublicProfile { contact, request, user, name, bio, status, style, primary, secondary, avatar, banner }
+                        if app.get_peer_profile_open() && app.get_peer_profile_contact().as_str() == contact && app.get_peer_profile_request() == *request => {
+                        app.set_peer_profile_loading(false);
+                        app.set_peer_profile_name(name.clone().into());
+                        app.set_peer_profile_username(user.clone().into());
+                        app.set_peer_profile_bio(bio.clone().into());
+                        app.set_peer_profile_status(status.clone().into());
+                        app.set_peer_profile_initial(screenshare::network::models::initials(name).into());
+                        app.set_peer_profile_style(*style);
+                        app.set_peer_profile_primary(crate::profile::public_color(primary));
+                        app.set_peer_profile_secondary(crate::profile::public_color(secondary));
+                        let picture = avatar.as_ref().and_then(|p| slint::Image::load_from_path(p).ok());
+                        app.set_peer_profile_has_picture(picture.is_some());
+                        app.set_peer_profile_picture(picture.unwrap_or_default());
+                        app.set_peer_profile_background(banner.as_ref().and_then(|p| slint::Image::load_from_path(p).ok()).unwrap_or_default());
+                        continue;
+                    }
+                    ChatEvent::PublicProfileFailed { contact, request, error }
+                        if app.get_peer_profile_open() && app.get_peer_profile_contact().as_str() == contact && app.get_peer_profile_request() == *request => {
+                        app.set_peer_profile_loading(false);
+                        app.set_peer_profile_error(error.clone().into());
+                        continue;
+                    }
+                    _ => {}
+                }
                 if matches!(event, ChatEvent::Reset) {
+                    app.set_peer_profile_open(false);
+                    app.set_peer_profile_picture(slint::Image::default());
+                    app.set_peer_profile_background(slint::Image::default());
                     preview_requests.borrow_mut().clear();
                     auto_previews.clear();
                 }
@@ -2119,7 +2198,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     {
                         if file.path.as_os_str().is_empty()
                             && file.preview_kind() != "file"
-                            && file.bytes <= 8 * 1024 * 1024
+                            && file.bytes <= if file.preview_kind() == "image" { 32 * 1024 * 1024 } else { 8 * 1024 * 1024 }
                             && auto_previews.insert((state.active.clone(), message.id, index))
                         {
                             preview_requests
@@ -2240,9 +2319,16 @@ mod tests {
                 path: PathBuf::new(),
                 name: name.into(),
                 bytes: 42,
+                mime: String::new(),
             };
             assert_eq!(file.preview_kind(), expected);
         }
+    }
+    #[test]
+    fn social_legacy_photo_mime_is_used_before_the_cache_file_exists() {
+        let file = Attachment { path: PathBuf::new(), name: "old-upload.bin".into(), bytes: 12*1024*1024, mime: "image/jpeg".into() };
+        assert_eq!(file.preview_kind(),"image");
+        assert!(!file.path.is_file());
     }
     #[test]
     fn notifications_only_play_for_new_incoming_messages() {

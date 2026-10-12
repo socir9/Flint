@@ -13,6 +13,14 @@ pub struct User {
     pub bio: String,
     #[serde(default)]
     pub status_text: Option<String>,
+    #[serde(default)]
+    pub banner_storage_id: Option<Uuid>,
+    #[serde(default)]
+    pub accent_color: Option<String>,
+    #[serde(default)]
+    pub pill_secondary_color: Option<String>,
+    #[serde(default)]
+    pub pill_style: Option<i32>,
 }
 impl User {
     pub fn initials(&self) -> String {

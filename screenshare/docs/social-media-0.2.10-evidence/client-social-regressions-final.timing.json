@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T18:31:40.830258+00:00",
+  "finished": "2026-10-12T18:32:29.045862+00:00",
+  "child_wall_seconds": 48.156,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "client-social-regressions-final.json",
+  "cargo_timing_report": "client-social-regressions-final.cargo-timing.html",
+  "release_test_reason": null
+}

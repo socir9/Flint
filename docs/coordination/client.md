@@ -201,3 +201,8 @@ diagnostics use live publication mute state. Real SFU tests passed both directio
 independent screen audio, mute/unmute, close/webhook/rejoin and stale-frame guards.
 Bounded private JSONL adds connection/audio diagnostics without payloads or tokens.
 [Structured evidence](../../screenshare/docs/CROSS_PLATFORM_AUDIO_0.2.9.md).
+
+
+## 2026-10-12 — friends, public profiles and media 0.2.10
+
+Fixed shared user search query, added session-safe profile appearance/image sharing and viewer, improved old/large photo and video previews, removed white swatch outline and reduced microphone-test buffering. Backend contract request and separate owner implementation retained. See [evidence](../../screenshare/docs/SOCIAL_MEDIA_0.2.10.md).

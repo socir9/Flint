@@ -4620,7 +4620,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-release"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "base64 0.23.1",
  "cap-fs-ext",
@@ -4643,7 +4643,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-update"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4662,7 +4662,7 @@ dependencies = [
 
 [[package]]
 name = "orbitchat-update-core"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5146,7 +5146,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
  "heck",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "log",
  "multimap",
  "petgraph",
@@ -5165,7 +5165,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5925,13 +5925,14 @@ checksum = "d68f2ec51b097e4c1a75b681a8bec621909b5e91f15bb7b840c4f2f7b01148b2"
 
 [[package]]
 name = "screenshare"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "axum",
  "chrono",
  "dbus-secret-service",
  "directories",
  "futures-util",
+ "image",
  "keyring",
  "libwebrtc",
  "livekit",

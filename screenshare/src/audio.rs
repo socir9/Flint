@@ -78,7 +78,7 @@ fn pulse_source(sources: &serde_json::Value, id: &str, label: &str) -> Result<St
 }
 fn capture_command(device: &str, label: &str) -> Result<Command, String> {
     let mut command = crate::process::command("ffmpeg");
-    command.args(["-v", "error", "-nostdin"]);
+    command.args(["-v", "error", "-nostdin", "-probesize", "32", "-analyzeduration", "0"]);
     #[cfg(target_os = "linux")]
     {
         let source = if device.is_empty() {
@@ -95,7 +95,7 @@ fn capture_command(device: &str, label: &str) -> Result<Command, String> {
                 .map_err(|_| "Could not read microphone devices.".to_string())?;
             pulse_source(&sources, device, label)?
         };
-        command.args(["-f", "pulse", "-i", &source]);
+        command.args(["-f", "pulse", "-sample_rate", "48000", "-channels", "1", "-fragment_size", "960", "-i", &source]);
     }
     #[cfg(windows)]
     {
@@ -107,7 +107,7 @@ fn capture_command(device: &str, label: &str) -> Result<Command, String> {
         } else {
             label.to_string()
         };
-        command.args(["-f", "dshow", "-i", &format!("audio={name}")]);
+        command.args(["-f", "dshow", "-audio_buffer_size", "10", "-i", &format!("audio={name}")]);
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
@@ -115,7 +115,7 @@ fn capture_command(device: &str, label: &str) -> Result<Command, String> {
         return Err("Microphone testing is unavailable on this platform.".into());
     }
     command.args([
-        "-ac", "1", "-ar", "48000", "-t", "15", "-f", "f32le", "pipe:1",
+        "-ac", "1", "-ar", "48000", "-t", "15", "-flush_packets", "1", "-f", "f32le", "pipe:1",
     ]);
     command
         .stdin(Stdio::null())
@@ -128,6 +128,7 @@ fn monitor_command() -> Command {
     command.args([
         "-v",
         "error",
+        "-nostats",
         "-nodisp",
         "-autoexit",
         "-probesize",
@@ -196,7 +197,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 let mut playback = monitor.stdin.take().ok_or("Could not open microphone monitoring.")?;
                 shared.monitor = Some(monitor);
                 drop(shared);
-                let mut samples = vec![0; 960 * 4];
+                let mut samples = vec![0; 480 * 4];
                 while output.read_exact(&mut samples).is_ok() {
                     if state.lock().unwrap().generation != generation { return Ok(()); }
                     let _ = sender.try_send(Event::Level(generation, rms(&samples)));
@@ -220,7 +221,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let mut was_active = false;
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(50),
+        Duration::from_millis(20),
         move || {
             let Some(app) = weak.upgrade() else { return };
             if app.get_microphone_check_active() && !was_active {

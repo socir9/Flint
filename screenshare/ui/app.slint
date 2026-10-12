@@ -1,3 +1,4 @@
+import { PublicProfileDialog } from "public-profile.slint";
 import { CustomTheme } from "theme-data.slint";
 import { CustomThemeCard, CustomThemeDialog } from "custom-theme.slint";
 import "fonts/TwemojiMozilla.ttf";
@@ -21,6 +22,28 @@ export component AppWindow inherits Window {
     callback session-cleared();
     callback profile-sync-name(string);
     callback profile-sync-presence(int);
+    callback profile-sync-appearance(int,string,string);
+    callback profile-sync-image(string,bool);
+    callback profile-image-loaded(string,bool);
+    callback profile-sync-remove-picture();
+    callback chat-view-profile(string);
+    in-out property <bool> peer-profile-open;
+    in-out property <bool> peer-profile-loading;
+    in-out property <int> peer-profile-request;
+    in-out property <string> peer-profile-contact;
+    in-out property <string> peer-profile-name;
+    in-out property <string> peer-profile-username;
+    in-out property <string> peer-profile-bio;
+    in-out property <string> peer-profile-status;
+    in-out property <string> peer-profile-initial;
+    in-out property <string> peer-profile-error;
+    in-out property <int> peer-profile-style;
+    in-out property <color> peer-profile-primary;
+    in-out property <color> peer-profile-secondary;
+    in-out property <image> peer-profile-picture;
+    in-out property <image> peer-profile-background;
+    in-out property <bool> peer-profile-has-picture;
+
     callback updates-install();
     in property <bool> updates-ready;
     in property <bool> updates-restarting;
@@ -365,6 +388,7 @@ export component AppWindow inherits Window {
             pending-attachment: root.chat-attachment; pending-attachments: root.chat-draft-attachments; picking-attachment: root.chat-picking-attachment;
             status <=> root.chat-status; scroll-revision: root.chat-scroll-revision; at-bottom <=> root.chat-at-bottom;
             select-contact(id) => { root.chat-select-contact(id); }
+            view-profile(id) => { root.chat-view-profile(id); }
             request-add-friend => { root.chat-friend-error = ""; root.chat-friend-open = true; }
             send-message(text) => { root.chat-send-message(text); }
             draft-updated(text) => { root.chat-draft-updated(text); }
@@ -610,6 +634,14 @@ export component AppWindow inherits Window {
         submit(value, by-link) => { root.chat-add-friend(value, by-link); }
         clear-error => { root.chat-friend-error = ""; }
         dismissed => { root.chat-friend-open = false; }
+    }
+
+    if root.peer-profile-open && !root.login-visible: PublicProfileDialog {
+        width: parent.width; height: parent.height; loading: root.peer-profile-loading; error: root.peer-profile-error;
+        name: root.peer-profile-name; username: root.peer-profile-username; bio: root.peer-profile-bio; status: root.peer-profile-status;
+        initial: root.peer-profile-initial; style: root.peer-profile-style; primary: root.peer-profile-primary; secondary: root.peer-profile-secondary;
+        picture: root.peer-profile-picture; has-picture: root.peer-profile-has-picture; background-picture: root.peer-profile-background;
+        dismissed => { root.peer-profile-open = false; }
     }
 
     if root.profile-color-dialog: ProfileColorDialog {

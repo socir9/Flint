@@ -36,7 +36,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let weak = app.as_weak();
     timer.start(
         slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(100),
+        std::time::Duration::from_millis(20),
         move || {
             let Some(app) = weak.upgrade() else { return };
             if !app.get_microphone_check_active() {

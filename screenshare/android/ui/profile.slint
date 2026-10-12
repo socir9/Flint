@@ -15,6 +15,7 @@ export component ProfileAvatar inherits Rectangle {
     in property <string> initial: "A";
     in property <int> status;
     in property <bool> has-picture: true;
+    in property <bool> show-presence: true;
     width: 48px; height: 48px;
     Rectangle {
         width: parent.width; height: parent.height; border-radius: self.width / 2; clip: true;
@@ -23,6 +24,7 @@ export component ProfileAvatar inherits Rectangle {
         Text { width: parent.width; height: parent.height; text: root.initial; color: Theme.text; font-size: parent.width / 2.5; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; visible: !root.has-picture; }
     }
     Rectangle {
+        visible: root.show-presence;
         x: parent.width - self.width; y: parent.height - self.height;
         width: parent.width * 0.29; height: self.width; border-radius: self.width / 2;
         border-width: 3px; border-color: Theme.surface;
@@ -33,6 +35,7 @@ export component ProfileAvatar inherits Rectangle {
 export component ProfilePill inherits Action {
     in property <image> picture;
     in property <bool> has-picture: true;
+    in property <bool> show-presence: true;
     in property <image> background-picture;
     in property <string> name: "alex";
     in property <string> initial: "A";
@@ -49,7 +52,7 @@ export component ProfilePill inherits Action {
         Image { width: parent.width; height: parent.height; source: root.background-picture; image-fit: cover; }
         Rectangle { width: parent.width; height: parent.height; background: #00000060; }
     }
-    ProfileAvatar { x: 12px; y: (parent.height - self.height) / 2; width: root.compact ? 42px : 54px; height: self.width; picture: root.picture; initial: root.initial; has-picture: root.has-picture; status: root.status; }
+    ProfileAvatar { x: 12px; y: (parent.height - self.height) / 2; width: root.compact ? 42px : 54px; height: self.width; picture: root.picture; initial: root.initial; has-picture: root.has-picture; status: root.status; show-presence: root.show-presence; }
     Text { x: root.compact ? 66px : 82px; y: root.compact ? 12px : 0px; width: parent.width - self.x - (root.compact ? 30px : 20px); height: root.compact ? 24px : parent.height; text: root.name; color: root.custom-background ? #f5f7ff : Theme.text; font-size: root.compact ? 14px : 20px; font-weight: 600; vertical-alignment: center; overflow: elide; }
     if root.compact: Text { x: 66px; y: 36px; width: parent.width - 94px; text: root.status == 0 ? "Online" : root.status == 1 ? "Away" : root.status == 2 ? "Do not disturb" : "Offline"; color: root.custom-background ? #d8e2ff : Theme.muted; font-size: 11px; overflow: elide; }
     if root.compact: Image { x: parent.width - 26px; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("icons/arrow-right.svg"); colorize: root.custom-background ? #d8e2ff : Theme.muted; }
@@ -68,6 +71,15 @@ component ProfileButton inherits Action {
     background: self.hovered ? Theme.text.with-alpha(0.07) : Theme.surface;
     Image { x: 14px; y: (parent.height - 20px) / 2; width: 20px; height: 20px; source: root.icon; colorize: root.danger ? #ff475c : Theme.muted; }
     Text { x: 44px; width: parent.width - 54px; height: parent.height; text: root.label; color: root.danger ? #ff475c : Theme.text; font-size: 12px; vertical-alignment: center; overflow: elide; }
+}
+
+export component ProfileSwatch inherits Action {
+    in property <color> primary;
+    in property <bool> gradient;
+    in property <bool> selected;
+    border-radius: self.width / 2; border-width: root.selected ? 2px : 0px; border-color: root.primary.darker(25%); clip: true;
+    background: ProfileRendering.ready ? transparent : root.gradient ? @linear-gradient(135deg, root.primary, root.primary.brighter(45%)) : root.primary;
+    if ProfileRendering.ready: Image { width: parent.width; height: parent.height; source: ProfileRendering.swatch(root.primary, root.gradient ? root.primary.brighter(45%) : root.primary); image-fit: fill; }
 }
 
 export component ProfilePage inherits Rectangle {
@@ -140,10 +152,9 @@ export component ProfilePage inherits Rectangle {
                 }
                 if root.style != 2: Rectangle {
                     x: 18px; y: 120px; width: parent.width - 36px; height: 44px;
-                    for color[index] in [Theme.accent, #7444e5, #f154ca, #ff9235, #06d6a0, #00aadf, #a140e8]: Action {
+                    for color[index] in [Theme.accent, #7444e5, #f154ca, #ff9235, #06d6a0, #00aadf, #a140e8]: ProfileSwatch {
                         x: index * parent.width / 8; y: 3px; width: min(38px, parent.width / 8 - 7px); height: self.width; border-radius: self.width / 2; clip: true; label: "Profile color " + (index + 1);
-                        background: root.style == 0 ? color : @linear-gradient(135deg, color, color.brighter(45%));
-                        border-width: root.palette == index ? 2px : 0px; border-color: Theme.text;
+                        primary: color; gradient: root.style != 0; selected: root.palette == index;
                         accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll;
                         clicked => { root.select-palette(index); }
                     }

@@ -422,6 +422,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 path: PathBuf::from("/tmp/flint-media-missing.mp4"),
                 name: "missing.mp4".into(),
                 bytes: 0,
+                mime: String::new(),
             }),
         }))?;
     pump(100);

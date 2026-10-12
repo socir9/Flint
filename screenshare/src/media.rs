@@ -2,6 +2,7 @@
 //! the app. ffplay runs audio-only, with no external player window.
 use crate::{AppWindow, ChatAudio};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use image::ImageDecoder;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -13,25 +14,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const WIDTH: u32 = 960;
-const HEIGHT: u32 = 540;
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 720;
 const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * 4;
 
-pub fn kind(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif" => "image",
-        "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v" | "mpeg" | "mpg" | "mpe" | "m2v" | "mts"
-        | "m2ts" | "ts" | "ogv" | "flv" | "wmv" | "asf" | "3gp" | "3g2" | "vob" | "f4v" => "video",
-        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "opus" => "audio",
-        _ => "file",
-    }
-}
+pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
 
 fn decoder(path: &Path, position: f32) -> Command {
     let mut cmd = crate::process::command("ffmpeg");
@@ -47,7 +34,7 @@ fn decoder(path: &Path, position: f32) -> Command {
     cmd.arg("-i").arg(path).args([
         "-an",
         "-vf",
-        "fps=20,scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2",
+        "fps=20,scale=1280:720:force_original_aspect_ratio=decrease:flags=lanczos,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
         "-pix_fmt",
         "rgba",
         "-threads",
@@ -120,8 +107,31 @@ fn time(seconds: f32) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
+struct StillFrame { width: u32, height: u32, bytes: Vec<u8> }
+impl StillFrame {
+    fn video(bytes: Vec<u8>) -> Self { Self { width: WIDTH, height: HEIGHT, bytes } }
+    fn image(&self) -> slint::Image {
+        slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&self.bytes, self.width, self.height))
+    }
+}
+fn still_preview(path: &Path) -> Result<StillFrame, String> {
+    let mut reader = image::ImageReader::open(path).map_err(|_| "File is no longer available.")?
+        .with_guessed_format().map_err(|_| "Unsupported image.")?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16384); limits.max_image_height = Some(16384);
+    limits.max_alloc = Some(256 * 1024 * 1024); reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|_| "Image is unsupported or exceeds the preview memory limit.")?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut decoded = image::DynamicImage::from_decoder(decoder).map_err(|_| "Could not decode this image.")?;
+    decoded.apply_orientation(orientation);
+    let decoded = if decoded.width() > 2048 || decoded.height() > 2048 {
+        decoded.resize(2048, 2048, image::imageops::FilterType::Lanczos3)
+    } else { decoded };
+    let pixels = decoded.into_rgba8();
+    Ok(StillFrame { width: pixels.width(), height: pixels.height(), bytes: pixels.into_raw() })
+}
 enum Event {
-    Loaded(u64, Result<(Info, Option<Vec<u8>>), String>),
+    Loaded(u64, Result<(Info, Option<StillFrame>), String>),
     Frame(u64, Vec<u8>),
 }
 struct Player {
@@ -370,7 +380,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         app.set_media_time("00:00 / 00:00".into());
         std::thread::spawn(move || {
             let loaded = if kind(&path) == "image" {
-                preview(&path).map(|frame| {
+                still_preview(&path).or_else(|_| preview(&path).map(StillFrame::video)).map(|frame| {
                     (
                         Info {
                             duration: 0.0,
@@ -382,7 +392,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
             } else {
                 probe(&path).and_then(|info| {
                     if kind(&path) == "video" {
-                        preview(&path).map(|frame| (info, Some(frame)))
+                        preview(&path).map(|frame| (info, Some(StillFrame::video(frame))))
                     } else {
                         Ok((info, None))
                     }
@@ -475,7 +485,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let (result_sender, result_receiver) = mpsc::channel();
     std::thread::spawn(move || {
         while let Ok(path) = thumb_receiver.recv() {
-            let frame = preview(&path);
+            let frame = if kind(&path) == "image" {
+                still_preview(&path).or_else(|_| preview(&path).map(StillFrame::video))
+            } else { preview(&path).map(StillFrame::video) };
             if result_sender.send((path, frame)).is_err() {
                 break;
             }
@@ -483,6 +495,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     });
     let mut previews = HashMap::<PathBuf, slint::Image>::new();
     let mut requested = HashSet::new();
+    let mut retry_after = HashMap::<PathBuf, Instant>::new();
     let weak = app.as_weak();
     let state = player.clone();
     let previous = fullscreen_previous.clone();
@@ -514,8 +527,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
             }
             previews.retain(|path, _| visible_paths.contains(path));
             requested.retain(|path| visible_paths.contains(path));
+            retry_after.retain(|path, _| visible_paths.contains(path));
             for path in &visible_paths {
-                if !previews.contains_key(path) && requested.insert(path.clone()) {
+                if !previews.contains_key(path)
+                    && retry_after.get(path).is_none_or(|until| Instant::now() >= *until)
+                    && requested.insert(path.clone()) {
                     let _ = thumb_sender.send(path.clone());
                 }
             }
@@ -523,7 +539,13 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 .try_iter()
                 .filter(|(path, _)| visible_paths.contains(path))
             {
-                previews.insert(path, result.map(|frame| image(&frame)).unwrap_or_default());
+                match result {
+                    Ok(frame) => { previews.insert(path, frame.image()); }
+                    Err(_) => {
+                        requested.remove(&path);
+                        retry_after.insert(path, Instant::now() + Duration::from_secs(30));
+                    }
+                }
             }
             let mut replacements = Vec::new();
             for (index, mut message) in model.iter().enumerate() {
@@ -641,7 +663,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                                     }
                                 }
                                 if let Some(frame) = frame {
-                                    app.set_media_frame(image(&frame));
+                                    app.set_media_frame(frame.image());
                                 }
                             }
                             Err(error) => app.set_media_error(error.into()),
@@ -704,6 +726,22 @@ pub fn setup(app: &AppWindow) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn social_legacy_photo_keeps_native_detail_and_aspect_ratio() {
+        let directory = tempfile::tempdir().unwrap();
+        let photo = directory.path().join("legacy.bin");
+        let original = image::RgbaImage::from_fn(1536,1024,|x,y| {
+            let value = if (x+y)%2 == 0 { 20 } else { 220 };
+            image::Rgba([value,50,140,255])
+        });
+        original.save_with_format(&photo,image::ImageFormat::Png).unwrap();
+        assert_eq!(kind(&photo),"image");
+        let frame = still_preview(&photo).unwrap();
+        assert_eq!((frame.width,frame.height),(1536,1024));
+        assert_eq!(frame.bytes,original.into_raw());
+        let decoded=frame.image();
+        assert_eq!((decoded.size().width,decoded.size().height),(1536,1024));
+    }
     #[cfg(feature = "synthetic-media-tests")]
     fn for_global(app: &AppWindow, clicks: Rc<Cell<usize>>) {
         app.global::<ChatAudio>()
@@ -860,6 +898,7 @@ mod tests {
                 },
                 name: path.file_name().unwrap().to_string_lossy().into_owned(),
                 bytes: std::fs::metadata(path).unwrap().len(),
+                mime: String::new(),
             }),
         };
         backend

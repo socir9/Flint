@@ -131,6 +131,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
     crate::capture::setup(&app);
     let hub = crate::backend::Hub::new(crate::config_dir().join("screenshare"))
         .map_err(slint::PlatformError::from)?;
+    hub.bind_profile_sync(&app);
     let _chat = crate::chat::setup_with_backend(
         &app,
         Box::new(crate::backend::ChatAdapter::new(hub.clone())),
@@ -170,6 +171,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
                 Some(&user),
             );
             app.invoke_profile_sync_presence(app.get_profile_status());
+            account.sync_self_images();
         }
     });
     let account = hub.clone();
@@ -223,6 +225,8 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
             app.set_call_open(false);
         } else if app.get_chat_friend_open() {
             app.set_chat_friend_open(false);
+        } else if app.get_peer_profile_open() {
+            app.set_peer_profile_open(false);
         } else if app.get_profile_color_dialog() {
             app.set_profile_color_dialog(false);
         } else if !app.get_profile_account_dialog().is_empty() {
