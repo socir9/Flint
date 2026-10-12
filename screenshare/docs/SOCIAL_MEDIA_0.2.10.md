@@ -6,7 +6,7 @@ Photograph thumbnails and opened photos use native, bounded image decoding with 
 
 Selected palette swatches use an alpha-masked circular renderer and a coloured selection border, with no white pixels in the actual software-renderer regression. Public profiles do not invent online presence. The microphone test uses 10 ms chunks, shorter platform capture buffers and 20 ms meter updates; FFplay terminal stats are disabled. Native and Android microphone publication disable DTX to keep packet flow continuous. Physical microphone/speaker latency and new cross-OS RTC interop are NOT RUN; no millisecond end-to-end reduction is claimed.
 
-Windows client: 70 tests PASS; profile PNG bounds/encoding: 1 PASS; Android ARM64 native build, Java/Kotlin APK build and signature verification PASS. Original failing checks are retained. Linux test/build/package and publication evidence are added after completion. Backend API/migration and access tests are isolated in the backend owner branch/report. Production ready-upload metadata inspection found 18 ready objects, 2 above 8 MiB, no missing/mismatched actual checksums; original user files were not exported.
+Windows client: 70 tests PASS; profile PNG bounds/encoding: 1 PASS; Android ARM64 native build, Java/Kotlin APK build and signature verification PASS. Original failing checks are retained. Linux tests/build/packages and completed publication are in [DELIVERY_0.2.10.md](DELIVERY_0.2.10.md). Backend API/migration and access tests are isolated in the backend owner branch/report. Production ready-upload metadata inspection found 18 ready objects, 2 above 8 MiB, no missing/mismatched actual checksums; original user files were not exported.
 
 ## Recorded task timings
 

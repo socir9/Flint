@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T19:03:42.193125+00:00",
+  "finished": "2026-10-12T19:10:02.002296+00:00",
+  "child_wall_seconds": 379.805095,
+  "cache_wait_seconds": 3e-05,
+  "exit_code": 0,
+  "receipt": "linux-release.json",
+  "cargo_timing_report": "linux-release.cargo-timing.html",
+  "release_test_reason": null
+}

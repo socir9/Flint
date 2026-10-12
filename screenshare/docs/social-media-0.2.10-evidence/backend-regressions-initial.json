@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"docker\", \"compose\", \"-p\", \"flint-social-test-20261012\", \"-f\", \"compose.test.yaml\", \"--profile\", \"test\", \"run\", \"--build\", \"--rm\", \"backend-test\", \"pytest\", \"-q\", \"tests/integration/test_public_profiles.py\", \"tests/integration/test_users_api.py\", \"tests/integration/test_relationships_api.py\", \"tests/integration/test_uploads_api.py::test_avatar_assignment_access_replacement_and_profile_events\"]",
+  "started": "2026-10-12T17:33:11.228777+00:00",
+  "finished": "2026-10-12T17:33:20.128414+00:00",
+  "duration_seconds": 8.859,
+  "exitCode": 1,
+  "result": "FAIL"
+}

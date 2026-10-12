@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"-v\", \"/home/scr/flint-social-media-20261012/backend-source/server:/work:ro\", \"-w\", \"/work\", \"-e\", \"PYTHONPATH=/work/src\", \"flint-social-backend-test:0.2.10\", \"pytest\", \"-q\", \"tests/unit/test_foundation_faults.py\", \"tests/unit/test_upload_no_scanner.py\", \"tests/integration/test_foundation.py\"]",
+  "started": "2026-10-12T19:21:02.752087+00:00",
+  "finished": "2026-10-12T19:21:25.703427+00:00",
+  "duration_seconds": 22.950259,
+  "exitCode": 0,
+  "result": "PASS"
+}

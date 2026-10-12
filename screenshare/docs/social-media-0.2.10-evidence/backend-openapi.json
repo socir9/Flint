@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--label\", \"orbitchat.task=social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"-v\", \"/home/scr/flint-social-media-20261012/output:/result\", \"flint-social-backend-test:0.2.10\", \"python\", \"scripts/export_openapi.py\", \"--output\", \"/result/openapi.yaml\"]",
+  "started": "2026-10-12T17:48:52.560304+00:00",
+  "finished": "2026-10-12T17:49:05.244323+00:00",
+  "duration_seconds": 12.682951,
+  "exitCode": 0,
+  "result": "PASS"
+}
