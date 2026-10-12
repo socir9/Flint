@@ -1,0 +1,36 @@
+{
+  "result": "PASS",
+  "kind": "manual",
+  "source": "self-reported",
+  "at": "2026-10-12T13:36:21.384661+00:00",
+  "device": "Samsung SM-S938B",
+  "android": "17",
+  "physical_size": "1440x3120",
+  "density": 600,
+  "fixture_package": "dev.flint.preview",
+  "apk_sha256": "80ff9c9f6c61fa8440d0990c218694776a00341de7f487cceb2713bd8bdb2cf7",
+  "actions": "1. adb -s <connected-phone> install -r app-uiPreview.apk; verify package dev.flint.preview and removed INTERNET/RECORD_AUDIO/CAMERA/POST_NOTIFICATIONS permissions. 2. am force-stop dev.flint.preview; am start -W -n dev.flint.preview/dev.flint.FlintActivity. 3. Inspect incoming-fixed.png; tap Accept at (1020,1800), wait 3 s, inspect call-fixed.png (00:01). 4. Open navigation at (108,230), select Settings at (420,1265); inspect settings-fixed.png and In call control. 5. settings put system user_rotation 1; inspect landscape-fixed.png; tap In call at (2900,220), inspect return-call-landscape.png (00:45). 6. Restore user_rotation 0; tap Hang up at (1210,2208), inspect explicit-hangup.png. 7. Relaunch fixture, tap Decline at (430,1800); inspect declined-fixed.png. 8. Focus composer at (640,2880), inspect keyboard-fixed.png: composer above IME. 9. KEYCODE_BACK, force-stop and uninstall only dev.flint.preview; verify original rotation settings 0/0 and dev.flint remains versionCode20204/version0.2.4.",
+  "observations": [
+    "Accept/Decline and explicit hangup worked on the physical touchscreen through ADB input.",
+    "The synthetic connected call survived Settings and rotation; elapsed time continued.",
+    "Original preview showed header under status bar; final portrait/landscape/IME snapshots show safe positioning.",
+    "No real account, network, microphone, camera, recording, speaker playback or OS toast was exercised."
+  ],
+  "initial_attempts": [
+    {
+      "result": "NOT RUN",
+      "reason": "ADB initially reported an offline transport; owner unlocked/reconnected the phone."
+    },
+    {
+      "result": "FAIL",
+      "reason": "Initial snapshot guard queried dumpsys window windows, which omitted mCurrentFocus on this device; corrected to dumpsys window before capturing."
+    }
+  ],
+  "production_version_unchanged": "0.2.4 (20204)",
+  "rotation_restored": true,
+  "fixture_uninstalled": true,
+  "isolated_backend_containers_stopped": [
+    "orbitchat-issue167-postgres",
+    "orbitchat-issue167-redis"
+  ]
+}

@@ -183,3 +183,12 @@ Client-owned draft/message attachment cards retain previews during upload, cache
 ## 2026-10-12 — preserve attachment presses during refresh, 0.2.8
 
 A bounded headless reproduction confirmed that progress-triggered ModelRc replacement swallowed an attachment mouse release. Client message, nested attachment/reaction, thumbnail and draft models now update in place when identity is unchanged; a conversation/order change still cancels the press. Old-chat preload attempts reset on conversation changes. Read-only backend inspection found all 15 ready attachment objects present with matching sizes and populated checksums; no backend/contract changes are needed for this defect. The owner authorized only the focused click/decode probe. See screenshare/docs/MEDIA_PREVIEW_REPAIR.md for retained red/green receipts and platform limits.
+
+## 2026-10-12 — issue 167: current native call paths
+
+The retired TypeScript audit was mapped to Rust/Slint. Compose development media
+origin, incoming invitation delivery/notification/consent and receive mute routing
+were repaired; settings navigation remains session-preserving. Physical Android
+preview exposed and verified a viewport-inset fix. No production feed/deployment
+was changed. [Structured evidence](../../screenshare/docs/ISSUE_167.md) separates
+headless regressions, physical synthetic UI and unavailable real-media acceptance.

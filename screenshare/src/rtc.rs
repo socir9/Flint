@@ -9,7 +9,9 @@ use libwebrtc::{
 };
 use livekit::{
     options::TrackPublishOptions,
-    track::{LocalAudioTrack, LocalTrack, LocalVideoTrack, RemoteTrack, TrackSource},
+    track::{
+        LocalAudioTrack, LocalTrack, LocalVideoTrack, RemoteAudioTrack, RemoteTrack, TrackSource,
+    },
     PlatformAudio, Room, RoomEvent, RoomOptions,
 };
 use std::{
@@ -51,6 +53,8 @@ pub struct Rtc {
     room: Arc<Room>,
     audio: Mutex<Option<PlatformAudio>>,
     mic: Mutex<Option<LocalAudioTrack>>,
+    remote_audio: Mutex<Vec<(RemoteAudioTrack, TrackSource)>>,
+    receive_gains: Mutex<(f32, f32)>,
     capture: tokio::sync::Mutex<Option<CaptureRun>>,
     capture_permit: Mutex<Option<CancellationToken>>,
     capture_generation: AtomicU64,
@@ -69,6 +73,14 @@ pub struct Rtc {
     pub audio_status: Mutex<String>,
     pub stats: Mutex<crate::media_stats::MediaStats>,
     pub receive_stats: Mutex<crate::media_stats::MediaStats>,
+}
+fn receive_enabled(source: TrackSource, gains: (f32, f32)) -> bool {
+    let gain = if source == TrackSource::ScreenshareAudio {
+        gains.0
+    } else {
+        gains.1
+    };
+    gain.is_finite() && gain > 0.0
 }
 fn dimensions(value: &str) -> (u32, u32) {
     value
@@ -132,6 +144,8 @@ impl Rtc {
             room: Arc::new(room),
             audio: Mutex::new(None),
             mic: Mutex::new(None),
+            remote_audio: Mutex::new(Vec::new()),
+            receive_gains: Mutex::new((1.0, 1.0)),
             capture: tokio::sync::Mutex::new(None),
             capture_permit: Mutex::new(None),
             capture_generation: AtomicU64::new(0),
@@ -145,7 +159,7 @@ impl Rtc {
             frames_dropped: AtomicU64::new(0),
             frames_received: AtomicU64::new(0),
             error: Mutex::new(String::new()),
-            muted: AtomicBool::new(false),
+            muted: AtomicBool::new(!microphone),
             input_device: Mutex::new(String::new()),
             audio_status: Mutex::new(String::new()),
             stats: Mutex::new(Default::default()),
@@ -208,7 +222,46 @@ impl Rtc {
             loop {
                 let event = tokio::select! { _=stop.cancelled()=>break, event=events.recv()=>match event { Some(event)=>event,None=>break } };
                 let Some(rtc) = weak.upgrade() else { break };
+                if rtc.cancel.is_cancelled() {
+                    break;
+                }
                 match event {
+                    RoomEvent::TrackSubscribed {
+                        track: RemoteTrack::Audio(track),
+                        publication,
+                        ..
+                    } => {
+                        // Native WebRTC sinks play all subscribed audio, including
+                        // ScreenShareAudio, independently of microphone state.
+                        let mut audio = rtc.audio.lock().unwrap();
+                        if audio.is_none() {
+                            match PlatformAudio::new() {
+                                Ok(playout) => *audio = Some(playout),
+                                Err(_) => {
+                                    *rtc.error.lock().unwrap() =
+                                        "Could not initialize call audio output.".into()
+                                }
+                            }
+                        }
+                        drop(audio);
+                        let source = publication.source();
+                        let gains = rtc.receive_gains.lock().unwrap();
+                        if receive_enabled(source, *gains) {
+                            track.enable();
+                        } else {
+                            track.disable();
+                        }
+                        rtc.remote_audio.lock().unwrap().push((track, source));
+                    }
+                    RoomEvent::TrackUnsubscribed {
+                        track: RemoteTrack::Audio(track),
+                        ..
+                    } => {
+                        rtc.remote_audio
+                            .lock()
+                            .unwrap()
+                            .retain(|(other, _)| other.sid() != track.sid());
+                    }
                     RoomEvent::TrackSubscribed {
                         track: RemoteTrack::Video(track),
                         publication,
@@ -290,12 +343,26 @@ impl Rtc {
         });
         Ok(rtc)
     }
+    pub fn set_receive_volumes(&self, screen: f32, voice: f32) {
+        let gains = (screen.clamp(0.0, 1.0), voice.clamp(0.0, 1.0));
+        *self.receive_gains.lock().unwrap() = gains;
+        for (track, source) in self.remote_audio.lock().unwrap().iter() {
+            if receive_enabled(*source, gains) {
+                track.enable();
+            } else {
+                track.disable();
+            }
+        }
+    }
     pub fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Acquire)
     }
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
         if self.is_muted() == muted {
             return Ok(());
+        }
+        if self.mic.lock().unwrap().is_none() {
+            return Err("This call has no microphone publication.".into());
         }
         let audio = self.audio.lock().unwrap();
         let Some(audio) = audio.as_ref() else {
@@ -329,6 +396,9 @@ impl Rtc {
         Ok(())
     }
     pub fn select_microphone(&self, wanted: &str) -> Result<(), String> {
+        if self.mic.lock().unwrap().is_none() {
+            return Err("This call has no microphone publication.".into());
+        }
         let audio = self.audio.lock().unwrap();
         let Some(audio) = audio.as_ref() else {
             return Ok(());
@@ -833,6 +903,9 @@ impl Rtc {
             let _ = audio.stop_recording();
         }
         self.mic.lock().unwrap().take();
+        for (track, _) in self.remote_audio.lock().unwrap().drain(..) {
+            track.disable();
+        }
     }
     pub async fn close(&self) {
         self.cancel();
@@ -917,5 +990,22 @@ mod tests {
         assert_eq!(dimensions("999999x999999"), (1280, 720));
         assert_eq!(dimensions("321x181"), (1280, 720));
         assert_eq!(dimensions("source"), (1280, 720));
+    }
+}
+
+#[cfg(test)]
+mod issue167_audio_tests {
+    use super::*;
+    #[test]
+    fn issue167_screen_audio_mute_is_independent_of_remote_microphone() {
+        assert!(receive_enabled(TrackSource::ScreenshareAudio, (1.0, 0.0)));
+        assert!(!receive_enabled(TrackSource::Microphone, (1.0, 0.0)));
+        assert!(!receive_enabled(TrackSource::ScreenshareAudio, (0.0, 1.0)));
+        assert!(receive_enabled(TrackSource::Microphone, (0.0, 1.0)));
+        assert!(!receive_enabled(TrackSource::ScreenshareAudio, (0.0, 0.0)));
+        assert!(!receive_enabled(
+            TrackSource::ScreenshareAudio,
+            (f32::NAN, 1.0)
+        ));
     }
 }

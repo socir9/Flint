@@ -46,6 +46,11 @@ def test_room_and_participant_names_are_deterministic_and_strict() -> None:
     direct = parse_media_room(direct_call_room(conversation_id))
     assert direct.resource_type is MediaResourceType.DIRECT_CALL
     assert direct.resource_id == conversation_id
+    call_id = uuid7()
+    generated = parse_media_room(direct_call_room(conversation_id, call_id))
+    assert generated.call_id == call_id
+    assert generated.resource_id == conversation_id
+    assert direct.call_id is None
     identity = parse_participant_identity(participant_identity(user_id, session_id))
     assert identity.user_id == user_id
     assert identity.session_id == session_id

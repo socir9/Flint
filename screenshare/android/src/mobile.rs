@@ -242,6 +242,8 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
                 serde_json::from_str::<serde_json::Value>(&s)
                     .map_err(|_| "Invalid Android insets".to_string())
             }) {
+                app.set_mobile_safe_left(value["left"].as_f64().unwrap_or(0.0).max(0.0) as f32);
+                app.set_mobile_safe_right(value["right"].as_f64().unwrap_or(0.0).max(0.0) as f32);
                 app.set_mobile_safe_top(value["top"].as_f64().unwrap_or(0.0).max(0.0) as f32);
                 app.set_mobile_safe_bottom(value["bottom"].as_f64().unwrap_or(0.0).max(0.0) as f32);
             }

@@ -1,0 +1,20 @@
+{
+  "name": "android-final-source",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    "screenshare/android/scripts/build-native.ps1",
+    "-Sdk",
+    "I:/ACLib/.tools/sdk",
+    "-TargetDirectory",
+    "I:/orbi chat/.codex/updater-server-task/target-android"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:34:31.524745+00:00",
+  "duration_seconds": 103.439,
+  "log": "android-final-source.log"
+}

@@ -167,6 +167,15 @@ pub enum ChatEvent {
         error: String,
     },
     CaptureFailed(String),
+    IncomingCall {
+        conversation: String,
+        call_id: String,
+        caller: String,
+        expires_at: chrono::DateTime<chrono::Utc>,
+    },
+    CallInvitationClosed {
+        call_id: String,
+    },
     CallEnded {
         conversation: String,
     },
@@ -362,6 +371,9 @@ pub trait ChatBackend {
     ) -> Result<(), String> {
         Ok(())
     }
+    fn answer_call(&mut self, _contact: &str, _call_id: &str, _accept: bool) -> Result<(), String> {
+        Err("This incoming call is no longer available.".into())
+    }
     /// Cancel ringing or hang up an established call.
     fn end_call(&mut self, _contact: &str) -> Result<(), String> {
         Ok(())
@@ -385,6 +397,7 @@ pub struct DemoBackend {
     messages: Vec<Message>,
     next_id: i32,
     active_call: Option<String>,
+    incoming_call: Option<(String, String)>,
     call_started: Option<Instant>,
     pub sharing_settings: Option<CaptureSettings>,
     camera_settings: Option<CameraSettings>,
@@ -459,6 +472,7 @@ impl DemoBackend {
             messages,
             next_id: 12,
             active_call: None,
+            incoming_call: None,
             call_started: None,
             sharing_settings: None,
             camera_settings: None,
@@ -515,6 +529,17 @@ impl ChatBackend for DemoBackend {
         self.sharing_settings = None;
         Ok(())
     }
+    fn answer_call(&mut self, contact: &str, call_id: &str, accept: bool) -> Result<(), String> {
+        if self.incoming_call.as_ref() != Some(&(contact.to_owned(), call_id.to_owned())) {
+            return Err("This demo invitation is no longer available.".into());
+        }
+        self.incoming_call = None;
+        if accept {
+            self.start_call(contact)
+        } else {
+            Ok(())
+        }
+    }
     fn start_call(&mut self, contact: &str) -> Result<(), String> {
         if self.active_call.is_some() {
             return Err("A call is already active.".into());
@@ -550,7 +575,24 @@ impl ChatBackend for DemoBackend {
 
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
+            ChatEvent::IncomingCall {
+                conversation,
+                call_id,
+                ..
+            } => {
+                self.incoming_call = Some((conversation, call_id));
+            }
+            ChatEvent::CallInvitationClosed { call_id } => {
+                if self
+                    .incoming_call
+                    .as_ref()
+                    .is_some_and(|(_, id)| id == &call_id)
+                {
+                    self.incoming_call = None;
+                }
+            }
             ChatEvent::Reset => {
+                self.incoming_call = None;
                 self.contacts.clear();
                 self.messages.clear();
             }
@@ -929,6 +971,9 @@ impl ChatController {
         match &event {
             ChatEvent::OlderPage { conversation, .. } if conversation == &self.active => {
                 self.prepend_revision += 1;
+            }
+            ChatEvent::CallInvitationClosed { .. } | ChatEvent::IncomingCall { .. } => {
+                return self.backend.apply_event(event);
             }
             ChatEvent::AttachmentReady { .. } | ChatEvent::CallEnded { .. } => {
                 return Ok(());
@@ -1391,12 +1436,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             app.set_call_status("This friend is no longer available.".into());
             return;
         };
-        if contact.presence == Presence::Offline {
+        if contact.presence == Presence::Offline && app.get_incoming_call_id().is_empty() {
             app.set_call_status("This friend is offline. Choose another friend to call.".into());
             return;
         }
-        match state.backend.start_call(&id) {
+        let incoming =
+            app.get_incoming_contact_id() == id && !app.get_incoming_call_id().is_empty();
+        let result = if incoming {
+            state
+                .backend
+                .answer_call(&id, &app.get_incoming_call_id(), true)
+        } else {
+            state.backend.start_call(&id)
+        };
+        match result {
             Ok(()) => {
+                app.set_incoming_call_id("".into());
                 state.ringing_started = Some(Instant::now());
                 app.set_call_result("".into());
                 if let Some(peer) = app.get_chat_contacts().iter().find(|c| c.id == id) {
@@ -1429,6 +1484,33 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 app.set_call_open(false);
             }
             Err(error) => app.set_call_status(error.into()),
+        }
+    });
+    let weak = app.as_weak();
+    app.on_incoming_call_accepted(move || {
+        if let Some(app) = weak.upgrade() {
+            if app.get_incoming_call_id().is_empty() {
+                return;
+            }
+            let contact = app.get_incoming_contact_id();
+            app.set_call_open(true);
+            app.set_call_selected_id(contact.clone());
+            app.invoke_call_requested(contact);
+        }
+    });
+    let weak = app.as_weak();
+    let decline_state = state.clone();
+    app.on_incoming_call_declined(move || {
+        if let Some(app) = weak.upgrade() {
+            if let Err(error) = decline_state.borrow_mut().backend.answer_call(
+                &app.get_incoming_contact_id(),
+                &app.get_incoming_call_id(),
+                false,
+            ) {
+                app.set_chat_status(error.into());
+            }
+            app.set_incoming_call_id("".into());
+            app.invoke_call_sound(0);
         }
     });
     let weak = app.as_weak();
@@ -1909,12 +1991,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let mut preview_conversation = String::new();
     let (events, receiver) = std::sync::mpsc::channel();
     let weak = app.as_weak();
+    let mut invitation_deadline = None;
     let incoming_timer = slint::Timer::default();
     incoming_timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(50),
         move || {
             let Some(app) = weak.upgrade() else { return };
+            if invitation_deadline.is_some_and(|deadline| deadline <= chrono::Utc::now()) {
+                invitation_deadline = None;
+                if !app.get_incoming_call_id().is_empty() {
+                    app.set_incoming_call_id("".into());
+                    if !app.get_call_active() {
+                        app.invoke_call_sound(0);
+                    }
+                }
+            }
             let mut state = state.borrow_mut();
             state.viewing = app.get_page() == 1;
             state.follow_incoming = app.get_chat_at_bottom();
@@ -1957,7 +2049,38 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     app.set_call_camera(false);
                     app.set_calling_feedback(error.clone().into());
                 }
+                if let ChatEvent::IncomingCall {
+                    conversation,
+                    call_id,
+                    caller,
+                    expires_at,
+                } = &event
+                {
+                    if !app.get_call_active() && app.get_incoming_call_id().as_str() != call_id {
+                        invitation_deadline = Some(*expires_at);
+                        app.set_incoming_contact_id(conversation.clone().into());
+                        app.set_incoming_caller(caller.clone().into());
+                        app.set_incoming_call_id(call_id.clone().into());
+                        app.invoke_incoming_call_notification(caller.clone().into());
+                        app.invoke_call_sound(1);
+                    }
+                }
+                if let ChatEvent::CallInvitationClosed { call_id } = &event {
+                    if app.get_incoming_call_id().as_str() == call_id {
+                        app.set_incoming_call_id("".into());
+                        if !app.get_call_active() {
+                            app.invoke_call_sound(0);
+                        }
+                    }
+                }
+                if matches!(event, ChatEvent::Reset) {
+                    app.set_incoming_call_id("".into());
+                }
                 if let ChatEvent::CallEnded { conversation } = &event {
+                    if app.get_incoming_contact_id().as_str() == conversation {
+                        app.set_incoming_call_id("".into());
+                        app.invoke_call_sound(0);
+                    }
                     if app.get_call_peer().id.as_str() == conversation {
                         clear_call(&app);
                         app.invoke_call_sound(0);

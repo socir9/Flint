@@ -11,6 +11,9 @@ fn load(app: &AppWindow, path: &Path) {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .unwrap_or(Value::Null);
+    if let Some(value) = value["desktop_notifications"].as_bool() {
+        app.set_desktop_notifications(value);
+    }
     if let Some(value) = value["developer_options"].as_bool() {
         app.set_developer_options(value);
     }
@@ -73,6 +76,7 @@ fn save(app: &AppWindow, path: &Path) -> std::io::Result<()> {
         "bitrate_bps": BITRATES[app.get_bitrate_index().clamp(0, 7) as usize],
         "codec": CODECS[app.get_codec_index().clamp(0, 3) as usize],
         "developer_options": app.get_developer_options(),
+        "desktop_notifications": app.get_desktop_notifications(),
         "audio_bitrate_bps": AUDIO_BITRATES[app.get_audio_bitrate_index().clamp(0, 5) as usize],
         "input_volume": app.get_audio_input_volume().clamp(0.0, 100.0),
         "app_volume": app.get_app_volume().clamp(0.0, 100.0),

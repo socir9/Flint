@@ -1,0 +1,25 @@
+{
+  "name": "backend-migrate",
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--network",
+    "orbitchat-issue167",
+    "--env",
+    "ORBITCHAT_DATABASE_URL=postgresql+asyncpg://test:<synthetic-db-password>@postgres:5432/orbitchat_test",
+    "--env",
+    "ORBITCHAT_ENVIRONMENT=test",
+    "orbitchat-issue167-backend:local",
+    "alembic",
+    "upgrade",
+    "head"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:07:23.267986+00:00",
+  "duration_seconds": 2.75,
+  "log": "backend-migrate.log"
+}

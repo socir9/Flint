@@ -62,3 +62,13 @@ Acceptance: strict schema unit tests, generated OpenAPI contract test, legacy
 backend client regression, and scoped-token integration against isolated
 PostgreSQL/Redis verify the signed attributes and unchanged `canPublishData=false`
 and publish-source grants. See [implementation evidence](../verification/native-codecs-p1-2026-10-11.md).
+
+## Issue 167 — invitation-scoped room lifecycle
+
+Media room names are opaque. For accepted direct calls, the backend now returns
+`oc_v1_dm_<conversation UUID hex>_<call UUID hex>` within the existing 96-character
+column; legacy names remain parseable. No request/response schema or permission
+change is needed. A signed room_finished closes the matching DirectCall and uses
+the existing nested call payload in call.state_changed. The same conversation-row
+lock serializes token creation, signaling and room completion. Tests prove an old
+room cannot terminate a newer accepted invitation. [Evidence](../../screenshare/docs/ISSUE_167.md).

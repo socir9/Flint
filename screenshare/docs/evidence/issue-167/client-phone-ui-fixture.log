@@ -1,0 +1,22 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling screenshare v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare)
+    Finished `test` profile [unoptimized] target(s) in 28.11s
+     Running unittests src\main.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-d709b2059ab10d69.exe)
+
+running 1 test
+test notifications::issue167_ui_tests::issue167_incoming_notification_preferences_and_settings_keep_call_alive ...
+thread 'notifications::issue167_ui_tests::issue167_incoming_notification_preferences_and_settings_keep_call_alive' (33200) panicked at src\notifications.rs:193:9:
+assertion failed: app.get_incoming_call_id().is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    notifications::issue167_ui_tests::issue167_incoming_notification_preferences_and_settings_keep_call_alive
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `--bin screenshare`

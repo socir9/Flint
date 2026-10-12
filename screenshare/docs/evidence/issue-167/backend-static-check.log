@@ -1,0 +1,160 @@
+I001 [*] Import block is un-sorted or un-formatted
+  --> src/orbitchat/media/service.py:1:1
+   |
+ 1 | / from __future__ import annotations
+ 2 | |
+ 3 | | from dataclasses import dataclass
+ 4 | | from datetime import UTC, datetime, timedelta
+ 5 | | from uuid import UUID
+ 6 | |
+ 7 | | from livekit import api
+ 8 | | from redis.exceptions import RedisError
+ 9 | | from sqlalchemy import func, select, update
+10 | | from sqlalchemy.dialects.postgresql import insert
+11 | | from sqlalchemy.ext.asyncio import AsyncSession
+12 | |
+13 | | from orbitchat.adapters.livekit import LiveKitAdapter
+14 | | from orbitchat.adapters.redis import RedisAdapter
+15 | | from orbitchat.audit.service import add_audit_event
+16 | | from orbitchat.auth.service import AuthContext
+17 | | from orbitchat.config import Settings
+18 | | from orbitchat.core.errors import ApiError
+19 | | from orbitchat.core.ids import uuid7
+20 | | from orbitchat.db.models import (
+21 | |     Channel,
+22 | |     ChannelType,
+23 | |     DirectCall,
+24 | |     DirectConversation,
+25 | |     MediaParticipant,
+26 | |     MediaParticipantState,
+27 | |     MediaResourceType,
+28 | |     MediaRoomGrant,
+29 | |     MediaWebhookEvent,
+30 | |     Permission,
+31 | | )
+32 | | from orbitchat.media.rooms import (
+33 | |     ParsedMediaRoom,
+34 | |     direct_call_room,
+35 | |     parse_media_room,
+36 | |     parse_participant_identity,
+37 | |     participant_identity,
+38 | |     voice_channel_room,
+39 | | )
+40 | | from orbitchat.media.schemas import MediaPublishSource, MediaTokenRequest, MediaTokenResponse
+41 | | from orbitchat.media.calls import DirectCallResponse
+42 | | from orbitchat.messages.service import MessageService, member_timed_out
+43 | | from orbitchat.moderation.evictions import attempt_after_commit, schedule_participant_eviction
+44 | | from orbitchat.permissions.service import evaluate_permissions, users_with_permission
+45 | | from orbitchat.realtime.outbox import enqueue_events
+   | |____________________________________________________^
+46 |
+47 |   SOURCE_ORDER = {
+   |
+help: Organize imports
+
+I001 [*] Import block is un-sorted or un-formatted
+  --> tests/integration/test_issue167.py:2:1
+   |
+ 1 |   """Issue 167: call lifecycle isolation and least-privilege voice grants."""
+ 2 | / from datetime import UTC, datetime
+ 3 | | from uuid import uuid4
+ 4 | |
+ 5 | | import pytest
+ 6 | | from fastapi.testclient import TestClient
+ 7 | |
+ 8 | | from orbitchat.config import Settings
+ 9 | | from orbitchat.db.models import Permission
+10 | | from tests.helpers import authorization
+11 | | from tests.integration.test_media_api import (
+12 | |     _account, _direct_conversation, _media_token, _signed_webhook, _voice_community,
+13 | | )
+   | |_^
+14 |
+15 |   pytestmark = pytest.mark.integration
+   |
+help: Organize imports
+
+E501 Line too long (110 > 100)
+  --> tests/integration/test_issue167.py:26:101
+   |
+24 |         "media_settings": {"video_enabled": False, "screen_share_enabled": False},
+25 |     }).status_code == 200
+26 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["microphone"]).status_code == 201
+   |                                                                                                     ^^^^^^^^^^
+27 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["camera"]).status_code == 403
+28 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["screen_share"]).status_code == 403
+   |
+
+E501 Line too long (106 > 100)
+  --> tests/integration/test_issue167.py:27:101
+   |
+25 |     }).status_code == 200
+26 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["microphone"]).status_code == 201
+27 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["camera"]).status_code == 403
+   |                                                                                                     ^^^^^^
+28 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["screen_share"]).status_code == 403
+29 |     assert api_client.put(path + f"/permission-overrides/member/{membership['id']}",
+   |
+
+E501 Line too long (112 > 100)
+  --> tests/integration/test_issue167.py:28:101
+   |
+26 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["microphone"]).status_code == 201
+27 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["camera"]).status_code == 403
+28 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["screen_share"]).status_code == 403
+   |                                                                                                     ^^^^^^^^^^^^
+29 |     assert api_client.put(path + f"/permission-overrides/member/{membership['id']}",
+30 |         headers=authorization(owner), json={"deny_permissions": int(Permission.SPEAK | Permission.STREAM)},
+   |
+
+E501 Line too long (107 > 100)
+  --> tests/integration/test_issue167.py:30:101
+   |
+28 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["screen_share"]).status_code == 403
+29 |     assert api_client.put(path + f"/permission-overrides/member/{membership['id']}",
+30 |         headers=authorization(owner), json={"deny_permissions": int(Permission.SPEAK | Permission.STREAM)},
+   |                                                                                                     ^^^^^^^
+31 |     ).status_code == 200
+32 |     listener = _media_token(api_client, member, "voice_channel", channel["id"], [])
+   |
+
+E501 Line too long (110 > 100)
+  --> tests/integration/test_issue167.py:35:101
+   |
+33 |     assert listener.status_code == 201
+34 |     assert listener.json()["publish_sources"] == []
+35 |     assert _media_token(api_client, member, "voice_channel", channel["id"], ["microphone"]).status_code == 403
+   |                                                                                                     ^^^^^^^^^^
+   |
+
+E501 Line too long (118 > 100)
+  --> tests/integration/test_issue167.py:38:101
+   |
+38 | def test_issue167_finished_room_ends_only_its_call_generation(api_client: TestClient, integration_settings: Settings):
+   |                                                                                                     ^^^^^^^^^^^^^^^^^^
+39 |     alice, _ = _account(api_client, "audit_finish_alice")
+40 |     bob, _ = _account(api_client, "audit_finish_bob")
+   |
+
+E501 Line too long (113 > 100)
+  --> tests/integration/test_issue167.py:45:101
+   |
+44 |     def action(token, verb, call_id):
+45 |         response = api_client.post(path, headers=authorization(token), json={"action": verb, "call_id": call_id})
+   |                                                                                                     ^^^^^^^^^^^^^
+46 |         assert response.status_code == 200, response.text
+   |
+
+E501 Line too long (126 > 100)
+  --> tests/integration/test_issue167.py:50:101
+   |
+48 |     def finished(room, event_id):
+49 |         body, headers = _signed_webhook(integration_settings, {
+50 |             "id": event_id, "event": "room_finished", "createdAt": int(datetime.now(UTC).timestamp()), "room": {"name": room},
+   |                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+51 |         })
+52 |         response = api_client.post("/api/v1/media/webhooks/livekit", content=body, headers=headers)
+   |
+
+Found 10 errors.
+[*] 2 fixable with the `--fix` option.

@@ -1,0 +1,223 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile.test
+#1 transferring dockerfile: 1.17kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 ...
+
+#3 [auth] docker/dockerfile:pull token for registry-1.docker.io
+#3 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 DONE 1.3s
+
+#4 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#4 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e 0.0s done
+#4 CACHED
+
+#5 [internal] load metadata for docker.io/library/python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
+#5 ...
+
+#6 [auth] library/python:pull token for registry-1.docker.io
+#6 DONE 0.0s
+
+#5 [internal] load metadata for docker.io/library/python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
+#5 DONE 0.7s
+
+#7 [internal] load .dockerignore
+#7 transferring context: 2B done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 ...
+
+#9 [stage-0  1/11] FROM docker.io/library/python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
+#9 resolve docker.io/library/python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d 0.0s done
+#9 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 1.42MB 0.3s done
+#8 DONE 0.3s
+
+#10 [stage-0  2/11] WORKDIR /app
+#10 CACHED
+
+#11 [stage-0  3/11] RUN addgroup --system --gid 10001 app     && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app     && mkdir -p /var/lib/orbitchat/upload-spool     && chown app:app /app /var/lib/orbitchat/upload-spool     && chmod 0700 /var/lib/orbitchat/upload-spool
+#11 CACHED
+
+#12 [stage-0  4/11] RUN --mount=type=cache,target=/root/.cache/pip     python -m pip install --disable-pip-version-check "uv==0.11.8"
+#12 CACHED
+
+#13 [stage-0  5/11] COPY pyproject.toml uv.lock README.md ./
+#13 CACHED
+
+#14 [stage-0  6/11] COPY src ./src
+#14 DONE 0.1s
+
+#15 [stage-0  7/11] RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-editable
+#15 0.742 Using CPython 3.12.13 interpreter at: /usr/local/bin/python3
+#15 0.742 Creating virtual environment at: .venv
+#15 0.766    Building orbitchat-server @ file:///app
+#15 0.921 Downloading pydantic-core (2.3MiB)
+#15 0.925 Downloading ruff (11.1MiB)
+#15 0.925 Downloading aiohttp (1.7MiB)
+#15 0.926 Downloading pillow (6.7MiB)
+#15 0.926 Downloading pip (1.7MiB)
+#15 0.928 Downloading asyncpg (3.3MiB)
+#15 0.928 Downloading uvloop (4.1MiB)
+#15 0.932 Downloading pyright (5.9MiB)
+#15 0.935 Downloading pycryptodome (2.2MiB)
+#15 0.937 Downloading pygments (1.2MiB)
+#15 1.039 Downloading nodejs-wheel-binaries (59.9MiB)
+#15 1.051 Downloading sqlalchemy (3.2MiB)
+#15 1.052 Downloading greenlet (1.6MiB)
+#15 2.112  Downloaded pygments
+#15 2.395  Downloaded aiohttp
+#15 2.427  Downloaded pip
+#15 2.432  Downloaded greenlet
+#15 2.561  Downloaded pycryptodome
+#15 2.593  Downloaded pydantic-core
+#15 2.835  Downloaded asyncpg
+#15 2.838  Downloaded sqlalchemy
+#15 2.952  Downloaded uvloop
+#15 3.303  Downloaded pillow
+#15 3.672  Downloaded ruff
+#15 4.286       Built orbitchat-server @ file:///app
+#15 4.299  Downloaded pyright
+#15 10.34  Downloaded nodejs-wheel-binaries
+#15 10.34 Prepared 103 packages in 9.58s
+#15 13.89 Installed 103 packages in 3.54s
+#15 16.28 Bytecode compiled 3432 files in 2.39s
+#15 16.28  + aiohappyeyeballs==2.7.1
+#15 16.28  + aiohttp==3.14.3
+#15 16.28  + aiosignal==1.4.0
+#15 16.28  + alembic==1.18.5
+#15 16.28  + annotated-doc==0.0.4
+#15 16.28  + annotated-types==0.7.0
+#15 16.28  + anyio==4.14.2
+#15 16.28  + argon2-cffi==25.1.0
+#15 16.28  + argon2-cffi-bindings==25.1.0
+#15 16.28  + asyncpg==0.31.0
+#15 16.28  + attrs==26.1.0
+#15 16.28  + boolean-py==5.0
+#15 16.28  + cachecontrol==0.14.4
+#15 16.28  + certifi==2026.6.17
+#15 16.28  + cffi==2.1.0
+#15 16.28  + charset-normalizer==3.4.9
+#15 16.28  + click==8.4.2
+#15 16.28  + coverage==7.15.1
+#15 16.28  + cyclonedx-python-lib==11.11.0
+#15 16.28  + defusedxml==0.7.1
+#15 16.28  + dnspython==2.8.0
+#15 16.28  + email-validator==2.3.0
+#15 16.28  + fastapi==0.138.2
+#15 16.28  + filelock==3.29.7
+#15 16.28  + filetype==1.2.0
+#15 16.28  + frozenlist==1.8.0
+#15 16.28  + greenlet==3.5.3
+#15 16.28  + h11==0.16.0
+#15 16.28  + httpcore2==2.12.0
+#15 16.28  + httptools==0.8.0
+#15 16.28  + httpx2==2.12.0
+#15 16.28  + idna==3.18
+#15 16.28  + iniconfig==2.3.0
+#15 16.28  + jsonschema==4.26.0
+#15 16.28  + jsonschema-path==0.5.0
+#15 16.28  + jsonschema-specifications==2025.9.1
+#15 16.28  + lazy-object-proxy==1.12.0
+#15 16.28  + license-expression==30.4.4
+#15 16.28  + livekit-api==1.2.0
+#15 16.28  + livekit-protocol==1.1.19
+#15 16.28  + mako==1.3.12
+#15 16.28  + markdown-it-py==4.2.0
+#15 16.28  + markupsafe==3.0.3
+#15 16.28  + mdurl==0.1.2
+#15 16.28  + minio==7.2.20
+#15 16.28  + msgpack==1.2.1
+#15 16.28  + multidict==6.9.1
+#15 16.28  + nodeenv==1.10.0
+#15 16.28  + nodejs-wheel-binaries==24.16.0
+#15 16.28  + openapi-schema-validator==0.9.0
+#15 16.28  + openapi-spec-validator==0.9.0
+#15 16.28  + orbitchat-server==0.1.0 (from file:///app)
+#15 16.28  + packageurl-python==0.17.6
+#15 16.28  + packaging==26.2
+#15 16.28  + pathable==0.6.0
+#15 16.28  + pillow==12.3.0
+#15 16.28  + pip==26.2.1
+#15 16.28  + pip-api==0.0.34
+#15 16.28  + pip-audit==2.10.1
+#15 16.28  + pip-requirements-parser==32.0.1
+#15 16.28  + platformdirs==4.10.0
+#15 16.28  + pluggy==1.6.0
+#15 16.28  + propcache==0.5.2
+#15 16.28  + protobuf==7.35.1
+#15 16.28  + py-serializable==2.1.0
+#15 16.28  + pycparser==3.0
+#15 16.28  + pycryptodome==3.23.0
+#15 16.28  + pydantic==2.13.4
+#15 16.28  + pydantic-core==2.46.4
+#15 16.28  + pydantic-settings==2.14.2
+#15 16.28  + pygments==2.20.0
+#15 16.28  + pyjwt==2.15.1
+#15 16.28  + pyparsing==3.3.2
+#15 16.28  + pyright==1.1.411
+#15 16.28  + pytest==9.1.1
+#15 16.28  + pytest-asyncio==1.4.0
+#15 16.28  + pytest-cov==7.1.0
+#15 16.28  + python-dotenv==1.2.2
+#15 16.28  + python-multipart==0.0.32
+#15 16.28  + pyyaml==6.0.3
+#15 16.28  + redis==8.0.1
+#15 16.28  + referencing==0.37.0
+#15 16.28  + requests==2.34.2
+#15 16.28  + rfc3339-validator==0.1.4
+#15 16.28  + rich==15.0.0
+#15 16.28  + rpds-py==2026.6.3
+#15 16.28  + ruff==0.15.21
+#15 16.28  + six==1.17.0
+#15 16.28  + sortedcontainers==2.4.0
+#15 16.28  + sqlalchemy==2.0.51
+#15 16.28  + starlette==1.3.1
+#15 16.28  + tomli==2.4.1
+#15 16.28  + tomli-w==1.2.0
+#15 16.28  + truststore==0.10.4
+#15 16.28  + types-protobuf==7.34.1.20260518
+#15 16.28  + typing-extensions==4.16.0
+#15 16.28  + typing-inspection==0.4.2
+#15 16.28  + urllib3==2.8.0
+#15 16.28  + uvicorn==0.51.0
+#15 16.28  + uvloop==0.22.1
+#15 16.28  + watchfiles==1.2.0
+#15 16.28  + websockets==16.1
+#15 16.28  + yarl==1.24.2
+#15 DONE 17.7s
+
+#16 [stage-0  8/11] COPY alembic.ini ./
+#16 DONE 0.2s
+
+#17 [stage-0  9/11] COPY migrations ./migrations
+#17 DONE 0.1s
+
+#18 [stage-0 10/11] COPY scripts ./scripts
+#18 DONE 0.1s
+
+#19 [stage-0 11/11] COPY tests ./tests
+#19 DONE 0.1s
+
+#20 exporting to image
+#20 exporting layers
+#20 exporting layers 12.2s done
+#20 exporting manifest sha256:790d87e0d7fbe1b0d64fe9be2f4f4f8ee40f19c0f33e2fae3d28d319a6f61ddf 0.0s done
+#20 exporting config sha256:f83b1426e89683de6da3488227dd180e99bd570d37a6ecbf759a48f0a0c70f48 0.0s done
+#20 exporting attestation manifest sha256:00d530fd00eeff1f8b6ea7b33a54a90a80f08fc98da8b5315037e051f5f36754 0.0s done
+#20 exporting manifest list sha256:f769d10ebba0f2806c078fffb428b351c5842472c22cf91a3177af2bb8e1f0c6 0.0s done
+#20 naming to docker.io/library/orbitchat-issue167-backend:local
+#20 naming to docker.io/library/orbitchat-issue167-backend:local done
+#20 unpacking to docker.io/library/orbitchat-issue167-backend:local
+#20 unpacking to docker.io/library/orbitchat-issue167-backend:local 6.5s done
+#20 DONE 18.8s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/w4usth75c092nx7hsilwbp0iv

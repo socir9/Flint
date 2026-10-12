@@ -1,0 +1,5 @@
+   Compiling orbitchat-update-core v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare\update-core)
+   Compiling screenshare v0.2.8 (I:\orbi chat\.codex\worktrees\issue-167\screenshare)
+    Finished `test` profile [unoptimized] target(s) in 31.75s
+  Executable unittests src\lib.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-81df648a62f1978f.exe)
+  Executable unittests src\main.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-d709b2059ab10d69.exe)
