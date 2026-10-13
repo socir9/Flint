@@ -18,230 +18,28 @@ Entries below are self-reported descriptions; linked process receipts record rea
 {
   "version": 1,
   "tests": [
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"profile_\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/windows-profile-regressions.json"
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"image\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/windows-library-images.json"
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"delivery_legacy_photo_keeps_native_detail_and_aspect_ratio\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/windows-original-pixels.json"
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"original\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/windows-media-originals.json"
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"chat_preview\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/windows-preview-density.json"
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"profile_\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/linux-profiles.json"
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"image\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/linux-library-images.json"
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"delivery_legacy_photo_keeps_native_detail_and_aspect_ratio\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/linux-original-pixels.json"
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"chat_preview\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/linux-preview-density.json"
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"repair_photo_zoom\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/linux-photo-zoom.json"
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-microphone-state-red.json",
-      "reason": "Both regression cases failed before the production fix."
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-microphone-state-green.json"
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/linux-android-microphone-state.json"
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"screenshare/android/scripts/build-native.ps1\", \"-Sdk\", \"I:/ACLib/.tools/sdk\", \"-TargetDirectory\", \"I:/orbi chat/.codex/updater-server-task/target-android\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-native-fixed.json"
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \":app:compileReleaseKotlin\", \":app:compileReleaseJavaWithJavac\", \":app:compileReleaseAndroidTestJavaWithJavac\", \"--offline\", \"--no-daemon\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-java-kotlin.json"
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \"assembleRelease\", \"assembleReleaseAndroidTest\", \"--offline\", \"--no-daemon\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-apk.json"
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \"-PflintTestAssets=I:/orbi chat/.codex/pr179-local/android-test-assets\", \"assembleReleaseAndroidTest\", \"--offline\", \"--no-daemon\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-test-bounded-start.json"
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "integration",
-      "command": "[\"python\", \"I:/orbi chat/.codex/pr179-local/run-device-images.py\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/physical-original-images-bounded.json"
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "integration",
-      "command": "[\"python\", \"I:/orbi chat/.codex/pr179-local/run-device-pair.py\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "PASS",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/physical-microphone-pair.json"
-    },
-    {
-      "platform": "Windows",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]",
-      "environment": "Windows local, generated media and dummy SDL",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/android-microphone-state-baseline.json",
-      "reason": "Initial test harness used the desktop Codec instead of the Android Codec; corrected before the red/green regression."
-    },
-    {
-      "platform": "Android",
-      "kind": "automated",
-      "area": "integration",
-      "command": "[\"python\", \"I:/orbi chat/.codex/pr179-local/run-device-images.py\"]",
-      "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/physical-original-images.json",
-      "reason": "Legacy startActivitySync waited indefinitely for NativeActivity UI idle; timeout after 60 seconds. Bounded ActivityMonitor start fixed the harness and both image tests passed in 0.634 seconds."
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "backend",
-      "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"--label\", \"orbitchat.task=pr179-local-20261013\", \"-e\", \"DISABLE_TELEMETRY=1\", \"-e\", \"PYTHONPATH=/app/src\", \"-v\", \"I:/orbi chat/.codex/worktrees/pr179-local-verification/server:/app:ro\", \"orbitchat-issue167-backend:local\", \"python\", \"-m\", \"pytest\", \"-q\", \"-o\", \"addopts=\", \"tests/unit/test_config.py\"]",
-      "environment": "Linux Docker on local LAN build server, network disabled",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "pr179-local-evidence/backend-config.json",
-      "reason": "Container lacked pytest; process failed before any config test ran. Backend is unchanged by this follow-up."
-    }
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"profile_\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/windows-profile-regressions.json"},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"image\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/windows-library-images.json"},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"delivery_legacy_photo_keeps_native_detail_and_aspect_ratio\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/windows-original-pixels.json"},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"original\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/windows-media-originals.json"},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"chat_preview\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/windows-preview-density.json"},
+    {"platform": "Linux", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"profile_\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/linux-profiles.json"},
+    {"platform": "Linux", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"image\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/linux-library-images.json"},
+    {"platform": "Linux", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"delivery_legacy_photo_keeps_native_detail_and_aspect_ratio\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/linux-original-pixels.json"},
+    {"platform": "Linux", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"chat_preview\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/linux-preview-density.json"},
+    {"platform": "Linux", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"repair_photo_zoom\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/linux-photo-zoom.json"},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "FAIL", "source": "self-reported", "artifact": "pr179-local-evidence/android-microphone-state-red.json", "reason": "Both regression cases failed before the production fix."},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/android-microphone-state-green.json"},
+    {"platform": "Linux", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/linux-android-microphone-state.json"},
+    {"platform": "Android", "kind": "automated", "area": "client", "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"screenshare/android/scripts/build-native.ps1\", \"-Sdk\", \"I:/ACLib/.tools/sdk\", \"-TargetDirectory\", \"I:/orbi chat/.codex/updater-server-task/target-android\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/android-native-fixed.json"},
+    {"platform": "Android", "kind": "automated", "area": "client", "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \":app:compileReleaseKotlin\", \":app:compileReleaseJavaWithJavac\", \":app:compileReleaseAndroidTestJavaWithJavac\", \"--offline\", \"--no-daemon\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/android-java-kotlin.json"},
+    {"platform": "Android", "kind": "automated", "area": "client", "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \"assembleRelease\", \"assembleReleaseAndroidTest\", \"--offline\", \"--no-daemon\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/android-apk.json"},
+    {"platform": "Android", "kind": "automated", "area": "client", "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \"-PflintTestAssets=I:/orbi chat/.codex/pr179-local/android-test-assets\", \"assembleReleaseAndroidTest\", \"--offline\", \"--no-daemon\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/android-test-bounded-start.json"},
+    {"platform": "Android", "kind": "automated", "area": "integration", "command": "[\"python\", \"I:/orbi chat/.codex/pr179-local/run-device-images.py\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/physical-original-images-bounded.json"},
+    {"platform": "Android", "kind": "automated", "area": "integration", "command": "[\"python\", \"I:/orbi chat/.codex/pr179-local/run-device-pair.py\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "PASS", "source": "self-reported", "artifact": "pr179-local-evidence/physical-microphone-pair.json"},
+    {"platform": "Windows", "kind": "automated", "area": "client", "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]", "environment": "Windows local, generated media and dummy SDL", "result": "FAIL", "source": "self-reported", "artifact": "pr179-local-evidence/android-microphone-state-baseline.json", "reason": "Initial test harness used the desktop Codec instead of the Android Codec; corrected before the red/green regression."},
+    {"platform": "Android", "kind": "automated", "area": "integration", "command": "[\"python\", \"I:/orbi chat/.codex/pr179-local/run-device-images.py\"]", "environment": "Android ARM64 cross-build on Windows / physical Samsung SM-S938B (device tests)", "result": "FAIL", "source": "self-reported", "artifact": "pr179-local-evidence/physical-original-images.json", "reason": "Legacy startActivitySync waited indefinitely for NativeActivity UI idle; timeout after 60 seconds. Bounded ActivityMonitor start fixed the harness and both image tests passed in 0.634 seconds."},
+    {"platform": "Linux", "kind": "automated", "area": "backend", "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"--label\", \"orbitchat.task=pr179-local-20261013\", \"-e\", \"DISABLE_TELEMETRY=1\", \"-e\", \"PYTHONPATH=/app/src\", \"-v\", \"I:/orbi chat/.codex/worktrees/pr179-local-verification/server:/app:ro\", \"orbitchat-issue167-backend:local\", \"python\", \"-m\", \"pytest\", \"-q\", \"-o\", \"addopts=\", \"tests/unit/test_config.py\"]", "environment": "Linux Docker on local LAN build server, network disabled", "result": "FAIL", "source": "self-reported", "artifact": "pr179-local-evidence/backend-config.json", "reason": "Container lacked pytest; process failed before any config test ran. Backend is unchanged by this follow-up."}
   ],
   "limitations": [
     "GitHub CI NOT RUN at the user request. No push, merge, server deployment or release publication performed.",

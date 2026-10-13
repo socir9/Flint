@@ -1,5 +1,13 @@
 {
-  "screenshare/android/src/rtc.rs": "f811182b6dc65189e5fe270d37b0776071c8fa8ec6aab918c8fa6af6b1ad93d4",
-  "screenshare/tests/android_microphone_state.rs": "245f587fd926d1cfc262a86b29d97ac372616655c752043a7eaf19d53ac0d71a",
-  "screenshare/android/platform/app/src/androidTest/java/dev/flint/DeviceChecks.java": "3d51b946e77af530ac06efe5200b901a1fdd3ba4b77d1cd2fc76ca0741a7a3b1"
+  "tested_source_sha256": {
+    "screenshare/android/src/rtc.rs": "f811182b6dc65189e5fe270d37b0776071c8fa8ec6aab918c8fa6af6b1ad93d4",
+    "screenshare/tests/android_microphone_state.rs": "245f587fd926d1cfc262a86b29d97ac372616655c752043a7eaf19d53ac0d71a",
+    "screenshare/android/platform/app/src/androidTest/java/dev/flint/DeviceChecks.java": "3d51b946e77af530ac06efe5200b901a1fdd3ba4b77d1cd2fc76ca0741a7a3b1"
+  },
+  "final_source_sha256": {
+    "screenshare/android/src/rtc.rs": "f811182b6dc65189e5fe270d37b0776071c8fa8ec6aab918c8fa6af6b1ad93d4",
+    "screenshare/tests/android_microphone_state.rs": "eac4234ec77dce361965849c639df445e91eae6c7e4a4159cfac66258fab4c37",
+    "screenshare/android/platform/app/src/androidTest/java/dev/flint/DeviceChecks.java": "3d51b946e77af530ac06efe5200b901a1fdd3ba4b77d1cd2fc76ca0741a7a3b1"
+  },
+  "difference": "Only rustfmt whitespace in the host regression harness after tests; production adapter and Android instrumentation sources are unchanged."
 }
