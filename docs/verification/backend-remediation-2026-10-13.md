@@ -16,7 +16,7 @@ poświadczeń produkcyjnych, release ani updatera. Wszystkie commity używają `
 |---|---|---|---|---|---|---|
 | S | S1: spool i read-only | `compose.production.example.yaml`, `uploads/spool.py`, `uploads/service.py` | CONFIRMED: brak mountu spool; tmpfs zapisany jako osobne elementy YAML | Dyskowy named volume, UID/GID 10001, poprawny tmpfs; rezerwacja liczby i bajtów operacji, próg wolnego miejsca, kontrola podczas zapisu | 9 PASS w UID10001/read-only; 28 PASS celowanych testów spool/upload | Przygotowanie, completion, transfer oryginalnych bajtów, Range i usuwanie działają; brak małego limitu pliku |
 | S | S2: ClamAV | `deploy/server.env.example`, Compose, `uploads/scanner.py` | CONFIRMED: przykład wymuszał ClamAV bez potwierdzonych limitów; backend domyślnie disabled | Przykład świadomie używa disabled/not_scanned; scanner opt-in przez profil; VERIFIED=false; ustawienia env_file respektowane | Walidacja Compose PASS; testy scanner fail-closed w zestawie; rzeczywisty daemon NOT RUN | Nie poświadczono limitów nieuruchomionego skanera; nie zmieniono działającej polityki produkcji |
-| A | A1: N+1 uprawnień | `permissions/service.py`, `messages/service.py`, `communities/channel_service.py`, `messages/search.py` | CONFIRMED | Wsadowe członkostwa/role/override; kontekst dla kanałów i serwerów w obrębie operacji; odczyt bez wyliczania odbiorców | 44 PASS celowanych testów; rozszerzona macierz obejmuje timeout administratora i ban | 100 odbiorców: 400→5 SQL; 20 kanałów: 84→5 SQL; brak długotrwałego cache autoryzacji |
+| A | A1: N+1 uprawnień | `permissions/service.py`, `messages/service.py`, `communities/channel_service.py`, `messages/search.py` | CONFIRMED | Wsadowe członkostwa/role/override; kontekst dla kanałów i serwerów w obrębie operacji; odczyt wiadomości, pinów i autorów reakcji bez wyliczania odbiorców | 44 PASS celowanych testów; rozszerzona macierz obejmuje timeout administratora i ban | 100 odbiorców: 400→5 SQL; 20 kanałów: 84→5 SQL; brak długotrwałego cache autoryzacji |
 | A | A2: blokada wiadomości | `messages/service.py:create` | CONFIRMED: FOR UPDATE także bez slowmode | Współdzielona blokada kanału chroni ustawienia/usunięcie; advisory lock tylko dla autora z aktywnym slowmode bez bypass | 30 PASS messages/realtime; test dwóch autorów przy trzymanej współdzielonej blokadzie; istniejące retry/conflict/slowmode | Brak wyłącznej serializacji kanału; atomowy slowmode, idempotencja i kolejność strumieni pozostają |
 | A | A3: outbox/fanout | `realtime/outbox.py`, `publisher.py`, `adapters/redis.py` | CONFIRMED | Posortowane wsadowe upsert+RETURNING, ten sam atomowy przydział pojedynczy; Redis pipeline; round-robin odbiorców i ograniczony backoff | Replay/reconnect/queue/failure tests PASS; mieszane single→single→bulk→single i rollback; przerwanie po pierwszej publikacji | Fanout 100: 202→2 SQL; trwały outbox pozostaje źródłem prawdy |
 | A | A4: limity auth | `auth/service.py`, `config.py` | CONFIRMED: limit pary IP+identyfikator można było omijać rotacją jednego składnika; fail-closed/HMAC ALREADY FIXED | Oddzielne limity IP i konta/tokenu, rodziny sesji refresh, globalnej rejestracji; szerszy konfigurowalny budżet IP | 33 PASS auth/range; regresje rotowanych nazw, IP, tokenów i globalnej rejestracji PASS | Identyfikatory pozostają HMAC; błąd Redis nadal zamyka auth |
@@ -96,7 +96,10 @@ Pytest używa tego samego source przez `pythonpath` w pyproject.
 PASS: końcowy zestaw **373 PASS / 0 FAIL**, exit 0, **97.12%** statement+branch coverage
 (wymagane >=90%); Ruff, format i Pyright **PASS**, exit 0. Końcowy smoke, Alembic check
 i parity wygenerowanego OpenAPI **PASS**, exit 0. Celowane komendy i finalne
-receipts poniżej. FAIL z historii pozostaje jawny:
+receipts poniżej. Po pełnym zestawie usunięto jeszcze fanout z dwóch access-only
+odczytów: piny i autorzy reakcji; **12 PASS**, exit 0, Ruff/format/Pyright PASS.
+Pełnego zestawu nie powtarzano dla tej zmiany, a wynik373 dotyczy stanu przed tym
+ostatnim odczytowym follow-up. FAIL z historii pozostaje jawny:
 
 - Bazowy zestaw: **349 PASS / 2 FAIL**, exit 1. Nieaktualny test hosta LiveKit i
   oczekiwanego head po atomowo odrzuconym downgrade; poprawione, 15 PASS, exit 0.
@@ -117,6 +120,8 @@ receipts poniżej. FAIL z historii pozostaje jawny:
 - Test scope MinIO: pierwsza fixture niewalidowany SecretStr; druga błędnie zakładała,
   że list_buckets musi odmówić zamiast filtrować listę. Poprawiono fixture/oczekiwanie
   do rzeczywistej semantyki, bez rozszerzenia polityki. Finalnie **8 PASS**, exit 0.
+- Pierwsze skrypty poza pytest ładowały stary wheel, a pierwszy fixture list benchmarku
+  miał błędną nazwę direct_key. Odrzucono te pomiary; poprawiono PYTHONPATH i fixture.
 - Pierwszy lint/typecheck zgłaszał format/importy, typy kwargs/callbacks i niejawne sety;
   poprawione. Nie wyłączono reguł Ruff/Pyright.
 
@@ -156,6 +161,17 @@ nie zastępuje wyników wykonanych testów.
       "source": "self-reported",
       "artifact": "docs/verification/backend-remediation-2026-10-13/final-suite-verified.log",
       "reason": "Actual process exit_code=0; local-process receipt, no hosted CI provenance"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test /bin/sh -ec 'pytest -q -W error -p no:cacheprovider tests/integration/test_message_pins.py tests/integration/test_message_interactions.py tests/unit/test_message_service_defensive.py && ruff check --no-cache src tests scripts && ruff format --check --no-cache src tests scripts && pyright'",
+      "environment": "Isolated Codex Cloud Docker / source checkout",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/backend-remediation-2026-10-13/read-only-final.log",
+      "reason": "Process exit_code=0; final access-only pins/reaction follow-up:12 PASS, Ruff/format/Pyright PASS"
     },
     {
       "platform": "Linux",

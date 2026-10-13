@@ -108,7 +108,9 @@ class MessagePinService:
     async def list_channel(
         self, user_id: UUID, channel_id: UUID, *, limit: int, cursor: str | None
     ) -> PinnedMessagesResponse:
-        scope = await self.messages.channel_scope(user_id, channel_id, interactive=False)
+        scope = await self.messages.channel_scope(
+            user_id, channel_id, interactive=False, include_recipients=False
+        )
         return await self._list(user_id, scope, limit=limit, cursor=cursor)
 
     async def list_conversation(

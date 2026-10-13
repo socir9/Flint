@@ -506,5 +506,36 @@
     "exit_code": 0,
     "result": "PASS",
     "artifact": "production-example-validation.log"
+  },
+  {
+    "label": "read-only-final",
+    "command": [
+      "docker",
+      "compose",
+      "-p",
+      "orbitchat-remediation",
+      "-f",
+      "compose.test.yaml",
+      "-f",
+      "/workspace/work/backend-remediation/compose.override.yaml",
+      "--profile",
+      "test",
+      "run",
+      "--no-deps",
+      "--rm",
+      "backend-test",
+      "/bin/sh",
+      "-ec",
+      "pytest -q -W error -p no:cacheprovider tests/integration/test_message_pins.py tests/integration/test_message_interactions.py tests/unit/test_message_service_defensive.py && ruff check --no-cache src tests scripts && ruff format --check --no-cache src tests scripts && pyright"
+    ],
+    "cwd": "/workspace/OrbitChat",
+    "platform": "Linux",
+    "environment": "isolated Codex Cloud / Docker",
+    "source": "local-process",
+    "started": "2026-10-13T15:51:48.409509+00:00",
+    "finished": "2026-10-13T15:52:17.390262+00:00",
+    "exit_code": 0,
+    "result": "PASS",
+    "artifact": "read-only-final.log"
   }
 ]

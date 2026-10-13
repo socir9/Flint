@@ -203,10 +203,17 @@ class MessageService:
         raise ApiError(500, "message_scope_invalid", "Message scope is unavailable")
 
     async def _reaction_scope(
-        self, user_id: UUID, message: Message, *, interactive: bool
+        self,
+        user_id: UUID,
+        message: Message,
+        *,
+        interactive: bool,
+        include_recipients: bool = True,
     ) -> MessageScope:
         try:
-            return await self.scope_for_message(user_id, message, interactive=interactive)
+            return await self.scope_for_message(
+                user_id, message, interactive=interactive, include_recipients=include_recipients
+            )
         except ApiError as error:
             if error.status_code == 404:
                 # Do not reveal which private message scope existed.
@@ -953,7 +960,7 @@ class MessageService:
         message = await self.session.get(Message, message_id)
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        await self._reaction_scope(user_id, message, interactive=False)
+        await self._reaction_scope(user_id, message, interactive=False, include_recipients=False)
         if message.deleted_at is not None:
             raise ApiError(404, "message_not_found", "Message not found")
         after = None
