@@ -1,0 +1,10 @@
+{
+  "source_commit": "27e3303867f2ead5cd64eda813e716b0e31c386d",
+  "base_commit": "5d4f510cd5e3526188ce4a38411c6eba705c3837",
+  "version": "0.2.14",
+  "platform_sources": {
+    "windows": "27e3303867f2ead5cd64eda813e716b0e31c386d",
+    "linux": "27e3303867f2ead5cd64eda813e716b0e31c386d",
+    "android": "27e3303867f2ead5cd64eda813e716b0e31c386d"
+  }
+}

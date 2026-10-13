@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"build\", \"--offline\", \"--locked\", \"--workspace\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--bin\", \"orbitchat-update\", \"--bin\", \"orbitchat-release\", \"--release\", \"--timings\"]",
+  "started": "2026-10-13T11:32:12.891065+00:00",
+  "finished": "2026-10-13T11:38:46.116517+00:00",
+  "duration_seconds": 393.224428,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "800000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 2631476535,
+    "nr_periods_delta": 3933,
+    "nr_throttled_delta": 2087,
+    "throttled_usec_delta": 4983718
+  }
+}

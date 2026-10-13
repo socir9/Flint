@@ -82,17 +82,16 @@ Windows app/installer icon now derives from the existing sidebar SVG outline. Th
       "area": "client",
       "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml --bin screenshare repair_ --features synthetic-media-tests -- --test-threads=1",
       "environment": "Existing Linux builder",
-      "result": "NOT RUN",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "Pending release platform check",
-      "reason": "Windows behavior verified first; Linux release/check follows."
+      "artifact": "release-0.2.14-evidence/linux-repairs.json"
     }
   ],
   "limitations": [
     "No GitHub CI. Windows real GUI/desktop allowed explicitly by the user for this task.",
     "Screenshots and original media stay private and are not committed. No messages sent to other accounts.",
     "Actual audio output occurred through normal video playback; no microphone or camera accessed.",
-    "Permission microphone/Android UI checks are outside this task; release compile checks follow.",
+    "Permission microphone/Android UI checks are outside this task; release compile checks passed.",
     "Software renderer remains available; filtered GPU rendering requires a supported OpenGL context."
   ]
 }
