@@ -1,0 +1,15 @@
+{
+  "result": "PASS",
+  "instrumentation_exit": 0,
+  "tests": 2,
+  "original_dimensions": [
+    3840,
+    2160
+  ],
+  "original_pixel_preserved": true,
+  "exif_rotated_dimensions": [
+    180,
+    320
+  ],
+  "instrumentation_output": "\ndev.flint.DeviceChecks:..\nTest results for InstrumentationTestRunner=..\nTime: 0.634\n\nOK (2 tests)\n\n\n"
+}

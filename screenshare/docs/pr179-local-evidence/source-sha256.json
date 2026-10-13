@@ -1,0 +1,5 @@
+{
+  "screenshare/android/src/rtc.rs": "f811182b6dc65189e5fe270d37b0776071c8fa8ec6aab918c8fa6af6b1ad93d4",
+  "screenshare/tests/android_microphone_state.rs": "245f587fd926d1cfc262a86b29d97ac372616655c752043a7eaf19d53ac0d71a",
+  "screenshare/android/platform/app/src/androidTest/java/dev/flint/DeviceChecks.java": "3d51b946e77af530ac06efe5200b901a1fdd3ba4b77d1cd2fc76ca0741a7a3b1"
+}

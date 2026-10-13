@@ -133,7 +133,13 @@ impl Rtc {
             }
         }
         let failed_request = state["microphoneFailureRequest"].as_u64().unwrap_or(0);
-        if failed_request > 0 && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request {
+        if failed_request > 0
+            && failed_request == self.mute_request.load(Ordering::Acquire)
+            && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request
+        {
+            // A denied intent has completed. Restore the actual state so the
+            // user's next explicit retry is not mistaken for the pending request.
+            self.requested_muted.store(self.is_muted(), Ordering::Release);
             *self.mute_error.lock().unwrap() = Some(
                 state["error"].as_str().unwrap_or("Microphone change failed.").to_owned()
             );

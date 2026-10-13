@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-13T09:26:58.124400+00:00",
+  "finished": "2026-10-13T09:27:27.370407+00:00",
+  "duration_seconds": 28.938,
+  "exitCode": 101,
+  "result": "FAIL"
+}

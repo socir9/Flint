@@ -8,22 +8,32 @@ import android.media.MediaMetadataRetriever;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 
-/** Own synthetic files only; no microphone, camera or personal media access. */
+/** Owned synthetic files and explicitly authorized, scoped device-audio checks. */
 public final class DeviceChecks extends InstrumentationTestCase {
+    private FlintActivity startFlintActivity() throws Exception {
+        android.app.Instrumentation.ActivityMonitor monitor=getInstrumentation().addMonitor(FlintActivity.class.getName(),null,false);
+        try {
+            getInstrumentation().getTargetContext().startActivity(new android.content.Intent(getInstrumentation().getTargetContext(),FlintActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            android.app.Activity activity=monitor.waitForActivityWithTimeout(10000);
+            assertNotNull("Native activity must start within 10 seconds",activity);
+            return (FlintActivity)activity;
+        } finally { getInstrumentation().removeMonitor(monitor); }
+    }
     public void testNativeOriginalImageRetainsDimensionsAndPixels() throws Exception {
         Context context=getInstrumentation().getTargetContext();
         File file=new File(context.getCacheDir(),"native-original-image.png");
-        Bitmap source=Bitmap.createBitmap(1536,1024,Bitmap.Config.ARGB_8888);
+        Bitmap source=Bitmap.createBitmap(3840,2160,Bitmap.Config.ARGB_8888);
         source.eraseColor(android.graphics.Color.rgb(30,80,160));
         source.setPixel(900,600,android.graphics.Color.rgb(240,20,70));
         try {
             try(OutputStream output=new FileOutputStream(file)){assertTrue(source.compress(Bitmap.CompressFormat.PNG,100,output));}
-            FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            FlintActivity activity=startFlintActivity();
             org.json.JSONObject info=new org.json.JSONObject(activity.request("imageInfo",file.getAbsolutePath()));
-            assertEquals(1536,info.getInt("width"));assertEquals(1024,info.getInt("height"));
-            byte[] pixels=activity.frame(file.getAbsolutePath(),0,1536,1024);
-            assertNotNull(pixels);assertEquals(1536*1024*4,pixels.length);
-            int offset=(600*1536+900)*4;
+            assertEquals(3840,info.getInt("width"));assertEquals(2160,info.getInt("height"));
+            byte[] pixels=activity.frame(file.getAbsolutePath(),0,3840,2160);
+            assertNotNull(pixels);assertEquals(3840*2160*4,pixels.length);
+            int offset=(600*3840+900)*4;
             assertEquals(240,pixels[offset]&255);assertEquals(20,pixels[offset+1]&255);
             assertEquals(70,pixels[offset+2]&255);assertEquals(255,pixels[offset+3]&255);
         }finally{source.recycle();file.delete();}
@@ -37,7 +47,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             try(OutputStream output=new FileOutputStream(file)){assertTrue(source.compress(Bitmap.CompressFormat.JPEG,95,output));}
             android.media.ExifInterface exif=new android.media.ExifInterface(file.getAbsolutePath());
             exif.setAttribute(android.media.ExifInterface.TAG_ORIENTATION,Integer.toString(android.media.ExifInterface.ORIENTATION_ROTATE_90));exif.saveAttributes();
-            FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            FlintActivity activity=startFlintActivity();
             org.json.JSONObject info=new org.json.JSONObject(activity.request("imageInfo",file.getAbsolutePath()));
             assertEquals(180,info.getInt("width"));assertEquals(320,info.getInt("height"));
             assertEquals(180*320*4,activity.frame(file.getAbsolutePath(),0,180,320).length);
@@ -47,7 +57,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
     public void testOriginalVideoKeepsFramesDuringVolumeChanges() throws Exception {
         Context context=getInstrumentation().getTargetContext();File movie=new File(context.getCacheDir(),"flint-device-smooth.mp4");
         try(InputStream in=getInstrumentation().getContext().getAssets().open("smooth.mp4");OutputStream out=new FileOutputStream(movie)){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);}
-        FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        FlintActivity activity=startFlintActivity();
         try{
             activity.request("mediaOpen",new org.json.JSONObject().put("path",movie.getAbsolutePath()).put("nativeVideo",true).put("volume",0).toString());
             org.json.JSONObject before=null;long deadline=System.currentTimeMillis()+10000;
@@ -60,7 +70,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
         }finally{activity.request("mediaStop","");movie.delete();}
     }
     public void testScopedWindowsAndroidConnection() throws Exception {
-        Context context=getInstrumentation().getTargetContext();FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(new android.content.Intent(context,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        Context context=getInstrumentation().getTargetContext();FlintActivity activity=startFlintActivity();
         String config;try(InputStream in=getInstrumentation().getContext().getAssets().open("phone-grant.private.json")){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);config=out.toString("UTF-8");}
         org.json.JSONObject grant=new org.json.JSONObject(config).put("id","flint-device-acceptance").put("microphone",true).put("bitrate",128000);
         try {
@@ -71,7 +81,47 @@ public final class DeviceChecks extends InstrumentationTestCase {
             while(System.currentTimeMillis()<audioDeadline){state=new org.json.JSONObject(activity.request("rtcState","flint-device-acceptance"));if(state.optInt("remoteAudioTracks")>0)break;Thread.sleep(100);}
             assertTrue("Android must subscribe to Windows microphone publication",state.optInt("remoteAudioTracks")>0);
             android.util.Log.i("FlintDeviceCheck","physical_android_rtc_connected=true windows_audio_subscribed=true");Thread.sleep(9000);
-        }finally{activity.request("rtcDisconnect",new org.json.JSONObject().put("id","flint-device-acceptance").toString());}
+        }finally{activity.request("rtcClose",new org.json.JSONObject().put("id","flint-device-acceptance").toString());}
+    }
+    public void testScopedMicrophonePublicationAndMute() throws Exception {
+        Context context=getInstrumentation().getTargetContext();
+        FlintActivity activity=startFlintActivity();
+        String config;
+        try(InputStream in=getInstrumentation().getContext().getAssets().open("phone-grant.private.json")){config=new String(in.readAllBytes(),StandardCharsets.UTF_8);}
+        org.json.JSONObject grant=new org.json.JSONObject(config);
+        org.json.JSONArray inputs=new org.json.JSONObject(activity.request("devices","")).getJSONArray("microphones");
+        assertTrue("A physical input must exist",inputs.length()>0);
+        String input=inputs.getJSONObject(0).getString("id");
+        assertEquals("OK",activity.request("audioRoute",input));
+        assertEquals("OK",activity.request("microphone","start"));
+        double level=0;long deadline=System.currentTimeMillis()+2000;
+        while(System.currentTimeMillis()<deadline){String value=activity.request("microphoneLevel","");assertFalse(value,value.startsWith("ERROR:"));level=Math.max(level,Double.parseDouble(value));if(level>0)break;Thread.sleep(50);}
+        assertTrue("Physical microphone must produce nonzero samples",level>0);
+        final String call="flint-pr179-microphone";
+        try {
+            assertEquals("OK",activity.request("rtcConnect",new org.json.JSONObject().put("id",call).put("url",grant.getString("url")).put("token",grant.getString("token")).put("microphone",false).put("device",input).toString()));
+            deadline=System.currentTimeMillis()+10000;
+            org.json.JSONObject state=null;
+            while(System.currentTimeMillis()<deadline){state=new org.json.JSONObject(activity.request("rtcState",call));if(state.optBoolean("connected"))break;assertEquals("",state.optString("error"));Thread.sleep(50);}
+            assertTrue(state!=null&&state.optBoolean("connected"));
+            assertFalse("Receive-only join must not publish a microphone",state.optBoolean("microphoneEnabled"));
+            assertTrue("The separate tester must stop before WebRTC starts",activity.request("microphoneLevel","").contains("stopped for the call"));
+            assertTrue(activity.request("microphone","start").startsWith("ERROR:"));
+            for(int request=1;request<=3;request++){
+                boolean muted=request==2;
+                assertEquals("OK",activity.request("rtcMute",new org.json.JSONObject().put("id",call).put("muted",muted).put("muteRequest",request).toString()));
+                deadline=System.currentTimeMillis()+3000;
+                while(System.currentTimeMillis()<deadline){state=new org.json.JSONObject(activity.request("rtcState",call));if(state.optBoolean("microphoneEnabled")==!muted)break;assertEquals("",state.optString("error"));Thread.sleep(50);}
+                assertEquals(!muted,state.optBoolean("microphoneEnabled"));
+                Thread.sleep(300);
+            }
+            assertTrue("Windows audio must reach Android",state.optInt("remoteAudioTracks")>0);
+            Thread.sleep(3500);
+            android.util.Log.i("FlintDeviceCheck","microphone_meter_nonzero=true receive_only_then_unmute=true mute_unmute=true windows_audio_subscribed=true");
+        } finally {
+            activity.request("microphone","stop");
+            activity.request("rtcClose",new org.json.JSONObject().put("id",call).toString());
+        }
     }
     public void testLocal24HourClock() throws Exception {
         android.content.Intent intent=new android.content.Intent(getInstrumentation().getTargetContext(),FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);

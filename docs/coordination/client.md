@@ -1,5 +1,15 @@
 # Client coordination
 
+## 2026-10-13 — local acceptance of PR 179
+
+Verified integration `5d4f510` with 13 focused Windows and 13 Linux regressions,
+ARM64/Kotlin/Java/APK compilation and the connected Samsung. Fixed Android Rust
+handling of denied/superseded microphone intents. Physical 4K pixels, EXIF rotation,
+selected input, receive-only join, tester shutdown and publish/mute/unmute passed;
+Windows received nonzero PCM from the phone. Original installed APK restored.
+No contract, backend, migration, production feed or GitHub CI change.
+See [local evidence and limits](../../screenshare/docs/PR179_LOCAL_VERIFICATION.md).
+
 ## 2026-10-11 — frontend/backend integration audit
 
 Audit base: `integration` at `a497ca990af2f33ee5453a81f57dc6bb31d053ee`.

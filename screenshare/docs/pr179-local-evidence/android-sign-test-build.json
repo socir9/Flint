@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/pr179-local/sign-device-apks.ps1\"]",
+  "started": "2026-10-13T09:40:51.195776+00:00",
+  "finished": "2026-10-13T09:41:04.536019+00:00",
+  "duration_seconds": 13.296,
+  "exitCode": 0,
+  "result": "PASS"
+}

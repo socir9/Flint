@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"repair_photo_zoom\", \"--timings\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-13T09:36:24.474389+00:00",
+  "finished": "2026-10-13T09:36:26.592516+00:00",
+  "duration_seconds": 2.117103,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "800000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 2081227,
+    "nr_periods_delta": 21,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

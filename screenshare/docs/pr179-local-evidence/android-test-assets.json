@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \"-PflintTestAssets=I:/orbi chat/.codex/pr179-local/android-test-assets\", \"assembleReleaseAndroidTest\", \"--offline\", \"--no-daemon\"]",
+  "started": "2026-10-13T09:39:23.530274+00:00",
+  "finished": "2026-10-13T09:39:37.617425+00:00",
+  "duration_seconds": 14.047,
+  "exitCode": 0,
+  "result": "PASS"
+}
