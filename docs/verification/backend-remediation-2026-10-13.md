@@ -94,7 +94,8 @@ Pytest używa tego samego source przez `pythonpath` w pyproject.
 ## PASS / FAIL / NOT RUN
 
 PASS: końcowy zestaw **373 PASS / 0 FAIL**, exit 0, **97.12%** statement+branch coverage
-(wymagane >=90%); Ruff, format i Pyright **PASS**, exit 0. Celowane komendy i finalne
+(wymagane >=90%); Ruff, format i Pyright **PASS**, exit 0. Końcowy smoke, Alembic check
+i parity wygenerowanego OpenAPI **PASS**, exit 0. Celowane komendy i finalne
 receipts poniżej. FAIL z historii pozostaje jawny:
 
 - Bazowy zestaw: **349 PASS / 2 FAIL**, exit 1. Nieaktualny test hosta LiveKit i
@@ -166,6 +167,17 @@ nie zastępuje wyników wykonanych testów.
       "source": "self-reported",
       "artifact": "docs/verification/backend-remediation-2026-10-13/final-static-verified.log",
       "reason": "Actual process exit_code=0; local-process receipt, no hosted CI provenance"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test /bin/sh -ec 'python /evidence/smoke.py && alembic check && python scripts/export_openapi.py --output /evidence/openapi.final.yaml && diff /contracts/openapi.yaml /evidence/openapi.final.yaml'",
+      "environment": "Isolated Codex Cloud Docker; real dependencies",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/backend-remediation-2026-10-13/final-smoke-contract-migrations.log",
+      "reason": "Process exit_code=0: readiness/auth/metrics smoke, alembic check and generated OpenAPI parity"
     },
     {
       "platform": "Linux",
@@ -248,7 +260,17 @@ nie zastępuje wyników wykonanych testów.
 ## Repozytorium
 
 Branch: `fix/backend-reliability-2026-10-13`. Bazowy SHA podano na początku.
-Source commit SHA, PR i wynik merge są podawane w końcowym raporcie/PR.
+Source commits (przetestowana treść candidate, najnowszy pierwszy):
+
+```text
+26499b9c19100b3f367d98017dfbf2c5573f3f2d fix(deploy): align spool scanner and storage identity examples [skip ci]
+cf2a2bfb0ced9bd4e346e2721cb1a8f88edb1413 perf(relationships): batch friend conversation and call lists [skip ci]
+ee14bd60e42db0735ea47d6a60e34cba69a6b9c5 fix(auth): layer abuse limits and revoke active device streams [skip ci]
+682016b74c6c34c803c3a1059efc8442ab40ac20 fix(storage): bound spool resources and stream authorized ranges [skip ci]
+068285467c8e874d5a1e0e25c5772e15587b10dd perf(chat): batch permissions and transactional event fanout [skip ci]
+```
+
+PR i wynik merge są podawane w końcowym raporcie/PR.
 Merge jest dopuszczalny wyłącznie po PASS krytycznych testów i braku blockerów.
 Brak deploymentu/release niezależnie od merge.
 

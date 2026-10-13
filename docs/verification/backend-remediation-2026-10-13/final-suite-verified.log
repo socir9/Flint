@@ -1,0 +1,49 @@
+........................................................................ [ 19%]
+........................................................................ [ 38%]
+........................................................................ [ 57%]
+........................................................................ [ 77%]
+........................................................................ [ 96%]
+.............                                                            [100%]
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.13-final-0 _______________
+
+Name                                           Stmts   Miss Branch BrPart  Cover   Missing
+------------------------------------------------------------------------------------------
+src/orbitchat/adapters/storage.py                 81      3      6      0    97%   134-147
+src/orbitchat/api/health.py                       66      1      8      1    97%   17
+src/orbitchat/api/messages.py                    110      1      8      1    98%   187
+src/orbitchat/api/uploads.py                      64      6      2      0    91%   174-179
+src/orbitchat/audit/service.py                    74      7     26      7    86%   111, 113, 123, 125, 129, 131, 146
+src/orbitchat/communities/channel_service.py     188      5     72      6    96%   98->109, 108, 141, 263, 265, 455
+src/orbitchat/core/async_io.py                    12      1      2      0    93%   22
+src/orbitchat/core/metrics.py                     47      2      8      2    93%   47, 53
+src/orbitchat/core/middleware.py                  71      1     18      1    98%   97
+src/orbitchat/db/session.py                       57      0     12      3    96%   59->exit, 66->exit, 68->exit
+src/orbitchat/media/calls.py                      80      1     32      1    98%   113
+src/orbitchat/media/service.py                   212      6     84      5    96%   241, 446-447, 449, 452, 484
+src/orbitchat/messages/pins.py                   111      5     34      6    92%   54, 72, 131, 182, 196->217, 247
+src/orbitchat/messages/schemas.py                142      1     16      1    99%   79
+src/orbitchat/messages/search.py                 160      5     68      6    95%   103, 158, 169->178, 185, 207, 246
+src/orbitchat/messages/service.py                405     10    178      7    97%   254, 495, 500, 502-504, 533->548, 964, 966-967, 1040
+src/orbitchat/moderation/bans.py                  42      1     10      1    96%   65
+src/orbitchat/moderation/service.py              136      2     36      2    98%   310, 320
+src/orbitchat/permissions/service.py             123      5     50      3    94%   271, 285, 319-321
+src/orbitchat/presence/service.py                 93      2     22      1    97%   63->76, 72-73
+src/orbitchat/realtime/gateway.py                347      5     90      2    98%   276, 432, 467-470
+src/orbitchat/realtime/publisher.py              102      2     30      2    97%   140, 143
+src/orbitchat/relationships/service.py           178      1     42      2    99%   114, 512->524
+src/orbitchat/uploads/orphans.py                  52     13     14      0    80%   73-84, 88-98
+src/orbitchat/uploads/ranges.py                   18      1      8      1    92%   14
+src/orbitchat/uploads/scanner.py                 109      4     24      0    97%   134-137
+src/orbitchat/uploads/schemas.py                  78      1     14      1    98%   62
+src/orbitchat/uploads/service.py                 319     21     94      6    92%   87, 98, 233-235, 238-239, 256-257, 296->307, 303-304, 309->313, 460-496
+src/orbitchat/uploads/spool.py                    96      5     26      3    93%   40-41, 51, 73, 116->118, 144
+src/orbitchat/uploads/validation.py              319     25    142      5    91%   69-76, 87-99, 248, 250, 343, 449
+src/orbitchat/users/service.py                   124      1     44      2    98%   203, 205->207
+------------------------------------------------------------------------------------------
+TOTAL                                           6837    144   1560     78    97%
+
+58 files skipped due to complete coverage.
+Coverage JSON written to file /evidence/coverage-final.json
+Required test coverage of 90% reached. Total coverage: 97.12%
+373 passed in 198.22s (0:03:18)

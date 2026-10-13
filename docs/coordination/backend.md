@@ -1260,3 +1260,27 @@ Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate
 ### Follow-up: explicit merge without GitHub CI
 
 User authorized merge to `integration` and requested no GitHub CI. Follow-up fixes cover native Android original-image decoding, actual microphone input selection, mute before initial publication, and ordered/cancelled avatar changes with stale-download rejection. Internal own-profile events now include image-intent revisions; no HTTP/realtime contract or migration changes. All intended local checks remain **NOT RUN** because the managed executor failed before exposing a shell. See the same verification report. Subsequent commits and the merge use `[skip ci]`; no runtime success or release acceptance is claimed.
+
+## 2026-10-13 — backend optimization, reliability and resource remediation
+
+Current integration base `5d4f510` verified before changes. Operation-local batched
+permissions preserve private channels, overrides, bans and timeouts. Channel sends
+share a settings/deletion lock; slowmode serializes only a channel/author pair.
+Single and bulk outbox allocation use the same atomic DB counter semantics;
+Redis pipeline publication retains durable replay, bounded retry and fair recipients.
+Active WebSockets revalidate device/account state every two seconds, with owned
+cancellation-safe checks. Presence renews device TTL without identical status fanout
+on every heartbeat, while refreshing wire expires_at before expiry.
+
+Uploads retain unrestricted ordinary attachment size semantics. Resource budgets
+cover spool concurrency, aggregate reservations and free space. Optional single HTTP
+Range adds 206/416 without changing response object shapes or realtime v1; full 200
+transfers remain. A bounded orphan sweep defaults to dry-run and retains current
+quarantine/reference keys. Production **examples** now have writable UID10001 spool,
+explicit scanner policy and bucket-scoped MinIO identity. No production changes.
+
+Linux/Docker final suite: **373 PASS, 0 FAIL**, **97.12%** combined coverage against
+90% gate; Ruff/format/Pyright PASS. UID10001/read-only uploads: 9 PASS; service-identity
+transfer/denial checks: 8 PASS. Native Windows/Android/physical client acceptance,
+running ClamAV attestation and hosted CI NOT RUN. Known failed attempts, review fixes,
+exact commands, measurements and limits: [structured evidence](../verification/backend-remediation-2026-10-13.md).
