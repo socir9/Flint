@@ -17,7 +17,7 @@ Download: https://ghostdrive.zapto.org/native/downloads/0.2.13/
 
 ## Test Evidence
 
-Self-reported descriptions link actual local-process exit receipts. Public/server readback reports contain the independently observed hashes.
+Self-reported descriptions link actual local-process exit receipts. Public/server readback reports contain the independently observed hashes: [public report](release-0.2.13-evidence/public-readback-report.json), [server report](release-0.2.13-evidence/server-readback-report.json).
 
 ```json
 {

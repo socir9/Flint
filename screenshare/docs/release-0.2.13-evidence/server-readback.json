@@ -1,78 +1,12 @@
 {
-  "result": "PASS",
-  "exit_code": 0,
-  "mode": "server",
-  "version": "0.2.13",
-  "android_version_code": 20213,
-  "source_commit": "03a6570e29929ad0354d067957143f852c128093",
-  "matched_files": 13,
-  "files": [
-    {
-      "path": "native-update-manifest.json",
-      "bytes": 993,
-      "sha256": "fc6ef1e72fc3c5a482226e693300d643a4c8df562e15b1205dba8d01009d2e91"
-    },
-    {
-      "path": "releases/0.2.13/native-update-manifest.json",
-      "bytes": 993,
-      "sha256": "fc6ef1e72fc3c5a482226e693300d643a4c8df562e15b1205dba8d01009d2e91"
-    },
-    {
-      "path": "releases/0.2.13/OrbitChat-Rust-0.2.13-native-runtime-windows-x86_64.zip",
-      "bytes": 203754045,
-      "sha256": "093b428cb911348147b7ee4757115fd7611f27dbb8709018b8001c0295609d9c"
-    },
-    {
-      "path": "releases/0.2.13/orbitchat-rust-0.2.13-1-x86_64.pkg.tar.zst",
-      "bytes": 34781036,
-      "sha256": "a6ac5acaddcf49991e31bac2d83f688b8d60bc8a4f77632f0ad2d47cd1845ebf"
-    },
-    {
-      "path": "arch/0.2.13/flint-chat-0.2.13-1-x86_64.pkg.tar.zst",
-      "bytes": 69349742,
-      "sha256": "bf3a4d6da91c7f629a280028e1d9e1b85ba1db5b64a1e89a0f96dc7473996ea4"
-    },
-    {
-      "path": "downloads/0.2.13/index.html",
-      "bytes": 903,
-      "sha256": "4aa1a7b02e9013509c91621aa62a31c4320285fae5bec99e0b8762822584fc66"
-    },
-    {
-      "path": "downloads/0.2.13/SHA256SUMS.txt",
-      "bytes": 698,
-      "sha256": "54fe02c9c73287c8f98a69e59f81bcfe767bb789ea5c083881c865cfb65049df"
-    },
-    {
-      "path": "downloads/0.2.13/SOURCE.json",
-      "bytes": 352,
-      "sha256": "0e9527999f559794815f6446ef916bb513c3a8c5b8ef27ea2266d1e968d4f271"
-    },
-    {
-      "path": "android/mobile-update-manifest.json",
-      "bytes": 430,
-      "sha256": "2c063d59c89c11a0ee0cc7e8892c057189c1355b9f859ba3b007dc20b9218e6d"
-    },
-    {
-      "path": "android/releases/0.2.13/mobile-update-manifest.json",
-      "bytes": 430,
-      "sha256": "2c063d59c89c11a0ee0cc7e8892c057189c1355b9f859ba3b007dc20b9218e6d"
-    },
-    {
-      "path": "android/releases/0.2.13/Flint-0.2.13-arm64.apk",
-      "bytes": 66417354,
-      "sha256": "2728b66dfbe1aef5d27a577e3655441da723de8c5e9085e68bbd918d002e2f6f"
-    },
-    {
-      "path": "android/releases/0.2.13/SOURCE.json",
-      "bytes": 352,
-      "sha256": "0e9527999f559794815f6446ef916bb513c3a8c5b8ef27ea2266d1e968d4f271"
-    },
-    {
-      "path": "android/releases/0.2.13/SHA256SUMS.txt",
-      "bytes": 698,
-      "sha256": "54fe02c9c73287c8f98a69e59f81bcfe767bb789ea5c083881c865cfb65049df"
-    }
-  ],
-  "previous_0.2.12_retained": true,
-  "at": "2026-10-13T10:11:55.474313+00:00"
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-pr179-release-20261013/readback.py\", \"server\"]",
+  "started": "2026-10-13T10:11:51.606735+00:00",
+  "finished": "2026-10-13T10:11:55.528545+00:00",
+  "duration_seconds": 3.920808,
+  "exitCode": 0,
+  "result": "PASS"
 }
