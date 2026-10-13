@@ -8513,6 +8513,25 @@ paths:
                   code: service_unavailable
                   message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '206':
+          description: Authorized single byte range of the original attachment
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '416':
+          description: Authorized byte range is unsatisfiable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Authorized byte range is unsatisfiable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /media/direct-calls:
     get:
       tags:

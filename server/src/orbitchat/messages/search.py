@@ -18,7 +18,6 @@ from orbitchat.db.models import (
     Channel,
     ChannelPermissionOverride,
     ChannelType,
-    CommunityServer,
     DirectConversationParticipant,
     MembershipState,
     Message,
@@ -36,9 +35,8 @@ from orbitchat.messages.schemas import (
 )
 from orbitchat.messages.service import message_scope_key
 from orbitchat.permissions.service import (
-    PermissionContext,
     channel_permissions,
-    evaluate_permissions,
+    load_permission_contexts,
 )
 from orbitchat.uploads.validation import sanitize_filename
 from orbitchat.users.schemas import UserResponse
@@ -177,22 +175,10 @@ class MessageSearchService:
                 )
             ).all():
                 overrides.setdefault(override.channel_id, []).append(override)
-        servers = {
-            server.id: server
-            for server in (
-                await self.session.scalars(
-                    select(CommunityServer).where(CommunityServer.id.in_(server_ids))
-                )
-            ).all()
-        }
-        contexts: dict[UUID, PermissionContext] = {}
-        for server_id in server_ids:
-            try:
-                contexts[server_id] = await evaluate_permissions(
-                    self.session, server_id=server_id, user_id=user_id
-                )
-            except ApiError:
-                continue
+        loaded = await load_permission_contexts(
+            self.session, server_ids=set(server_ids), user_ids={user_id}, skip_invalid=True
+        )
+        contexts = {server_id: context for (server_id, _), context in loaded.items()}
         for channel in channels:
             context = contexts.get(channel.server_id)
             if context is None:
@@ -206,7 +192,7 @@ class MessageSearchService:
                 channel_id=channel.id,
                 conversation_id=None,
                 server_id=channel.server_id,
-                server_name=servers[channel.server_id].name,
+                server_name=context.server.name,
                 name=channel.name,
             )
         return scopes

@@ -13,9 +13,10 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from orbitchat.api.dependencies import authenticate_access_token
+from orbitchat.api.dependencies import authenticate_access_claims, authenticate_access_token
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
+from orbitchat.core.async_io import finish_owned_task
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import EventSequence, OutboxEvent
@@ -110,10 +111,14 @@ class RealtimeConnection:
         self.typing_timers: dict[str, asyncio.Task[None]] = {}
         self.typing_targets: dict[str, TypingTarget] = {}
         self.send_lock = asyncio.Lock()
+        self.metrics = getattr(getattr(resources, "database", None), "metrics", None)
 
     async def run(self) -> None:
         await self.websocket.accept(subprotocol=self.subprotocol)
+        if self.metrics is not None:
+            self.metrics.increment("websocket_connections")
         subscriber = asyncio.create_task(self._redis_listener(), name="realtime-redis-listener")
+        tasks: set[asyncio.Task[None]] = {subscriber}
         try:
             await asyncio.wait_for(self.subscription_ready.wait(), timeout=5)
             replay = await load_replay(
@@ -164,6 +169,7 @@ class RealtimeConnection:
                 asyncio.create_task(self._heartbeat_sender(), name="realtime-heartbeat"),
                 asyncio.create_task(self._slow_consumer_guard(), name="realtime-backpressure"),
                 asyncio.create_task(self._token_expiry_guard(), name="realtime-token-expiry"),
+                asyncio.create_task(self._session_guard(), name="realtime-session-revocation"),
             }
             done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
@@ -190,9 +196,15 @@ class RealtimeConnection:
             # their connections before the endpoint exits.
             with CancelScope(shield=True):
                 self.initial_replay_done.set()
-                subscriber.cancel()
-                await asyncio.gather(subscriber, return_exceptions=True)
+                # The transport may cancel run() as soon as a guard sends close,
+                # before asyncio.wait resumes. Always own and unwind every worker.
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
                 await self._cleanup()
+                if self.metrics is not None:
+                    self.metrics.increment("websocket_connections", -1)
 
     def _control_event(self, event_type: str, data: dict[str, Any]) -> RealtimeEvent:
         return RealtimeEvent(
@@ -260,6 +272,8 @@ class RealtimeConnection:
         try:
             self.outgoing.put_nowait(event)
         except asyncio.QueueFull:
+            if self.metrics is not None:
+                self.metrics.increment("websocket_slow_consumers_total")
             self.slow_consumer.set()
             return False
         return True
@@ -414,6 +428,8 @@ class RealtimeConnection:
     async def _slow_consumer_guard(self) -> None:
         await self.slow_consumer.wait()
         if self.resync_reason is not None:
+            if self.metrics is not None:
+                self.metrics.increment("websocket_resync_total")
             await self._send_json(
                 self._control_event(
                     "connection.resync_required",
@@ -432,6 +448,30 @@ class RealtimeConnection:
         await asyncio.sleep(delay)
         await self._send_error("token_expired", "Access token expired")
         await self.websocket.close(code=4401, reason="token_expired")
+
+    async def _session_guard(self) -> None:
+        while True:
+            await asyncio.sleep(self.settings.realtime_session_check_seconds)
+            checking = asyncio.create_task(self._check_session(), name="realtime-session-check")
+            try:
+                await asyncio.shield(checking)
+            except asyncio.CancelledError:
+                # Cancellation during pool checkout can strand a newly established
+                # asyncpg connection. Let the owned check close its session first.
+                with contextlib.suppress(Exception):
+                    await finish_owned_task(checking)
+                raise
+            except ApiError:
+                await self.websocket.close(code=4401, reason="session_revoked")
+                return
+            except Exception:
+                # Database outages must not prolong access after a possible revocation.
+                await self.websocket.close(code=1013, reason="authentication_unavailable")
+                return
+
+    async def _check_session(self) -> None:
+        async with self.resources.database.sessions() as session:
+            await authenticate_access_claims(self.context.claims, session)
 
     async def _send_error(
         self,

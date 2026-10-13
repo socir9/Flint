@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 import warnings
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from typing import BinaryIO, Protocol, cast
 
 from minio import Minio
@@ -11,6 +13,7 @@ from minio.datatypes import Object, PostPolicy
 
 from orbitchat.config import Settings
 from orbitchat.core.async_io import finish_owned_task
+from orbitchat.core.metrics import HttpMetrics
 
 
 class StorageResponse(Protocol):
@@ -22,7 +25,8 @@ class StorageResponse(Protocol):
 
 
 class StorageAdapter:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, metrics: HttpMetrics | None = None) -> None:
+        self.metrics = metrics
         self.bucket = settings.minio_bucket
         self.public_base_url = (
             f"{'https' if settings.minio_public_secure else 'http'}://"
@@ -84,12 +88,32 @@ class StorageAdapter:
             return self.public_client.presigned_post_policy(policy)
 
     async def stat(self, object_key: str) -> Object:
-        return await asyncio.to_thread(self.client.stat_object, self.bucket, object_key)
+        started = time.perf_counter()
+        metrics = getattr(self, "metrics", None)
+        try:
+            return await asyncio.to_thread(self.client.stat_object, self.bucket, object_key)
+        except Exception:
+            if metrics is not None:
+                metrics.increment("storage_operation_errors_total")
+            raise
+        finally:
+            if metrics is not None:
+                metrics.increment("storage_operations_total")
+                metrics.increment(
+                    "storage_operation_duration_seconds_sum", time.perf_counter() - started
+                )
 
-    async def get(self, object_key: str) -> StorageResponse:
-        task = asyncio.create_task(
-            asyncio.to_thread(self.client.get_object, self.bucket, object_key)
-        )
+    async def get(self, object_key: str, *, offset: int = 0, length: int = 0) -> StorageResponse:
+        if offset or length:
+            task = asyncio.create_task(
+                asyncio.to_thread(
+                    self.client.get_object, self.bucket, object_key, offset=offset, length=length
+                )
+            )
+        else:
+            task = asyncio.create_task(
+                asyncio.to_thread(self.client.get_object, self.bucket, object_key)
+            )
         try:
             result = await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -105,6 +129,22 @@ class StorageAdapter:
 
     async def delete(self, object_key: str) -> None:
         await asyncio.to_thread(self.client.remove_object, self.bucket, object_key)
+
+    async def object_page(self, prefix: str, after: str | None, limit: int) -> list[Object]:
+        def load() -> list[Object]:
+            return list(
+                islice(
+                    self.client.list_objects(
+                        self.bucket,
+                        prefix=prefix,
+                        recursive=True,
+                        start_after=after,
+                    ),
+                    limit,
+                )
+            )
+
+        return await asyncio.to_thread(load)
 
     async def put_file(
         self, object_key: str, source: BinaryIO, size: int, content_type: str

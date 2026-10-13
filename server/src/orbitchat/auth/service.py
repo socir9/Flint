@@ -69,13 +69,15 @@ class AuthService:
         self.settings = settings
         self.passwords = password_manager or PasswordManager()
 
-    async def _rate_limit(self, category: str, identifier: str) -> None:
+    async def _rate_limit(
+        self, category: str, identifier: str, *, limit: int | None = None
+    ) -> None:
         digest = privacy_hash(identifier, self.settings).hex()
         key = f"rate:{category}:{digest}"
         try:
             allowed, retry_after = await self.redis.rate_limit(
                 key,
-                self.settings.auth_rate_limit_attempts,
+                limit if limit is not None else self.settings.auth_rate_limit_attempts,
                 self.settings.auth_rate_limit_window_seconds,
             )
         except (RedisError, OSError, ConnectionError, TimeoutError) as exc:
@@ -131,7 +133,13 @@ class AuthService:
         metadata: ClientMetadata,
     ) -> AuthResult:
         normalized_display, normalized = normalize_username(username)
-        await self._rate_limit("register", f"{metadata.ip_address}:{normalized}")
+        await self._rate_limit(
+            "register_ip", metadata.ip_address, limit=self.settings.auth_ip_rate_limit_attempts
+        )
+        await self._rate_limit(
+            "register_global", "global", limit=self.settings.registration_global_rate_limit_attempts
+        )
+        await self._rate_limit("register", normalized)
         try:
             self.passwords.validate_password(password, normalized)
         except ValueError as exc:
@@ -200,7 +208,10 @@ class AuthService:
             _, normalized = normalize_username(username)
         except ValueError:
             normalized = username.strip().casefold()[:64]
-        await self._rate_limit("login", f"{metadata.ip_address}:{normalized}")
+        await self._rate_limit(
+            "login_ip", metadata.ip_address, limit=self.settings.auth_ip_rate_limit_attempts
+        )
+        await self._rate_limit("login", normalized)
 
         user = await self.session.scalar(select(User).where(User.normalized_username == normalized))
         password_matches = await self.passwords.verify(
@@ -234,7 +245,10 @@ class AuthService:
 
     async def refresh(self, refresh_token: str, *, ip_address: str, request_id: str) -> AuthResult:
         token_hash = hash_refresh_token(refresh_token)
-        await self._rate_limit("refresh", f"{ip_address}:{token_hash.hex()}")
+        await self._rate_limit(
+            "refresh_ip", ip_address, limit=self.settings.auth_ip_rate_limit_attempts
+        )
+        await self._rate_limit("refresh", token_hash.hex())
         statement = (
             select(RefreshToken, DeviceSession, User)
             .join(DeviceSession, DeviceSession.id == RefreshToken.session_id)
@@ -247,6 +261,7 @@ class AuthService:
             raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid")
 
         stored, device_session, user = row
+        await self._rate_limit("refresh_session", str(device_session.id))
         now = datetime.now(UTC)
         if stored.used_at is not None or stored.revoked_at is not None:
             device_session.suspicious_reuse = True

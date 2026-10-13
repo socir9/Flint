@@ -29,6 +29,7 @@ from orbitchat.db.models import (
     UserProfile,
 )
 from orbitchat.messages.service import MessageScope, MessageService
+from orbitchat.uploads.ranges import byte_range
 from orbitchat.uploads.scanner import MalwareScanner, ScanLimitExceeded, ScanResult, ScanStatus
 from orbitchat.uploads.schemas import (
     UploadCompleteRequest,
@@ -38,7 +39,7 @@ from orbitchat.uploads.schemas import (
     VoiceMetadataResponse,
     upload_scan_status,
 )
-from orbitchat.uploads.spool import UploadSpool, spool_response
+from orbitchat.uploads.spool import UploadSpool, reserve_spool, spool_response
 from orbitchat.uploads.validation import (
     UploadInspection,
     UploadValidationError,
@@ -53,6 +54,8 @@ COUNTED_QUOTA_STATES = (UploadState.PENDING, UploadState.QUARANTINED, UploadStat
 class AuthorizedDownload:
     upload: StorageObject
     response: StorageResponse
+    offset: int = 0
+    length: int | None = None
 
 
 class UploadService:
@@ -168,6 +171,19 @@ class UploadService:
             return self._response(upload)
         if upload.state not in {UploadState.PENDING, UploadState.QUARANTINED}:
             raise ApiError(409, "upload_not_completable", "Upload cannot be completed")
+        with reserve_spool(
+            upload.expected_size, self.settings, getattr(self.storage, "metrics", None)
+        ):
+            return await self._complete(context, upload_id, payload, request_id, upload)
+
+    async def _complete(
+        self,
+        context: AuthContext,
+        upload_id: UUID,
+        payload: UploadCompleteRequest,
+        request_id: str,
+        upload: StorageObject,
+    ) -> UploadResponse:
         now = datetime.now(UTC)
         expired_authorization = upload.expires_at <= now
         cleanup_deadline = upload.expires_at + timedelta(
@@ -323,15 +339,27 @@ class UploadService:
         upload = await self._authorized(user_id, upload_id)
         return self._response(upload)
 
-    async def download(self, user_id: UUID, upload_id: UUID) -> AuthorizedDownload:
+    async def download(
+        self, user_id: UUID, upload_id: UUID, *, range_header: str | None = None
+    ) -> AuthorizedDownload:
         upload = await self._authorized(user_id, upload_id)
         if upload.state is not UploadState.READY:
             raise ApiError(404, "upload_not_found", "Upload not found")
+        selected = byte_range(range_header, upload.actual_size or 0)
         try:
-            response = await self.storage.get(upload.object_key)
+            response = (
+                await self.storage.get(upload.object_key, offset=selected[0], length=selected[1])
+                if selected is not None
+                else await self.storage.get(upload.object_key)
+            )
         except (S3Error, OSError, RuntimeError) as exc:
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
-        return AuthorizedDownload(upload=upload, response=response)
+        return AuthorizedDownload(
+            upload=upload,
+            response=response,
+            offset=selected[0] if selected else 0,
+            length=selected[1] if selected else None,
+        )
 
     async def delete(self, context: AuthContext, upload_id: UUID, request_id: str) -> None:
         upload = await self._owned_for_update(context.user.id, upload_id)
@@ -415,7 +443,7 @@ class UploadService:
         messages = MessageService(self.session, self.settings)
         if payload.channel_id is not None:
             return await messages.channel_scope(
-                context.user.id, payload.channel_id, interactive=True
+                context.user.id, payload.channel_id, interactive=True, include_recipients=False
             )
         if payload.conversation_id is not None:
             return await messages.direct_scope(
@@ -505,7 +533,7 @@ class UploadService:
         if message is None:
             raise ApiError(404, "upload_not_found", "Upload not found")
         await MessageService(self.session, self.settings).scope_for_message(
-            user_id, message, interactive=False
+            user_id, message, interactive=False, include_recipients=False
         )
         return upload
 
@@ -529,7 +557,10 @@ class UploadService:
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc
         try:
             spool = await spool_response(
-                response, upload.expected_size, directory=self.settings.upload_spool_directory
+                response,
+                upload.expected_size,
+                directory=self.settings.upload_spool_directory,
+                min_free_bytes=self.settings.upload_spool_min_free_bytes,
             )
         except (S3Error, OSError, RuntimeError) as exc:
             raise ApiError(503, "storage_unavailable", "Upload storage is unavailable") from exc

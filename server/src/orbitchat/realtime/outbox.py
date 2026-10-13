@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,20 +19,20 @@ async def enqueue_event(
     data: dict[str, Any],
 ) -> OutboxEvent:
     """Allocate a recipient-local sequence and persist an event in the caller's transaction."""
-    await session.execute(
+    sequence = await session.scalar(
         insert(EventSequence)
-        .values(user_id=recipient_user_id, last_sequence=0)
-        .on_conflict_do_nothing(index_elements=[EventSequence.user_id])
+        .values(user_id=recipient_user_id, last_sequence=1)
+        .on_conflict_do_update(
+            index_elements=[EventSequence.user_id],
+            set_={"last_sequence": EventSequence.last_sequence + 1},
+        )
+        .returning(EventSequence.last_sequence)
     )
-    sequence_row = await session.scalar(
-        select(EventSequence).where(EventSequence.user_id == recipient_user_id).with_for_update()
-    )
-    if sequence_row is None:  # pragma: no cover - database invariant after upsert
+    if sequence is None:  # pragma: no cover - database upsert invariant
         raise RuntimeError("event sequence allocation failed")
-    sequence_row.last_sequence += 1
     event = OutboxEvent(
         recipient_user_id=recipient_user_id,
-        sequence=sequence_row.last_sequence,
+        sequence=sequence,
         event_type=event_type,
         occurred_at=occurred_at,
         data=data,
@@ -52,11 +51,37 @@ async def enqueue_events(
     occurred_at: datetime,
     data: dict[str, Any],
 ) -> None:
-    for recipient_user_id in sorted(recipient_user_ids, key=str):
-        await enqueue_event(
-            session,
-            recipient_user_id=recipient_user_id,
-            event_type=event_type,
-            occurred_at=occurred_at,
-            data=data,
+    recipients = sorted(recipient_user_ids, key=str)
+    # Sorted chunks keep overlapping fanouts in the same lock order. An atomic
+    # upsert increments existing streams and starts new streams at sequence 1.
+    for offset in range(0, len(recipients), 500):
+        rows = (
+            await session.execute(
+                insert(EventSequence)
+                .values(
+                    [
+                        {"user_id": recipient, "last_sequence": 1}
+                        for recipient in recipients[offset : offset + 500]
+                    ]
+                )
+                .on_conflict_do_update(
+                    index_elements=[EventSequence.user_id],
+                    set_={"last_sequence": EventSequence.last_sequence + 1},
+                )
+                .returning(EventSequence.user_id, EventSequence.last_sequence)
+            )
+        ).all()
+        session.add_all(
+            [
+                OutboxEvent(
+                    recipient_user_id=recipient,
+                    sequence=sequence,
+                    event_type=event_type,
+                    occurred_at=occurred_at,
+                    data=data,
+                    published_at=None,
+                    publish_attempts=0,
+                )
+                for recipient, sequence in rows
+            ]
         )

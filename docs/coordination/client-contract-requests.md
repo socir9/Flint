@@ -82,3 +82,13 @@ block checks), optional `pill_style` (0–2), `pill_secondary_color` (#RRGGBB), 
 `banner_upload_id` in PATCH /users/me. Banner uploads reuse the validated PNG/JPEG
 profile-image upload policy; foreign/unready uploads must be rejected. Referenced
 banner files must use the same authorization and delete-in-use protection as avatars.
+
+## 2026-10-13 — compatible authorized attachment Range
+
+Backend attachment content GET accepts optional single Range and advertises
+Accept-Ranges, 206/Content-Range and authorized 416; absent/unsupported Range and
+unvalidated If-Range retain full 200 download. Original bytes, authorization,
+attachment metadata and realtime v1 are preserved. OpenAPI response descriptions
+are updated. No client implementation change is required for existing full-download
+paths. Native preview/resume use of Range requires separate Windows/Linux/Android
+acceptance; those checks were not run. See [backend evidence](../verification/backend-remediation-2026-10-13.md).

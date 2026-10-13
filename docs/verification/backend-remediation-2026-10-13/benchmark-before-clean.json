@@ -1,0 +1,55 @@
+[
+  {
+    "case": "permission-fanout-100",
+    "queries": [
+      400,
+      400,
+      400,
+      400,
+      400
+    ],
+    "median_ms": 100.845
+  },
+  {
+    "case": "channel-list-20",
+    "queries": [
+      84,
+      84,
+      84,
+      84,
+      84
+    ],
+    "median_ms": 22.493
+  },
+  {
+    "case": "outbox-fanout-100",
+    "queries": [
+      202,
+      202,
+      202,
+      202,
+      202
+    ],
+    "median_ms": 62.213
+  },
+  {
+    "case": "unread-count-50000",
+    "plan": [
+      "Aggregate  (cost=120.90..120.91 rows=1 width=8) (actual time=8.697..8.698 rows=1 loops=1)",
+      "  Buffers: shared hit=1544",
+      "  ->  Bitmap Heap Scan on messages  (cost=12.64..120.90 rows=1 width=16) (actual time=1.793..7.142 rows=50000 loops=1)",
+      "        Recheck Cond: ((scope_key)::text = 'c:01a135ca-093a-7ae2-b1fb-ee6304f5498a'::text)",
+      "        Filter: ((deleted_at IS NULL) AND ((author_id <> '01a135ca-0918-798b-969b-438dbcf1e248'::uuid) OR (author_id IS NULL)))",
+      "        Heap Blocks: exact=1021",
+      "        Buffers: shared hit=1544",
+      "        ->  Bitmap Index Scan on ix_messages_scope_created  (cost=0.00..12.64 rows=31 width=0) (actual time=1.709..1.709 rows=50000 loops=1)",
+      "              Index Cond: ((scope_key)::text = 'c:01a135ca-093a-7ae2-b1fb-ee6304f5498a'::text)",
+      "              Buffers: shared hit=523",
+      "Planning:",
+      "  Buffers: shared hit=38",
+      "Planning Time: 0.351 ms",
+      "Execution Time: 8.787 ms"
+    ],
+    "wall_ms": 11.619
+  }
+]

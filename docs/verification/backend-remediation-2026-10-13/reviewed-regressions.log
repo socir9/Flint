@@ -1,0 +1,74 @@
+................................                                         [100%]
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.13-final-0 _______________
+
+Name                                           Stmts   Miss Branch BrPart  Cover   Missing
+------------------------------------------------------------------------------------------
+src/orbitchat/adapters/livekit.py                 57     16     10      0    73%   28-34, 45-54, 103-110
+src/orbitchat/adapters/redis.py                   57      5     10      1    88%   16-17, 39->41, 68, 71-72
+src/orbitchat/adapters/storage.py                 81     51      6      0    34%   51, 54-56, 65-75, 81-88, 91-102, 107-128, 131, 134-147, 153-171
+src/orbitchat/api/auth.py                         79      7      6      3    88%   46, 172, 178-179, 226-227, 259
+src/orbitchat/api/communities.py                 142     47      2      0    66%   108, 121, 134-154, 200, 230, 246-247, 260, 281, 301-302, 325-328, 351-354, 373, 393-394, 417, 438, 453, 471, 488, 504-505, 523-524, 542-543, 556, 587, 604, 620-621, 640, 660-663, 698, 715, 753-754
+src/orbitchat/api/dependencies.py                 67      7      6      2    88%   45, 49, 53, 82-83, 103, 125
+src/orbitchat/api/health.py                       66     35      8      1    43%   17, 34, 38, 43, 47-54, 58-59, 63-64, 68-69, 73-74, 80-85, 95-113
+src/orbitchat/api/media.py                        47     25      6      0    42%   53, 65, 82-83, 105-107, 141-160
+src/orbitchat/api/messages.py                    110     48      8      0    53%   77-79, 100-104, 122-126, 183-202, 222, 242, 264, 280-281, 297, 315, 334-335, 357-360, 379, 400, 420-421, 437-441, 457-459, 477-481, 499-501
+src/orbitchat/api/metrics.py                      18      7      2      0    55%   18-24
+src/orbitchat/api/relationships.py                49     15      0      0    69%   40, 53, 72, 90, 108, 126-127, 138, 154-155, 171-172, 189, 204, 219
+src/orbitchat/api/uploads.py                      64     36      2      0    42%   50, 69, 88, 107, 111-127, 159-180, 222-223
+src/orbitchat/api/users.py                        26      5      0      0    81%   54, 71-74, 89, 104
+src/orbitchat/app.py                              55      1      2      1    96%   64
+src/orbitchat/audit/service.py                    74     43     26      0    31%   49-57, 91-92, 103-174
+src/orbitchat/auth/schemas.py                     51      2      4      2    93%   34, 48
+src/orbitchat/auth/security.py                    87      7      8      4    88%   63, 65, 85, 124-125, 127, 148
+src/orbitchat/auth/service.py                    188     50     26      7    70%   83-84, 145-146, 157, 176-180, 195-199, 209-210, 225-226, 263-326, 338, 383-393, 404, 433, 436-437, 448
+src/orbitchat/communities/channel_service.py     188    128     72      8    26%   47-53, 64-66, 69-75, 86-114, 117-123, 141, 162, 169-219, 228-285, 288-322, 333-367, 384-401, 406-421, 436->438, 452-453, 455, 457
+src/orbitchat/communities/common.py               27      4      2      1    83%   42, 80, 127-136
+src/orbitchat/communities/invite_service.py      108     36     28      9    60%   61-62, 66, 84, 115-118, 159-174, 197-205, 222, 225, 237, 239, 253-254, 263, 299-324
+src/orbitchat/communities/role_service.py        154    121     40      0    17%   37, 40-55, 58, 67-68, 74-76, 83-108, 111-116, 119-167, 172-197, 200-232, 237-251, 260-267, 277-288, 298-307, 318-325, 347-360
+src/orbitchat/communities/schemas.py             155      4      2      0    96%   159, 189-191
+src/orbitchat/communities/server_service.py      152    105     42      0    24%   119-132, 135-136, 145-185, 188-214, 217-230, 233, 243-305, 329-382, 391-433
+src/orbitchat/config.py                          120     26     24      1    66%   123-166
+src/orbitchat/core/async_io.py                    12      1      2      0    93%   22
+src/orbitchat/core/errors.py                      50     10      2      0    77%   85-93, 99-102, 106-117
+src/orbitchat/core/ids.py                         32      5      6      1    79%   32-33, 49-51
+src/orbitchat/core/logging.py                     43      9      8      1    69%   50-62, 71
+src/orbitchat/core/metrics.py                     47     18      8      2    56%   47, 52-55, 74, 82-114
+src/orbitchat/core/middleware.py                  71      7     18      6    85%   40-42, 48, 67, 79->84, 85, 97
+src/orbitchat/core/pagination.py                  29     19      6      0    29%   14-18, 22-43
+src/orbitchat/db/session.py                       57     15     12      2    67%   26, 59->exit, 65-70, 87-88, 91-98
+src/orbitchat/maintenance/cleanup.py              23     23      2      0     0%   1-32
+src/orbitchat/maintenance/service.py              41     41     12      0     0%   1-133
+src/orbitchat/media/calls.py                      80     51     32      0    26%   44-45, 48-94, 99-152
+src/orbitchat/media/rooms.py                      47     27     10      0    35%   24, 28-29, 33, 37-51, 55-61, 65-67
+src/orbitchat/media/schemas.py                    38      8      6      0    68%   21, 45-56
+src/orbitchat/media/service.py                   212    170     84      0    14%   75-79, 87-139, 151-197, 200-211, 224-282, 297-389, 404-453, 471-517, 521-526
+src/orbitchat/messages/pins.py                   111     84     34      0    19%   38-40, 50-65, 68-88, 91-106, 111-112, 117-118, 123-171, 181-279, 289
+src/orbitchat/messages/schemas.py                142     16     16      4    82%   29, 32, 38, 40, 52-55, 74-82
+src/orbitchat/messages/search.py                 160    113     68      0    21%   59-68, 82, 86-94, 98-104, 109-110, 113-198, 201-210, 215-279, 300-375
+src/orbitchat/messages/service.py                405    277    178     21    26%   92, 97, 120, 125, 127-129, 151-177, 192-203, 208-214, 220-247, 254, 261->303, 271, 280-281, 293, 347-416, 424-432, 449-451, 454-474, 495, 500, 502-504, 508, 520, 525-547, 569-578, 603, 608-612, 621-656, 668-701, 706-724, 735-827, 836-894, 903-948, 953-992, 1019-1041, 1053-1110, 1114
+src/orbitchat/moderation/bans.py                  42     27     10      0    29%   20-21, 32-94
+src/orbitchat/moderation/evictions.py            141     64     34      1    50%   48, 75-100, 104, 111-121, 130-161, 176->178, 187-204, 250-251, 254-255
+src/orbitchat/moderation/schemas.py               61      1      8      0    99%   58
+src/orbitchat/moderation/service.py              136     99     36      0    22%   40-47, 54-61, 73-78, 84-85, 99-102, 113-131, 137-150, 155-156, 160-164, 174, 198-205, 226-247, 257-284, 294-346, 357-383, 393-418, 421
+src/orbitchat/permissions/service.py             123     18     50     13    80%   72-73, 85, 94, 104, 165, 167, 181-182, 187-188, 189->176, 221, 271, 282, 285, 319-321
+src/orbitchat/presence/service.py                 93     27     22      4    68%   47-79, 94-95, 124->131, 131->153, 143, 175
+src/orbitchat/realtime/gateway.py                347     69     90     18    77%   59, 64, 79, 131-141, 160-162, 203, 276, 286, 296-297, 301-302, 305-317, 330-356, 367-369, 372->374, 394, 413, 421, 432, 467-470, 502, 505-513, 541-542, 544-545, 549-552, 556-558
+src/orbitchat/realtime/publisher.py              102     29     30      6    67%   50-52, 58-59, 62-79, 88-94, 121, 138-140, 143, 160-161
+src/orbitchat/relationships/service.py           178    140     42      0    17%   37-39, 43-44, 48, 59, 62-71, 74, 87-88, 91-100, 103-115, 120-172, 180, 199-217, 227-277, 280-310, 313-337, 340-350, 356-393, 396-414, 419-474, 479-488, 496-527, 540-553
+src/orbitchat/typing/service.py                   39     18      6      0    47%   26-28, 37-44, 52-77, 80
+src/orbitchat/uploads/cleanup.py                  21     21      2      0     0%   1-33
+src/orbitchat/uploads/orphans.py                  52     52     14      0     0%   1-98
+src/orbitchat/uploads/ranges.py                   18     14      8      0    15%   10-29
+src/orbitchat/uploads/scanner.py                 109     71     24      2    30%   40, 43-44, 49, 52-53, 66-70, 73-77, 80-127, 131-137, 140-157, 162, 164
+src/orbitchat/uploads/schemas.py                  78     16     14      0    67%   16-22, 58-66
+src/orbitchat/uploads/service.py                 322    270     96      0    12%   69-72, 80-156, 169-175, 184-321, 324-338, 341-342, 347-359, 367-396, 399-433, 438-454, 457-498, 501-509, 512-540, 543-577, 585-590, 593-596, 599-608, 612-620
+src/orbitchat/uploads/spool.py                    96     69     26      0    22%   33-73, 90-123, 134-145
+src/orbitchat/uploads/validation.py              319    264    142      0    12%   52-56, 59, 68-81, 84, 87-99, 106-109, 122-123, 126-130, 133, 136, 142-149, 154-156, 169, 173-187, 195-215, 221-281, 291-318, 322-331, 335-362, 366-381, 385-408, 412-425, 429-439, 443-465
+src/orbitchat/users/schemas.py                    40      4      2      0    86%   46-49
+src/orbitchat/users/service.py                   124     90     44      1    21%   61, 78, 84-159, 163-193, 199-207, 210-226, 236-285
+------------------------------------------------------------------------------------------
+TOTAL                                           6840   3088   1562    122    48%
+
+26 files skipped due to complete coverage.
+32 passed in 10.07s

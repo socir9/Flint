@@ -1,0 +1,117 @@
+[
+  {
+    "case": "permission-fanout-100",
+    "queries": [
+      5,
+      5,
+      5,
+      5,
+      5
+    ],
+    "median_ms": 3.159
+  },
+  {
+    "case": "channel-list-20",
+    "queries": [
+      5,
+      5,
+      5,
+      5,
+      5
+    ],
+    "median_ms": 1.912
+  },
+  {
+    "case": "outbox-fanout-100",
+    "queries": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "median_ms": 9.358
+  },
+  {
+    "case": "friends-25-before",
+    "queries": [
+      26,
+      26,
+      26,
+      26,
+      26
+    ],
+    "median_ms": 8.088
+  },
+  {
+    "case": "friends-25-after",
+    "queries": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "median_ms": 1.435
+  },
+  {
+    "case": "conversations-25-before",
+    "queries": [
+      76,
+      76,
+      76,
+      76,
+      76
+    ],
+    "median_ms": 21.71
+  },
+  {
+    "case": "conversations-25-after",
+    "queries": [
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "median_ms": 2.001
+  },
+  {
+    "case": "calls-25-before",
+    "queries": [
+      100,
+      100,
+      100,
+      100,
+      100
+    ],
+    "median_ms": 29.495
+  },
+  {
+    "case": "calls-25-after",
+    "queries": [
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "median_ms": 1.277
+  },
+  {
+    "case": "unread-count-50000",
+    "plan": [
+      "Aggregate  (cost=8.43..8.44 rows=1 width=8) (actual time=8.195..8.196 rows=1 loops=1)",
+      "  Buffers: shared hit=1544",
+      "  ->  Index Scan using ix_messages_scope_created on messages  (cost=0.41..8.43 rows=1 width=16) (actual time=0.021..6.766 rows=50000 loops=1)",
+      "        Index Cond: ((scope_key)::text = 'c:01a135e1-ae07-7e3b-9c70-81c1204705d0'::text)",
+      "        Filter: ((deleted_at IS NULL) AND ((author_id <> '01a135e1-ade5-7fd8-a0c1-404a5a9b082b'::uuid) OR (author_id IS NULL)))",
+      "        Buffers: shared hit=1544",
+      "Planning:",
+      "  Buffers: shared hit=54",
+      "Planning Time: 0.289 ms",
+      "Execution Time: 8.221 ms"
+    ],
+    "wall_ms": 10.922
+  }
+]

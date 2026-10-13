@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from orbitchat.api.dependencies import (
@@ -137,11 +137,19 @@ async def _stream_download(download: AuthorizedDownload) -> AsyncIterator[bytes]
                 "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
             },
         },
+        206: {
+            "description": "Authorized single byte range of the original attachment",
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        },
+        416: {"model": ErrorEnvelope, "description": "Authorized byte range is unsatisfiable"},
     },
     operation_id="uploadsDownload",
 )
 async def download_upload(
     upload_id: UUID,
+    request: Request,
     context: AuthDependency,
     session: SessionDependency,
     storage: StorageDependency,
@@ -149,12 +157,16 @@ async def download_upload(
     settings: SettingsDependency,
 ) -> StreamingResponse:
     download = await _service(session, storage, scanner, settings).download(
-        context.user.id, upload_id
+        context.user.id,
+        upload_id,
+        range_header=request.headers.get("range") if "if-range" not in request.headers else None,
     )
     filename = download.upload.display_filename
     ascii_filename = filename.encode("ascii", "ignore").decode().replace('"', "") or "download"
     content_type = download.upload.detected_content_type or "application/octet-stream"
-    content_length = str(download.upload.actual_size)
+    content_length = str(
+        download.length if download.length is not None else download.upload.actual_size
+    )
     # Authentication and metadata access are complete. Slow storage/client streams must
     # not retain the request's SQL connection for the lifetime of the download.
     try:
@@ -167,9 +179,21 @@ async def download_upload(
         raise
     return StreamingResponse(
         _stream_download(download),
+        status_code=206 if download.length is not None else 200,
         media_type=content_type,
         headers={
             "Content-Length": content_length,
+            "Accept-Ranges": "bytes",
+            **(
+                {
+                    "Content-Range": (
+                        f"bytes {download.offset}-{download.offset + download.length - 1}"
+                        f"/{download.upload.actual_size}"
+                    )
+                }
+                if download.length is not None
+                else {}
+            ),
             "Content-Disposition": (
                 f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(filename)}"
             ),

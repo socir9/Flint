@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
-from orbitchat.communities.common import active_member_user_ids, channel_response
+from orbitchat.communities.common import channel_response
 from orbitchat.communities.schemas import (
     ChannelCreate,
     ChannelResponse,
@@ -30,7 +30,12 @@ from orbitchat.db.models import (
     ServerMember,
     ServerRole,
 )
-from orbitchat.permissions.service import evaluate_permissions, require_permission
+from orbitchat.permissions.service import (
+    channel_permissions,
+    evaluate_permissions,
+    require_permission,
+    users_with_permission,
+)
 from orbitchat.realtime.outbox import enqueue_events
 
 
@@ -70,20 +75,15 @@ class ChannelService:
             raise ApiError(422, "invalid_category", "Category must belong to this server")
 
     async def _visible_users(self, channel: Channel) -> set[UUID]:
-        visible: set[UUID] = set()
-        for user_id in await active_member_user_ids(self.session, channel.server_id):
-            permission_context = await evaluate_permissions(
-                self.session,
-                server_id=channel.server_id,
-                user_id=user_id,
-                channel=channel,
-            )
-            if permission_context.has(Permission.VIEW_CHANNEL):
-                visible.add(user_id)
-        return visible
+        return await users_with_permission(
+            self.session,
+            server_id=channel.server_id,
+            channel=channel,
+            permission=Permission.VIEW_CHANNEL,
+        )
 
     async def list(self, user_id: UUID, server_id: UUID) -> list[ChannelResponse]:
-        await evaluate_permissions(self.session, server_id=server_id, user_id=user_id)
+        context = await evaluate_permissions(self.session, server_id=server_id, user_id=user_id)
         channels = list(
             (
                 await self.session.scalars(
@@ -94,11 +94,22 @@ class ChannelService:
             ).all()
         )
         visible: list[ChannelResponse] = []
+        overrides: dict[UUID, list[ChannelPermissionOverride]] = {}
+        if channels:
+            for override in (
+                await self.session.scalars(
+                    select(ChannelPermissionOverride).where(
+                        ChannelPermissionOverride.channel_id.in_(
+                            [channel.id for channel in channels]
+                        )
+                    )
+                )
+            ).all():
+                overrides.setdefault(override.channel_id, []).append(override)
         for channel in channels:
-            permissions = await evaluate_permissions(
-                self.session, server_id=server_id, user_id=user_id, channel=channel
-            )
-            if permissions.has(Permission.VIEW_CHANNEL):
+            if channel_permissions(context, channel, overrides.get(channel.id, [])) & int(
+                Permission.VIEW_CHANNEL
+            ):
                 visible.append(channel_response(channel))
         return visible
 

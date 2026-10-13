@@ -3,12 +3,17 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
-from orbitchat.db.models import DirectCall, DirectConversation, DirectConversationParticipant
+from orbitchat.db.models import (
+    DirectCall,
+    DirectConversation,
+    DirectConversationParticipant,
+    UserBlock,
+)
 from orbitchat.messages.service import MessageService
 from orbitchat.realtime.outbox import enqueue_events
 
@@ -50,13 +55,34 @@ class DirectCallService:
                 .where(DirectConversationParticipant.user_id == user_id)
             )
         ).all()
+        participants: dict[UUID, set[UUID]] = {call.conversation_id: set() for call in calls}
+        if participants:
+            for conversation, participant in (
+                await self.session.execute(
+                    select(
+                        DirectConversationParticipant.conversation_id,
+                        DirectConversationParticipant.user_id,
+                    ).where(DirectConversationParticipant.conversation_id.in_(participants))
+                )
+            ).all():
+                participants[conversation].add(participant)
+        # Direct conversations contain exactly two participants. Either block
+        # direction hides calls, without taking user-row locks during a list.
+        blocked: set[UUID] = set()
+        if participants:
+            blocked = {
+                blocked_id if blocker_id == user_id else blocker_id
+                for blocker_id, blocked_id in (
+                    await self.session.execute(
+                        select(UserBlock.blocker_id, UserBlock.blocked_id).where(
+                            or_(UserBlock.blocker_id == user_id, UserBlock.blocked_id == user_id)
+                        )
+                    )
+                ).all()
+            }
         result: list[DirectCallResponse] = []
         for call in calls:
-            try:
-                await MessageService(self.session, self.settings).direct_scope(
-                    user_id, call.conversation_id, interactive=True
-                )
-            except ApiError:
+            if participants[call.conversation_id] & blocked:
                 continue
             response = DirectCallResponse.model_validate(call)
             if response.expires_at <= datetime.now(UTC) and response.state in (
