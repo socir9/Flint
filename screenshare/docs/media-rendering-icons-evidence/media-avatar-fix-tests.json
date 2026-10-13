@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"repair_\", \"--features\", \"synthetic-media-tests\", \"--timings\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-13T10:42:16.574827+00:00",
+  "finished": "2026-10-13T10:43:16.505946+00:00",
+  "duration_seconds": 59.906,
+  "exitCode": 0,
+  "result": "PASS"
+}

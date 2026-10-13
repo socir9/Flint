@@ -229,6 +229,7 @@ pub struct Hub {
     call_sync_pending: AtomicBool,
     call_sync_at: Mutex<Instant>,
     files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
+    profile_files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
     presence: Mutex<HashMap<Uuid, Presence>>,
     peers: Mutex<HashMap<Uuid, Uuid>>,
     usernames: Mutex<HashMap<Uuid, String>>,
@@ -295,6 +296,7 @@ impl Hub {
             call_sync_pending: AtomicBool::new(false),
             call_sync_at: Mutex::new(Instant::now()),
             files: Mutex::new(HashMap::new()),
+            profile_files: Mutex::new(HashMap::new()),
             presence: Mutex::new(HashMap::new()),
             peers: Mutex::new(HashMap::new()),
             usernames: Mutex::new(HashMap::new()),
@@ -515,7 +517,7 @@ impl Hub {
     fn retain_profile_file(&self,id:Uuid,file:tempfile::NamedTempFile)->PathBuf {
         // Uploads are immutable. Keep the first verified file alive while UI models
         // refer to its path; a second profile read must not unlink that path.
-        self.files.lock().unwrap().entry(id).or_insert(file).path().to_path_buf()
+        self.profile_files.lock().unwrap().entry(id).or_insert(file).path().to_path_buf()
     }
     fn profile_image_intents(&self) -> [u64; 2] {
         std::array::from_fn(|index| self.profile_image_intents[index].load(Ordering::Acquire))
@@ -880,6 +882,7 @@ impl Hub {
         *self.user.lock().unwrap() = None;
         *self.identities.lock().unwrap() = Identities::default();
         self.files.lock().unwrap().clear();
+        self.profile_files.lock().unwrap().clear();
         self.events.lock().unwrap().clear();
         self.presence.lock().unwrap().clear();
         self.peers.lock().unwrap().clear();
@@ -999,7 +1002,7 @@ impl Hub {
                 .unwrap()
                 .insert(peer.id, peer.username.clone());
             let avatar_path = if let Some(id) = peer.avatar_storage_id {
-                if let Some(file) = self.files.lock().unwrap().get(&id) { Some(file.path().to_path_buf()) } else { None }
+                if let Some(file) = self.profile_files.lock().unwrap().get(&id) { Some(file.path().to_path_buf()) } else { None }
             } else { None };
             let avatar_path = if avatar_path.is_some() || peer.avatar_storage_id.is_none() { avatar_path } else {
                 let cache = self.profile.join("cache").join(user.id.to_string()).join("profiles");
@@ -3004,6 +3007,8 @@ mod tests {
         let contact_path=hub.retain_profile_file(id,first);
         let second=tempfile::Builder::new().suffix(".png").tempfile().unwrap();image::RgbImage::from_pixel(16,16,image::Rgb([180,20,50])).save(second.path()).unwrap();
         let dialog_path=hub.retain_profile_file(id,second);assert_eq!(contact_path,dialog_path);assert!(contact_path.is_file());assert!(screenshare::profile_images::load(&contact_path).is_ok());
+        hub.retain_display(&[]);
+        assert!(contact_path.is_file(), "Pruning message attachments must not unlink a contact avatar");
         hub.clear_local();assert!(!contact_path.exists());
     }
     #[test]

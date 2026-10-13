@@ -212,6 +212,7 @@ export component AppWindow inherits Window {
     in property <string> media-filename;
     in property <string> media-kind;
     in property <image> media-frame;
+    in-out property <float> media-pixel-ratio: 1;
     in-out property <float> media-zoom: 1;
     in property <bool> media-playing;
     in property <bool> media-loading;
@@ -614,7 +615,7 @@ export component AppWindow inherits Window {
     if root.media-open && (root.media-kind == "image" || root.media-fullscreen || root.media-standalone): MediaViewer {
         fullscreen: root.media-fullscreen;
         width: parent.width; height: parent.height;
-        filename: root.media-filename; kind: root.media-kind; frame: root.media-frame; zoom <=> root.media-zoom;
+        filename: root.media-filename; kind: root.media-kind; frame: root.media-frame; pixel-ratio: root.media-pixel-ratio; zoom <=> root.media-zoom;
         playing: root.media-playing; loading: root.media-loading; error: root.media-error;
         duration: root.media-duration; position: root.media-position; time: root.media-time;
         volume <=> root.media-volume;
