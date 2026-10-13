@@ -32,7 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
-        resources = ApplicationResources.create(resolved)
+        resources = ApplicationResources.create(resolved, metrics)
         application.state.resources = resources
         try:
             await resources.start(

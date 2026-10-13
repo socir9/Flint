@@ -259,3 +259,37 @@ async def test_migration_revision_is_none_when_version_table_does_not_exist() ->
     assert await database.migration_revision() is None
     assert len(connection.statements) == 1
     assert "to_regclass('public.alembic_version')" in connection.statements[0]
+
+
+async def test_body_limit_reuses_single_chunk_and_rejects_stream_without_extra_reads() -> None:
+    body = b"x" * (64 * 1024)
+    messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive() -> Message:
+        return cast(Message, messages.pop(0))
+
+    scope = cast(
+        Scope,
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/",
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+        },
+    )
+    middleware = RequestContextMiddleware(
+        _unused_asgi_app, max_body_bytes=len(body), production=False, metrics=HttpMetrics()
+    )
+    request = Request(scope, receive)
+    assert await middleware._body_within_limit(request)
+    assert await request.body() is body
+    messages = [
+        {"type": "http.request", "body": body, "more_body": True},
+        {"type": "http.request", "body": b"x", "more_body": True},
+        {"type": "http.request", "body": b"unread", "more_body": False},
+    ]
+    assert not await middleware._body_within_limit(Request(scope, receive))
+    assert len(messages) == 1

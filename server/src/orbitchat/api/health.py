@@ -4,13 +4,17 @@ import asyncio
 from collections.abc import Awaitable
 from typing import Literal, cast
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
 
 from orbitchat.config import Settings
 from orbitchat.resources import ApplicationResources
 
-EXPECTED_MIGRATION_REVISION = "20261012_0014"
+EXPECTED_MIGRATION_REVISION = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+if EXPECTED_MIGRATION_REVISION is None:
+    raise RuntimeError("backend migration head is missing")
 
 
 class ComponentHealth(BaseModel):

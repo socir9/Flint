@@ -40,12 +40,17 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                     return False
             except ValueError:
                 pass
-        body = bytearray()
+        chunks: list[bytes] = []
+        size = 0
         async for chunk in request.stream():
-            body.extend(chunk)
-            if len(body) > self.max_body_bytes:
+            size += len(chunk)
+            if size > self.max_body_bytes:
                 return False
-        request._body = bytes(body)  # pyright: ignore[reportPrivateUsage]
+            if chunk:
+                chunks.append(chunk)
+        # A single ASGI chunk is reused directly by bytes.join. Multi-chunk bodies
+        # need one final copy; no growing bytearray or oversized chunk is copied.
+        request._body = b"".join(chunks)  # pyright: ignore[reportPrivateUsage]
         return True
 
     async def dispatch(self, request: Request, call_next: RequestHandler) -> Response:

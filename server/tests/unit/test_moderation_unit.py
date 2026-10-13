@@ -282,7 +282,7 @@ async def test_voice_eviction_worker_starts_without_realtime_publisher(
             return None
 
     monkeypatch.setattr(
-        ApplicationResources, "create", classmethod(lambda _cls, _s: FakeResources())
+        ApplicationResources, "create", classmethod(lambda _cls, _s, _metrics=None: FakeResources())
     )
     settings = Settings(environment="test", realtime_publisher_enabled=False)
     with TestClient(create_app(settings)):

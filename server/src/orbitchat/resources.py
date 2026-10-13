@@ -6,6 +6,7 @@ from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
 from orbitchat.config import Settings
+from orbitchat.core.metrics import HttpMetrics
 from orbitchat.db.session import Database
 from orbitchat.moderation.evictions import VoiceEvictionWorker
 from orbitchat.realtime.publisher import OutboxPublisher
@@ -23,14 +24,14 @@ class ApplicationResources:
     voice_evictions: VoiceEvictionWorker
 
     @classmethod
-    def create(cls, settings: Settings) -> ApplicationResources:
-        database = Database(settings)
+    def create(cls, settings: Settings, metrics: HttpMetrics | None = None) -> ApplicationResources:
+        database = Database(settings, metrics)
         redis = RedisAdapter(settings.redis_url)
         livekit = LiveKitAdapter(settings)
         return cls(
             database=database,
             redis=redis,
-            storage=StorageAdapter(settings),
+            storage=StorageAdapter(settings, metrics),
             scanner=create_scanner(settings),
             livekit=livekit,
             outbox_publisher=OutboxPublisher(
