@@ -1,0 +1,9 @@
+services:
+  backend-test:
+    read_only: true
+    volumes:
+      - remediation_spool:/var/lib/orbitchat/upload-spool
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+volumes:
+  remediation_spool: {}

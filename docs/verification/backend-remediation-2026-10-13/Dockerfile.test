@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1.7
+FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_PROGRESS=1 \
+    DISABLE_TELEMETRY=1 \
+    TMPDIR=/var/lib/orbitchat/upload-spool \
+    ORBITCHAT_UPLOAD_SPOOL_DIRECTORY=/var/lib/orbitchat/upload-spool
+WORKDIR /app
+RUN addgroup --system --gid 10001 app \
+    && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app \
+    && mkdir -p /var/lib/orbitchat/upload-spool \
+    && chown app:app /app /var/lib/orbitchat/upload-spool \
+    && chmod 0700 /var/lib/orbitchat/upload-spool
+RUN --mount=type=secret,id=proxy_ca,required=true --mount=type=cache,target=/root/.cache/pip \
+    PIP_CERT=/run/secrets/proxy_ca python -m pip install --disable-pip-version-check "uv==0.11.8"
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+RUN --mount=type=secret,id=proxy_ca,required=true --mount=type=cache,target=/root/.cache/uv SSL_CERT_FILE=/run/secrets/proxy_ca uv sync --frozen --no-editable
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY scripts ./scripts
+COPY tests ./tests
+RUN chmod -R a+rX /app
+USER 10001:10001
+CMD ["pytest", "-q"]

@@ -22,6 +22,14 @@ class RedisAdapter:
     async def publish(self, channel: str, payload: str) -> int:
         return int(await self.client.publish(channel, payload))
 
+    async def publish_batch(self, channel: str, payloads: list[str]) -> None:
+        # One round trip; commands retain their order on this Redis connection.
+        # An ambiguous transport failure is retried by the durable outbox.
+        async with self.client.pipeline(transaction=False) as pipeline:
+            for payload in payloads:
+                pipeline.publish(channel, payload)
+            await pipeline.execute()
+
     async def subscribe(
         self, channel: str, *, ready: asyncio.Event | None = None
     ) -> AsyncIterator[dict[str, Any]]:

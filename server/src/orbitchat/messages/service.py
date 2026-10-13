@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from math import ceil
 from uuid import UUID
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -108,7 +108,12 @@ class MessageService:
         self.settings = settings
 
     async def channel_scope(
-        self, user_id: UUID, channel_id: UUID, *, interactive: bool
+        self,
+        user_id: UUID,
+        channel_id: UUID,
+        *,
+        interactive: bool,
+        include_recipients: bool = True,
     ) -> MessageScope:
         channel = await self.session.get(Channel, channel_id)
         if channel is None:
@@ -122,11 +127,15 @@ class MessageService:
             if permissions.timeout_until is not None:
                 raise member_timed_out(permissions.timeout_until)
             raise ApiError(403, "permission_denied", "Message permission denied")
-        recipients = await users_with_permission(
-            self.session,
-            server_id=channel.server_id,
-            channel=channel,
-            permission=Permission.VIEW_CHANNEL,
+        recipients: set[UUID] = (
+            await users_with_permission(
+                self.session,
+                server_id=channel.server_id,
+                channel=channel,
+                permission=Permission.VIEW_CHANNEL,
+            )
+            if include_recipients
+            else set()
         )
         return MessageScope(
             key=message_scope_key(channel_id=channel.id, conversation_id=None),
@@ -173,10 +182,20 @@ class MessageService:
         )
 
     async def scope_for_message(
-        self, user_id: UUID, message: Message, *, interactive: bool
+        self,
+        user_id: UUID,
+        message: Message,
+        *,
+        interactive: bool,
+        include_recipients: bool = True,
     ) -> MessageScope:
         if message.channel_id is not None:
-            return await self.channel_scope(user_id, message.channel_id, interactive=interactive)
+            return await self.channel_scope(
+                user_id,
+                message.channel_id,
+                interactive=interactive,
+                include_recipients=include_recipients,
+            )
         if message.direct_conversation_id is not None:
             return await self.direct_scope(
                 user_id, message.direct_conversation_id, interactive=interactive
@@ -467,7 +486,9 @@ class MessageService:
             channel = await self.session.scalar(
                 select(Channel)
                 .where(Channel.id == scope.channel.id)
-                .with_for_update()
+                # Concurrent sends share this lock; channel deletion/settings
+                # changes still wait for the authorized transaction to finish.
+                .with_for_update(read=True)
                 .execution_options(populate_existing=True)
             )
             if channel is None:
@@ -481,6 +502,13 @@ class MessageService:
                 if permissions.timeout_until is not None:
                     raise member_timed_out(permissions.timeout_until)
                 raise ApiError(403, "permission_denied", "Message permission denied")
+            if channel.slowmode_seconds and not permissions.has(Permission.MANAGE_MESSAGES):
+                # Only one author in one channel is serialized for slowmode.
+                # Acquire before replay lookup and the database-clock read.
+                await self.session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"slowmode:{channel.id}:{context.user.id}"},
+                )
             existing = await self.session.scalar(
                 select(Message).where(
                     Message.author_id == context.user.id,
@@ -580,7 +608,7 @@ class MessageService:
         message = await self.session.get(Message, message_id)
         if message is None:
             raise ApiError(404, "message_not_found", "Message not found")
-        await self.scope_for_message(user_id, message, interactive=False)
+        await self.scope_for_message(user_id, message, interactive=False, include_recipients=False)
         return await self._response(message)
 
     async def list(

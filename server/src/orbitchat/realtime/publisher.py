@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.db.models import OutboxEvent
@@ -39,6 +40,11 @@ class OutboxPublisher:
         self.poll_seconds = poll_seconds
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        self._last_recipient: UUID | None = None
+        self._retry_after: dict[UUID, float] = {}
+        self._publish_failed = False
+        self.metrics = getattr(database, "metrics", None)
+        self._metrics_due = 0.0
 
     async def start(self) -> None:
         if self._task is None:
@@ -53,31 +59,57 @@ class OutboxPublisher:
             self._task = None
 
     async def _run(self) -> None:
+        failures = 0
         while not self._stop.is_set():
+            self._publish_failed = False
             try:
                 published = await self.publish_once()
             except Exception:
                 logger.exception("outbox_publish_iteration_failed")
+                self._publish_failed = True
                 published = 0
-            if published == 0:
+            failures = min(failures + 1, 8) if self._publish_failed else 0
+            if published == 0 or failures:
+                delay = (
+                    min(30.0, max(0.25, self.poll_seconds) * 2**failures)
+                    if failures
+                    else self.poll_seconds
+                )
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._stop.wait(), timeout=self.poll_seconds)
+                    await asyncio.wait_for(self._stop.wait(), timeout=delay)
 
     async def publish_once(
         self, *, recipient_limit: int = 50, event_limit_per_recipient: int = 100
     ) -> int:
+        now = time.monotonic()
+        self._retry_after = {user: due for user, due in self._retry_after.items() if due > now}
         async with self.database.sessions() as discovery:
-            recipient_ids = list(
-                (
-                    await discovery.scalars(
-                        select(OutboxEvent.recipient_user_id)
-                        .where(OutboxEvent.published_at.is_(None))
-                        .distinct()
-                        .order_by(OutboxEvent.recipient_user_id)
-                        .limit(recipient_limit)
-                    )
-                ).all()
+            if self.metrics is not None and now >= self._metrics_due:
+                pending = await discovery.scalar(
+                    select(func.count())
+                    .select_from(OutboxEvent)
+                    .where(OutboxEvent.published_at.is_(None))
+                )
+                self.metrics.gauge("outbox_pending_events", float(pending or 0))
+                self._metrics_due = now + 5.0
+            statement = (
+                select(OutboxEvent.recipient_user_id)
+                .where(OutboxEvent.published_at.is_(None))
+                .distinct()
+                .order_by(OutboxEvent.recipient_user_id)
+                .limit(recipient_limit)
             )
+            if self._retry_after:
+                statement = statement.where(OutboxEvent.recipient_user_id.not_in(self._retry_after))
+            after = (
+                statement.where(OutboxEvent.recipient_user_id > self._last_recipient)
+                if self._last_recipient
+                else statement
+            )
+            recipient_ids = list((await discovery.scalars(after)).all())
+            if not recipient_ids and self._last_recipient is not None:
+                recipient_ids = list((await discovery.scalars(statement)).all())
+            self._last_recipient = recipient_ids[-1] if recipient_ids else None
         published_count = 0
         for recipient_id in recipient_ids:
             async with self.database.sessions() as session, session.begin():
@@ -102,19 +134,33 @@ class OutboxPublisher:
                     ).all()
                 )
                 for event in events:
+                    if self.metrics is not None:
+                        self.metrics.increment("outbox_publish_attempts_total")
+                        if event.publish_attempts:
+                            self.metrics.increment("outbox_publish_retries_total")
                     event.publish_attempts += 1
-                    try:
-                        await self.redis.publish(
-                            user_event_channel(recipient_id),
-                            outbox_event_envelope(event).model_dump_json(),
+                if not events:
+                    continue
+                try:
+                    await self.redis.publish_batch(
+                        user_event_channel(recipient_id),
+                        [outbox_event_envelope(event).model_dump_json() for event in events],
+                    )
+                except Exception:
+                    self._publish_failed = True
+                    self._retry_after[recipient_id] = time.monotonic() + min(
+                        30.0, max(0.25, self.poll_seconds) * 2 ** min(events[0].publish_attempts, 8)
+                    )
+                    logger.exception("outbox_event_publish_failed recipient_id=%s", recipient_id)
+                    continue
+                for event in events:
+                    published_at = datetime.now(UTC)
+                    event.published_at = published_at
+                    if self.metrics is not None:
+                        self.metrics.increment("outbox_published_total")
+                        self.metrics.increment(
+                            "outbox_publish_lag_seconds_sum",
+                            max(0.0, (published_at - event.occurred_at).total_seconds()),
                         )
-                    except Exception:
-                        logger.exception(
-                            "outbox_event_publish_failed event_id=%s recipient_id=%s",
-                            event.id,
-                            recipient_id,
-                        )
-                        break
-                    event.published_at = datetime.now(UTC)
                     published_count += 1
         return published_count
