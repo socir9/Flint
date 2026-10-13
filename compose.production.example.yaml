@@ -64,15 +64,23 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER from the secret manager}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD from the secret manager}
+      ORBITCHAT_MINIO_ACCESS_KEY: ${ORBITCHAT_MINIO_ACCESS_KEY:?set the bucket-scoped API access key}
+      ORBITCHAT_MINIO_SECRET_KEY: ${ORBITCHAT_MINIO_SECRET_KEY:?set the bucket-scoped API secret}
+    volumes:
+      - ./infra/minio/api-policy.example.json:/policy/api.json:ro
     entrypoint: [/bin/sh, -ec]
     command:
       - |
         mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"
         mc mb --ignore-existing local/orbitchat
+        mc admin policy create local orbitchat-api /policy/api.json
+        mc admin user add local "$${ORBITCHAT_MINIO_ACCESS_KEY}" "$${ORBITCHAT_MINIO_SECRET_KEY}"
+        mc admin policy attach local orbitchat-api --user "$${ORBITCHAT_MINIO_ACCESS_KEY}"
     networks: [backend]
     security_opt: [no-new-privileges:true]
 
   clamav:
+    profiles: [scanner]
     image: clamav/clamav@sha256:57deb108fc4c72778aa83eafbca7bb7153e28c3f57c005afd38d31f16da86f23
     restart: unless-stopped
     volumes:
@@ -143,9 +151,8 @@ services:
       ORBITCHAT_MINIO_PUBLIC_ENDPOINT: ghostdrive.zapto.org:9443
       ORBITCHAT_MINIO_SECURE: "false"
       ORBITCHAT_MINIO_PUBLIC_SECURE: "true"
-      ORBITCHAT_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
-      ORBITCHAT_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-      ORBITCHAT_MALWARE_SCANNER_MODE: clamav
+      ORBITCHAT_MINIO_ACCESS_KEY: ${ORBITCHAT_MINIO_ACCESS_KEY:?set the bucket-scoped API access key}
+      ORBITCHAT_MINIO_SECRET_KEY: ${ORBITCHAT_MINIO_SECRET_KEY:?set the bucket-scoped API secret}
       ORBITCHAT_CLAMAV_HOST: clamav
       ORBITCHAT_CLAMAV_PORT: "3310"
       ORBITCHAT_LIVEKIT_URL: http://livekit:7880
@@ -163,8 +170,6 @@ services:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
-      clamav:
-        condition: service_healthy
       livekit:
         condition: service_healthy
     healthcheck:
@@ -180,7 +185,10 @@ services:
       retries: 12
       start_period: 30s
     read_only: true
-    tmpfs: [/tmp:rw, noexec, nosuid, size=64m]
+    volumes:
+      - upload_spool:/var/lib/orbitchat/upload-spool
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     networks:
@@ -202,6 +210,7 @@ volumes:
   redis_data: {}
   minio_data: {}
   clamav_database: {}
+  upload_spool: {}
 # Keep named volumes persistent; remove them only for explicitly disposable test deployments.
 x-orbitchat-turn-status: TURN_TLS_BLOCKED
 secrets: {}
