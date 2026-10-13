@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
-from orbitchat.auth.security import TokenError, decode_access_token
+from orbitchat.auth.security import AccessClaims, TokenError, decode_access_token
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
@@ -81,6 +81,17 @@ async def authenticate_access_token(
         claims = decode_access_token(token, settings)
     except TokenError as exc:
         raise authentication_error from exc
+    return await authenticate_access_claims(claims, session)
+
+
+async def authenticate_access_claims(claims: AccessClaims, session: AsyncSession) -> AuthContext:
+    """Revalidate current account/session state without extending the JWT lifetime."""
+    authentication_error = ApiError(
+        401,
+        "authentication_required",
+        "Authentication is required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
     row = (
         await session.execute(
             select(User, DeviceSession)

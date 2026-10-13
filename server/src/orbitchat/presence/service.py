@@ -57,7 +57,24 @@ class PresenceService:
                 self.settings.presence_ttl_seconds,
             )
             aggregate = await self.aggregate(context.user.id)
-            await self._publish(context.user.id, aggregate, datetime.now(UTC))
+            now = datetime.now(UTC)
+            last = await self.redis.get(f"orbitchat:presence-broadcast:{context.user.id}")
+            renew = True
+            if last is not None:
+                try:
+                    previous = json.loads(last)
+                    emitted_at = datetime.fromisoformat(previous["emitted_at"])
+                    renew = (
+                        previous["status"] != aggregate.value
+                        or (now - emitted_at).total_seconds()
+                        >= self.settings.presence_ttl_seconds / 2
+                    )
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    pass
+            # Refresh device TTL on every heartbeat. Renew the wire expires_at
+            # before it expires, or publish immediately on an aggregate change.
+            if renew:
+                await self._publish(context.user.id, aggregate, now)
             return aggregate
         return await self.set(context, PresenceStatus.ONLINE)
 
@@ -174,3 +191,8 @@ class PresenceService:
                     "expires_at": expires_at.isoformat() if expires_at is not None else None,
                 },
             )
+        await self.redis.set_presence(
+            f"orbitchat:presence-broadcast:{user_id}",
+            json.dumps({"status": aggregate.value, "emitted_at": occurred_at.isoformat()}),
+            self.settings.presence_ttl_seconds,
+        )
