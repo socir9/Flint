@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "releaseVersion": "0.2.23",
+  "versionCode": 20223,
+  "baseCommit": "a53c85281b6bc4b015a12241c0149d5aa9ee937d",
+  "tests": [
+    {"platform":"Windows","kind":"automated","area":"client","command":"pwsh -NoProfile -File screenshare/android/scripts/build-native.ps1 -Sdk I:/ACLib/.tools/sdk -TargetDirectory I:/flint-android-build-cache","environment":"Existing SDK35, NDK27.2, Rust Android target; production ARM64 release without ui-preview","result":"NOT RUN","source":"self-reported","artifact":"screenshare/artifacts/android-0.2.23/evidence/android-native.json","reason":"Native build in progress; final release evidence will replace this preparation state."},
+    {"platform":"Linux","kind":"automated","area":"integration","command":"Publish the verified Android APK and advance its separate feed under CAS","environment":"Existing server 192.168.1.16; retain desktop feed and Android 0.2.22 rollback","result":"NOT RUN","source":"self-reported","artifact":"none yet","reason":"Preparation; awaits APK build and matching signer validation."}
+  ],
+  "limitations": ["User requested build/publication with minimal checks. No broad suites, emulator/device tests, desktop rebuild, backend deployment or signing-identity changes."]
+}
