@@ -121,6 +121,13 @@ def activate(feed, bundle, policy, state):
     import fcntl
     if os.geteuid() != 0:
         raise ValueError("Publish requires the existing sudo authorization")
+    # Resolve the host's atomic no-replace primitive before any mutation.
+    try:
+        operation = ctypes.CDLL(None, use_errno=True).renameat2
+    except AttributeError as error:
+        raise ValueError("Publisher requires Linux libc with renameat2; no files changed") from error
+    operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    operation.restype = ctypes.c_int
     web = os.open("/var/www/html", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     before = os.fstat(web)
     # Same authorized web-parent handling as the existing native publisher.
@@ -128,9 +135,14 @@ def activate(feed, bundle, policy, state):
         os.close(web)
         raise ValueError("Unexpected web-parent ownership; preserve it")
     native = feed.parent / "native-update-manifest.json"
-    native_hash = digest(native)
     try:
         os.fchown(web, 0, before.st_gid)
+        # Revalidate after protecting the writable web parent. A directory
+        # replaced between initial inspection and sudo must never gain trust.
+        trusted(feed.parent)
+        trusted(feed)
+        trusted(feed / 'releases')
+        native_hash = digest(native)
         lock = os.open(feed / ".publication.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             info = os.fstat(lock)
@@ -157,9 +169,6 @@ def activate(feed, bundle, policy, state):
                     os.chmod(stage / name, 0o644)
                 exact_release(stage, state["candidate"], state["new"], policy)
                 sync(stage)
-                operation = ctypes.CDLL(None, use_errno=True).renameat2
-                operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-                operation.restype = ctypes.c_int
                 if operation(-100, os.fsencode(stage), -100, os.fsencode(target), 1):
                     raise ValueError("Immutable destination appeared; no overwrite")
                 sync(target.parent)

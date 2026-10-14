@@ -70,6 +70,9 @@ Public signer/SDK/feed policy is in `scripts/release-policy.json`. Publish requi
 existing SSH/sudo authorization (`-NonInteractive` fails closed without it), checks
 the exact handoff and verifies APK plus both manifests over HTTPS. It does not
 touch desktop feeds or backend. Keep the previous immutable release for rollback.
+The remote publisher requires Linux libc's `renameat2` (glibc host); unsupported
+hosts fail before mutations. It rechecks trusted directories after temporarily
+protecting the web parent, then always restores its original owner.
 
 JNI provenance compares Cargo output with Gradle input, then **Gradle's stripped
 output** with the APK entry. Raw and stripped hashes intentionally may differ.
@@ -92,9 +95,10 @@ python -m unittest discover -s screenshare/android/scripts -p test_publish_andro
   "tests": [
     {"platform":"Windows","kind":"automated","area":"client","command":"pwsh -NoProfile -File screenshare/android/scripts/test-release-android.ps1; python -m unittest discover -s screenshare/android/scripts -p test_publish_android.py","environment":"Windows, PowerShell 7, Python 3; isolated fixtures","result":"PASS","source":"self-reported","artifact":"scripts/test-release-android.ps1; scripts/test_publish_android.py"},
     {"platform":"Windows","kind":"automated","area":"client","command":"release-android.ps1 -Version 0.2.24 -Mode DryRun; release-android.ps1 -Version 0.2.23 -Mode VerifyOnly -ApkPath existing-0.2.23.apk; Sign-AndroidApk then Test-AndroidApk on a local copy","environment":"Existing JDK17, SDK35, NDK27, production signer; no upload","result":"PASS","source":"self-reported","artifact":"ignored artifacts/verify-existing/report.json"},
-    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"publish-android.py --mode Publish","environment":"Production Linux publisher","result":"NOT RUN","source":"self-reported","artifact":"none - production unchanged","reason":"Optimization only; immutable/CAS planning tested with six isolated unit tests, not a privileged publication"}
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"FLINT_PUBLISH_FIXTURE=1 python -m unittest discover -s /source -p test_publish_android.py","environment":"Isolated local Linux glibc container, root only inside container, no network, read-only source, /tmp and /var/www tmpfs","result":"PASS","source":"self-reported","artifact":"scripts/test_publish_android.py"},
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"publish-android.py --mode Publish","environment":"Production Linux publisher","result":"NOT RUN","source":"self-reported","artifact":"none - production unchanged","reason":"Optimization only; publication/CAS/rollback exercised on isolated synthetic fixtures, never production"}
   ],
-  "limitations":["No new Rust/Gradle build, emulator or publication; cold ARM64 target cache was absent. End-to-end 7-15 minutes is a target, not a measured result.","Measured DryRun 0.544s; existing APK VerifyOnly 2.390s then 1.332s (verification stage 0.415s/0.417s). Signing and verification also passed on a local copy with the existing signer.","Initial DryRun selected an incomplete SDK; fixed discovery to require the configured platform/tools/NDK. Initial JNI unit test exposed the reserved PowerShell input variable; renamed it. Both checks subsequently passed."]
+  "limitations":["No new Rust/Gradle build, emulator or production publication; cold ARM64 target cache was absent. End-to-end 7-15 minutes is a target, not a measured result.","Measured DryRun 0.544s; existing APK VerifyOnly 2.390s then 1.332s (verification stage 0.415s/0.417s). Signing and verification also passed on a local copy with the existing signer.","Initial DryRun selected an incomplete SDK; fixed discovery. Initial JNI unit test exposed reserved PowerShell input; renamed it. Initial isolated publication on Alpine lacked libc renameat2; added early capability rejection and ran seven tests on a glibc fixture host (0.023s before extra adversarial cases). All corrected checks passed."]
 }
 ```
 
