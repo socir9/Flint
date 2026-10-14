@@ -31,7 +31,7 @@
     "Local/process and production readback evidence, not hosted CI. Actions jobs were budget-blocked for PR 187; no CI success claim or admin bypass.",
     "Desktop Windows/Linux updated only. Android code/APK/feed and production backend were unchanged; Android build/device tests NOT RUN.",
     "Native before/after visual evidence remains in PR 187. This release only changes version/package metadata; physical Windows/Linux installer execution, graphical update/restart and host media devices NOT RUN.",
-    "Existing private-self-signed publisher retained; no public CA/SmartScreen trust claim. Pacman package authenticity is anchored by the signed native manifest, not a new detached package signature.",
+    "Existing private-self-signed publisher retained; no public CA/SmartScreen trust claim. The legacy updater pacman package is covered by the signed native manifest. The separate regular flint-chat package has no detached signature; its HTTPS download and SHA256 were verified.",
     "Removed only the task-owned transient source.tar.gz after validating the matching local backup and stopped build container. No server source tree was created outside the disposable container. Caches, prior packages and rollback metadata retained."
   ]
 }
