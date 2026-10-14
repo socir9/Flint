@@ -642,6 +642,22 @@ export component AppWindow inherits Window {
             }
         }
     }
+    if root.login-visible && !root.register-visible: LoginPage {
+        width: parent.width; height: parent.height;
+        identifier <=> root.login-identifier; password <=> root.login-password;
+        remember <=> root.login-remember; reveal <=> root.login-reveal;
+        busy: root.login-busy; status: root.login-status;
+        submitted => { root.login-submitted(); }
+        recovery => { root.login-recovery(); }
+        signup => { root.login-signup(); }
+    }
+    if root.login-visible && root.register-visible: RegisterPage {
+        width: parent.width; height: parent.height;
+        username <=> root.register-username; password <=> root.register-password;
+        reveal <=> root.register-reveal; busy: root.login-busy; status: root.login-status;
+        submitted => { root.register-submitted(); }
+        back => { root.register-back(); }
+    }
     if root.media-open && (root.media-kind == "image" || root.media-fullscreen || root.media-standalone): MediaViewer {
         fullscreen: root.media-fullscreen;
         width: parent.width; height: parent.height;
