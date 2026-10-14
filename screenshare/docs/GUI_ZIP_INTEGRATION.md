@@ -79,3 +79,17 @@ by this client. The source uses shared portable Rust/Slint code; Windows results
 are not Linux proof. Full-application Qt pixel parity is NOT RUN; the portable
 renderer comparison covers the newly ported controls, not all historical
 production/mobile differences. Hosted CI and merge state are reported in the PR.
+
+## Delivery and merge gate
+
+[PR #183](https://github.com/socir9/OrbitChat/pull/183) targets `integration`.
+Implementation commit: `71bd0a701d245f932cf81935090a8b9c603dcf3d`;
+initial evidence commit: `026ffce81d38754ffbad315031dd49c9c8328fd7`.
+The published PR is mergeable without source conflicts, but was left open:
+[Integration](https://github.com/socir9/OrbitChat/actions/runs/38582139278),
+[ScreenShare Windows/Linux](https://github.com/socir9/OrbitChat/actions/runs/38582139363)
+and [Test Evidence structure](https://github.com/socir9/OrbitChat/actions/runs/38582139204)
+all report FAILURE with no executed steps. Their annotations state:
+"The job was not started because an Actions budget is preventing further use."
+GitGuardian passed on that head. PR evidence structure separately passed locally.
+No failed GitHub check was bypassed and no merge, release or deployment occurred.

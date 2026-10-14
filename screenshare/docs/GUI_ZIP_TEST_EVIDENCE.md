@@ -1,5 +1,15 @@
 # Recorded task timings
 
+Final readback: [PR #183](https://github.com/socir9/OrbitChat/pull/183) remains OPEN.
+Windows/Linux hosted jobs did not start because of the Actions budget, as recorded
+in runs [38582139363](https://github.com/socir9/OrbitChat/actions/runs/38582139363),
+[38582139278](https://github.com/socir9/OrbitChat/actions/runs/38582139278) and
+[38582139204](https://github.com/socir9/OrbitChat/actions/runs/38582139204).
+Local final branch whitespace and PR evidence-structure checks passed; their
+additional process receipts are `final-branch-diff.json` and
+`pr-evidence-structure.json` in the evidence directory. They do not promote local
+results to CI authority. A single generated HTML whitespace line was normalized.
+
 Window (explicit task boundaries): 2895.434s; measured command coverage: 996.881s; outside measurements: 1898.554s.
 
 Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.
