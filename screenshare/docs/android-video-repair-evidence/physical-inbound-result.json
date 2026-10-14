@@ -1,0 +1,13 @@
+{
+  "result": "PASS",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "windows_observations": [
+    {
+      "mode": "pc-to-phone",
+      "requested_fps": 60,
+      "result": "PASS"
+    }
+  ],
+  "phone_junit_pass": true
+}

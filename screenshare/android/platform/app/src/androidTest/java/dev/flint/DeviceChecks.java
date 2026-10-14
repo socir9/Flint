@@ -132,6 +132,8 @@ public final class DeviceChecks extends InstrumentationTestCase {
                 paint.setColor(android.graphics.Color.WHITE);paint.setTextSize(90);canvas.drawText("Flint screen test",50,300,paint);
                 long clock=System.currentTimeMillis();
                 for(int bit=0;bit<32;bit++){paint.setColor(((clock>>>bit)&1)!=0?android.graphics.Color.WHITE:android.graphics.Color.BLACK);canvas.drawRect(getWidth()*bit/32f,getHeight()/4f,getWidth()*(bit+1)/32f,getHeight()/3f,paint);}
+                int[] bars={android.graphics.Color.rgb(240,20,20),android.graphics.Color.rgb(20,240,20),android.graphics.Color.rgb(20,20,240),android.graphics.Color.rgb(160,160,160)};
+                for(int bar=0;bar<4;bar++){paint.setColor(bars[bar]);canvas.drawRect(getWidth()*bar/4f,getHeight()*.40f,getWidth()*(bar+1)/4f,getHeight()*.60f,paint);}
                 postInvalidateDelayed(20);
             }
         };
@@ -166,6 +168,30 @@ public final class DeviceChecks extends InstrumentationTestCase {
             activity.request("rtcVideoStop",new org.json.JSONObject().put("id",id).toString());
             activity.request("rtcClose",new org.json.JSONObject().put("id",id).toString());
         }
+    }
+    public void testDesktopVideoColorsAndJniMemory() throws Exception {
+        FlintActivity activity=startFlintActivity();
+        String config;try(InputStream in=getInstrumentation().getContext().getAssets().open("phone-grant.private.json")){config=new String(in.readAllBytes(),StandardCharsets.UTF_8);}
+        String id="flint-device-video-inbound";
+        try {
+            assertEquals("OK",activity.request("rtcConnect",new org.json.JSONObject(config).put("id",id).put("microphone",false).put("bitrate",128000).toString()));
+            long deadline=System.currentTimeMillis()+15000;
+            while(System.currentTimeMillis()<deadline){if(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("remoteVideo"))break;Thread.sleep(100);}
+            assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("remoteVideo"));
+            System.gc();Thread.sleep(150);
+            Runtime vm=Runtime.getRuntime();long before=vm.totalMemory()-vm.freeMemory();
+            org.json.JSONObject copy=new org.json.JSONObject(FlintActivity.nativeVideoReadbackCheck(1200));
+            assertTrue("Continuous Rust JNI readbacks are required",copy.getInt("readback_frames")>=150);
+            org.json.JSONArray rgb=copy.getJSONArray("rgb");
+            assertTrue(rgb.toString(),rgb.getJSONArray(0).getInt(0)>200&&rgb.getJSONArray(0).getInt(1)<65&&rgb.getJSONArray(0).getInt(2)<65);
+            assertTrue(rgb.toString(),rgb.getJSONArray(1).getInt(1)>200&&rgb.getJSONArray(1).getInt(0)<65&&rgb.getJSONArray(1).getInt(2)<65);
+            assertTrue(rgb.toString(),rgb.getJSONArray(2).getInt(2)>200&&rgb.getJSONArray(2).getInt(0)<65&&rgb.getJSONArray(2).getInt(1)<65);
+            org.json.JSONArray gray=rgb.getJSONArray(3);assertTrue(gray.toString(),Math.abs(gray.getInt(0)-gray.getInt(1))<10&&Math.abs(gray.getInt(1)-gray.getInt(2))<10);
+            System.gc();Thread.sleep(300);long after=vm.totalMemory()-vm.freeMemory();
+            assertTrue("JNI frames must not retain hundreds of MB",after-before<32L*1024*1024);
+            activity.request("rtcState",id);Thread.sleep(1500);org.json.JSONObject state=new org.json.JSONObject(activity.request("rtcState",id));
+            android.util.Log.i("FlintDeviceCheck","inbound_rgb="+rgb+" readbacks="+copy.getInt("readback_frames")+" heap_growth="+(after-before)+" receiver="+state.optJSONObject("receiver"));
+        }finally{activity.request("rtcClose",new org.json.JSONObject().put("id",id).toString());}
     }
     public void testLocal24HourClock() throws Exception {
         android.content.Intent intent=new android.content.Intent(getInstrumentation().getTargetContext(),FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);

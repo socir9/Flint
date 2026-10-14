@@ -254,3 +254,6 @@ Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate
 ### Follow-up: explicit merge without GitHub CI
 
 User authorized merge to `integration` and requested no GitHub CI. Follow-up fixes cover native Android original-image decoding, actual microphone input selection, mute before initial publication, and ordered/cancelled avatar changes with stale-download rejection. Internal own-profile events now include image-intent revisions; no HTTP/realtime contract or migration changes. All intended local checks remain **NOT RUN** because the managed executor failed before exposing a shell. See the same verification report. Subsequent commits and the merge use `[skip ci]`; no runtime success or release acceptance is claimed.
+
+
+2026-10-14: Android video color/FPS/JNI repair on fix/android-video-codecs-color-stability; evidence screenshare/docs/ANDROID_VIDEO_REPAIR.md. No backend contract change.

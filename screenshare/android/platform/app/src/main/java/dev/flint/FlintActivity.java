@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class FlintActivity extends NativeActivity {
     private static native void nativeSetActivity(FlintActivity activity);
     private static native void nativeBack();
+    static native String nativeVideoReadbackCheck(int samples);
     private static native void nativeClearActivity(FlintActivity activity);
     private final ConcurrentHashMap<String,String> results = new ConcurrentHashMap<>();
     private final LinkedHashMap<String,MediaMetadataRetriever> decoders = new LinkedHashMap<>(8,0.75f,true);

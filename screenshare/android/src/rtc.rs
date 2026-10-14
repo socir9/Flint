@@ -160,19 +160,6 @@ impl Rtc {
             }
             *self.error.lock().unwrap() = e.into();
         }
-        if self.remote_sharing.load(Ordering::Acquire) {
-            if let Ok(image) = native::frame("rtc", 0, 480, 270) {
-                if let Some(pixels) = image.to_rgba8() {
-                    *self.remote.lock().unwrap() = Some(Frame {
-                        width: 480,
-                        height: 270,
-                        rgba: pixels.as_bytes().to_vec(),
-                    });
-                }
-            }
-        } else {
-            self.remote.lock().unwrap().take();
-        }
         if self.capture_requested() {
             if let Ok(image) = native::frame("rtcLocal", 0, 480, 270) {
                 if let Some(pixels) = image.to_rgba8() {
@@ -207,6 +194,13 @@ impl Rtc {
                 .map(str::to_owned);
             *target.lock().unwrap() = stats;
         }
+    }
+    pub fn poll_video(&self) {
+        if self.remote_sharing.load(Ordering::Acquire) {
+            if let Ok(rgba) = native::frame_pixels("rtc", 0, 960, 540) {
+                *self.remote.lock().unwrap() = Some(Frame { width: 960, height: 540, rgba });
+            }
+        } else { self.remote.lock().unwrap().take(); }
     }
     pub fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Acquire)

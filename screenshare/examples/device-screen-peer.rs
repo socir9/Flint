@@ -5,6 +5,12 @@ fn main() {
     let grant:serde_json::Value=serde_json::from_str(&input).unwrap();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let rtc=screenshare::rtc::Rtc::connect_device_fixture(grant["url"].as_str().unwrap(),grant["token"].as_str().unwrap()).await.unwrap();
+        if grant["mode"].as_str()==Some("pc-to-phone") {
+            rtc.publish_device_color_video().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(38)).await;
+            println!("{}",serde_json::json!({"result":"PASS","mode":"pc-to-phone","requested_fps":60}));
+            rtc.close().await;return;
+        }
         let until=std::time::Instant::now()+Duration::from_secs(90);
         while std::time::Instant::now()<until && rtc.frames_received.load(Ordering::Relaxed)<8 { tokio::time::sleep(Duration::from_millis(100)).await; }
         let clock_offset=grant["clock_offset_ms"].as_i64().unwrap_or(0);
@@ -40,6 +46,15 @@ fn main() {
         assert!(p95<1000,"Several-second latency is unacceptable");
         assert!(max_gap<800,"Slow statistics must not stall video frames");
         let frame=rtc.remote.lock().unwrap().clone().expect("Android screen frame must reach the Windows production receiver");
+        let expected=[[240i16,20,20],[20,240,20],[20,20,240],[160,160,160]];
+        let mut measured=Vec::new();
+        for (bar,expected) in expected.iter().enumerate() {
+            let x=((bar as f64+0.5)*frame.width as f64/4.) as usize;let y=(frame.height as f64*0.48) as usize;
+            let at=(y*frame.width as usize+x)*4;let rgb=&frame.rgba[at..at+3];
+            for c in 0..3 {assert!((rgb[c] as i16-expected[c]).abs()<40,"Outgoing source patch {bar}: {rgb:?} != {expected:?}");}
+            measured.push(rgb.to_vec());assert_eq!(frame.rgba[at+3],255);
+        }
+        println!("{}",serde_json::json!({"outbound_rgb":measured}));
         assert!(frame.height>frame.width,"Real phone must send portrait frames");
         let mut colors=std::collections::HashSet::new();
         for pixel in frame.rgba.chunks_exact(4).step_by(17) { colors.insert([pixel[0]/16,pixel[1]/16,pixel[2]/16]); }

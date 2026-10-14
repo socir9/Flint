@@ -278,11 +278,6 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
                     app.set_calling_feedback(error.into());
                     app.set_call_muted(rtc.is_muted());
                 }
-                if let Some(frame) = rtc.remote.lock().unwrap().clone() {
-                    app.set_call_remote_frame(crate::backend::frame_image(frame));
-                }
-            } else {
-                app.set_call_remote_frame(slint::Image::default());
             }
             if let Ok(error) = native::request("lastError", "") {
                 if !error.is_empty() {
@@ -291,6 +286,19 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
             }
         },
     );
+    let video_timer = slint::Timer::default();
+    let weak = app.as_weak();
+    let video_hub = running_hub.clone();
+    let mut last_video: Option<std::sync::Weak<crate::rtc::Rtc>> = None;
+    video_timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(rtc) = video_hub.rtc() {
+            let same = last_video.as_ref().and_then(|old|old.upgrade()).is_some_and(|old|std::sync::Arc::ptr_eq(&old,&rtc));
+            if !same { app.set_call_remote_frame(slint::Image::default()); last_video=Some(std::sync::Arc::downgrade(&rtc)); }
+            rtc.poll_video();
+            if let Some(frame) = rtc.remote.lock().unwrap().take() { app.set_call_remote_frame(crate::backend::frame_image(frame)); }
+        } else if last_video.take().is_some() { app.set_call_remote_frame(slint::Image::default()); }
+    });
     let result = app.run();
     running_hub.shutdown();
 

@@ -23,6 +23,7 @@ import kotlinx.coroutines.*
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.DefaultVideoDecoderFactory
@@ -39,20 +40,14 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     @Volatile private var remoteVideo = false
     @Volatile private var remoteAudioTracks = 0
     @Volatile private var error = ""
-    @Volatile private var frame: ByteArray? = null
+    private val frame = AtomicReference<ByteArray?>(null)
+    private var videoEngine: AndroidVideoEngine? = null
     private var video: VideoTrack? = null
     private var localVideo: VideoTrack? = null
     @Volatile private var localFrame: ByteArray? = null
     private val localFrames = AtomicLong(0)
     private val lastLocalFrame = AtomicLong(0)
-    private val localSink = VideoSink { input ->
-        val now = System.nanoTime()
-        if (now - lastLocalFrame.get() >= 100_000_000) {
-            lastLocalFrame.set(now)
-            localFrame = preview(input)
-            if (localFrames.incrementAndGet() == 1L) android.util.Log.i("FlintMedia", "screen_preview_first_frame width=${input.buffer.width} height=${input.buffer.height}")
-        }
-    }
+    private val localSink = VideoSink { input -> videoEngine?.preview(input) }
     private fun detachLocalPreview() {
         localVideo?.removeRenderer(localSink); localVideo = null
         localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
@@ -125,12 +120,12 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     }
 
     fun codecs(): String {
-        val probe = LiveKit.create(activity.applicationContext)
+        LiveKit.init(activity.applicationContext)
         val egl = EglBase.create()
         return try {
             org.json.JSONArray(DefaultVideoDecoderFactory(egl.eglBaseContext).supportedCodecs
                 .map { it.name.lowercase() }.distinct()).toString()
-        } finally { egl.release(); probe.release() }
+        } finally { egl.release() }
     }
     fun request(action: String, payload: String): String {
         if (action == "rtcCodecs") return codecs()
@@ -161,7 +156,15 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                 }
                 if (epoch != connectionEpoch.get() || id != commandId) return@launch
                 activity.stopMicrophoneForCall()
+                LiveKit.init(activity.applicationContext)
+                lateinit var engine: AndroidVideoEngine
+                engine = AndroidVideoEngine(remote = { pixels -> if (videoEngine === engine) frame.set(pixels) },
+                    local = { pixels -> if (videoEngine === engine) { localFrame = pixels; localFrames.incrementAndGet() } })
+                videoEngine = engine
                 val next = LiveKit.create(activity.applicationContext, overrides = LiveKitOverrides(
+                    eglBase = engine.rootEgl(),
+                    videoEncoderFactory = engine.encoderFactory,
+                    videoDecoderFactory = engine.decoderFactory,
                     audioOptions = AudioOptions(javaAudioDeviceModuleCustomizer = { builder ->
                         builder.setUseLowLatency(true)
                     })
@@ -181,10 +184,10 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                             }
                             else if(event.track is AudioTrack){remoteAudioTracks++}
                             is RoomEvent.TrackUnsubscribed -> if (event.track === video) {
-                                video?.removeRenderer(this@RealtimeBridge); video = null; remoteVideo = false; frame = null
+                                video?.removeRenderer(this@RealtimeBridge); video = null; remoteVideo = false; frame.set(null)
                             }
                             else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1)}
-                            is RoomEvent.Disconnected -> { connected = false; remoteVideo = false; remoteAudioTracks = 0; frame = null }
+                            is RoomEvent.Disconnected -> { connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null) }
                             else -> Unit
                         }
                     }
@@ -312,63 +315,19 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         }
     }
     fun isConnected(): Boolean = connected
-    fun frame(): ByteArray? = frame
+    fun frame(): ByteArray? = frame.getAndSet(null)
     fun localFrame(): ByteArray? = localFrame
     private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
         val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
         val values=out.members;val codec=report.statsMap[values["codecId"] as? String]?.members?.get("mimeType")
         val result=JSONObject()
         if(codec is String)result.put("codec",codec)
-        for(key in arrayOf("framesPerSecond","framesEncoded","framesDecoded","frameWidth","frameHeight","packetsSent","packetsLost","jitter","encoderImplementation","decoderImplementation","powerEfficientEncoder")) {
+        for(key in arrayOf("framesPerSecond","framesEncoded","framesDecoded","framesDropped","framesReceived","powerEfficientDecoder","frameWidth","frameHeight","packetsSent","packetsLost","jitter","encoderImplementation","decoderImplementation","powerEfficientEncoder")) {
             val value=values[key];if(value is Number||value is Boolean||value is String)result.put(key,value)
         }
         return result.toString()
     }
-    override fun onFrame(input: VideoFrame) {
-        val now = System.nanoTime()
-        if (now - lastFrame.get() < 100_000_000 || !lastFrame.compareAndSet(lastFrame.get(), now)) return
-        frame = preview(input)
-    }
-    // UI thumbnails only. The encoder continues to consume the original track.
-    private fun preview(input: VideoFrame): ByteArray? {
-        val rotatedInput = input.rotation == 90 || input.rotation == 270
-        val source = input.buffer
-        val fit = minOf(1.0, (if (rotatedInput) 270.0 else 480.0) / source.width,
-            (if (rotatedInput) 480.0 else 270.0) / source.height)
-        val scaledWidth = maxOf(2, (source.width * fit).toInt() and -2)
-        val scaledHeight = maxOf(2, (source.height * fit).toInt() and -2)
-        val scaled = source.cropAndScale(0, 0, source.width, source.height, scaledWidth, scaledHeight)
-        val buffer = try { scaled.toI420() } finally { scaled.release() } ?: return null
-        try {
-            val output = ByteArray(480 * 270 * 4)
-            for (i in 3 until output.size step 4) output[i] = 255.toByte()
-            val rotated = input.rotation == 90 || input.rotation == 270
-            val rw = if (rotated) buffer.height else buffer.width
-            val rh = if (rotated) buffer.width else buffer.height
-            if (rw <= 0 || rh <= 0) return null
-            val scale = minOf(480.0 / rw, 270.0 / rh)
-            val dw = maxOf(1,(rw * scale).toInt()); val dh = maxOf(1,(rh * scale).toInt())
-            val left = (480-dw)/2; val top = (270-dh)/2
-            for (y in 0 until dh) for (x in 0 until dw) {
-                val rx = x * rw / dw; val ry = y * rh / dh
-                val sx: Int; val sy: Int
-                when (input.rotation) {
-                    90 -> { sx = ry; sy = buffer.height - 1 - rx }
-                    180 -> { sx = buffer.width - 1 - rx; sy = buffer.height - 1 - ry }
-                    270 -> { sx = buffer.width - 1 - ry; sy = rx }
-                    else -> { sx = rx; sy = ry }
-                }
-                val yy = (buffer.dataY.get(sy * buffer.strideY + sx).toInt() and 255) - 16
-                val u = (buffer.dataU.get(sy / 2 * buffer.strideU + sx / 2).toInt() and 255) - 128
-                val v = (buffer.dataV.get(sy / 2 * buffer.strideV + sx / 2).toInt() and 255) - 128
-                val i = ((y + top) * 480 + x + left) * 4
-                output[i] = ((298 * yy + 409 * v + 128) shr 8).coerceIn(0,255).toByte()
-                output[i+1] = ((298 * yy - 100 * u - 208 * v + 128) shr 8).coerceIn(0,255).toByte()
-                output[i+2] = ((298 * yy + 516 * u + 128) shr 8).coerceIn(0,255).toByte()
-            }
-            return output
-        } finally { buffer.release() }
-    }
+    override fun onFrame(input: VideoFrame) { videoEngine?.receive(input) }
     fun close() {
         screenJob?.cancel(); screenJob = null
         microphoneIntent.incrementAndGet(); microphoneFailureRequest = 0L; appliedInputId = ""
@@ -377,7 +336,8 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         detachLocalPreview()
         video?.removeRenderer(this); video = null
         room?.disconnect(); room?.release(); room = null
-        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame = null; id = ""; generation++
+        val engine = videoEngine; videoEngine = null; engine?.close()
+        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null); id = ""; generation++
         senderStats="{}";receiverStats="{}";fallback=""
     }
     fun destroy() { close(); scope.cancel() }
