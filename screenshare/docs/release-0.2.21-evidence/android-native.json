@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"screenshare/android/scripts/build-native.ps1\", \"-Sdk\", \"I:/ACLib/.tools/sdk\", \"-TargetDirectory\", \"I:/orbi chat/.codex/updater-server-task/target-android\"]",
+  "started": "2026-10-14T12:10:16.787343+00:00",
+  "finished": "2026-10-14T12:12:47.344039+00:00",
+  "duration_seconds": 150.5,
+  "exitCode": 0,
+  "result": "PASS"
+}

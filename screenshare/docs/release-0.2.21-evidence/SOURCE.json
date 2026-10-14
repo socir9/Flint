@@ -1,0 +1,10 @@
+{
+  "source_commit": "82921a35f5d45c0cfdae07d73d640934f8236c16",
+  "base_commit": "ba171a82431f7698387ed325bacfcf9b6489c6aa",
+  "version": "0.2.21",
+  "platform_sources": {
+    "windows": "82921a35f5d45c0cfdae07d73d640934f8236c16",
+    "linux": "82921a35f5d45c0cfdae07d73d640934f8236c16",
+    "android": "82921a35f5d45c0cfdae07d73d640934f8236c16"
+  }
+}
