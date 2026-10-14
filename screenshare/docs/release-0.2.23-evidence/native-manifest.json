@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"pwsh\",\"-NoProfile\",\"-File\",\"I:\\\\flint-release-ops-0.2.23\\\\sign-native-manifest.ps1\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-14T16:57:59.551Z",
+  "finished": "2026-10-14T16:58:06.024Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

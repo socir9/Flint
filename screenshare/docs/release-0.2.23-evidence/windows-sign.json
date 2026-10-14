@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"pwsh\",\"-NoProfile\",\"-File\",\"screenshare/scripts/windows-authenticode-sign.ps1\",\"-InputDirectory\",\"I:\\\\flint-release-0.2.23\\\\screenshare\\\\artifacts\\\\release-0.2.23\\\\windows-runtime\",\"-PublicTrust\",\"screenshare/update-core/update-trust.json\",\"-Output\",\"I:\\\\flint-release-0.2.23\\\\screenshare\\\\artifacts\\\\release-0.2.23\\\\windows-signing.json\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-14T16:52:10.101Z",
+  "finished": "2026-10-14T16:52:12.768Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}
