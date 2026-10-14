@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T09:19:45.288345+00:00",
+  "finished": "2026-10-14T09:20:10.573346+00:00",
+  "child_wall_seconds": 25.235,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "receiver-build.json",
+  "cargo_timing_report": "receiver-build.cargo-timing.html",
+  "release_test_reason": null
+}

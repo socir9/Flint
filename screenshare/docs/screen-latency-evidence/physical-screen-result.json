@@ -1,0 +1,22 @@
+{
+  "result": "PASS",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "windows_observations": [
+    {
+      "latency_p50_ms": 98,
+      "latency_p95_ms": 107,
+      "max_frame_gap_ms": 51,
+      "samples": 320,
+      "slow_stats_injected": true
+    },
+    {
+      "color_buckets": 104,
+      "frames": 522,
+      "height": 3120,
+      "result": "PASS",
+      "width": 1440
+    }
+  ],
+  "phone_junit_pass": true
+}

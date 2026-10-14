@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T09:25:43.759748+00:00",
+  "finished": "2026-10-14T09:26:12.170675+00:00",
+  "child_wall_seconds": 28.359,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "timed-device-tests.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

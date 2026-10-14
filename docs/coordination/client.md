@@ -1,5 +1,9 @@
 # Client coordination
 
+## 2026-10-14 — screen receive latency
+
+Separate cancelled stats worker from video decoding; present fresh frames once at 16ms; downsample Android UI texture before readback; hide monitor placeholder over live frames. No backend/contract change. Physical controlled p95 decode availability 107ms (+/-34ms clock alignment), with 1500ms stats delay. [Evidence](../../screenshare/docs/SCREEN_LATENCY_REPAIR.md).
+
 ## 2026-10-14 — Android portrait screen and fullscreen video
 
 Accepted rotated 4K within unchanged pixel budget; connected Android local preview to the actual published track and cancelled superseded consent work. Fullscreen video now fills the available viewport proportionally. Physical Android -> Windows: 182 frames at 1440x3120. No backend/contract change. [Evidence](../../screenshare/docs/SCREEN_FULLSCREEN_REPAIR.md).
