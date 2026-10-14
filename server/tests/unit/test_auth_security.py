@@ -55,7 +55,7 @@ def test_password_policy(password: str, username: str | None, reason: str) -> No
 def test_eight_character_password_boundary_matches_registration_and_change(password: str) -> None:
     PasswordManager.validate_password(password, "river")
     RegisterRequest(username="river", display_name="River", password=password, device_name="test")
-    ChangePasswordRequest(current_password="existing", new_password=password)
+    ChangePasswordRequest(current_password=password, new_password=password)
 
 
 @pytest.mark.parametrize("password", ["abcdefg", "ą" * 7])
@@ -65,7 +65,7 @@ def test_registration_and_password_change_reject_seven_characters(password: str)
             username="river", display_name="River", password=password, device_name="test"
         )
     with pytest.raises(ValidationError):
-        ChangePasswordRequest(current_password="existing", new_password=password)
+        ChangePasswordRequest(current_password=password, new_password=password)
 
 
 async def test_argon2id_password_hash_and_generic_verification() -> None:

@@ -1,0 +1,58 @@
+{
+  "result": "PASS",
+  "source": "public HTTPS readback",
+  "version": "0.2.22",
+  "matched_files": 10,
+  "files": [
+    {
+      "path": "native-update-manifest.json",
+      "bytes": 993,
+      "sha256": "5cab2416ac2ac53e047ba55a4430eb349e744a0b3fb2ab91db97c1f9db439f68"
+    },
+    {
+      "path": "releases/0.2.22/native-update-manifest.json",
+      "bytes": 993,
+      "sha256": "5cab2416ac2ac53e047ba55a4430eb349e744a0b3fb2ab91db97c1f9db439f68"
+    },
+    {
+      "path": "releases/0.2.22/OrbitChat-Rust-0.2.22-native-runtime-windows-x86_64.zip",
+      "bytes": 205945006,
+      "sha256": "82eae3739dbda71fc0efc2c4afcb58c02aa6a8219ad103fef35741accfd50bf4"
+    },
+    {
+      "path": "releases/0.2.22/orbitchat-rust-0.2.22-1-x86_64.pkg.tar.zst",
+      "bytes": 37383635,
+      "sha256": "8dc57ebd30ce534bacccab63e2a369ce4d8c0d0cf17c9c56d1342b9872734d25"
+    },
+    {
+      "path": "arch/0.2.22/flint-chat-0.2.22-1-x86_64.pkg.tar.zst",
+      "bytes": 74564315,
+      "sha256": "f39b5c0044b24a56af4afce08749af4b2ee17d946d446604805c3f2d095a13e8"
+    },
+    {
+      "path": "downloads/0.2.22/Flint-0.2.22-linux-x86_64.tar.gz",
+      "bytes": 39739663,
+      "sha256": "666d1981d9f174411dd99d4f6d8920457b10de715803134ccc511e22efe0d5db"
+    },
+    {
+      "path": "installers/0.2.22/Flint-Setup-0.2.22-x86_64.exe",
+      "bytes": 177372904,
+      "sha256": "f2ed911bca824bc23fb331e9c0ee3677597eef815537e146d435b84cd97760cd"
+    },
+    {
+      "path": "android/mobile-update-manifest.json",
+      "bytes": 430,
+      "sha256": "ebb2de9298d2287651888be9a8c0b5c77e8881b28486b7e873fe57c91ff4bb77"
+    },
+    {
+      "path": "android/releases/0.2.22/mobile-update-manifest.json",
+      "bytes": 430,
+      "sha256": "ebb2de9298d2287651888be9a8c0b5c77e8881b28486b7e873fe57c91ff4bb77"
+    },
+    {
+      "path": "android/releases/0.2.22/Flint-0.2.22-arm64.apk",
+      "bytes": 67203786,
+      "sha256": "843ac3236971dc212bffedbe40ee5985df04c7b870110c377f4bddb219bf9fb0"
+    }
+  ]
+}

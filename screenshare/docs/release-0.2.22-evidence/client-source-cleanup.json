@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-release-0.2.22/cleanup-client-sources.py\", \"remove\", \"147467b8025a8f0e161861cfdf2120e66473d2b05d1101a6961cc0fcf887b49e\"]",
+  "started": "2026-10-14T15:22:14.397982+00:00",
+  "finished": "2026-10-14T15:22:22.131539+00:00",
+  "duration_seconds": 7.732484,
+  "exitCode": 0,
+  "result": "PASS"
+}

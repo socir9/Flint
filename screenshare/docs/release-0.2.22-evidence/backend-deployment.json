@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-release-0.2.22/backend-deploy.py\"]",
+  "started": "2026-10-14T15:16:39.819557+00:00",
+  "finished": "2026-10-14T15:17:04.087806+00:00",
+  "duration_seconds": 24.267621,
+  "exitCode": 0,
+  "result": "PASS"
+}

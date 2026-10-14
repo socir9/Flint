@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-release-0.2.22/cleanup-additional.py\", \"remove\", \"63a33b4a9b074518a3052fd67fc88de46f454445c480e7dd0bf0c39f3856b6b4\"]",
+  "started": "2026-10-14T15:29:33.863870+00:00",
+  "finished": "2026-10-14T15:29:49.409988+00:00",
+  "duration_seconds": 15.544302,
+  "exitCode": 0,
+  "result": "PASS"
+}

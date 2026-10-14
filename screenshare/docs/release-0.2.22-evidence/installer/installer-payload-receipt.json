@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "kind": "installer-payload",
+  "source": "local-process",
+  "version": "0.2.22",
+  "profile": "private-self-signed",
+  "preparation_only": false,
+  "compiler_smoke_only": false,
+  "installer_source_receipt_sha256": "634dea6af20a6fbcf404cdff883f869b94f03d99c49bddafd274bc7135158980",
+  "payload_archive_sha256": "82eae3739dbda71fc0efc2c4afcb58c02aa6a8219ad103fef35741accfd50bf4",
+  "native_marker_sha256": "23b732cc4e2b5b795db513b09717aada705a4ecbf3597c03b1e8787bbbad2312",
+  "public_trust_sha256": "f8fae39f9a91e87bbaa3326d5f001223d8facf3f4497b1ba6fe097b70be3aaf9",
+  "native_build_identity": {
+    "application": {
+      "javascript_runtime": false,
+      "name": "OrbitChat",
+      "product": "Flint",
+      "runtime": "Rust",
+      "source_configured": true,
+      "update_profile": "private-self-signed",
+      "update_trust_identity": "ef558fca88a3a9382529cde5ddc9bd8f124dda61e9e33c95bbc60b126b1a01ae",
+      "update_trust_public": {
+        "keys": {
+          "orbitchat-private-20261006": "MCowBQYDK2VwAyEAAYMd3gjtTGZMSzNZE+xvixZU1sbRIf1rFEKCv/nNTw4="
+        },
+        "profile": "private-self-signed",
+        "source": "https://ghostdrive.zapto.org/native/",
+        "windowsPublisher": {
+          "name": "OrbitChat Private Release",
+          "requireTimestamp": false,
+          "thumbprints": [
+            "2A249F8D5F61A1D1044DFEFF062749295B651F16"
+          ]
+        }
+      },
+      "version": "0.2.22"
+    },
+    "helper": {
+      "installer_lifecycle": true,
+      "javascript_runtime": false,
+      "name": "OrbitChat native updater",
+      "runtime": "Rust",
+      "source_configured": true,
+      "update_profile": "private-self-signed",
+      "update_trust_identity": "ef558fca88a3a9382529cde5ddc9bd8f124dda61e9e33c95bbc60b126b1a01ae",
+      "update_trust_public": {
+        "keys": {
+          "orbitchat-private-20261006": "MCowBQYDK2VwAyEAAYMd3gjtTGZMSzNZE+xvixZU1sbRIf1rFEKCv/nNTw4="
+        },
+        "profile": "private-self-signed",
+        "source": "https://ghostdrive.zapto.org/native/",
+        "windowsPublisher": {
+          "name": "OrbitChat Private Release",
+          "requireTimestamp": false,
+          "thumbprints": [
+            "2A249F8D5F61A1D1044DFEFF062749295B651F16"
+          ]
+        }
+      },
+      "version": "0.2.22"
+    }
+  },
+  "payload_executable_signatures": {
+    "orbitchat.exe": {
+      "bytes": 77264680,
+      "file": "E:\\Temp\\orbitchat-installer-build-psfysdrr\\payload\\orbitchat.exe",
+      "profile": "private-self-signed",
+      "sha256": "fd4f8a8faff212814ca73f8c4839a976a87ff436d26deb06efb01f4fb4801c9b",
+      "status": "OS-valid"
+    },
+    "orbitchat-update.exe": {
+      "bytes": 5655848,
+      "file": "E:\\Temp\\orbitchat-installer-build-psfysdrr\\payload\\orbitchat-update.exe",
+      "profile": "private-self-signed",
+      "sha256": "a9f96c72bdbfa38e5c7598494101af1883d469b9d7e0f972acadd5bbd9edc680",
+      "status": "OS-valid"
+    }
+  },
+  "compiler": {
+    "publisher": "Open Source Developer, Martijn Laan",
+    "thumbprint": "D08557D0054C36122483EB0EFC58D1B47D72630C",
+    "version": "0.0.0.0",
+    "sha256": "29856cf82d9a993afd7da8f99fb89f24d65ce3271c5b042cf387257c8fd7660f",
+    "reviewed_distribution_version": "6.2.2"
+  },
+  "setup": {
+    "file": "OrbitChat-Setup-0.2.22-x86_64.exe",
+    "sha256": "f2ed911bca824bc23fb331e9c0ee3677597eef815537e146d435b84cd97760cd",
+    "signature": {
+      "bytes": 177372904,
+      "file": "E:\\Temp\\orbitchat-installer-build-psfysdrr\\compiled\\OrbitChat-Setup-0.2.22-x86_64.exe",
+      "profile": "private-self-signed",
+      "sha256": "f2ed911bca824bc23fb331e9c0ee3677597eef815537e146d435b84cd97760cd",
+      "status": "OS-valid"
+    }
+  },
+  "uninstaller": {
+    "file": "OrbitChat-Uninstall-0.2.22-x86_64.exe",
+    "sha256": "145ae10150807a8809d9cdf02fc8bf0746297e4552480f673410f40917e80869",
+    "signature": {
+      "bytes": 3124520,
+      "file": "I:\\flint-installer-0.2.22\\screenshare\\artifacts\\release-0.2.22\\installer\\signing\\uninstaller-271cbb7083364fd9993b0ca29f52688c.exe",
+      "profile": "private-self-signed",
+      "sha256": "145ae10150807a8809d9cdf02fc8bf0746297e4552480f673410f40917e80869",
+      "status": "OS-valid"
+    }
+  },
+  "payload_producer_source_sha": "not asserted by this installer wrapper"
+}

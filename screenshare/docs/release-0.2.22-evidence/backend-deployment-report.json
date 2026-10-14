@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "old_image": "sha256:31edac0c8927e482d6bba6d8cf0a0731a8edf2c7ccb68fbe93dd90024f2b9472",
+  "new_image": "sha256:a0e8774973b01f907d9a0190330dbae1287a91aed95105f7371c69bb92bee801",
+  "new_tag": "orbitchat-api:flint-0.2.22-password8",
+  "backend_policy_minimum": 8,
+  "api_healthy": true,
+  "other_services_unchanged": true,
+  "volumes_retained": true,
+  "rollback_image_retained": true,
+  "no_migration": true
+}

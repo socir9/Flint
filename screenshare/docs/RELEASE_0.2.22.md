@@ -1,5 +1,9 @@
 # Flint 0.2.22 — eight-character passwords and GUI integration
 
+Flint 0.2.22 is published for Windows, Arch/Linux and Android. The healthy backend
+accepts eight-character new passwords; local EXE/tar.gz and verified public feeds
+are available. Scoped client-source cleanup and local recovery copies completed.
+
 User requested registration/new-password minimum 8, PR/merge, signed update
 publication to the existing LAN server, local Windows installer and Linux tar.gz,
 and removal of unnecessary client source from that server. The unchanged original
@@ -24,6 +28,57 @@ Actual process receipts and publication/readback outcomes are recorded under
 unexecuted platform/device checks and the Actions budget limitation separately.
 No release success is claimed until signatures, artifact hashes, feed activation
 and public readback have completed.
+
+## Completed delivery
+
+[PR184](https://github.com/socir9/OrbitChat/pull/184) merged normally to integration
+as `52ad16f927061f75982e88a52437e73ff4ed397d`; PR183 GUI integration was included
+and also closed as merged. Source used for the binaries and clean installer:
+`c26bc08028ab8e7f062aadc33dbb835871691181`. Evidence-only followups do not change
+the published binaries. Windows, Arch/Linux and Android feeds now serve 0.2.22.
+
+The running API uses image
+`sha256:a0e8774973b01f907d9a0190330dbae1287a91aed95105f7371c69bb92bee801`,
+derived from the actual prior image with only the three auth-policy lines changed.
+Health is green and public readiness returns HTTP 200. PostgreSQL, Redis, MinIO,
+LiveKit and Caddy container identities and API volumes were preserved. The prior
+API image and native/Android 0.2.21 metadata/packages remain available for rollback.
+CAS publication and restored `/var/www/html` owner/mode passed.
+
+Public HTTPS readback hashed all ten selected feed/snapshot/artifact paths against
+the locally verified inventory. APK verification confirmed `dev.flint`, versionCode
+20222, API28, ARM64 and the unchanged release signer. Headless UI/media probes ran;
+installed GUI upgrades and physical Android/device capture were NOT RUN.
+
+Local requested downloads:
+
+| Artifact | Bytes | SHA256 |
+|---|---:|---|
+| `G:\pobrane\Flint-Setup-0.2.22-x86_64.exe` | 177372904 | `f2ed911bca824bc23fb331e9c0ee3677597eef815537e146d435b84cd97760cd` |
+| `G:\pobrane\Flint-0.2.22-linux-x86_64.tar.gz` | 39739663 | `666d1981d9f174411dd99d4f6d8920457b10de715803134ccc511e22efe0d5db` |
+
+The Linux archive is built and headlessly checked in the existing Arch runtime,
+retaining its normal system library/FFmpeg dependencies. It is not proof of
+installation on every Linux distribution. [Public downloads](https://ghostdrive.zapto.org/native/downloads/0.2.22/).
+
+Server cleanup removed 651 source targets (484042516 bytes), then 161 remaining
+code/input-archive files (601430772 bytes, including the temporary first backup).
+The final scoped inventory reported zero remaining source files/input archives.
+Runtime packages, rollback, backend/deployment files, Cargo caches, targets and
+historical evidence/docs were retained. Both verified recovery archives are on
+the local PC under `.tmp/release-0.2.22/`; server temporary backup copies were removed.
+Their SHA256 values are `147467b8025a8f0e161861cfdf2120e66473d2b05d1101a6961cc0fcf887b49e`
+and `63a33b4a9b074518a3052fd67fc88de46f454445c480e7dd0bf0c39f3856b6b4`.
+
+Full command/outcome history, including initial FAILs, is in
+[RELEASE_0.2.22_TEST_EVIDENCE.md](RELEASE_0.2.22_TEST_EVIDENCE.md).
+Native/Linux/Android production compilation, policy regressions, signatures,
+OpenAPI parity, server deployment and public hashes passed. Actions jobs did not
+start due to the repository budget. GitGuardian's two Generic Password findings
+on PR184 point to the synthetic `current_password` literals in the new unit tests;
+no real service credential was included. The fixture now reuses its parameterized
+test input instead of introducing an unrelated fixed password. Shared history and
+existing real credentials were not rewritten or rotated for synthetic fixtures.
 
 Preflight process evidence:
 
