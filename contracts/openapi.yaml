@@ -8016,6 +8016,679 @@ paths:
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
+  /uploads/multipart:
+    post:
+      tags:
+      - uploads
+      summary: Prepare Multipart
+      operationId: uploadsMultipartPrepare
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MultipartPrepareRequest'
+            example:
+              filename: orbit.png
+              content_type: image/png
+              size: 0
+              checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+              purpose: attachment
+              client_nonce: 019f5b20-0000-7000-8000-000000000001
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultipartResponse'
+              example:
+                protocol: 2
+                upload:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  state: pending
+                  purpose: attachment
+                  filename: orbit.png
+                  claimed_content_type: image/png
+                  detected_content_type: image/png
+                  expected_size: 1
+                  actual_size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  completed_at: '2026-07-13T10:00:00Z'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform:
+                    - null
+                  download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                transfer_state: uploading
+                part_size: 1
+                part_count: 1
+                parts:
+                - number: 1
+                  size: 0
+                  etag: example
+                verified_bytes: 1
+                error_code: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /uploads/{upload_id}/multipart:
+    get:
+      tags:
+      - uploads
+      summary: Multipart Status
+      operationId: uploadsMultipartStatus
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultipartResponse'
+              example:
+                protocol: 2
+                upload:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  state: pending
+                  purpose: attachment
+                  filename: orbit.png
+                  claimed_content_type: image/png
+                  detected_content_type: image/png
+                  expected_size: 1
+                  actual_size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  completed_at: '2026-07-13T10:00:00Z'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform:
+                    - null
+                  download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                transfer_state: uploading
+                part_size: 1
+                part_count: 1
+                parts:
+                - number: 1
+                  size: 0
+                  etag: example
+                verified_bytes: 1
+                error_code: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - uploads
+      summary: Cancel Multipart
+      operationId: uploadsMultipartCancel
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/multipart/parts:
+    post:
+      tags:
+      - uploads
+      summary: Multipart Urls
+      operationId: uploadsMultipartPartUrls
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MultipartUrlsRequest'
+            example:
+              numbers:
+              - 1
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MultipartUrl'
+                title: Response Uploadsmultipartparturls
+              example:
+              - number: 1
+                url: example
+                expires_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/multipart/finalize:
+    post:
+      tags:
+      - uploads
+      summary: Finalize Multipart
+      operationId: uploadsMultipartFinalize
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultipartResponse'
+              example:
+                protocol: 2
+                upload:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  state: pending
+                  purpose: attachment
+                  filename: orbit.png
+                  claimed_content_type: image/png
+                  detected_content_type: image/png
+                  expected_size: 1
+                  actual_size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  completed_at: '2026-07-13T10:00:00Z'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform:
+                    - null
+                  download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                transfer_state: uploading
+                part_size: 1
+                part_count: 1
+                parts:
+                - number: 1
+                  size: 0
+                  etag: example
+                verified_bytes: 1
+                error_code: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/{upload_id}/complete:
     post:
       tags:
@@ -10189,6 +10862,187 @@ components:
       additionalProperties: false
       type: object
       title: ModeratorMessageDeleteRequest
+    MultipartPart:
+      properties:
+        number:
+          type: integer
+          maximum: 10000.0
+          minimum: 1.0
+          title: Number
+        size:
+          type: integer
+          minimum: 0.0
+          title: Size
+        etag:
+          type: string
+          title: Etag
+      type: object
+      required:
+      - number
+      - size
+      - etag
+      title: MultipartPart
+    MultipartPrepareRequest:
+      properties:
+        filename:
+          type: string
+          maxLength: 512
+          minLength: 1
+          title: Filename
+          description: Display filename; the server sanitizes it and never uses it as an object key
+        content_type:
+          type: string
+          maxLength: 127
+          minLength: 1
+          title: Content Type
+          description: Claimed MIME type; unsupported or invalid attachment media is stored as an opaque
+            application/octet-stream download. Attachments have no application byte/type caps. Exact size
+            and checksum are verified; malware scanning is disabled by default. Avatars and voice messages
+            require their supported media types.
+        size:
+          type: integer
+          minimum: 0.0
+          title: Size
+          description: Exact byte length; empty attachments are allowed; checked on completion
+        checksum_sha256:
+          type: string
+          pattern: ^[0-9A-Fa-f]{64}$
+          title: Checksum Sha256
+          description: Hex SHA-256 digest verified before the upload becomes ready
+        purpose:
+          type: string
+          enum:
+          - attachment
+          - voice_message
+          - avatar
+          title: Purpose
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+          description: Authorized channel target
+        conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Conversation Id
+          description: Authorized direct-conversation target
+        client_nonce:
+          type: string
+          format: uuid
+          title: Client Nonce
+          description: Stable per-selection idempotency key; persist without credentials
+        part_size:
+          anyOf:
+          - type: integer
+            maximum: 134217728.0
+            minimum: 5242880.0
+          - type: 'null'
+          title: Part Size
+      additionalProperties: false
+      type: object
+      required:
+      - filename
+      - content_type
+      - size
+      - checksum_sha256
+      - purpose
+      - client_nonce
+      title: MultipartPrepareRequest
+    MultipartResponse:
+      properties:
+        protocol:
+          type: integer
+          const: 2
+          title: Protocol
+          default: 2
+        upload:
+          $ref: '#/components/schemas/UploadResponse'
+        transfer_state:
+          type: string
+          enum:
+          - uploading
+          - verifying
+          - ready
+          - failed
+          - cancelled
+          title: Transfer State
+        part_size:
+          type: integer
+          title: Part Size
+        part_count:
+          type: integer
+          title: Part Count
+        parts:
+          items:
+            $ref: '#/components/schemas/MultipartPart'
+          type: array
+          title: Parts
+        verified_bytes:
+          type: integer
+          title: Verified Bytes
+        error_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Code
+      type: object
+      required:
+      - upload
+      - transfer_state
+      - part_size
+      - part_count
+      - parts
+      - verified_bytes
+      - error_code
+      title: MultipartResponse
+    MultipartUrl:
+      properties:
+        number:
+          type: integer
+          title: Number
+        url:
+          type: string
+          title: Url
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - number
+      - url
+      - expires_at
+      title: MultipartUrl
+    MultipartUrlsRequest:
+      properties:
+        numbers:
+          items:
+            type: integer
+            maximum: 10000.0
+            minimum: 1.0
+          type: array
+          maxItems: 32
+          minItems: 1
+          title: Numbers
+        retry_reason:
+          anyOf:
+          - type: string
+            enum:
+            - network
+            - timeout
+            - storage_http
+          - type: 'null'
+          title: Retry Reason
+          description: Client-reported part retry telemetry; never used as integrity proof
+      additionalProperties: false
+      type: object
+      required:
+      - numbers
+      title: MultipartUrlsRequest
     OverrideTargetType:
       type: string
       enum:

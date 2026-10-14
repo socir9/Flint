@@ -149,3 +149,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Verified developer toggle, audio sliders, persisted audio/camera preferences, old settings compatibility, responsive settings.");
     Ok(())
 }
+#[path = "support/profile.rs"]
+mod profile;

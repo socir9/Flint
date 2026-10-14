@@ -22,6 +22,7 @@ from orbitchat.db.models import (
     CommunityServer,
     Message,
     MessageAttachment,
+    MultipartTransfer,
     StorageObject,
     UploadPurpose,
     UploadState,
@@ -29,6 +30,7 @@ from orbitchat.db.models import (
     UserProfile,
 )
 from orbitchat.messages.service import MessageScope, MessageService
+from orbitchat.uploads.budget import SharedSpoolBudget
 from orbitchat.uploads.ranges import byte_range
 from orbitchat.uploads.scanner import MalwareScanner, ScanLimitExceeded, ScanResult, ScanStatus
 from orbitchat.uploads.schemas import (
@@ -65,18 +67,20 @@ class UploadService:
         storage: StorageAdapter,
         scanner: MalwareScanner,
         settings: Settings,
+        budget: SharedSpoolBudget | None = None,
     ) -> None:
         self.session = session
         self.storage = storage
         self.scanner = scanner
         self.settings = settings
+        self.budget = budget
 
-    async def prepare(
+    async def prepare_record(
         self,
         context: AuthContext,
         payload: UploadPrepareRequest,
         request_id: str,
-    ) -> UploadPrepareResponse:
+    ) -> StorageObject:
         try:
             filename, content_type = validate_claim(
                 payload.filename, payload.content_type, payload.purpose
@@ -140,6 +144,12 @@ class UploadService:
             target_id=upload.id,
             metadata_safe={"purpose": payload.purpose.value, "size": payload.size},
         )
+        return upload
+
+    async def prepare(
+        self, context: AuthContext, payload: UploadPrepareRequest, request_id: str
+    ) -> UploadPrepareResponse:
+        upload = await self.prepare_record(context, payload, request_id)
         await self.session.commit()
         try:
             upload_url, upload_fields = await self.storage.presigned_post(
@@ -167,6 +177,8 @@ class UploadService:
         request_id: str,
     ) -> UploadResponse:
         upload = await self._owned_for_update(context.user.id, upload_id)
+        if await self.session.get(MultipartTransfer, upload_id) is not None:
+            raise ApiError(409, "multipart_protocol_required", "Use multipart finalization")
         if upload.state is UploadState.READY:
             return self._response(upload)
         if upload.state not in {UploadState.PENDING, UploadState.QUARANTINED}:
@@ -174,6 +186,11 @@ class UploadService:
         with reserve_spool(
             upload.expected_size, self.settings, getattr(self.storage, "metrics", None)
         ):
+            if self.budget is not None:
+                return await self.budget.run(
+                    upload.expected_size,
+                    lambda: self._complete(context, upload_id, payload, request_id, upload),
+                )
             return await self._complete(context, upload_id, payload, request_id, upload)
 
     async def _complete(
@@ -340,12 +357,21 @@ class UploadService:
         return self._response(upload)
 
     async def download(
-        self, user_id: UUID, upload_id: UUID, *, range_header: str | None = None
+        self,
+        user_id: UUID,
+        upload_id: UUID,
+        *,
+        range_header: str | None = None,
+        if_range: str | None = None,
     ) -> AuthorizedDownload:
         upload = await self._authorized(user_id, upload_id)
         if upload.state is not UploadState.READY:
             raise ApiError(404, "upload_not_found", "Upload not found")
-        selected = byte_range(range_header, upload.actual_size or 0)
+        validator = f'"sha256:{upload.actual_checksum_sha256}"'
+        selected = byte_range(
+            range_header if if_range is None or if_range == validator else None,
+            upload.actual_size or 0,
+        )
         try:
             response = (
                 await self.storage.get(upload.object_key, offset=selected[0], length=selected[1])
@@ -363,6 +389,11 @@ class UploadService:
 
     async def delete(self, context: AuthContext, upload_id: UUID, request_id: str) -> None:
         upload = await self._owned_for_update(context.user.id, upload_id)
+        transfer = await self.session.get(MultipartTransfer, upload_id)
+        if transfer is not None and transfer.state != "ready":
+            transfer.state = "cancelled"
+            transfer.lease_token = None
+            transfer.lease_until = None
         if upload.state is UploadState.DELETED:
             return
         attached = await self.session.scalar(
@@ -391,6 +422,8 @@ class UploadService:
             target_id=upload.id,
         )
         await self.session.commit()
+        if transfer is not None and transfer.state == "cancelled":
+            return
         await self._delete_physical(upload)
 
     async def cleanup_abandoned(self, *, limit: int = 100) -> int:
@@ -402,6 +435,9 @@ class UploadService:
                     select(StorageObject)
                     .where(
                         StorageObject.deleted_at.is_(None),
+                        ~select(MultipartTransfer.upload_id)
+                        .where(MultipartTransfer.upload_id == StorageObject.id)
+                        .exists(),
                         or_(
                             StorageObject.state.in_(
                                 (UploadState.REJECTED, UploadState.EXPIRED, UploadState.DELETED)
@@ -505,6 +541,12 @@ class UploadService:
         if upload is None or upload.owner_id != owner_id:
             raise ApiError(404, "upload_not_found", "Upload not found")
         return upload
+
+    async def owned_for_update(self, owner_id: UUID, upload_id: UUID) -> StorageObject:
+        return await self._owned_for_update(owner_id, upload_id)
+
+    def response(self, upload: StorageObject) -> UploadResponse:
+        return self._response(upload)
 
     async def _authorized(self, user_id: UUID, upload_id: UUID) -> StorageObject:
         upload = await self.session.get(StorageObject, upload_id)

@@ -17,10 +17,16 @@ from orbitchat.api.dependencies import (
     SessionDependency,
     SettingsDependency,
     StorageDependency,
+    UploadBudgetDependency,
 )
 from orbitchat.core.async_io import finish_owned_task
 from orbitchat.core.errors import ErrorEnvelope
+from orbitchat.uploads.multipart import MultipartService
 from orbitchat.uploads.schemas import (
+    MultipartPrepareRequest,
+    MultipartResponse,
+    MultipartUrl,
+    MultipartUrlsRequest,
     UploadCompleteRequest,
     UploadPrepareRequest,
     UploadPrepareResponse,
@@ -70,6 +76,108 @@ async def prepare_upload(
 
 
 @router.post(
+    "/multipart",
+    response_model=MultipartResponse,
+    status_code=201,
+    responses=ERRORS,
+    operation_id="uploadsMultipartPrepare",
+)
+async def prepare_multipart(
+    payload: MultipartPrepareRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    storage: StorageDependency,
+    scanner: ScannerDependency,
+    settings: SettingsDependency,
+    request_id: RequestIdDependency,
+) -> MultipartResponse:
+    return await MultipartService(_service(session, storage, scanner, settings)).prepare(
+        context, payload, request_id
+    )
+
+
+@router.get(
+    "/{upload_id}/multipart",
+    response_model=MultipartResponse,
+    responses=ERRORS,
+    operation_id="uploadsMultipartStatus",
+)
+async def multipart_status(
+    upload_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    storage: StorageDependency,
+    scanner: ScannerDependency,
+    settings: SettingsDependency,
+) -> MultipartResponse:
+    service = MultipartService(_service(session, storage, scanner, settings))
+    upload, transfer = await service.owned(context, upload_id)
+    return await service.response(upload, transfer)
+
+
+@router.post(
+    "/{upload_id}/multipart/parts",
+    response_model=list[MultipartUrl],
+    responses=ERRORS,
+    operation_id="uploadsMultipartPartUrls",
+)
+async def multipart_urls(
+    upload_id: UUID,
+    payload: MultipartUrlsRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    storage: StorageDependency,
+    scanner: ScannerDependency,
+    settings: SettingsDependency,
+) -> list[MultipartUrl]:
+    result = await MultipartService(_service(session, storage, scanner, settings)).urls(
+        context, upload_id, payload.numbers
+    )
+    if payload.retry_reason is not None and storage.metrics is not None:
+        storage.metrics.increment("multipart_part_retries_reported_total", len(payload.numbers))
+        storage.metrics.increment("multipart_part_errors_reported_total", len(payload.numbers))
+    return result
+
+
+@router.post(
+    "/{upload_id}/multipart/finalize",
+    response_model=MultipartResponse,
+    status_code=202,
+    responses=ERRORS,
+    operation_id="uploadsMultipartFinalize",
+)
+async def finalize_multipart(
+    upload_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    storage: StorageDependency,
+    scanner: ScannerDependency,
+    settings: SettingsDependency,
+) -> MultipartResponse:
+    return await MultipartService(_service(session, storage, scanner, settings)).finalize(
+        context, upload_id
+    )
+
+
+@router.delete(
+    "/{upload_id}/multipart",
+    status_code=204,
+    responses=ERRORS,
+    operation_id="uploadsMultipartCancel",
+)
+async def cancel_multipart(
+    upload_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    storage: StorageDependency,
+    scanner: ScannerDependency,
+    settings: SettingsDependency,
+) -> Response:
+    await MultipartService(_service(session, storage, scanner, settings)).cancel(context, upload_id)
+    return Response(status_code=204)
+
+
+@router.post(
     "/{upload_id}/complete",
     response_model=UploadResponse,
     responses=ERRORS,
@@ -84,8 +192,9 @@ async def complete_upload(
     scanner: ScannerDependency,
     settings: SettingsDependency,
     request_id: RequestIdDependency,
+    budget: UploadBudgetDependency,
 ) -> UploadResponse:
-    return await _service(session, storage, scanner, settings).complete(
+    return await UploadService(session, storage, scanner, settings, budget).complete(
         context, upload_id, payload, request_id
     )
 
@@ -159,7 +268,8 @@ async def download_upload(
     download = await _service(session, storage, scanner, settings).download(
         context.user.id,
         upload_id,
-        range_header=request.headers.get("range") if "if-range" not in request.headers else None,
+        range_header=request.headers.get("range"),
+        if_range=request.headers.get("if-range"),
     )
     filename = download.upload.display_filename
     ascii_filename = filename.encode("ascii", "ignore").decode().replace('"', "") or "download"
@@ -184,6 +294,7 @@ async def download_upload(
         headers={
             "Content-Length": content_length,
             "Accept-Ranges": "bytes",
+            "ETag": f'"sha256:{download.upload.actual_checksum_sha256}"',
             **(
                 {
                     "Content-Range": (

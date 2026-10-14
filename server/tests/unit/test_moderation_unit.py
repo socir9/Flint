@@ -265,12 +265,16 @@ async def test_voice_eviction_worker_starts_without_realtime_publisher(
 
     resources = cast(
         ApplicationResources,
-        SimpleNamespace(outbox_publisher=Recorder("outbox"), voice_evictions=Recorder("voice")),
+        SimpleNamespace(
+            outbox_publisher=Recorder("outbox"),
+            voice_evictions=Recorder("voice"),
+            multipart_worker=Recorder("multipart"),
+        ),
     )
     await ApplicationResources.start(resources, realtime=False, voice_evictions=True)
-    assert started == ["voice"]
+    assert started == ["multipart", "voice"]
     await ApplicationResources.start(resources, realtime=True, voice_evictions=False)
-    assert started == ["voice", "outbox"]
+    assert started == ["multipart", "voice", "multipart", "outbox"]
 
     calls: list[dict[str, bool]] = []
 

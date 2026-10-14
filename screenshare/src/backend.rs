@@ -690,7 +690,14 @@ impl Hub {
         {
             return Err("Wait for the active send before discarding it.".into());
         }
-        pending.remove(&scope);
+        if let Some(operation) = pending.remove(&scope) {
+            let api = self.api.scoped(operation.epoch);
+            self.runtime.spawn(async move {
+                for attempt in std::iter::once(operation.upload).chain(operation.extra_uploads) {
+                    let _ = api.cancel_upload_attempt(&mut *attempt.lock().await).await;
+                }
+            });
+        }
         Ok(())
     }
     fn dispatch_end_call(self: &Arc<Self>, epoch: u64, conversation: Uuid, call_id: Uuid) {
@@ -1730,6 +1737,10 @@ impl Hub {
                         "mp3" => "audio/mpeg",
                         _ => "application/octet-stream",
                     };
+                    let mut attempt = attempt.lock().await;
+                    if let Some(user) = self.current_user() {
+                        attempt.set_journal_directory(self.profile.join("transfers").join(user.id.to_string()));
+                    }
                     let uploaded = api
                         .resume_upload(
                             UploadFile {
@@ -1738,7 +1749,7 @@ impl Hub {
                                 purpose: "attachment",
                                 scope: Some(models::Scope::Conversation(conversation)),
                             },
-                            &mut *attempt.lock().await,
+                            &mut attempt,
                             cancel.clone(),
                             {
                                 let hub = Arc::downgrade(self);
@@ -1746,9 +1757,11 @@ impl Hub {
                                     if let Some(hub) = hub.upgrade() {
                                         hub.emit(
                                             epoch,
-                                            ChatEvent::TransferProgress(format!(
-                                                "Uploading attachment: {done}/{total} bytes"
-                                            )),
+                                            ChatEvent::TransferProgress(if total == 0 {
+                                                format!("Verifying attachment: {done} bytes")
+                                            } else {
+                                                format!("Uploading attachment: {done}/{total} bytes")
+                                            }),
                                         );
                                     }
                                 })
@@ -3291,6 +3304,7 @@ mod tests {
                 }))
                 .route("/api/v1/media/direct-calls", axum::routing::get(||async{axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/friends", get(|| async { axum::Json(json!({"items":[]})) }))
+                .route("/api/v1/friends/requests", get(|| async { axum::Json(json!({"items":[]})) }))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || {
                     let tombstone = tombstone.clone();
                     async move { axum::Json(json!({"items":[tombstone]})) }
@@ -3546,6 +3560,7 @@ mod tests {
                 .route("/api/v1/media/direct-calls", axum::routing::get(||async{axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/direct-conversations/{id}/read-state", get(|| async {axum::Json(json!({"unread_count":0,"last_read_message_id":null}))}))
+                .route("/api/v1/friends/requests", get(|| async {axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || {let entered=history_entered.clone();let release=history_release.clone();async move {entered.notify_one();release.notified().await;axum::Json(json!({"items":[]}))}}))
                 .route("/api/v1/media/direct-calls/{id}", post(move |axum::Json(body): axum::Json<Value>| {let observed=end_observed.clone();let count=count.clone();async move {count.fetch_add(1,Ordering::AcqRel);assert_eq!(body["action"],"end");observed.notify_one();axum::Json(json!({"conversation_id":scope,"call_id":call_id,"caller_id":Uuid::nil(),"state":"ended","expires_at":"2026-10-10T12:10:00Z"}))}}));
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
@@ -3603,6 +3618,7 @@ mod tests {
                 .route("/api/v1/media/direct-calls", axum::routing::get(||async{axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/friends", get(|| async {axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/direct-conversations/{id}/read-state", get(|| async {axum::Json(json!({"unread_count":7,"last_read_message_id":null}))}))
+                .route("/api/v1/friends/requests", get(|| async {axum::Json(json!({"items":[]}))}))
                 .route("/api/v1/direct-conversations/{id}/messages", get(move || { let value=history.clone(); let entered=history_entered.clone(); let release=history_release.clone(); async move { entered.notify_one(); release.notified().await; axum::Json(value) } }));
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             let server = tokio::spawn(async move {axum::serve(listener, app).await.unwrap();});

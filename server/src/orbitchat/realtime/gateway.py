@@ -13,7 +13,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from orbitchat.api.dependencies import authenticate_access_claims, authenticate_access_token
+from orbitchat.api.dependencies import authenticate_access_token
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.async_io import finish_owned_task
@@ -470,8 +470,7 @@ class RealtimeConnection:
                 return
 
     async def _check_session(self) -> None:
-        async with self.resources.database.sessions() as session:
-            await authenticate_access_claims(self.context.claims, session)
+        await self.resources.session_checks.check(self.context.claims)
 
     async def _send_error(
         self,

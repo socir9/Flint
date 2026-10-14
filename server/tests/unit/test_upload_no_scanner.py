@@ -9,7 +9,7 @@ from typing import Any, BinaryIO, cast
 import pytest
 from fastapi import Request, Response
 
-from orbitchat.api.health import ready
+from orbitchat.api.health import EXPECTED_MIGRATION_REVISION, ready
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
@@ -73,7 +73,8 @@ async def test_disabled_policy_readiness_has_no_scanner_dependency() -> None:
             return None
 
         async def migration_revision(self) -> str:
-            return "20261012_0014"
+            assert EXPECTED_MIGRATION_REVISION is not None
+            return EXPECTED_MIGRATION_REVISION
 
     resources = SimpleNamespace(
         database=Dependency(),

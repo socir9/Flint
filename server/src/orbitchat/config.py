@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     upload_spool_max_concurrent: int = Field(default=4, ge=1, le=128)
     upload_spool_max_bytes: int = Field(default=0, ge=0)
     upload_spool_min_free_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
+    multipart_part_size: int = Field(
+        default=64 * 1024 * 1024, ge=5 * 1024 * 1024, le=128 * 1024 * 1024
+    )
+    multipart_retention_seconds: int = Field(default=7 * 86400, ge=86400, le=30 * 86400)
+    multipart_verification_concurrency: int = Field(default=4, ge=1, le=32)
+    multipart_worker_enabled: bool = True
     # Legacy limits apply only to avatar/voice purposes, never ordinary attachments.
     upload_max_bytes: int = Field(default=0, ge=0)
     voice_max_bytes: int = Field(default=0, ge=0)

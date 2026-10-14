@@ -4,6 +4,17 @@ from collections import Counter
 from threading import Lock
 
 _BACKEND_METRICS = {
+    "multipart_active_uploads": "gauge",
+    "multipart_parts_observed_total": "counter",
+    "multipart_part_urls_total": "counter",
+    "multipart_part_retries_reported_total": "counter",
+    "multipart_part_errors_reported_total": "counter",
+    "multipart_storage_errors_total": "counter",
+    "multipart_verification_retries_total": "counter",
+    "multipart_bytes_verified_total": "counter",
+    "multipart_verification_seconds_sum": "counter",
+    "multipart_finalization_seconds_sum": "counter",
+    "multipart_abandoned_total": "counter",
     "sql_queries_total": "counter",
     "sql_query_errors_total": "counter",
     "sql_query_duration_seconds_sum": "counter",

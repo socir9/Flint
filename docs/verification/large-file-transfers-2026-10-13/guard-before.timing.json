@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:20:13.495210+00:00",
+  "finished": "2026-10-13T18:20:19.787889+00:00",
+  "child_wall_seconds": 6.291927,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 2,
+  "receipt": "guard-before.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

@@ -27,8 +27,8 @@ def reserve_spool(
 ) -> Generator[None]:
     """Reserve completion capacity through publication, including cancellation cleanup.
 
-    This budget is process-local; deployments with multiple workers also need a
-    filesystem quota and must divide the aggregate budget between workers.
+    This local/free-space guard complements the shared PostgreSQL admission
+    leases used by the HTTP service. Filesystem quotas remain the hard disk bound.
     """
     directory = (settings.upload_spool_directory or Path(tempfile.gettempdir())).resolve()
     with _reservation_lock:

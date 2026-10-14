@@ -1,5 +1,21 @@
 # Backend coordination
 
+## 2026-10-13 — large-file transfer protocol 2
+
+Adds owner/target-authorized multipart preparation, part URL renewal/status,
+idempotent 202 finalization and cancellation. MinIO parts are completed before a
+durable leased worker verifies exact size and whole SHA-256 over frozen bytes;
+there is no API file spool/re-upload and no scanner call. Status is `not_scanned`.
+Migration dependencies: **20261013_0015**, then **20261013_0016**. Old states,
+small/legacy upload routes and realtime-v1 shapes remain compatible. Download
+adds SHA-256 ETag/If-Range. Shared leases protect old spool admission as well.
+
+WebSocket checks group current DB rows over 10 ms without authorization caching.
+Outbox uses the compatible per-recipient session advisory lock and short SQL
+transactions around a bounded Redis call; retry/replay remain at-least-once.
+Use direct PostgreSQL/session pooling. See [operator/protocol guide](../LARGE_FILE_TRANSFERS.md)
+and [verification](../verification/large-file-transfers-2026-10-13.md).
+
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
 
 ## 2026-10-09 — default unscanned attachments, 0.1.12

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"compose\", \"-p\", \"orbitchat-remediation\", \"-f\", \"compose.test.yaml\", \"-f\", \"/workspace/work/backend-remediation/compose.override.yaml\", \"--profile\", \"test\", \"run\", \"--no-deps\", \"--rm\", \"-e\", \"COVERAGE_FILE=/tmp/.coverage\", \"backend-test\", \"pytest\", \"-q\", \"-W\", \"error\", \"-p\", \"no:cacheprovider\", \"-o\", \"faulthandler_timeout=45\", \"--tb=short\", \"--cov=orbitchat\", \"--cov-branch\", \"--cov-fail-under=90\", \"--cov-report=term:skip-covered\", \"--cov-report=json:/evidence/large-transfer-coverage-final.json\"]",
+  "started": "2026-10-13T19:09:21.702353+00:00",
+  "finished": "2026-10-13T19:13:38.588784+00:00",
+  "duration_seconds": 256.885952,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 508298338,
+    "nr_periods_delta": 2563,
+    "nr_throttled_delta": 525,
+    "throttled_usec_delta": 42636996
+  }
+}

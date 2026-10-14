@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:30:53.591762+00:00",
+  "finished": "2026-10-13T18:31:04.821865+00:00",
+  "child_wall_seconds": 11.228592,
+  "cache_wait_seconds": 5e-06,
+  "exit_code": 0,
+  "receipt": "rust-reviewed-regressions.json",
+  "cargo_timing_report": "rust-reviewed-regressions.cargo-timing.html",
+  "release_test_reason": null
+}

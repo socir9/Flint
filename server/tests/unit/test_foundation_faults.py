@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
-from orbitchat.api.health import ready
+from orbitchat.api.health import EXPECTED_MIGRATION_REVISION, ready
 from orbitchat.config import Settings
 from orbitchat.core.errors import internal_error_handler
 from orbitchat.core.metrics import HttpMetrics
@@ -138,7 +138,7 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
     assert result.components is not None
     assert result.components["database"].model_dump() == {
         "status": "migration_required",
-        "detail": "expected 20261012_0014, found outdated-revision",
+        "detail": f"expected {EXPECTED_MIGRATION_REVISION}, found outdated-revision",
     }
     assert result.components["redis"].model_dump() == {
         "status": "unavailable",
