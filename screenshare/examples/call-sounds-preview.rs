@@ -135,3 +135,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+#[path = "support/profile.rs"]
+mod profile;

@@ -14,7 +14,7 @@ pub(super) struct AuthenticatedResponse {
     pub _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
-fn preview_suffix(filename: &str) -> String {
+pub(super) fn preview_suffix(filename: &str) -> String {
     let extension = Path::new(filename)
         .extension()
         .and_then(|s| s.to_str())
@@ -50,6 +50,9 @@ impl ApiClient {
         let expected = upload
             .actual_size
             .ok_or_else(|| ApiError::local("media_integrity", "Upload size unavailable"))?;
+        if expected > 64 * 1024 * 1024 {
+            return Err(ApiError::local("preview_size", "Large originals are saved on request without copying into preview cache"));
+        }
         let checksum = upload
             .checksum_sha256
             .as_deref()
@@ -154,6 +157,11 @@ impl ApiClient {
                 )
             })?
             .to_ascii_lowercase();
+        if let Some(directory) = directory {
+            if expected > 64 * 1024 * 1024 {
+                return self.resumable_download(id, directory, expected, &checksum, epoch, cancel, progress).await;
+            }
+        }
         let path = format!("uploads/{id}/content");
         for attempt in 0..2 {
             let previous = self
@@ -288,6 +296,13 @@ impl ApiClient {
         epoch: u64,
         file_transfer: bool,
     ) -> Result<AuthenticatedResponse, ApiError> {
+        self.open_response_range(method, path, body, nonce, epoch, file_transfer, None).await
+    }
+
+    pub(super) async fn open_response_range(
+        &self, method: Method, path: &str, body: Option<Value>, nonce: Option<Uuid>,
+        epoch: u64, file_transfer: bool, range: Option<(u64, &str)>,
+    ) -> Result<AuthenticatedResponse, ApiError> {
         if path.starts_with('/') || path.contains("..") || path.contains('#') {
             return Err(ApiError::local("endpoint", "Invalid API path"));
         }
@@ -313,6 +328,10 @@ impl ApiClient {
         let mut request = client
             .request(method, url.clone())
             .header(header::ORIGIN, "orbitchat://app");
+        if let Some((offset, validator)) = range {
+            request = request.header(header::RANGE,format!("bytes={offset}-"))
+                .header(header::IF_RANGE,validator);
+        }
         if let Some(token) = &state.token {
             request = request.bearer_auth(token.expose_secret())
         }

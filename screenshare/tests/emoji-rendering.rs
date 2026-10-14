@@ -81,3 +81,5 @@ fn software_renderer_shows_colored_picker_and_emoji_messages(
     );
     Ok(())
 }
+#[path = "../examples/support/profile.rs"]
+mod profile;

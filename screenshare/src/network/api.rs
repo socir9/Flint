@@ -22,6 +22,13 @@ use uuid::Uuid;
 
 #[path = "file_transfer.rs"]
 mod file_transfer;
+#[path = "multipart.rs"]
+mod multipart;
+#[path = "resumable_download.rs"]
+mod resumable_download;
+#[cfg(test)]
+#[path = "transfer_tests.rs"]
+mod transfer_tests;
 pub use file_transfer::DownloadedFile;
 
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
@@ -49,6 +56,15 @@ pub struct UploadAttempt {
     prepare_started: bool,
     prepared: Option<PreparedUpload>,
     stored: bool,
+    multipart: Option<Uuid>,
+    multipart_nonce: Option<Uuid>,
+    journal_directory: Option<std::path::PathBuf>,
+    journal: Option<std::path::PathBuf>,
+}
+impl UploadAttempt {
+    pub fn set_journal_directory(&mut self, directory: std::path::PathBuf) {
+        self.journal_directory = Some(directory);
+    }
 }
 #[derive(Debug, Clone)]
 pub struct ApiError {
@@ -1087,6 +1103,12 @@ impl ApiClient {
             ));
         }
         attempt.binding = Some((epoch, body.clone()));
+        if purpose == "attachment" && size >= 16 * 1024 * 1024 {
+            match self.multipart_upload(path, size, body.clone(), attempt, cancel.clone(), progress.clone()).await {
+                Err(error) if error.code == "multipart_unsupported" && size <= 5*1024*1024*1024 => {},
+                outcome => return outcome,
+            }
+        }
         if attempt.prepared.is_none() {
             if attempt.prepare_started {
                 // The server currently has no prepare idempotency key. A lost

@@ -1,5 +1,7 @@
 #[path = "support/outputs.rs"]
 mod preview_outputs;
+#[path = "support/profile.rs"]
+mod profile;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{
