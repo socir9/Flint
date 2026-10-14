@@ -1,5 +1,9 @@
 # Client coordination
 
+## 2026-10-14 — phone-verified point zoom and touch focus
+
+Preserved latest integration plus previous client fixes. Both viewers anchor zoom at the tap position and support pan/Fit; Android honors physical density and suppresses pointer-acquired focus outlines. No contract or backend change. Physical phone and bounded headless evidence: [ANDROID_POINT_ZOOM.md](../../screenshare/docs/ANDROID_POINT_ZOOM.md).
+
 ## 2026-10-13 — local acceptance of PR 179
 
 Verified integration `5d4f510` with 13 focused Windows and 13 Linux regressions,

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T08:12:59.026868+00:00",
+  "finished": "2026-10-14T08:14:52.679587+00:00",
+  "child_wall_seconds": 113.625,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "android-native-final.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
