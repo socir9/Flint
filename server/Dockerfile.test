@@ -18,7 +18,9 @@ RUN addgroup --system --gid 10001 app \
     && chmod 0700 /var/lib/orbitchat/upload-spool
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --disable-pip-version-check "uv==0.11.8"
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-install-project --no-editable
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-editable
 COPY alembic.ini ./
