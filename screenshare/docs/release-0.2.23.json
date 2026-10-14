@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "releaseVersion": "0.2.23",
+  "baseCommit": "866f98261ec3c4a52a52b4c74e904793a2f832df",
+  "tests": [
+    {"platform":"Windows","kind":"automated","area":"client","command":"cargo test --offline --locked --manifest-path screenshare/Cargo.toml --target-dir I:\\flint-ui-build-cache --test ui_layout --test settings_scroll","environment":"Windows x64 MSVC; UI changes from PR 187, unchanged in this version-only release preparation","result":"PASS","source":"self-reported","artifact":"screenshare/docs/ui-layout-evidence/focused-tests-final.json"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"cargo build --offline --locked --release --workspace --manifest-path screenshare/Cargo.toml --target-dir I:\\flint-ui-build-cache --bin screenshare --bin orbitchat-update --bin orbitchat-release","environment":"Windows x64 MSVC static CRT, existing Cargo cache","result":"NOT RUN","source":"self-reported","artifact":"screenshare/artifacts/release-0.2.23/evidence/windows-release.json","reason":"Release build in progress; final evidence will replace this preparation state before publication."},
+    {"platform":"Linux","kind":"automated","area":"client","command":"cargo build --offline --locked --release --workspace --manifest-path screenshare/Cargo.toml --bin screenshare --bin orbitchat-update --bin orbitchat-release","environment":"Existing flint-release:0.2.5 builder and preserved Cargo/target cache","result":"NOT RUN","source":"self-reported","artifact":"none yet","reason":"Release preparation; build and package verification pending."}
+  ],
+  "limitations": ["Preparation commit; no publication yet. Preserve existing signing identities, Android feed, backend and rollback artifacts. Hosted CI is budget-blocked; local evidence is not CI evidence."]
+}
