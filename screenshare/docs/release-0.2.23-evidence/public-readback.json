@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"python\",\"I:\\\\flint-release-ops-0.2.23\\\\readback.py\",\"public\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-14T17:05:55.342Z",
+  "finished": "2026-10-14T17:06:01.516Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

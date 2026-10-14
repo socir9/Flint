@@ -1,0 +1,64 @@
+{
+  "result": "PASS",
+  "exit_code": 0,
+  "mode": "public",
+  "version": "0.2.23",
+  "api_status": "ready",
+  "source_commit": "83fbfd86de47009dcd0504d1ccbebd6147e23d1f",
+  "matched_files": 10,
+  "files": [
+    {
+      "path": "native-update-manifest.json",
+      "bytes": 993,
+      "sha256": "834d7bf75691e2fac6b3183c19fb53b46453b4bf0bb5292d9083dc0d1b468671"
+    },
+    {
+      "path": "releases/0.2.23/native-update-manifest.json",
+      "bytes": 993,
+      "sha256": "834d7bf75691e2fac6b3183c19fb53b46453b4bf0bb5292d9083dc0d1b468671"
+    },
+    {
+      "path": "releases/0.2.23/OrbitChat-Rust-0.2.23-native-runtime-windows-x86_64.zip",
+      "bytes": 206133847,
+      "sha256": "c00640561981b3bc35930fea1c7059ce599a1e492ed8f23fd58e2966e0dec29c"
+    },
+    {
+      "path": "releases/0.2.23/orbitchat-rust-0.2.23-1-x86_64.pkg.tar.zst",
+      "bytes": 37503380,
+      "sha256": "de0d16a226548a2067aeeecc1700f9c40ee0230e26115f24906f98fd1bf9946b"
+    },
+    {
+      "path": "arch/0.2.23/flint-chat-0.2.23-1-x86_64.pkg.tar.zst",
+      "bytes": 74805806,
+      "sha256": "d1519a4203f8a2e0e2482be5b391914f7f29cb4d0939d3f1229379581c62e020"
+    },
+    {
+      "path": "installers/0.2.23/Flint-Setup-0.2.23-x86_64.exe",
+      "bytes": 177491696,
+      "sha256": "645edb0b17569feddf1e0ef94d9181eb210e56424feac46ac99d758a2de3371c"
+    },
+    {
+      "path": "downloads/0.2.23/Flint-0.2.23-linux-x86_64.tar.gz",
+      "bytes": 39812301,
+      "sha256": "b3420058ef5b5c2d34b5e302855c898ecafe16435cd46e35e8bfb08b46a05a0a"
+    },
+    {
+      "path": "downloads/0.2.23/index.html",
+      "bytes": 732,
+      "sha256": "a6f3462b43c73dc4727f500e07b276fa1ea3f13bba7db2d3f6852837b32ba59b"
+    },
+    {
+      "path": "downloads/0.2.23/SHA256SUMS.txt",
+      "bytes": 792,
+      "sha256": "b2284085910365d7a358333f01bab1ce8d690bbd8946912686dbb07d36c4e3be"
+    },
+    {
+      "path": "downloads/0.2.23/SOURCE.json",
+      "bytes": 1276,
+      "sha256": "b15b0de5a1bf23324936576de0f0986b8359622c108a233d9f7acc06b1c213ee"
+    }
+  ],
+  "previous_0.2.22_metadata_retained": true,
+  "android_manifest_unchanged": true,
+  "at": "2026-10-14T17:06:01.505436+00:00"
+}

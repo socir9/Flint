@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"python\",\"screenshare/scripts/package-runtime.py\",\"stage-windows\",\"--binary\",\"I:\\\\flint-ui-build-cache\\\\release\\\\screenshare.exe\",\"--helper\",\"I:\\\\flint-ui-build-cache\\\\release\\\\orbitchat-update.exe\",\"--output\",\"I:\\\\flint-release-0.2.23\\\\screenshare\\\\artifacts\\\\release-0.2.23\\\\windows-runtime\",\"--runtime-directory\",\"I:\\\\flint-release-ops-0.2.23\\\\ffmpeg\\\\bin\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-14T16:52:03.887Z",
+  "finished": "2026-10-14T16:52:10.027Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}
