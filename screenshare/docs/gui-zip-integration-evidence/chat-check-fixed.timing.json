@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T14:05:51.356335+00:00",
+  "finished": "2026-10-14T14:06:32.095201+00:00",
+  "child_wall_seconds": 40.687,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "chat-check-fixed.json",
+  "cargo_timing_report": "chat-check-fixed.cargo-timing.html",
+  "release_test_reason": null
+}

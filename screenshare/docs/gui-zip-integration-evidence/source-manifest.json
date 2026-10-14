@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"python\", \"screenshare/scripts/check-flint-reference.py\", \"G:\\\\pobrane\\\\flint-gui.zip\", \"--manifest-only\"]",
+  "started": "2026-10-14T14:33:48.593418+00:00",
+  "finished": "2026-10-14T14:33:48.878087+00:00",
+  "duration_seconds": 0.25,
+  "exitCode": 0,
+  "result": "PASS"
+}

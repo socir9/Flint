@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T14:25:19.595898+00:00",
+  "finished": "2026-10-14T14:26:12.305516+00:00",
+  "child_wall_seconds": 52.672,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "desktop-ui-final.json",
+  "cargo_timing_report": "desktop-ui-final.cargo-timing.html",
+  "release_test_reason": null
+}

@@ -3,6 +3,42 @@ use std::{io::Write, path::{Path, PathBuf}};
 use sha2::{Digest, Sha256};
 use image::ImageDecoder;
 
+/// Center-crop and filter premultiplied alpha so invisible RGB cannot create halos.
+/// This is run once per changed image; the original stays available to the viewer.
+pub fn avatar_thumbnail(source: &image::RgbaImage, maximum: u32) -> image::RgbaImage {
+    let side = source.width().min(source.height());
+    if side == 0 {
+        return source.clone();
+    }
+    let crop = image::imageops::crop_imm(
+        source,
+        (source.width() - side) / 2,
+        (source.height() - side) / 2,
+        side,
+        side,
+    );
+    let mut pixels = crop.to_image();
+    for pixel in pixels.pixels_mut() {
+        for c in 0..3 {
+            pixel[c] = ((pixel[c] as u16 * pixel[3] as u16 + 127) / 255) as u8;
+        }
+    }
+    let size = side.min(maximum.max(1));
+    let mut pixels =
+        image::imageops::resize(&pixels, size, size, image::imageops::FilterType::Lanczos3);
+    for pixel in pixels.pixels_mut() {
+        let alpha = pixel[3] as u16;
+        for c in 0..3 {
+            pixel[c] = if alpha == 0 {
+                0
+            } else {
+                (pixel[c].min(pixel[3]) as u16 * 255 / alpha) as u8
+            };
+        }
+    }
+    pixels
+}
+
 pub fn prepare(path: &Path, banner: bool) -> Result<tempfile::NamedTempFile, String> {
     let mut reader = image::ImageReader::open(path)
         .map_err(|_| "Profile image is no longer available.")?
@@ -45,6 +81,32 @@ pub fn persist(path: &Path, directory: &Path, banner: bool) -> Result<PathBuf, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn filtered_avatar_averages_detail_preserves_alpha_and_original() {
+        let source = image::RgbaImage::from_fn(1024, 768, |x, y| {
+            if x < 50 {
+                image::Rgba([255, 0, 0, 0])
+            } else {
+                let v = if (x + y) % 2 == 0 { 0 } else { 255 };
+                image::Rgba([v, v, v, 255])
+            }
+        });
+        let output = avatar_thumbnail(&source, 128);
+        assert_eq!(output.dimensions(), (128, 128));
+        assert!((120..=136).contains(&output.get_pixel(64, 64)[0]));
+        assert_eq!(source.dimensions(), (1024, 768));
+        let transparent = image::RgbaImage::from_fn(256, 256, |x, _| {
+            if x < 128 {
+                image::Rgba([255, 0, 0, 0])
+            } else {
+                image::Rgba([0, 200, 0, 128])
+            }
+        });
+        let output = avatar_thumbnail(&transparent, 128);
+        assert!(output.pixels().all(|p| p[0] == 0));
+        assert!(output.pixels().any(|p| p[3] == 0));
+        assert_eq!(output.get_pixel(100, 64)[3], 128);
+    }
     #[test]
     fn persistent_images_survive_source_and_download_cleanup() {
         let account = tempfile::tempdir().unwrap();

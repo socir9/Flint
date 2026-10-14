@@ -59,7 +59,7 @@ class PasswordManager:
     @staticmethod
     def validate_password(password: str, normalized_username: str | None = None) -> None:
         encoded_length = len(password.encode("utf-8"))
-        if encoded_length < 12 or encoded_length > 1024:
+        if len(password) < 8 or encoded_length > 1024:
             raise ValueError("password_length")
         if normalized_username and normalized_username in password.casefold():
             raise ValueError("password_contains_username")

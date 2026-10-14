@@ -1,0 +1,89 @@
+import { Theme, Action } from "widgets.slint";
+import { SettingsToggle } from "settings.slint";
+import { MediaSlider } from "media.slint";
+export global SidebarImage {
+    in-out property <image> picture;
+    in-out property <bool> has-picture;
+    in-out property <bool> enabled;
+    in-out property <int> position: 0;
+    in-out property <float> size: 80;
+    in-out property <float> opacity: 100;
+    in-out property <float> offset-x: 0;
+    in-out property <float> offset-y: 0;
+    in-out property <bool> busy;
+    in-out property <string> status;
+    callback choose();
+    callback remove();
+    callback changed();
+}
+export component SidebarArtwork inherits Rectangle {
+    clip: true;
+    if SidebarImage.enabled && SidebarImage.has-picture: Image {
+        width: parent.width * SidebarImage.size / 100;
+        height: self.width * (SidebarImage.picture.height / max(1, SidebarImage.picture.width));
+        x: (parent.width - self.width) / 2 + SidebarImage.offset-x * 1px;
+        y: (SidebarImage.position == 0 ? parent.height - self.height : SidebarImage.position == 1 ? 0px : (parent.height - self.height) / 2) + SidebarImage.offset-y * 1px;
+        source: SidebarImage.picture; image-fit: contain; opacity: SidebarImage.opacity / 100;
+    }
+}
+component Adjustment inherits Rectangle {
+    in property <string> title;
+    in property <string> unit: "%";
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in-out property <float> value;
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    private property <float> slider-value: root.value - root.minimum;
+    changed value => { root.slider-value = root.value - root.minimum; }
+    height: 64px;
+    Text { x: 0px; y: 0px; height: 24px; text: root.title; color: Theme.text; font-size: 13px; }
+    Text { x: 0px; y: 0px; width: parent.width; height: 24px; text: round(root.value) + root.unit; color: Theme.accent; horizontal-alignment: right; font-size: 13px; }
+    MediaSlider { x: 0px; y: 30px; width: parent.width; maximum: root.maximum - root.minimum; value <=> root.slider-value; live-update: true; label: root.title;
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        edited(v) => { root.value = round(v + root.minimum); SidebarImage.changed(); }
+    }
+}
+export component SidebarImageCard inherits Rectangle {
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    private property <bool> stacked: root.width < 640px;
+    height: root.stacked ? 680px : 440px;
+    background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+    SettingsToggle { x: 0px; y: 0px; width: parent.width; height: 90px; background: transparent; border-width: 0px; title: "Left panel image"; description: "Add an image behind the sidebar buttons.";
+        icon: @image-url("icons/picture.svg"); checked <=> SidebarImage.enabled;
+        scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        edited => { SidebarImage.changed(); }
+    }
+    preview := Rectangle {
+        x: 20px; y: 102px; width: root.stacked ? parent.width - 40px : (parent.width - 60px) * 0.42;
+        height: root.stacked ? 180px : 250px;
+        background: Theme.background; border-radius: 10px; border-width: 1px; border-color: Theme.line; clip: true;
+        SidebarArtwork { width: parent.width; height: parent.height; }
+        Text { width: parent.width; height: parent.height; text: "Choose a sidebar image"; visible: !SidebarImage.has-picture; color: Theme.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    for title[index] in ["Change image", "Remove"]: Action {
+        x: preview.x + index * (preview.width + 8px) / 2; y: preview.y + preview.height + 12px; width: (preview.width - 8px) / 2; height: 38px;
+        label: title; enabled: !SidebarImage.busy && (index == 0 || SidebarImage.has-picture);
+        background: index == 0 ? Theme.selected : Theme.background;
+        Text { width: parent.width; height: parent.height; text: title; color: index == 0 ? Theme.text : #f35a72; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        clicked => { if index == 0 { SidebarImage.choose(); } else { SidebarImage.remove(); } }
+    }
+    controls := Rectangle {
+        x: root.stacked ? 20px : preview.x + preview.width + 20px; y: root.stacked ? 344px : 102px; width: root.stacked ? parent.width - 40px : parent.width - self.x - 20px; height: 290px;
+        Text { x: 0px; y: 0px; height: 24px; text: "Image position"; color: Theme.text; font-size: 13px; font-weight: 600; }
+        HorizontalLayout { x: 0px; width: parent.width; y: 28px; height: 36px; spacing: 4px;
+            for title[index] in ["Bottom", "Center", "Top"]: Action {
+                private property <int> anchor-position: index == 0 ? 0 : index == 1 ? 2 : 1;
+                label: title; background: SidebarImage.position == self.anchor-position ? Theme.selected : Theme.background;
+                Text { width: parent.width; height: parent.height; text: title; color: Theme.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { SidebarImage.position = self.anchor-position; SidebarImage.changed(); }
+            }
+        }
+        Adjustment { x: 0px; y: 76px; width: parent.width; title: "Image size"; minimum: 10; maximum: 200; value <=> SidebarImage.size; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; }
+        Adjustment { x: 0px; y: 140px; width: parent.width; title: "Image opacity"; value <=> SidebarImage.opacity; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; }
+        Adjustment { x: 0px; y: 204px; width: (parent.width - 12px) / 2; title: "Offset X"; unit: " px"; minimum: -300; maximum: 300; value <=> SidebarImage.offset-x; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; }
+        Adjustment { x: (parent.width + 12px) / 2; y: 204px; width: (parent.width - 12px) / 2; title: "Offset Y"; unit: " px"; minimum: -300; maximum: 300; value <=> SidebarImage.offset-y; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; }
+    }
+    Text { x: 20px; y: parent.height - 30px; width: parent.width - 40px; height: 22px; text: SidebarImage.status; color: Theme.muted; font-size: 11px; overflow: elide; }
+}

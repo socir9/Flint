@@ -114,10 +114,10 @@ pub fn validate_registration_input(
             "Enter a display name with 1–64 characters.",
         ));
     }
-    if password.chars().count() < 12 || password.len() > 1024 {
+    if password.chars().count() < 8 || password.len() > 1024 {
         return Err(ApiError::local(
             "weak_password",
-            "Use a password with at least 12 characters and at most 1024 UTF-8 bytes.",
+            "Use a password with at least 8 characters and at most 1024 UTF-8 bytes.",
         ));
     }
     if password
@@ -147,7 +147,7 @@ fn authentication_error(path: &str, code: &str, value: &Value) -> Option<&'stati
                 Some("password_contains_username") => {
                     "Your password must not contain your username, even with different capitalization."
                 }
-                _ => "Use a password with at least 12 characters. Do not include your username.",
+                _ => "Use a password with at least 8 characters. Do not include your username.",
             },
         ),
         "validation_failed" => {
@@ -161,14 +161,14 @@ fn authentication_error(path: &str, code: &str, value: &Value) -> Option<&'stati
                 .and_then(Value::as_str);
             Some(match field {
                 Some("password") => {
-                    "Use a password with at least 12 characters and at most 1024 UTF-8 bytes."
+                    "Use a password with at least 8 characters and at most 1024 UTF-8 bytes."
                 }
                 Some("username") => {
                     "Use 3–32 letters, numbers, underscores or dots for your username."
                 }
                 Some("display_name") => "Enter a display name with 1–64 characters.",
                 _ => {
-                    "Check your account details. Passwords need at least 12 characters and must not contain your username."
+                    "Check your account details. Passwords need at least 8 characters and must not contain your username."
                 }
             })
         }
@@ -226,7 +226,10 @@ mod registration_tests {
 
     #[test]
     fn registration_checks_the_actual_password_and_username_constraints() {
-        assert!(validate_registration_input("river", "a short one", "River").is_err());
+        assert!(validate_registration_input("river", "abcdefg", "River").is_err());
+        assert!(validate_registration_input("river", "abcdefgh", "River").is_ok());
+        assert!(validate_registration_input("river", "ąąąąąąą", "River").is_err());
+        assert!(validate_registration_input("river", "ąąąąąąąą", "River").is_ok());
         assert!(validate_registration_input("river", "A RIVER flows at dusk", "River").is_err());
         assert!(
             validate_registration_input("two words", "calm bright constellation", "River").is_err()
@@ -272,7 +275,7 @@ mod registration_tests {
     fn actionable_auth_errors_never_display_server_echoed_input() {
         let value = json!({"error":{"message":"untrusted secret echo","details":[{"location":["body","password"],"message":"secret echo","input":"sensitive input"}]}});
         let message = authentication_error("auth/register", "validation_failed", &value).unwrap();
-        assert!(message.contains("12"));
+        assert!(message.contains("8"));
         assert!(!message.contains("echo") && !message.contains("sensitive"));
         assert!(authentication_error("messages", "validation_failed", &value).is_none());
         assert!(authentication_error("auth/register", "arbitrary_code", &value).is_none());

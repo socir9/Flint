@@ -75,13 +75,23 @@ export component Action inherits Rectangle {
     }
 }
 
+export component UnreadBadge inherits Rectangle {
+    in property <int> count;
+    width: count > 99 ? 30px : count > 9 ? 26px : 22px; height: 22px;
+    border-radius: 11px; background: #ff424f;
+    accessible-role: text; accessible-label: count + " unread messages";
+    Text { width: parent.width; height: parent.height; text: root.count > 99 ? "99+" : root.count; color: #ffffff; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 export component NavItem inherits Action {
+    in property <int> unread;
     in property <image> icon;
     in property <bool> selected;
     height: 54px;
     background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.05) : transparent;
     Image { x: 20px; y: 16px; width: 22px; height: 22px; source: root.icon; colorize: root.selected ? Theme.text : Theme.muted; }
     Text { x: 62px; height: parent.height; text: root.label; color: root.selected ? Theme.text : Theme.muted; font-size: 16px; vertical-alignment: center; }
+    if root.unread > 0: UnreadBadge { x: parent.width - self.width - 12px; y: (parent.height - self.height) / 2; count: root.unread; }
 }
 
 export component ThemeChoice inherits Action {

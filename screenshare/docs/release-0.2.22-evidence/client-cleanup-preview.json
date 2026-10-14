@@ -1,0 +1,4566 @@
+{
+  "targets": [
+    {
+      "path": "/opt/orbitchat/client/AGENTS.md",
+      "bytes": 912,
+      "files": 1,
+      "inode": 8130207,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/package.json",
+      "bytes": 792,
+      "files": 1,
+      "inode": 8163342,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/.gitignore",
+      "bytes": 122,
+      "files": 1,
+      "inode": 8163438,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/scripts",
+      "bytes": 50832,
+      "files": 9,
+      "inode": 8163483,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/ARCHITECTURE.md",
+      "bytes": 7231,
+      "files": 1,
+      "inode": 8130216,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/.prettierrc.json",
+      "bytes": 90,
+      "files": 1,
+      "inode": 8163440,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/.prettierignore",
+      "bytes": 278,
+      "files": 1,
+      "inode": 8130103,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/tests",
+      "bytes": 4788,
+      "files": 1,
+      "inode": 8163688,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/README.md",
+      "bytes": 1669,
+      "files": 1,
+      "inode": 8130305,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/docs",
+      "bytes": 4683079,
+      "files": 120,
+      "inode": 8163459,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/contracts",
+      "bytes": 597479,
+      "files": 3,
+      "inode": 8550773,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/PLATFORM_TESTING.md",
+      "bytes": 1599,
+      "files": 1,
+      "inode": 8130223,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/package-lock.json",
+      "bytes": 1836,
+      "files": 1,
+      "inode": 8163248,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/update-helper",
+      "bytes": 156793,
+      "files": 10,
+      "inode": 7897965,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7897113,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/build.rs",
+      "bytes": 483,
+      "files": 1,
+      "inode": 7897300,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7897281,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/examples",
+      "bytes": 135465,
+      "files": 16,
+      "inode": 7897743,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7897850,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7897112,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/scripts",
+      "bytes": 165934,
+      "files": 16,
+      "inode": 7897780,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/src",
+      "bytes": 673381,
+      "files": 36,
+      "inode": 7897792,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/ui",
+      "bytes": 12055560,
+      "files": 76,
+      "inode": 7897854,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 7897934,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 7897830,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7897761,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/packaging",
+      "bytes": 51324,
+      "files": 9,
+      "inode": 7897762,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7897116,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7897111,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7897779,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/android",
+      "bytes": 4112021,
+      "files": 134,
+      "inode": 7897117,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7897302,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 7897772,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7897301,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/Cargo.toml",
+      "bytes": 2423,
+      "files": 1,
+      "inode": 7897115,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 7897114,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7897848,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 7896666,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-task-performance-20261012/source/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 7896667,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/update-helper",
+      "bytes": 152245,
+      "files": 10,
+      "inode": 7650820,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7650378,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/build.rs",
+      "bytes": 442,
+      "files": 1,
+      "inode": 7650562,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7650543,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/examples",
+      "bytes": 125014,
+      "files": 15,
+      "inode": 7650602,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7650705,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7650377,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/scripts",
+      "bytes": 82966,
+      "files": 10,
+      "inode": 7650638,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/src",
+      "bytes": 610352,
+      "files": 34,
+      "inode": 7650649,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/ui",
+      "bytes": 12051189,
+      "files": 76,
+      "inode": 7650709,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/update-core",
+      "bytes": 267464,
+      "files": 26,
+      "inode": 7650789,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/tests",
+      "bytes": 255183,
+      "files": 15,
+      "inode": 7650685,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7650619,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/packaging",
+      "bytes": 48653,
+      "files": 9,
+      "inode": 7650620,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7650381,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7650376,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7650637,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/android",
+      "bytes": 4103221,
+      "files": 130,
+      "inode": 7650382,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7650564,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/release-tool",
+      "bytes": 69551,
+      "files": 4,
+      "inode": 7650630,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7650563,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/Cargo.toml",
+      "bytes": 2140,
+      "files": 1,
+      "inode": 7650380,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/Cargo.lock",
+      "bytes": 223814,
+      "files": 1,
+      "inode": 7650379,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7650703,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/update-helper",
+      "bytes": 156820,
+      "files": 10,
+      "inode": 11950833,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 10928317,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 10928504,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 10928485,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/examples",
+      "bytes": 135465,
+      "files": 16,
+      "inode": 11950611,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 11950718,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 10928316,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 11950646,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/src",
+      "bytes": 673381,
+      "files": 36,
+      "inode": 11950660,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/ui",
+      "bytes": 12055560,
+      "files": 76,
+      "inode": 11950722,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 11950802,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 11950698,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 10928523,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/packaging",
+      "bytes": 51372,
+      "files": 9,
+      "inode": 11950629,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 10928320,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 10928315,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 10928524,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/android",
+      "bytes": 4112021,
+      "files": 134,
+      "inode": 10928321,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 10928506,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 11950639,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 10928505,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/Cargo.toml",
+      "bytes": 2423,
+      "files": 1,
+      "inode": 10928319,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 10928318,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 11950716,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 8555550,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-production/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 8555551,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/update-helper",
+      "bytes": 156820,
+      "files": 10,
+      "inode": 11699137,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 7900848,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 7900882,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 8554707,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/examples",
+      "bytes": 135465,
+      "files": 16,
+      "inode": 11698914,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 11699022,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7900847,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 11698950,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/src",
+      "bytes": 673381,
+      "files": 36,
+      "inode": 11698964,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/ui",
+      "bytes": 12055560,
+      "files": 76,
+      "inode": 11699026,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 11699106,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 11699002,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7900885,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/packaging",
+      "bytes": 51372,
+      "files": 9,
+      "inode": 11698933,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 7900851,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7900846,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7900886,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/android",
+      "bytes": 4112021,
+      "files": 134,
+      "inode": 7900852,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7900884,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 11698943,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7900883,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/Cargo.toml",
+      "bytes": 2423,
+      "files": 1,
+      "inode": 7900850,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 7900849,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 11699020,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 7900401,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/backend-source/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 7900402,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/update-helper",
+      "bytes": 156847,
+      "files": 10,
+      "inode": 7902326,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 7901399,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 7901586,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7901567,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/examples",
+      "bytes": 135502,
+      "files": 16,
+      "inode": 7902102,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7902211,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7901398,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 7902139,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/src",
+      "bytes": 703723,
+      "files": 38,
+      "inode": 7902153,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/ui",
+      "bytes": 12062515,
+      "files": 77,
+      "inode": 7902215,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/update-core",
+      "bytes": 267465,
+      "files": 26,
+      "inode": 7902295,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 7902191,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7902120,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/packaging",
+      "bytes": 51431,
+      "files": 9,
+      "inode": 7902121,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 7901402,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7901397,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7902138,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/android",
+      "bytes": 4120220,
+      "files": 135,
+      "inode": 7901403,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7901588,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/release-tool",
+      "bytes": 69552,
+      "files": 4,
+      "inode": 7902131,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7901587,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/Cargo.toml",
+      "bytes": 2602,
+      "files": 1,
+      "inode": 7901401,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/Cargo.lock",
+      "bytes": 214986,
+      "files": 1,
+      "inode": 7901400,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7902209,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 7900952,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-social-media-20261012/client-source/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 7900953,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/update-helper",
+      "bytes": 156847,
+      "files": 10,
+      "inode": 12061403,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 7221590,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 7226276,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 12061170,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/examples",
+      "bytes": 140440,
+      "files": 19,
+      "inode": 12061189,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12061287,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7221589,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 11584005,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/src",
+      "bytes": 732180,
+      "files": 38,
+      "inode": 12061227,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/ui",
+      "bytes": 12067231,
+      "files": 77,
+      "inode": 12061291,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/update-core",
+      "bytes": 267465,
+      "files": 26,
+      "inode": 12061372,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 12061267,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7226279,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/packaging",
+      "bytes": 51374,
+      "files": 9,
+      "inode": 12061210,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 7221598,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7221588,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7226280,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/android",
+      "bytes": 4144269,
+      "files": 136,
+      "inode": 7221599,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7226278,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/release-tool",
+      "bytes": 69552,
+      "files": 4,
+      "inode": 12061220,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7226277,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/Cargo.toml",
+      "bytes": 2755,
+      "files": 1,
+      "inode": 7221597,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/Cargo.lock",
+      "bytes": 223848,
+      "files": 1,
+      "inode": 7221595,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12061285,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 9223261,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 9208236,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 9208427,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 9208407,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/examples",
+      "bytes": 144157,
+      "files": 21,
+      "inode": 9209471,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 9219999,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 9208235,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 9209513,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/src",
+      "bytes": 789783,
+      "files": 41,
+      "inode": 9209527,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/ui",
+      "bytes": 12070421,
+      "files": 78,
+      "inode": 9220009,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 9223230,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/tests",
+      "bytes": 252697,
+      "files": 16,
+      "inode": 9219939,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 9209494,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 9209495,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 9208239,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 9208234,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 9209512,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/android",
+      "bytes": 4160367,
+      "files": 137,
+      "inode": 9208240,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 9208429,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 9209505,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 9208428,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/Cargo.toml",
+      "bytes": 2689,
+      "files": 1,
+      "inode": 9208238,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/Cargo.lock",
+      "bytes": 216675,
+      "files": 1,
+      "inode": 9208237,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 9219997,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 9207630,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-phone-zoom-20261014/source/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 9207631,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12715417,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12714015,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12714207,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12714187,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/examples",
+      "bytes": 150350,
+      "files": 23,
+      "inode": 12715178,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12715300,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12714014,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12715222,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/src",
+      "bytes": 795650,
+      "files": 41,
+      "inode": 12715236,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/ui",
+      "bytes": 12070527,
+      "files": 78,
+      "inode": 12715304,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12715386,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/tests",
+      "bytes": 252697,
+      "files": 16,
+      "inode": 12715279,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12715203,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12715204,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12714018,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12714013,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12715221,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/android",
+      "bytes": 4176189,
+      "files": 138,
+      "inode": 12714019,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12714209,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12715214,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12714208,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/Cargo.toml",
+      "bytes": 2776,
+      "files": 1,
+      "inode": 12714017,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/Cargo.lock",
+      "bytes": 216675,
+      "files": 1,
+      "inode": 12714016,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12715298,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/update-helper",
+      "bytes": 156749,
+      "files": 10,
+      "inode": 7894136,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7893315,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/build.rs",
+      "bytes": 442,
+      "files": 1,
+      "inode": 7893502,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7893483,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/examples",
+      "bytes": 135465,
+      "files": 16,
+      "inode": 7893914,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7894021,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7893314,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/scripts",
+      "bytes": 97176,
+      "files": 11,
+      "inode": 7893951,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/src",
+      "bytes": 673381,
+      "files": 36,
+      "inode": 7893963,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/ui",
+      "bytes": 12055560,
+      "files": 76,
+      "inode": 7894025,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 7894105,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 7894001,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7893932,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/packaging",
+      "bytes": 50736,
+      "files": 9,
+      "inode": 7893933,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7893318,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7893313,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7893950,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/android",
+      "bytes": 4112021,
+      "files": 134,
+      "inode": 7893319,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7893504,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 7893943,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7893503,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/Cargo.toml",
+      "bytes": 2175,
+      "files": 1,
+      "inode": 7893317,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 7893316,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7894019,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 7892868,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-updater-restart-20261012/source/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 7892869,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12728197,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12728176,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12728179,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12728178,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/examples",
+      "bytes": 156063,
+      "files": 25,
+      "inode": 12728184,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12728194,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12728175,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/scripts",
+      "bytes": 122125,
+      "files": 13,
+      "inode": 12728190,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/src",
+      "bytes": 858296,
+      "files": 47,
+      "inode": 12728191,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/ui",
+      "bytes": 12094367,
+      "files": 85,
+      "inode": 12728195,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12728196,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/tests",
+      "bytes": 264664,
+      "files": 17,
+      "inode": 12728192,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12728185,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12728186,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12728187,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12728174,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12728189,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/android",
+      "bytes": 3959638,
+      "files": 120,
+      "inode": 12728177,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12728181,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12728188,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12728180,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/Cargo.toml",
+      "bytes": 3009,
+      "files": 1,
+      "inode": 12728183,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/Cargo.lock",
+      "bytes": 216714,
+      "files": 1,
+      "inode": 12728182,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12728193,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12727173,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12725654,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12725848,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12725828,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/examples",
+      "bytes": 156063,
+      "files": 25,
+      "inode": 12726930,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12727056,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12725653,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12726976,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/src",
+      "bytes": 809591,
+      "files": 43,
+      "inode": 12726990,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/ui",
+      "bytes": 12070527,
+      "files": 78,
+      "inode": 12727060,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12727142,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/tests",
+      "bytes": 252779,
+      "files": 16,
+      "inode": 12727035,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12726957,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12726958,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12725657,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12725652,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12726975,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/android",
+      "bytes": 4200958,
+      "files": 140,
+      "inode": 12725658,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12725850,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12726968,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12725849,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/Cargo.toml",
+      "bytes": 2951,
+      "files": 1,
+      "inode": 12725656,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/Cargo.lock",
+      "bytes": 216704,
+      "files": 1,
+      "inode": 12725655,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12727054,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12723436,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12721931,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12722125,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12722105,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/examples",
+      "bytes": 156063,
+      "files": 25,
+      "inode": 12723193,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12723319,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12721930,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12723239,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/src",
+      "bytes": 808901,
+      "files": 43,
+      "inode": 12723253,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/ui",
+      "bytes": 12070527,
+      "files": 78,
+      "inode": 12723323,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12723405,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/tests",
+      "bytes": 252779,
+      "files": 16,
+      "inode": 12723298,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12723220,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12723221,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12721934,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12721890,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12723238,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/android",
+      "bytes": 4200958,
+      "files": 140,
+      "inode": 12721935,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12722127,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12723231,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12722126,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/Cargo.toml",
+      "bytes": 2951,
+      "files": 1,
+      "inode": 12721933,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/Cargo.lock",
+      "bytes": 216704,
+      "files": 1,
+      "inode": 12721932,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12723317,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/update-helper",
+      "bytes": 152219,
+      "files": 10,
+      "inode": 7887259,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7886792,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/build.rs",
+      "bytes": 442,
+      "files": 1,
+      "inode": 7886974,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7886955,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/examples",
+      "bytes": 125014,
+      "files": 15,
+      "inode": 7887041,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7887144,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7886791,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/scripts",
+      "bytes": 82966,
+      "files": 10,
+      "inode": 7887077,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/src",
+      "bytes": 634147,
+      "files": 34,
+      "inode": 7887088,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/ui",
+      "bytes": 12053181,
+      "files": 76,
+      "inode": 7887148,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 7887228,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/tests",
+      "bytes": 249256,
+      "files": 15,
+      "inode": 7887124,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7887058,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/packaging",
+      "bytes": 48596,
+      "files": 9,
+      "inode": 7887059,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7886795,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7886790,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7887076,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/android",
+      "bytes": 4090907,
+      "files": 130,
+      "inode": 7886796,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7886976,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 7887069,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7886975,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/Cargo.toml",
+      "bytes": 2086,
+      "files": 1,
+      "inode": 7886794,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 7886793,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7887142,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12719677,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12718197,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12718391,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12718371,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/examples",
+      "bytes": 151798,
+      "files": 23,
+      "inode": 12719437,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12719560,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12718196,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12719481,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/src",
+      "bytes": 806863,
+      "files": 42,
+      "inode": 12719495,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/ui",
+      "bytes": 12070527,
+      "files": 78,
+      "inode": 12719564,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12719646,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/tests",
+      "bytes": 252779,
+      "files": 16,
+      "inode": 12719539,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12719462,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12719463,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12718200,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12718195,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12719480,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/android",
+      "bytes": 4198885,
+      "files": 140,
+      "inode": 12718201,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12718393,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12719473,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12718392,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/Cargo.toml",
+      "bytes": 2951,
+      "files": 1,
+      "inode": 12718199,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/Cargo.lock",
+      "bytes": 216704,
+      "files": 1,
+      "inode": 12718198,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12719558,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12845319,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12369462,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12369653,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12369633,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/examples",
+      "bytes": 148881,
+      "files": 22,
+      "inode": 12845057,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12845202,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12369461,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12845124,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/src",
+      "bytes": 793457,
+      "files": 41,
+      "inode": 12845138,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/ui",
+      "bytes": 12070527,
+      "files": 78,
+      "inode": 12845206,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12845288,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/tests",
+      "bytes": 252697,
+      "files": 16,
+      "inode": 12845181,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12370566,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12845107,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12369465,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12369460,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12370567,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/android",
+      "bytes": 4168283,
+      "files": 137,
+      "inode": 12369466,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12369655,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12845117,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12369654,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/Cargo.toml",
+      "bytes": 2776,
+      "files": 1,
+      "inode": 12369464,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/Cargo.lock",
+      "bytes": 216675,
+      "files": 1,
+      "inode": 12369463,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12845200,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12095368,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 9223600,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 9223791,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 9223771,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/examples",
+      "bytes": 144157,
+      "files": 21,
+      "inode": 9224595,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 9224715,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 9223599,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 9224637,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/src",
+      "bytes": 789783,
+      "files": 41,
+      "inode": 9224651,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/ui",
+      "bytes": 12070421,
+      "files": 78,
+      "inode": 9224719,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12064856,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/tests",
+      "bytes": 252697,
+      "files": 16,
+      "inode": 9224694,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 9224618,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 9224619,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 9223603,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 9223598,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 9224636,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/android",
+      "bytes": 4160367,
+      "files": 137,
+      "inode": 9223604,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 9223793,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 9224629,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 9223792,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/Cargo.toml",
+      "bytes": 2689,
+      "files": 1,
+      "inode": 9223602,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/Cargo.lock",
+      "bytes": 216675,
+      "files": 1,
+      "inode": 9223601,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 9224713,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/update-helper",
+      "bytes": 152219,
+      "files": 10,
+      "inode": 7890237,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7889512,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/build.rs",
+      "bytes": 442,
+      "files": 1,
+      "inode": 7889699,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7889680,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/examples",
+      "bytes": 135465,
+      "files": 16,
+      "inode": 7890016,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7890122,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7889511,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/scripts",
+      "bytes": 97176,
+      "files": 11,
+      "inode": 7890053,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/src",
+      "bytes": 673381,
+      "files": 36,
+      "inode": 7890064,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/ui",
+      "bytes": 12055560,
+      "files": 76,
+      "inode": 7890126,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 7890206,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 7890102,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7890034,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/packaging",
+      "bytes": 50727,
+      "files": 9,
+      "inode": 7890035,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7889515,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7889510,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7890052,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/android",
+      "bytes": 4112021,
+      "files": 134,
+      "inode": 7889516,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7889701,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 7890045,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7889700,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/Cargo.toml",
+      "bytes": 2175,
+      "files": 1,
+      "inode": 7889514,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 7889513,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7890120,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12071717,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 7226336,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 7226355,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12070712,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/examples",
+      "bytes": 140403,
+      "files": 19,
+      "inode": 12071488,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12071601,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7226335,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12071526,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/src",
+      "bytes": 734741,
+      "files": 38,
+      "inode": 12071540,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/ui",
+      "bytes": 12066857,
+      "files": 77,
+      "inode": 12071605,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12071686,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/tests",
+      "bytes": 252641,
+      "files": 16,
+      "inode": 12071580,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7226358,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12071509,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 7226339,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7226334,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7226359,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/android",
+      "bytes": 4156175,
+      "files": 136,
+      "inode": 7226340,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7226357,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12071519,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7226356,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/Cargo.toml",
+      "bytes": 2701,
+      "files": 1,
+      "inode": 7226338,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/Cargo.lock",
+      "bytes": 216429,
+      "files": 1,
+      "inode": 7226337,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12071599,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/update-helper",
+      "bytes": 152219,
+      "files": 10,
+      "inode": 7884540,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7884100,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/build.rs",
+      "bytes": 442,
+      "files": 1,
+      "inode": 7884282,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7884263,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/examples",
+      "bytes": 125014,
+      "files": 15,
+      "inode": 7884322,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7884425,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7884099,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/scripts",
+      "bytes": 82966,
+      "files": 10,
+      "inode": 7884358,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/src",
+      "bytes": 621224,
+      "files": 34,
+      "inode": 7884369,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/ui",
+      "bytes": 12053181,
+      "files": 76,
+      "inode": 7884429,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/update-core",
+      "bytes": 267424,
+      "files": 26,
+      "inode": 7884509,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/tests",
+      "bytes": 249256,
+      "files": 15,
+      "inode": 7884405,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7884339,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/packaging",
+      "bytes": 48596,
+      "files": 9,
+      "inode": 7884340,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7884103,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7884098,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7884357,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/android",
+      "bytes": 4090907,
+      "files": 130,
+      "inode": 7884104,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7884284,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/release-tool",
+      "bytes": 69523,
+      "files": 4,
+      "inode": 7884350,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7884283,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/Cargo.toml",
+      "bytes": 2086,
+      "files": 1,
+      "inode": 7884102,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/Cargo.lock",
+      "bytes": 214972,
+      "files": 1,
+      "inode": 7884101,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7884423,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12064832,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 11806883,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 11806887,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 12063910,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/examples",
+      "bytes": 140403,
+      "files": 19,
+      "inode": 12064619,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12064721,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 11806882,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12064647,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/src",
+      "bytes": 734346,
+      "files": 38,
+      "inode": 12064661,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/ui",
+      "bytes": 12066309,
+      "files": 77,
+      "inode": 12064725,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/update-core",
+      "bytes": 267425,
+      "files": 26,
+      "inode": 12064801,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/tests",
+      "bytes": 252394,
+      "files": 16,
+      "inode": 12064701,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 11806890,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/packaging",
+      "bytes": 51374,
+      "files": 9,
+      "inode": 11961948,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 11806886,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 11806881,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 11806891,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/android",
+      "bytes": 4152582,
+      "files": 136,
+      "inode": 12058779,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 11806889,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12064640,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 11806888,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/Cargo.toml",
+      "bytes": 2681,
+      "files": 1,
+      "inode": 11806885,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/Cargo.lock",
+      "bytes": 215004,
+      "files": 1,
+      "inode": 11806884,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12064719,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/update-helper",
+      "bytes": 152245,
+      "files": 10,
+      "inode": 7880991,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/AGENTS.md",
+      "bytes": 437,
+      "files": 1,
+      "inode": 7880271,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/build.rs",
+      "bytes": 442,
+      "files": 1,
+      "inode": 7880749,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 7880730,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/examples",
+      "bytes": 125014,
+      "files": 15,
+      "inode": 7880773,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 7880876,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 7880270,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/scripts",
+      "bytes": 82966,
+      "files": 10,
+      "inode": 7880809,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/src",
+      "bytes": 595331,
+      "files": 34,
+      "inode": 7880820,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/ui",
+      "bytes": 12049380,
+      "files": 76,
+      "inode": 7880880,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/update-core",
+      "bytes": 267464,
+      "files": 26,
+      "inode": 7880960,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/tests",
+      "bytes": 255183,
+      "files": 15,
+      "inode": 7880856,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 7880790,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/packaging",
+      "bytes": 48596,
+      "files": 9,
+      "inode": 7880791,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/README.md",
+      "bytes": 5071,
+      "files": 1,
+      "inode": 7880274,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 7880269,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 7880807,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/android",
+      "bytes": 4102135,
+      "files": 130,
+      "inode": 7880275,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 7880751,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/release-tool",
+      "bytes": 69551,
+      "files": 4,
+      "inode": 7880800,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 7880750,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/Cargo.toml",
+      "bytes": 2140,
+      "files": 1,
+      "inode": 7880273,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/Cargo.lock",
+      "bytes": 223814,
+      "files": 1,
+      "inode": 7880272,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 7880874,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12066119,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12064955,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12065161,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 12065142,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/examples",
+      "bytes": 140403,
+      "files": 19,
+      "inode": 12065888,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12066003,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12064946,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12065928,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/src",
+      "bytes": 734346,
+      "files": 38,
+      "inode": 12065942,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/ui",
+      "bytes": 12066309,
+      "files": 77,
+      "inode": 12066007,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/update-core",
+      "bytes": 267425,
+      "files": 26,
+      "inode": 12066088,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/tests",
+      "bytes": 252641,
+      "files": 16,
+      "inode": 12065982,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12065909,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/packaging",
+      "bytes": 51374,
+      "files": 9,
+      "inode": 12065910,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12064963,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12064903,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12065927,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/android",
+      "bytes": 4156175,
+      "files": 136,
+      "inode": 12064964,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12065163,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12065920,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12065162,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/Cargo.toml",
+      "bytes": 2681,
+      "files": 1,
+      "inode": 12064962,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/Cargo.lock",
+      "bytes": 215004,
+      "files": 1,
+      "inode": 12064956,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12066001,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/update-helper",
+      "bytes": 156847,
+      "files": 10,
+      "inode": 11975073,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 10928619,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 10928634,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 11583503,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/examples",
+      "bytes": 138998,
+      "files": 16,
+      "inode": 11583976,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 11974957,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 10928618,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 11974877,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/src",
+      "bytes": 724084,
+      "files": 38,
+      "inode": 11974894,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/ui",
+      "bytes": 12066758,
+      "files": 77,
+      "inode": 11974961,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/update-core",
+      "bytes": 267465,
+      "files": 26,
+      "inode": 11975042,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/tests",
+      "bytes": 249613,
+      "files": 15,
+      "inode": 11974937,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 10928637,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/packaging",
+      "bytes": 51374,
+      "files": 9,
+      "inode": 11962040,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 10928622,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 10928617,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 10928638,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/android",
+      "bytes": 4132116,
+      "files": 135,
+      "inode": 10928623,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 10928636,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/release-tool",
+      "bytes": 69552,
+      "files": 4,
+      "inode": 11974869,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 10928635,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/Cargo.toml",
+      "bytes": 2602,
+      "files": 1,
+      "inode": 10928621,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/Cargo.lock",
+      "bytes": 214986,
+      "files": 1,
+      "inode": 10928620,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 11974955,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 9207268,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 9206152,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 9206341,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/assets",
+      "bytes": 71394,
+      "files": 10,
+      "inode": 9206322,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/examples",
+      "bytes": 141088,
+      "files": 20,
+      "inode": 9207034,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 9207152,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 9206151,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 9207075,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/src",
+      "bytes": 789388,
+      "files": 41,
+      "inode": 9207089,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/ui",
+      "bytes": 12066309,
+      "files": 77,
+      "inode": 9207156,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/update-core",
+      "bytes": 267425,
+      "files": 26,
+      "inode": 9207237,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/tests",
+      "bytes": 249669,
+      "files": 15,
+      "inode": 9207132,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 9207056,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/packaging",
+      "bytes": 51374,
+      "files": 9,
+      "inode": 9207057,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 9206155,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 9206150,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 9207074,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/android",
+      "bytes": 4152543,
+      "files": 136,
+      "inode": 9206156,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 9206343,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 9207067,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 9206342,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/Cargo.toml",
+      "bytes": 2669,
+      "files": 1,
+      "inode": 9206154,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/Cargo.lock",
+      "bytes": 215250,
+      "files": 1,
+      "inode": 9206153,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 9207150,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/client/AGENTS.md",
+      "bytes": 851,
+      "files": 1,
+      "inode": 9202645,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-integration-20261014/client/README.md",
+      "bytes": 261,
+      "files": 1,
+      "inode": 9202646,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12101419,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12100072,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12100307,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12100287,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/examples",
+      "bytes": 146457,
+      "files": 22,
+      "inode": 12101181,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12101302,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12100071,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12101224,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/src",
+      "bytes": 791374,
+      "files": 41,
+      "inode": 12101238,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/ui",
+      "bytes": 12070488,
+      "files": 78,
+      "inode": 12101306,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12101388,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/tests",
+      "bytes": 252697,
+      "files": 16,
+      "inode": 12101281,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12101205,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12101206,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12100075,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12100070,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12101223,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/android",
+      "bytes": 4167399,
+      "files": 137,
+      "inode": 12100076,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12100309,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12101216,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12100308,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/Cargo.toml",
+      "bytes": 2776,
+      "files": 1,
+      "inode": 12100074,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/Cargo.lock",
+      "bytes": 216675,
+      "files": 1,
+      "inode": 12100073,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12101300,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/update-helper",
+      "bytes": 156821,
+      "files": 10,
+      "inode": 12716925,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/AGENTS.md",
+      "bytes": 2572,
+      "files": 1,
+      "inode": 12715485,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/build.rs",
+      "bytes": 510,
+      "files": 1,
+      "inode": 12715679,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/assets",
+      "bytes": 110095,
+      "files": 11,
+      "inode": 12715659,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/examples",
+      "bytes": 151619,
+      "files": 23,
+      "inode": 12716685,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/tools",
+      "bytes": 5165,
+      "files": 3,
+      "inode": 12716808,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/.gitignore",
+      "bytes": 28,
+      "files": 1,
+      "inode": 12715484,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/scripts",
+      "bytes": 120441,
+      "files": 13,
+      "inode": 12716729,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/src",
+      "bytes": 806500,
+      "files": 42,
+      "inode": 12716743,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/ui",
+      "bytes": 12070527,
+      "files": 78,
+      "inode": 12716812,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/update-core",
+      "bytes": 269795,
+      "files": 26,
+      "inode": 12716894,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/tests",
+      "bytes": 252779,
+      "files": 16,
+      "inode": 12716787,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/notification-sound.mp3",
+      "bytes": 46937,
+      "files": 1,
+      "inode": 12716710,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/packaging",
+      "bytes": 51800,
+      "files": 9,
+      "inode": 12716711,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/README.md",
+      "bytes": 6554,
+      "files": 1,
+      "inode": 12715488,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/.gitattributes",
+      "bytes": 140,
+      "files": 1,
+      "inode": 12715483,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/ring.mp3",
+      "bytes": 15273,
+      "files": 1,
+      "inode": 12716728,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/android",
+      "bytes": 4189334,
+      "files": 140,
+      "inode": 12715489,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/callend.mp3",
+      "bytes": 17373,
+      "files": 1,
+      "inode": 12715681,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/release-tool",
+      "bytes": 69524,
+      "files": 4,
+      "inode": 12716721,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/busy.mp3",
+      "bytes": 24834,
+      "files": 1,
+      "inode": 12715680,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/Cargo.toml",
+      "bytes": 2951,
+      "files": 1,
+      "inode": 12715487,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/Cargo.lock",
+      "bytes": 216704,
+      "files": 1,
+      "inode": 12715486,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source/screenshare/themes",
+      "bytes": 260,
+      "files": 1,
+      "inode": 12716806,
+      "device": 64512
+    }
+  ],
+  "bytes": 484042516,
+  "files": 9841,
+  "running_mounts_checked": 41,
+  "archive": "/home/scr/flint-release-0.2.22/client-source-cleanup-backup.tar.gz",
+  "archive_sha256": "147467b8025a8f0e161861cfdf2120e66473d2b05d1101a6961cc0fcf887b49e"
+}

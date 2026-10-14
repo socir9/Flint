@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"-e\", \"PYTHONDONTWRITEBYTECODE=1\", \"-v\", \"I:\\\\flint-gui-integration:/workspace:ro\", \"-w\", \"/workspace/server\", \"--entrypoint\", \"python\", \"orbitchat-issue167-backend:local\", \"/workspace/.tmp/release-0.2.22/check-contract.py\"]",
+  "started": "2026-10-14T14:55:40.181535+00:00",
+  "finished": "2026-10-14T14:55:47.827860+00:00",
+  "duration_seconds": 7.594,
+  "exitCode": 0,
+  "result": "PASS"
+}

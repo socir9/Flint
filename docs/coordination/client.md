@@ -1,5 +1,18 @@
 # Client coordination
 
+## 2026-10-14 — current Flint ZIP GUI integration
+
+Compared the verified 595-file archive (SHA256
+`927cfde76d3fb87fdad776161845ecac5c894d8d8646174817abe38b205fb19e`)
+with integration `bd83bf6`. Added desktop sidebar artwork, persisted message
+appearance/call card scaling, replies, scoped realtime typing/read receipts,
+unread badges, cached filtered avatars and proportional still-image cards.
+Android shares message/call behavior and retains native lifecycle/consent, Keystore,
+IME/safe-area layout and newer RTC/zoom implementations. No backend contract,
+server, feed, signer or release changes. The original dirty checkout is retained;
+implementation uses `feat/flint-gui-zip-integration` in a separate worktree.
+See [audit and Test Evidence](../../screenshare/docs/GUI_ZIP_INTEGRATION.md).
+
 ## 2026-10-14 — screen receive latency
 
 Separate cancelled stats worker from video decoding; present fresh frames once at 16ms; downsample Android UI texture before readback; hide monitor placeholder over live frames. No backend/contract change. Physical controlled p95 decode availability 107ms (+/-34ms clock alignment), with 1500ms stats delay. [Evidence](../../screenshare/docs/SCREEN_LATENCY_REPAIR.md).
