@@ -189,6 +189,10 @@ impl Rtc {
         } else {
             None
         };
+        if let Some(audio) = audio.as_ref() {
+            crate::playout_route::select(audio)?;
+            record("media_playout_selected", &[("connection",Diagnostic::Count(connection)),("route",Diagnostic::Code("system_output"))]);
+        }
         let started = std::time::Instant::now();
         let connected = tokio::select! {
             _=cancel.cancelled()=>Err(("cancelled", "Call was cancelled.")),
@@ -327,7 +331,10 @@ impl Rtc {
                         let mut audio = rtc.audio.lock().unwrap();
                         if audio.is_none() && !rtc.synthetic_mode() {
                             match PlatformAudio::new() {
-                                Ok(playout) => *audio = Some(playout),
+                                Ok(playout) => {
+                                    if let Err(error) = crate::playout_route::select(&playout) { *rtc.error.lock().unwrap()=error; }
+                                    *audio = Some(playout);
+                                },
                                 Err(_) => {
                                     record(
                                         "media_audio_device_failed",

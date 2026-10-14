@@ -210,6 +210,8 @@ public final class DeviceChecks extends InstrumentationTestCase {
             assertTrue(state.optBoolean("microphoneEnabled"));assertTrue(state.toString(),state.optBoolean("screenAudioActive"));
             long backgroundAdded=state.optLong("localVideoFrames")-backgroundStart;
             assertTrue("Background preview must not keep GPU readback running: "+backgroundAdded,backgroundAdded<=2);
+            assertTrue("Warmup must restore target capture fps",state.optBoolean("screenWarmupComplete"));
+            assertEquals(60,state.optInt("screenTargetFps"));
             assertTrue("Gallery audio must reach the projection capture: "+state.toString(),state.optJSONObject("screenAudioCapture").optLong("nonzeroFrames")>=200);
             android.util.Log.i("FlintDeviceCheck","preview_foreground_added="+previewAdded+" preview_background_added="+backgroundAdded);
             android.util.Log.i("FlintDeviceCheck","gallery_background_stream_state="+state.toString());

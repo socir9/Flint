@@ -261,3 +261,5 @@ User authorized merge to `integration` and requested no GitHub CI. Follow-up fix
 2026-10-14: System playback sharing repaired for Android/Windows, existing capture setting and RTC grant retained. Android SDK mixed input documented in screenshare/docs/STREAM_AUDIO_REPAIR.md; no backend contract change.
 
 2026-10-14: Gallery stream verification exposed late desktop output activation; platform output now acquired before subscription. Android hardware encoder selection, preview cadence/background gates and numeric capture diagnostics; no backend contract change. See screenshare/docs/GALLERY_STREAM_REPAIR.md.
+
+2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.

@@ -14,3 +14,5 @@ pub mod audio_devices;
 pub mod capture_sources;
 
 pub mod screen_audio;
+
+pub mod playout_route;
