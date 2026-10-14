@@ -363,9 +363,14 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                     if(room === current && callId==id && request==generation) {
                         val screen=track as? io.livekit.android.room.track.LocalVideoTrack
                         if(screen!=null) {
-                            val size=screen.dimensions
+                            val metrics=android.util.DisplayMetrics()
+                            activity.windowManager.defaultDisplay.getRealMetrics(metrics)
+                            val parameters=screen.options.captureParams
+                            val portrait=metrics.widthPixels<metrics.heightPixels
+                            val width=if(parameters.width==0)metrics.widthPixels else if(portrait)parameters.height else parameters.width
+                            val height=if(parameters.height==0)metrics.heightPixels else if(portrait)parameters.width else parameters.height
                             screen.options=screen.options.copy(captureParams=screen.options.captureParams.copy(maxFps=screenTargetFps))
-                            screen.capturer.changeCaptureFormat(size.width,size.height,screenTargetFps)
+                            screen.capturer.changeCaptureFormat(width,height,screenTargetFps)
                             screenWarmupComplete=true
                             android.util.Log.i("FlintVideo","screen_warmup_completed target_fps=$screenTargetFps")
                         }
