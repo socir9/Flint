@@ -1,7 +1,11 @@
 import importlib.util
+import ctypes
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
+import sys
 import tempfile
 import unittest
 
@@ -71,6 +75,49 @@ class PublicationTests(unittest.TestCase):
     def test_duplicate_json_fields(self):
         with self.assertRaises(ValueError):
             publisher.load(b'{"schema":1,"schema":2}')
+
+    @unittest.skipUnless(sys.platform == 'linux' and hasattr(os, 'geteuid') and os.geteuid() == 0
+                         and hasattr(ctypes.CDLL(None), 'renameat2')
+                         and os.environ.get('FLINT_PUBLISH_FIXTURE') == '1',
+                         'Requires explicitly isolated root container with /var/www tmpfs')
+    def test_atomic_activation_retry_cas_and_rollback(self):
+        # Fail before touching an existing web root, even if run by mistake.
+        web = Path('/var/www/html')
+        self.assertFalse(web.exists(), 'Only an empty isolated container is permitted')
+        web.mkdir(parents=True, mode=0o755)
+        os.chown(web, 1000, 1001)
+        self.feed = web / 'orbitchat-native' / 'android'
+        old = self.release(self.feed / 'releases' / '0.2.23', '0.2.23', 20223)
+        (self.feed / publisher.MANIFEST).write_bytes(old)
+        (self.feed.parent / 'metadata-history').mkdir()
+        native = self.feed.parent / 'native-update-manifest.json'
+        native.write_bytes(b'desktop-feed-must-not-change')
+        state = publisher.plan(self.feed, self.bundle, POLICY)
+        publisher.activate(self.feed, self.bundle, POLICY, state)
+        self.assertEqual(publisher.load((self.feed / publisher.MANIFEST).read_bytes())['version'], '0.2.24')
+        self.assertEqual((self.feed / 'releases' / '0.2.23' / publisher.MANIFEST).read_bytes(), old)
+        backups = list((self.feed.parent / 'metadata-history').glob('mobile-*.json'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), old)
+        retry = publisher.plan(self.feed, self.bundle, POLICY)
+        self.assertTrue(retry['same'])
+        publisher.activate(self.feed, self.bundle, POLICY, retry)
+        with self.assertRaisesRegex(ValueError, 'Stale CAS'):
+            publisher.activate(self.feed, self.bundle, POLICY, state)
+        info = web.stat()
+        self.assertEqual((info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)), (1000, 1001, 0o755))
+        self.assertEqual(native.read_bytes(), b'desktop-feed-must-not-change')
+        bundle = self.root / 'next-bundle'
+        self.release(bundle, '0.2.25', 20225)
+        planned = publisher.plan(self.feed, bundle, POLICY)
+        with (bundle / publisher.MANIFEST).open('ab') as stream:
+            stream.write(b'\n')
+        with self.assertRaisesRegex(ValueError, 'Handoff/CAS changed'):
+            publisher.activate(self.feed, bundle, POLICY, planned)
+        os.chmod(self.feed.parent, 0o777)
+        with self.assertRaisesRegex(ValueError, 'Untrusted feed'):
+            publisher.activate(self.feed, self.bundle, POLICY, retry)
+        self.assertEqual(web.stat().st_uid, 1000, 'Parent ownership must be restored on failure too')
 
 
 if __name__ == "__main__":
