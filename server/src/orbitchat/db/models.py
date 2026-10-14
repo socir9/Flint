@@ -721,6 +721,52 @@ class StorageObject(UUIDPrimaryKeyMixin, Base):
     )
 
 
+class UploadResourceLease(Base):
+    __tablename__ = "upload_resource_leases"
+
+    token: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    reserved_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        CheckConstraint("reserved_bytes >= 0", name="reserved_bytes"),
+        Index("ix_upload_resource_leases_expiry", "expires_at"),
+    )
+
+
+class MultipartTransfer(Base):
+    """Durable protocol-v2 upload and verification lease; legacy states stay unchanged."""
+
+    __tablename__ = "multipart_transfers"
+
+    upload_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("storage_objects.id", ondelete="CASCADE"), primary_key=True
+    )
+    owner_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    client_nonce: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    storage_upload_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    part_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    verified_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    lease_token: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("owner_id", "client_nonce", name="uq_multipart_owner_nonce"),
+        CheckConstraint("part_size >= 5242880 AND part_size <= 5368709120", name="part_size"),
+        CheckConstraint("verified_bytes >= 0", name="verified_bytes"),
+        CheckConstraint(
+            "state IN ('uploading','verifying','ready','failed','cancelled')", name="state"
+        ),
+        Index("ix_multipart_jobs", "state", "retry_at", "lease_until"),
+    )
+
+
 class MessageAttachment(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "message_attachments"
 

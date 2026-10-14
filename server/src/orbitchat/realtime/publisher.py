@@ -8,9 +8,11 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.adapters.redis import RedisAdapter
+from orbitchat.core.async_io import finish_owned_task
 from orbitchat.db.models import OutboxEvent
 from orbitchat.db.session import Database
 from orbitchat.realtime.schemas import RealtimeEvent
@@ -112,55 +114,109 @@ class OutboxPublisher:
             self._last_recipient = recipient_ids[-1] if recipient_ids else None
         published_count = 0
         for recipient_id in recipient_ids:
-            async with self.database.sessions() as session, session.begin():
+            publishing = asyncio.create_task(
+                self._publish_recipient(recipient_id, event_limit_per_recipient)
+            )
+            try:
+                published_count += await asyncio.shield(publishing)
+            except asyncio.CancelledError:
+                with contextlib.suppress(Exception):
+                    await finish_owned_task(publishing)
+                raise
+        return published_count
+
+    async def _unlock(self, session: AsyncSession, recipient: UUID) -> None:
+        try:
+            await session.rollback()
+            await session.execute(
+                text("SELECT pg_advisory_unlock(hashtext(:recipient))"),
+                {"recipient": str(recipient)},
+            )
+            await session.commit()
+        except BaseException:
+            # Never return a physical connection with an unreleased session lock.
+            await session.invalidate()
+            raise
+
+    async def _publish_recipient(self, recipient: UUID, limit: int) -> int:
+        # Keep a session-level ordering lock on one physical connection, compatible
+        # with old publishers' transaction locks. Redis holds no SQL transaction or
+        # outbox row locks. Its two-second deadline bounds pool occupancy.
+        async with (
+            self.database.engine.connect() as connection,
+            self.database.sessions(bind=connection) as session,
+        ):
+            try:
                 acquired = await session.scalar(
-                    text("SELECT pg_try_advisory_xact_lock(hashtext(:recipient))"),
-                    {"recipient": str(recipient_id)},
+                    text("SELECT pg_try_advisory_lock(hashtext(:recipient))"),
+                    {"recipient": str(recipient)},
                 )
+                await session.commit()
                 if not acquired:
-                    continue
-                events = list(
-                    (
-                        await session.scalars(
-                            select(OutboxEvent)
-                            .where(
-                                OutboxEvent.recipient_user_id == recipient_id,
-                                OutboxEvent.published_at.is_(None),
+                    return 0
+                async with session.begin():
+                    events = list(
+                        (
+                            await session.scalars(
+                                select(OutboxEvent)
+                                .where(
+                                    OutboxEvent.recipient_user_id == recipient,
+                                    OutboxEvent.published_at.is_(None),
+                                )
+                                .order_by(OutboxEvent.sequence)
+                                .limit(limit)
+                                .with_for_update()
                             )
-                            .order_by(OutboxEvent.sequence)
-                            .limit(event_limit_per_recipient)
-                            .with_for_update()
-                        )
-                    ).all()
-                )
-                for event in events:
-                    if self.metrics is not None:
-                        self.metrics.increment("outbox_publish_attempts_total")
-                        if event.publish_attempts:
-                            self.metrics.increment("outbox_publish_retries_total")
-                    event.publish_attempts += 1
+                        ).all()
+                    )
+                    for event in events:
+                        if self.metrics:
+                            self.metrics.increment("outbox_publish_attempts_total")
+                            if event.publish_attempts:
+                                self.metrics.increment("outbox_publish_retries_total")
+                        event.publish_attempts += 1
                 if not events:
-                    continue
+                    return 0
                 try:
-                    await self.redis.publish_batch(
-                        user_event_channel(recipient_id),
-                        [outbox_event_envelope(event).model_dump_json() for event in events],
+                    await asyncio.wait_for(
+                        self.redis.publish_batch(
+                            user_event_channel(recipient),
+                            [outbox_event_envelope(event).model_dump_json() for event in events],
+                        ),
+                        timeout=2,
                     )
                 except Exception:
                     self._publish_failed = True
-                    self._retry_after[recipient_id] = time.monotonic() + min(
-                        30.0, max(0.25, self.poll_seconds) * 2 ** min(events[0].publish_attempts, 8)
+                    self._retry_after[recipient] = time.monotonic() + min(
+                        30.0,
+                        max(0.25, self.poll_seconds) * 2 ** min(events[0].publish_attempts, 8),
                     )
-                    logger.exception("outbox_event_publish_failed recipient_id=%s", recipient_id)
-                    continue
-                for event in events:
-                    published_at = datetime.now(UTC)
-                    event.published_at = published_at
-                    if self.metrics is not None:
-                        self.metrics.increment("outbox_published_total")
-                        self.metrics.increment(
-                            "outbox_publish_lag_seconds_sum",
-                            max(0.0, (published_at - event.occurred_at).total_seconds()),
+                    logger.exception("outbox_event_publish_failed")
+                    return 0
+                published_at = datetime.now(UTC)
+                async with session.begin():
+                    await session.execute(
+                        update(OutboxEvent)
+                        .where(
+                            OutboxEvent.id.in_([e.id for e in events]),
+                            OutboxEvent.published_at.is_(None),
                         )
-                    published_count += 1
-        return published_count
+                        .values(published_at=published_at)
+                    )
+                if self.metrics:
+                    self.metrics.increment("outbox_published_total", len(events))
+                    self.metrics.increment(
+                        "outbox_publish_lag_seconds_sum",
+                        sum(
+                            max(0.0, (published_at - e.occurred_at).total_seconds()) for e in events
+                        ),
+                    )
+                return len(events)
+            finally:
+                unlocking = asyncio.create_task(self._unlock(session, recipient))
+                try:
+                    await asyncio.shield(unlocking)
+                except asyncio.CancelledError:
+                    with contextlib.suppress(Exception):
+                        await finish_owned_task(unlocking)
+                    raise

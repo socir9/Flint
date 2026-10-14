@@ -128,3 +128,42 @@ class MessageAttachmentResponse(BaseModel):
     image_width: int | None
     image_height: int | None
     voice: VoiceMetadataResponse | None
+
+
+class MultipartPrepareRequest(UploadPrepareRequest):
+    client_nonce: UUID = Field(
+        description="Stable per-selection idempotency key; persist without credentials"
+    )
+    part_size: int | None = Field(default=None, ge=5 * 1024 * 1024, le=128 * 1024 * 1024)
+
+
+class MultipartPart(BaseModel):
+    number: int = Field(ge=1, le=10000)
+    size: int = Field(ge=0)
+    etag: str
+
+
+class MultipartResponse(BaseModel):
+    protocol: Literal[2] = 2
+    upload: UploadResponse
+    transfer_state: Literal["uploading", "verifying", "ready", "failed", "cancelled"]
+    part_size: int
+    part_count: int
+    parts: list[MultipartPart]
+    verified_bytes: int
+    error_code: str | None
+
+
+class MultipartUrlsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    numbers: list[Annotated[int, Field(ge=1, le=10000)]] = Field(min_length=1, max_length=32)
+    retry_reason: Literal["network", "timeout", "storage_http"] | None = Field(
+        default=None,
+        description="Client-reported part retry telemetry; never used as integrity proof",
+    )
+
+
+class MultipartUrl(BaseModel):
+    number: int
+    url: str
+    expires_at: datetime

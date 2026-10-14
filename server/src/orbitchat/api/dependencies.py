@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from typing import Annotated, cast
 
 from fastapi import Depends, Request
@@ -12,12 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
+from orbitchat.auth.checks import validate_claims_row
 from orbitchat.auth.security import AccessClaims, TokenError, decode_access_token
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
-from orbitchat.db.models import AccountState, DeviceSession, User
+from orbitchat.db.models import DeviceSession, User
 from orbitchat.resources import ApplicationResources
+from orbitchat.uploads.budget import SharedSpoolBudget
 from orbitchat.uploads.scanner import MalwareScanner
 
 bearer = HTTPBearer(auto_error=False, scheme_name="bearerAuth")
@@ -49,6 +50,10 @@ def get_scanner(request: Request) -> MalwareScanner:
     return get_resources(request).scanner
 
 
+def get_upload_budget(request: Request) -> SharedSpoolBudget:
+    return get_resources(request).spool_budget
+
+
 def get_livekit(request: Request) -> LiveKitAdapter:
     return get_resources(request).livekit
 
@@ -62,6 +67,7 @@ SettingsDependency = Annotated[Settings, Depends(get_settings)]
 RedisDependency = Annotated[RedisAdapter, Depends(get_redis)]
 StorageDependency = Annotated[StorageAdapter, Depends(get_storage)]
 ScannerDependency = Annotated[MalwareScanner, Depends(get_scanner)]
+UploadBudgetDependency = Annotated[SharedSpoolBudget, Depends(get_upload_budget)]
 LiveKitDependency = Annotated[LiveKitAdapter, Depends(get_livekit)]
 RequestIdDependency = Annotated[str, Depends(get_request_id)]
 
@@ -102,18 +108,7 @@ async def authenticate_access_claims(claims: AccessClaims, session: AsyncSession
     if row is None:
         raise authentication_error
     user, device_session = row
-    now = datetime.now(UTC)
-    password_invalidates_token = user.password_changed_at is not None and claims.iat < int(
-        user.password_changed_at.timestamp()
-    )
-    if (
-        user.state is not AccountState.ACTIVE
-        or device_session.revoked_at is not None
-        or device_session.expires_at <= now
-        or password_invalidates_token
-    ):
-        raise authentication_error
-    return AuthContext(user=user, session=device_session, claims=claims)
+    return validate_claims_row(claims, user, device_session)
 
 
 async def get_auth_context(
