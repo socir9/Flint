@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T15:29:33.863851+00:00",
+  "finished": "2026-10-14T15:29:49.411095+00:00",
+  "child_wall_seconds": 15.544302,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "client-source-cleanup-additional.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

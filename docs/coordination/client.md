@@ -1,5 +1,17 @@
 # Client coordination
 
+## 2026-10-14 — Flint 0.2.22 publication and password policy
+
+Owner requested minimum 8 characters, normal PR/merge, production rollout and local
+EXE/tar.gz. PR184 includes PR183 GUI changes; merged normally to integration as
+52ad16f. Shared Windows/Android validator and backend/OpenAPI minimum agree at eight
+Unicode characters; bytes/username/session guards remain. Windows/Arch/Android
+builds, signatures, feed CAS, ten public file hashes and healthy API image-only
+rollout passed. Server client code was backed up locally and removed while retaining
+runtime packages, rollback, backend data, caches and evidence. Physical installed
+GUI/device acceptance and hosted Actions remain separate. [Delivery and exact Test
+Evidence](../../screenshare/docs/RELEASE_0.2.22.md).
+
 ## 2026-10-14 — current Flint ZIP GUI integration
 
 Compared the verified 595-file archive (SHA256
