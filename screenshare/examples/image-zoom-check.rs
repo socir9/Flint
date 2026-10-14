@@ -50,4 +50,3 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("PASS: original aspect, anchored tap, drag without zoom, exact fit reset");
     Ok(())
 }
-
