@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"run\", \"--locked\", \"--manifest-path\", \"screenshare/tests/flint-parity/Cargo.toml\", \"--\", \"--zip-controls\"]",
+  "started": "2026-10-14T14:21:52.411603+00:00",
+  "finished": "2026-10-14T14:25:15.962062+00:00",
+  "duration_seconds": 203.516,
+  "exitCode": 0,
+  "result": "PASS"
+}

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true,reorder_modules=false\", \"screenshare/src/appearance.rs\", \"screenshare/src/sidebar_image.rs\", \"screenshare/src/chat/conversation.rs\", \"screenshare/src/chat/avatar_cache.rs\", \"screenshare/tests/gui_zip_ui.rs\", \"screenshare/tests/flint-parity/build.rs\", \"screenshare/tests/flint-parity/src/main.rs\"]",
+  "started": "2026-10-14T14:29:42.470340+00:00",
+  "finished": "2026-10-14T14:29:42.607592+00:00",
+  "duration_seconds": 0.094,
+  "exitCode": 0,
+  "result": "PASS"
+}

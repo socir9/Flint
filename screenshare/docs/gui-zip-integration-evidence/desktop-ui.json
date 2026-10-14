@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"gui_zip_ui\", \"--test\", \"settings_scroll\", \"--test\", \"live_volume\", \"--test\", \"chat-history-scroll\", \"--test\", \"attachment-click\", \"--test\", \"attachment-ui\", \"--features\", \"synthetic-media-tests\", \"--timings\"]",
+  "started": "2026-10-14T14:21:14.550803+00:00",
+  "finished": "2026-10-14T14:21:15.369542+00:00",
+  "duration_seconds": 0.766,
+  "exitCode": 101,
+  "result": "FAIL"
+}

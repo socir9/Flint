@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T13:45:33.860382+00:00",
+  "finished": "2026-10-14T13:49:01.051728+00:00",
+  "child_wall_seconds": 207.141,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "baseline-check.json",
+  "cargo_timing_report": "baseline-check.cargo-timing.html",
+  "release_test_reason": null
+}

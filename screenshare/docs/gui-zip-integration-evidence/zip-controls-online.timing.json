@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T14:21:52.411603+00:00",
+  "finished": "2026-10-14T14:25:15.963063+00:00",
+  "child_wall_seconds": 203.516,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "zip-controls-online.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
