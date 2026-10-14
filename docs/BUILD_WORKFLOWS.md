@@ -24,6 +24,27 @@ For helper-only changes use `-p orbitchat-update`, not `--workspace`. Existing
 unchanged binary does not require rebuilding the application. The installer
 already uses `lzma2/fast`. Signature/identity checks and updater remain unchanged.
 
+## Linux
+
+Reuse `screenshare/packaging/Dockerfile.arch` and existing Cargo registry/target
+mounts; never update the pinned builder or rebuild Rust just to repackage.
+`package-arch.py` now supports preparing regular **and** legacy-updater packages
+in one invocation: input copies, license tar and common SHA-256 preparation happen
+once. Variant work directories share only owned temporary files, not input/cache
+hardlinks; desktop files remain isolated. makepkg still checks source hashes and
+creates `.PKGINFO`; compiler, compression and signed-updater policy are unchanged.
+Single-variant commands remain compatible. Hashing now streams large binaries.
+
+```sh
+# Inside the existing unprivileged Arch builder, using an already staged runtime:
+python screenshare/scripts/package-arch.py --input RUNTIME --output NEW_OUTPUT --with-updater-bridge --dry-run
+# Remove --dry-run to package both; --legacy-updater still selects only the bridge.
+```
+
+Do not install the generic `.tar.gz` with pacman; use the generated `.pkg.tar.zst`.
+No new Linux build or release is necessary to test preparation logic. Local Arch
+makepkg/zstd discovery succeeded; native end-to-end package generation was not run.
+
 ## Test Evidence
 
 ```json
@@ -31,7 +52,8 @@ already uses `lzma2/fast`. Signature/identity checks and updater remain unchange
   "version":1,
   "tests":[
     {"platform":"Windows","kind":"automated","area":"infrastructure","command":"python -m unittest test_task_workflow.WorkflowTests.test_release_test_guard_covers_direct_flags_and_toolchain test_task_workflow.WorkflowTests.test_dry_run_uses_existing_cache_without_artifacts test_task_workflow.WorkflowTests.test_target_override_cannot_bypass_cache_lock test_task_workflow.WorkflowTests.test_real_child_failure_and_repeat_do_not_overwrite_evidence test_task_workflow.WorkflowTests.test_cache_lease_prevents_overlapping_candidate_runs","environment":"Windows, Python 3; isolated fixtures, no desktop build","result":"PASS","source":"self-reported","artifact":"screenshare/scripts/test_task_workflow.py"},
-    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"Native Linux execution of headless-checks.py","environment":"Linux","result":"NOT RUN","source":"self-reported","artifact":"none - no Linux build requested for this runner change","reason":"Portable command/cache logic checked on Windows; no expensive platform rebuild"}
+    {"platform":"Windows","kind":"automated","area":"client","command":"python -m unittest discover -s screenshare/scripts -p test_package_arch.py","environment":"Windows, Python 3; isolated preparation fixtures with mocked makepkg","result":"PASS","source":"self-reported","artifact":"screenshare/scripts/test_package_arch.py"},
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"Native Linux execution of headless-checks.py / makepkg end-to-end package generation","environment":"Linux","result":"NOT RUN","source":"self-reported","artifact":"none - no Linux rebuild or production package generated","reason":"Portable preparation/cache logic checked on Windows; no expensive platform rebuild"}
   ],
   "limitations":["No new Windows executable/installer or end-to-end speed measurement. This removes repeated setup/HTML overhead, not Rust compilation or mandatory signing checks.","Hosted Actions may be budget-blocked; local PASS is not hosted CI PASS."]
 }
