@@ -54,9 +54,26 @@ class WorkflowTests(unittest.TestCase):
                 runner.cargo_command(["cargo", "+stable", "test", *flags])
         command, timed = runner.cargo_command(["cargo", "test", "--", "--release"])
         self.assertTrue(timed)
-        self.assertEqual(command[-3:], ["--timings", "--", "--release"])
-        command, _ = runner.cargo_command(["cargo", "test", "--", "pattern"], True, "Compare optimized behavior")
+        self.assertNotIn("--timings", command)
+        self.assertEqual(command[-2:], ["--", "--release"])
+        command, _ = runner.cargo_command(["cargo", "test", "--", "pattern"], True, "Compare optimized behavior", True)
         self.assertEqual(command[-4:], ["--release", "--timings", "--", "pattern"])
+
+    def test_dry_run_uses_existing_cache_without_artifacts(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = dict(os.environ, CARGO_TARGET_DIR=str(root / "existing-cache"))
+            result = subprocess.run([sys.executable, str(ROOT / "headless-checks.py"), "--dry-run",
+                                     "--evidence-dir", str(root / "receipts"), "plan", "--",
+                                     "cargo", "build", "--locked", "--release", "-p", "orbitchat-update"],
+                                    capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            plan = json.loads(result.stdout)
+            self.assertEqual(plan["target"], str(root / "existing-cache"))
+            self.assertFalse(plan["executed"])
+            self.assertNotIn("--timings", plan["command"])
+            self.assertEqual(list(root.iterdir()), [])
 
     def test_target_override_cannot_bypass_cache_lock(self):
         for option in ["--target-dir", "--target-dir=elsewhere"]:
