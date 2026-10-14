@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "removed_standalone_source_files": [
+    "/home/scr/flint-task-performance-20261012/windows-version-resource.rs",
+    "/home/scr/flint-task-performance-20261012/helper-build.rs",
+    "/home/scr/flint-task-performance-20261012/screenshare-build.rs",
+    "/home/scr/flint-updater-restart-20261012/process.rs",
+    "/home/scr/flint-release-0.2.21/RealtimeBridge.final.kt"
+  ],
+  "local_backup_sha256": "08923b102a876c08602aec3d93d3397deef551d36e1ebf9392ae76bf4011d6f9",
+  "recoverable_from_local_backup": true
+}
