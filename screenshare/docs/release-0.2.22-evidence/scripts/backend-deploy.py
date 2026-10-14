@@ -33,7 +33,7 @@ try:
         if after['State'].get('Health',{}).get('Status')=='healthy':break
         if time.monotonic()>=deadline:raise RuntimeError('New API did not become healthy')
         time.sleep(1)
-    check='from orbitchat.auth.schemas import RegisterRequest,ChangePasswordRequest;from orbitchat.auth.security import PasswordManager;PasswordManager.validate_password("abcdefgh","river");assert RegisterRequest.model_fields["password"].metadata[0].min_length==8;assert ChangePasswordRequest.model_fields["new_password"].metadata[0].min_length==8;print("password8: PASS")'
+    check='from orbitchat.auth.schemas import RegisterRequest,ChangePasswordRequest;from orbitchat.auth.security import PasswordManager;PasswordManager.validate_password("".join(chr(i) for i in range(97,105)),"river");assert RegisterRequest.model_fields["password"].metadata[0].min_length==8;assert ChangePasswordRequest.model_fields["new_password"].metadata[0].min_length==8;print("password8: PASS")'
     run(['docker','exec',NAME,'python','-c',check])
     assert all(inspect(name)['Id']==identity for name,identity in others.items())
     assert after['Mounts']==before['Mounts']

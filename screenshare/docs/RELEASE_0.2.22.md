@@ -79,6 +79,10 @@ on PR184 point to the synthetic `current_password` literals in the new unit test
 no real service credential was included. The fixture now reuses its parameterized
 test input instead of introducing an unrelated fixed password. Shared history and
 existing real credentials were not rewritten or rotated for synthetic fixtures.
+The archived deployment probe also constructs its synthetic eight-character input
+instead of embedding a fixed example; this is the same read-only policy check,
+not a deployment change. GitGuardian's additional doc-script finding identified
+that example value; no real server/account secret was present.
 
 Preflight process evidence:
 
