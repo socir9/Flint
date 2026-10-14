@@ -1,0 +1,14 @@
+{
+  "result": "PASS",
+  "version": "0.2.23",
+  "version_code": 20223,
+  "signature": "verified",
+  "signer_unchanged": true,
+  "package": "dev.flint",
+  "abi": "arm64-v8a",
+  "min_sdk": 28,
+  "alignment": "16KiB",
+  "native_sha256": "3997a43d1c9ef7bc51aca5da181f2be4f2e4479d1bca642264a17fe8f4341ca0",
+  "apk_sha256": "96339daa4e2e9e32cfb95a321f4ecf124866d1580f8785f4c6bb05f8f6afebb0",
+  "bytes": 67203786
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "version": "0.2.23",
+  "version_code": 20223,
+  "url": "https://ghostdrive.zapto.org/native/android/releases/0.2.23/Flint-0.2.23-arm64.apk",
+  "bytes": 67203786,
+  "sha256": "96339daa4e2e9e32cfb95a321f4ecf124866d1580f8785f4c6bb05f8f6afebb0",
+  "package": "dev.flint",
+  "abi": "arm64-v8a",
+  "min_sdk": 28,
+  "apk_signer_sha256": "5ab606000aa886bd4f580c0fd7f6eff53ca456d60bd77fabbbc704d542c2646e"
+}
