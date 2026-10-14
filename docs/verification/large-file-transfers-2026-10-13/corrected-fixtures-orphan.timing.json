@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:58:49.714090+00:00",
+  "finished": "2026-10-13T18:59:00.724241+00:00",
+  "child_wall_seconds": 11.009337,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 1,
+  "receipt": "corrected-fixtures-orphan.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

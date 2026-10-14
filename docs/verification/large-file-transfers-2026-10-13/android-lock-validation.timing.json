@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:59:08.565364+00:00",
+  "finished": "2026-10-13T18:59:08.581456+00:00",
+  "child_wall_seconds": 0.015586,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "android-lock-validation.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

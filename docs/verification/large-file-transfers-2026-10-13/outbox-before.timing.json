@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:26:45.135201+00:00",
+  "finished": "2026-10-13T18:26:54.236774+00:00",
+  "child_wall_seconds": 9.100169,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "outbox-before.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"node\", \".github/scripts/test-evidence.mjs\", \"validate\", \"/workspace/work/large-transfers/pr-event.json\"]",
+  "started": "2026-10-14T06:56:05.340939+00:00",
+  "finished": "2026-10-14T06:56:05.456077+00:00",
+  "duration_seconds": 0.114713,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 87148,
+    "nr_periods_delta": 1,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}
