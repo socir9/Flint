@@ -37,7 +37,66 @@ existing private Android release key and verify with `apksigner` before updating
 Release key/DPAPI material stays outside the repository. Preserve that signer for
 future `adb install -r`/Android updates; keep user data.
 
+## Repeatable local release (PowerShell 7.2+)
+
+```powershell
+# Read-only preflight; no version edits, key access, build or upload.
+.\screenshare\android\scripts\release-android.ps1 -Version 0.2.24 -Mode DryRun
+# Default: update the three version files, build, align, sign, verify and prepare metadata.
+.\screenshare\android\scripts\release-android.ps1 -Version 0.2.24
+# Explicit publication only, with immutable releases, CAS and retained previous APK/metadata.
+.\screenshare\android\scripts\release-android.ps1 -Version 0.2.24 -Mode Publish
+```
+
+`VerifyOnly -ApkPath PATH` checks an existing signed APK without rebuilding or
+claiming its producer JNI provenance. All real modes save one aggregate
+`artifacts/releases/VERSION/report.json` (including retries and stage seconds).
+Re-running BuildOnly/Publish reuses an unchanged, hash-verified APK; a changed
+source cannot silently reuse or overwrite an older artifact. Version code advances
+once; retries preserve it. Review/commit the generated version edits after release.
+
+Use an up-to-date checkout based on `origin/integration`. Unrelated dirty files
+are rejected, not reset/stashed. A retry accepts only its recorded version edits.
+Existing SDK/NDK/JDK/Gradle are discovered, never installed. Override with `-Sdk`,
+`-JavaHome`, `-Gradle`. Native output uses `FLINT_ANDROID_TARGET_DIR` or
+`CARGO_TARGET_DIR`, then the existing legacy cache, otherwise the main checkout's
+ignored `screenshare/android/target` (stable across worktrees). No cache cleanup.
+Jobs respect `-Jobs`/`CARGO_BUILD_JOBS`, otherwise CPU/free-memory capped at eight.
+Production compiler flags remain unchanged; Gradle reuses daemon/build caches.
+
+Signing uses the existing key and DPAPI credential under
+`%LOCALAPPDATA%/OrbitChat/PrivateRelease/android`, never secrets in arguments/logs.
+Public signer/SDK/feed policy is in `scripts/release-policy.json`. Publish requires
+existing SSH/sudo authorization (`-NonInteractive` fails closed without it), checks
+the exact handoff and verifies APK plus both manifests over HTTPS. It does not
+touch desktop feeds or backend. Keep the previous immutable release for rollback.
+
+JNI provenance compares Cargo output with Gradle input, then **Gradle's stripped
+output** with the APK entry. Raw and stripped hashes intentionally may differ.
+Focused script checks, without emulator or full builds:
+
+```powershell
+pwsh -NoProfile -File screenshare/android/scripts/test-release-android.ps1
+python -m unittest discover -s screenshare/android/scripts -p test_publish_android.py
+```
+
 ## Verification and limits
+
+### Release-workflow checks (2026-10-14)
+
+## Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {"platform":"Windows","kind":"automated","area":"client","command":"pwsh -NoProfile -File screenshare/android/scripts/test-release-android.ps1; python -m unittest discover -s screenshare/android/scripts -p test_publish_android.py","environment":"Windows, PowerShell 7, Python 3; isolated fixtures","result":"PASS","source":"self-reported","artifact":"scripts/test-release-android.ps1; scripts/test_publish_android.py"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"release-android.ps1 -Version 0.2.24 -Mode DryRun; release-android.ps1 -Version 0.2.23 -Mode VerifyOnly -ApkPath existing-0.2.23.apk; Sign-AndroidApk then Test-AndroidApk on a local copy","environment":"Existing JDK17, SDK35, NDK27, production signer; no upload","result":"PASS","source":"self-reported","artifact":"ignored artifacts/verify-existing/report.json"},
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"publish-android.py --mode Publish","environment":"Production Linux publisher","result":"NOT RUN","source":"self-reported","artifact":"none - production unchanged","reason":"Optimization only; immutable/CAS planning tested with six isolated unit tests, not a privileged publication"}
+  ],
+  "limitations":["No new Rust/Gradle build, emulator or publication; cold ARM64 target cache was absent. End-to-end 7-15 minutes is a target, not a measured result.","Measured DryRun 0.544s; existing APK VerifyOnly 2.390s then 1.332s (verification stage 0.415s/0.417s). Signing and verification also passed on a local copy with the existing signer.","Initial DryRun selected an incomplete SDK; fixed discovery to require the configured platform/tools/NDK. Initial JNI unit test exposed the reserved PowerShell input variable; renamed it. Both checks subsequently passed."]
+}
+```
 
 See [structured evidence](../../docs/verification/flint-mobile-ui-2026-10-11.md).
 Windows/Linux desktop tests and headless mobile layouts acknowledge real process

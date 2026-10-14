@@ -2,6 +2,7 @@ param(
     [string]$Sdk=$env:ANDROID_SDK_ROOT,
     [string]$NdkVersion='27.2.12479018',
     [string]$TargetDirectory=$env:CARGO_TARGET_DIR,
+    [ValidateRange(1,64)][int]$Jobs=4,
     [switch]$UiPreview
 )
 $ErrorActionPreference='Stop'
@@ -16,9 +17,10 @@ $env:DISABLE_TELEMETRY='1'
 $env:ANDROID_HOME=[IO.Path]::GetFullPath($Sdk)
 $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
 $env:ANDROID_NDK_HOME=$ndk
+$env:ANDROID_NDK=$ndk
 $env:ANDROID_JAR=Join-Path $Sdk 'platforms/android-35/android.jar'
 $env:CARGO_TARGET_DIR=[IO.Path]::GetFullPath($TargetDirectory)
-$env:CARGO_BUILD_JOBS='4'
+$env:CARGO_BUILD_JOBS=[string]$Jobs
 $env:CARGO_INCREMENTAL='0'
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$linker
 $env:CC_aarch64_linux_android=$linker
@@ -29,4 +31,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $nativeSource=if($UiPreview){'uiPreview'}else{'main'}
 $destination=Join-Path $project "platform/app/src/$nativeSource/jniLibs/arm64-v8a"
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'aarch64-linux-android/release/libflint_android.so') -Destination $destination
+$library=Join-Path $env:CARGO_TARGET_DIR 'aarch64-linux-android/release/libflint_android.so'
+$installed=Join-Path $destination 'libflint_android.so'
+# Do not touch Gradle's input when Cargo reused the same library.
+if (-not (Test-Path -LiteralPath $installed) -or
+    (Get-FileHash -LiteralPath $library).Hash -cne (Get-FileHash -LiteralPath $installed).Hash) {
+    Copy-Item -LiteralPath $library -Destination $installed
+}
