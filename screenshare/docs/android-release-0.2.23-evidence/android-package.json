@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"pwsh\",\"-NoProfile\",\"-File\",\"I:\\\\flint-android-ops-0.2.23\\\\package-android.ps1\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-14T17:32:50.362Z",
+  "finished": "2026-10-14T17:33:29.735Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

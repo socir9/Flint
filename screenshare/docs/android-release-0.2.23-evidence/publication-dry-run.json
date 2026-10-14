@@ -1,0 +1,11 @@
+{
+  "result": "PASS",
+  "action": "dry-run",
+  "version": "0.2.23",
+  "version_code": 20223,
+  "apk_sha256": "96339daa4e2e9e32cfb95a321f4ecf124866d1580f8785f4c6bb05f8f6afebb0",
+  "manifest_sha256": "dd7acda889d20b6f41362c7c271db54d79a305650f1fba1914e422eba0dda1b0",
+  "previous_0.2.22_retained": true,
+  "desktop_feed_unchanged": true,
+  "web_parent_restored": true
+}
