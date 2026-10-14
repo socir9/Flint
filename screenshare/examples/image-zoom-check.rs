@@ -3,11 +3,14 @@ use slint::{platform::{software_renderer::{MinimalSoftwareWindow, RepaintBufferT
 use std::rc::Rc;
 slint::slint! {
     import { ZoomImage } from "../ui/zoom-image.slint";
+    import { MediaViewer } from "../ui/media.slint";
     export component ZoomCheck inherits Window {
         width: 400px; height: 300px;
         in property <image> picture;
+        in-out property <bool> movie-mode;
         in-out property <float> zoom: 1;
-        ZoomImage { width: parent.width; height: parent.height; source: root.picture; zoom <=> root.zoom; }
+        MediaViewer { visible: root.movie-mode; width: parent.width; height: parent.height; frame: root.picture; kind: "video"; fullscreen: true; }
+        ZoomImage { visible: !root.movie-mode; width: parent.width; height: parent.height; source: root.picture; zoom <=> root.zoom; }
     }
 }
 struct Headless(Rc<MinimalSoftwareWindow>);
@@ -47,6 +50,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_ne!(render(&w)[150*400+200], after[150*400+200]);
     app.set_zoom(1.);
     assert!(render(&w) == before, "Fit must reset the visible image including after pan");
-    println!("PASS: original aspect, anchored tap, drag without zoom, exact fit reset");
+    let mut small = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(160,90);
+    for p in small.make_mut_slice() { *p=slint::Rgba8Pixel { r:240,g:20,b:50,a:255 }; }
+    app.set_picture(slint::Image::from_rgba8(small));app.set_movie_mode(true);
+    let video=render(&w);
+    assert!(video[100*400+60].r>200,"Fullscreen video must extend beyond its native 160px box");
+    assert!(video[100*400+340].r>200,"Fullscreen video must fill the available aspect-preserving viewport");
+    println!("PASS: original aspect, anchored tap, pan, Fit, fullscreen video fills viewport");
     Ok(())
 }

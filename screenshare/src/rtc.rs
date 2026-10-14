@@ -34,6 +34,12 @@ use std::{
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
+// Portrait 4K is the same allocation budget as landscape 4K.
+fn supported_video_frame_size(width: u32, height: u32) -> bool {
+    width > 0 && height > 0 && width <= 4096 && height <= 4096
+        && u64::from(width) * u64::from(height) <= 4096 * 2160
+}
+
 #[derive(Clone)]
 pub struct Frame {
     pub width: u32,
@@ -355,6 +361,7 @@ impl Rtc {
                         ..
                     } => {
                         let _ = publication;
+                        record("media_video_subscribed", &[("connection", Diagnostic::Count(rtc.connection))]);
                         rtc.remote_sharing.store(true, Ordering::Release);
                         let weak = Arc::downgrade(&rtc);
                         let stop = stop.clone();
@@ -362,13 +369,23 @@ impl Rtc {
                             let mut stream = NativeVideoStream::new(track.rtc_track());
                             let mut sampler = crate::media_stats::Sampler::default();
                             let mut next_stats = std::time::Instant::now();
+                            let mut reported_frame = false;
+                            let mut reported_rejection = false;
                             loop {
                                 let frame = tokio::select! { _=stop.cancelled()=>break,frame=stream.next()=>match frame {Some(frame)=>frame,None=>break} };
                                 let Some(rtc) = weak.upgrade() else { break };
                                 let w = frame.buffer.width();
                                 let h = frame.buffer.height();
-                                if w == 0 || h == 0 || w > 4096 || h > 2160 {
+                                if !supported_video_frame_size(w, h) {
+                                    if !reported_rejection {
+                                        record("media_video_frame_rejected", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
+                                        reported_rejection = true;
+                                    }
                                     continue;
+                                }
+                                if !reported_frame {
+                                    record("media_video_first_frame", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
+                                    reported_frame = true;
                                 }
                                 let buffer = frame.buffer.to_i420();
                                 let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
@@ -1167,5 +1184,14 @@ mod issue167_audio_tests {
             TrackSource::ScreenshareAudio,
             (f32::NAN, 1.0)
         ));
+    }
+}
+
+#[cfg(test)]
+mod portrait_frame_tests {
+    #[test]
+    fn portrait_screen_share_retains_landscape_memory_budget() {
+        for (w,h) in [(1440,3120),(3120,1440),(2160,3840),(3840,2160)] { assert!(super::supported_video_frame_size(w,h)); }
+        for (w,h) in [(0,3120),(1440,0),(4096,4096),(4097,1),(1,4097)] { assert!(!super::supported_video_frame_size(w,h)); }
     }
 }

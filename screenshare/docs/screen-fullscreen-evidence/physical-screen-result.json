@@ -1,0 +1,15 @@
+{
+  "result": "PASS",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "windows_observations": [
+    {
+      "color_buckets": 117,
+      "frames": 182,
+      "height": 3120,
+      "result": "PASS",
+      "width": 1440
+    }
+  ],
+  "phone_junit_pass": true
+}

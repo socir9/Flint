@@ -1,5 +1,9 @@
 # Client coordination
 
+## 2026-10-14 — Android portrait screen and fullscreen video
+
+Accepted rotated 4K within unchanged pixel budget; connected Android local preview to the actual published track and cancelled superseded consent work. Fullscreen video now fills the available viewport proportionally. Physical Android -> Windows: 182 frames at 1440x3120. No backend/contract change. [Evidence](../../screenshare/docs/SCREEN_FULLSCREEN_REPAIR.md).
+
 ## 2026-10-14 — phone-verified point zoom and touch focus
 
 Preserved latest integration plus previous client fixes. Both viewers anchor zoom at the tap position and support pan/Fit; Android honors physical density and suppresses pointer-acquired focus outlines. No contract or backend change. Physical phone and bounded headless evidence: [ANDROID_POINT_ZOOM.md](../../screenshare/docs/ANDROID_POINT_ZOOM.md).

@@ -173,6 +173,13 @@ impl Rtc {
         } else {
             self.remote.lock().unwrap().take();
         }
+        if self.capture_requested() {
+            if let Ok(image) = native::frame("rtcLocal", 0, 480, 270) {
+                if let Some(pixels) = image.to_rgba8() {
+                    *self.local.lock().unwrap() = Some(Frame { width: 480, height: 270, rgba: pixels.as_bytes().to_vec() });
+                }
+            }
+        }
         for (key, target) in [("sender", &self.stats), ("receiver", &self.receive_stats)] {
             let value = &state[key];
             let mut stats = MediaStats::default();

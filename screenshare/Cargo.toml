@@ -21,6 +21,10 @@ required-features = ["synthetic-media-tests"]
 name = "device-audio-peer"
 required-features = ["synthetic-media-tests"]
 
+[[example]]
+name = "device-screen-peer"
+required-features = ["synthetic-media-tests"]
+
 [dependencies]
 base64 = { version = "=0.22.1" }
 md-5 = "=0.10.6"

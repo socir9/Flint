@@ -300,6 +300,7 @@ public class FlintActivity extends NativeActivity {
 
     public byte[] frame(String path,long position,int width,int height){
         if(path.equals("rtc"))return rtc.frame();
+        if(path.equals("rtcLocal"))return rtc.localFrame();
         Bitmap source=null;
         try{
             if(path.equals("screen"))return CaptureService.frame(width,height);

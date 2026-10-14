@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"C:/Users/scr/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/bin/gradle.bat\", \"-p\", \"screenshare/android/platform\", \"compileReleaseKotlin\", \"compileReleaseJavaWithJavac\", \"--offline\", \"--no-daemon\"]",
+  "started": "2026-10-14T08:45:37.642682+00:00",
+  "finished": "2026-10-14T08:45:58.386995+00:00",
+  "duration_seconds": 20.687,
+  "exitCode": 0,
+  "result": "PASS"
+}

@@ -123,6 +123,47 @@ public final class DeviceChecks extends InstrumentationTestCase {
             activity.request("rtcClose",new org.json.JSONObject().put("id",call).toString());
         }
     }
+    public void testScopedPortraitScreenShare() throws Exception {
+        FlintActivity activity=startFlintActivity();
+        android.view.View fixture=new android.view.View(activity){
+            @Override protected void onDraw(android.graphics.Canvas canvas){
+                android.graphics.Paint paint=new android.graphics.Paint();
+                for(int i=0;i<32;i++){int phase=(i+(int)(android.os.SystemClock.uptimeMillis()/100))%32;paint.setColor(android.graphics.Color.rgb(phase*8,255-phase*7,40+phase*5));canvas.drawRect(0,getHeight()*i/32f,getWidth(),getHeight()*(i+1)/32f,paint);}
+                paint.setColor(android.graphics.Color.WHITE);paint.setTextSize(90);canvas.drawText("Flint screen test",50,300,paint);postInvalidateDelayed(80);
+            }
+        };
+        android.app.Dialog testDisplay=new android.app.Dialog(activity,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        getInstrumentation().runOnMainSync(()->{testDisplay.setContentView(fixture);testDisplay.show();});
+        String config;
+        try(InputStream in=getInstrumentation().getContext().getAssets().open("phone-grant.private.json")){config=new String(in.readAllBytes(),StandardCharsets.UTF_8);}
+        String id="flint-device-screen-check";
+        try {
+            org.json.JSONObject grant=new org.json.JSONObject(config).put("id",id).put("microphone",false).put("bitrate",128000);
+            assertEquals("OK",activity.request("rtcConnect",grant.toString()));
+            long deadline=System.currentTimeMillis()+15000;
+            while(!new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected")&&System.currentTimeMillis()<deadline)Thread.sleep(100);
+            assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected"));
+            Thread.sleep(1500);
+            assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","source").put("fps",10).put("bitrate",3000000).put("codec","h264").put("generation",1).toString()));
+            deadline=System.currentTimeMillis()+60000;
+            while(System.currentTimeMillis()<deadline){
+                org.json.JSONObject state=new org.json.JSONObject(activity.request("rtcState",id));
+                if(state.optLong("localVideoFrames")>=8)break;
+                Thread.sleep(100);
+            }
+            org.json.JSONObject state=new org.json.JSONObject(activity.request("rtcState",id));
+            assertEquals("",state.optString("error"));assertTrue("Actual local track frames must drive preview",state.optLong("localVideoFrames")>=8);
+            byte[] preview=activity.frame("rtcLocal",0,480,270);assertNotNull(preview);assertEquals(480*270*4,preview.length);
+            java.util.Set<Integer> colors=new java.util.HashSet<>();for(int i=0;i<preview.length;i+=68)colors.add(((preview[i]&255)/16)*256+((preview[i+1]&255)/16)*16+(preview[i+2]&255)/16);
+            assertTrue("Local preview must not be flat gray",colors.size()>12);
+            Thread.sleep(8000);
+            android.util.Log.i("FlintDeviceCheck","portrait_screen_local_frames="+state.optLong("localVideoFrames")+" color_buckets="+colors.size());
+        } finally {
+            getInstrumentation().runOnMainSync(()->{testDisplay.dismiss();});
+            activity.request("rtcVideoStop",new org.json.JSONObject().put("id",id).toString());
+            activity.request("rtcClose",new org.json.JSONObject().put("id",id).toString());
+        }
+    }
     public void testLocal24HourClock() throws Exception {
         android.content.Intent intent=new android.content.Intent(getInstrumentation().getTargetContext(),FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         FlintActivity activity=(FlintActivity)getInstrumentation().startActivitySync(intent);

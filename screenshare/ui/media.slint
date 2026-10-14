@@ -171,8 +171,8 @@ export component MediaViewer inherits Rectangle {
         Text { x: 24px; y: 18px; width: parent.width - 90px; height: 28px; text: root.filename; color: Theme.text; font-size: 18px; font-weight: 600; overflow: elide; vertical-alignment: center; visible: root.kind == "audio"; }
         Rectangle { x: root.kind != "audio" ? 8px : 20px; y: root.kind != "audio" ? 8px : 66px; width: parent.width - (root.kind != "audio" ? 16px : 40px); height: parent.height - (root.kind == "image" ? 16px : root.kind == "video" ? 112px : 172px); background: Theme.background; border-radius: 8px; clip: true;
             if root.kind == "video" && !root.original-size: Image {
-                width: min(parent.width, root.frame.width * 1px / max(1, root.pixel-ratio));
-                height: min(parent.height, root.frame.height * 1px / max(1, root.pixel-ratio));
+                width: root.fullscreen ? parent.width : min(parent.width, root.frame.width * 1px / max(1, root.pixel-ratio));
+                height: root.fullscreen ? parent.height : min(parent.height, root.frame.height * 1px / max(1, root.pixel-ratio));
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 source: root.frame; image-fit: contain; image-rendering: smooth;
             }
