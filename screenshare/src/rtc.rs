@@ -348,6 +348,10 @@ impl Rtc {
                                 }
                             }
                         }
+                        if let Some(playout)=audio.as_ref() {
+                            if let Err(error)=crate::playout_route::refresh(playout) { *rtc.error.lock().unwrap()=error; }
+                            else { record("media_playout_selected", &[("connection",Diagnostic::Count(rtc.connection)),("route",Diagnostic::Code("system_output_active"))]); }
+                        }
                         drop(audio);
                         let source = publication.source();
                         record(

@@ -19,14 +19,23 @@ pub fn default_output() -> Result<String, String> {
 }
 
 pub fn select(audio: &livekit::PlatformAudio) -> Result<(), String> {
+    apply(audio, false)
+}
+
+pub fn refresh(audio: &livekit::PlatformAudio) -> Result<(), String> {
+    apply(audio, true)
+}
+
+fn apply(audio: &livekit::PlatformAudio, active: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         let id = default_output()?;
         let device = audio.playout_devices().find(|device| device.id.as_str() == id)
             .ok_or("Default system playback device is not available to the call.")?;
-        audio.set_playout_device(&device.id).map_err(|_| "Could not select the system playback device.")?;
+        let result = if active { audio.switch_playout_device(&device.id) } else { audio.set_playout_device(&device.id) };
+        result.map_err(|_| "Could not select the system playback device.")?;
     }
     #[cfg(not(windows))]
-    let _ = audio;
+    let _ = (audio,active);
     Ok(())
 }
