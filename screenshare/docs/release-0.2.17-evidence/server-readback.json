@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-release-0.2.17/readback.py\", \"server\"]",
+  "started": "2026-10-14T09:34:53.879692+00:00",
+  "finished": "2026-10-14T09:34:58.802511+00:00",
+  "duration_seconds": 4.921809,
+  "exitCode": 0,
+  "result": "PASS"
+}
