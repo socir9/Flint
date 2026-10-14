@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T19:07:27.809035+00:00",
+  "finished": "2026-10-13T19:07:48.540067+00:00",
+  "child_wall_seconds": 20.730247,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "durable-intent-regressions.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

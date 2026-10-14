@@ -265,12 +265,16 @@ async def test_voice_eviction_worker_starts_without_realtime_publisher(
 
     resources = cast(
         ApplicationResources,
-        SimpleNamespace(outbox_publisher=Recorder("outbox"), voice_evictions=Recorder("voice")),
+        SimpleNamespace(
+            outbox_publisher=Recorder("outbox"),
+            voice_evictions=Recorder("voice"),
+            multipart_worker=Recorder("multipart"),
+        ),
     )
     await ApplicationResources.start(resources, realtime=False, voice_evictions=True)
-    assert started == ["voice"]
+    assert started == ["multipart", "voice"]
     await ApplicationResources.start(resources, realtime=True, voice_evictions=False)
-    assert started == ["voice", "outbox"]
+    assert started == ["multipart", "voice", "multipart", "outbox"]
 
     calls: list[dict[str, bool]] = []
 
@@ -282,7 +286,7 @@ async def test_voice_eviction_worker_starts_without_realtime_publisher(
             return None
 
     monkeypatch.setattr(
-        ApplicationResources, "create", classmethod(lambda _cls, _s: FakeResources())
+        ApplicationResources, "create", classmethod(lambda _cls, _s, _metrics=None: FakeResources())
     )
     settings = Settings(environment="test", realtime_publisher_enabled=False)
     with TestClient(create_app(settings)):

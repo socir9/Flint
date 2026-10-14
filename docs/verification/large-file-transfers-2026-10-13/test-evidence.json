@@ -1,0 +1,545 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo metadata --manifest-path screenshare/android/Cargo.toml --locked --offline --no-deps --format-version 1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/android-lock-validation.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e COVERAGE_FILE=/tmp/.coverage backend-test pytest -q -W error -p no:cacheprovider -o faulthandler_timeout=45 --tb=short --cov=orbitchat --cov-branch --cov-fail-under=90 --cov-report=term:skip-covered --cov-report=json:/evidence/large-transfer-coverage-final.json",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/backend-full-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e COVERAGE_FILE=/tmp/.coverage backend-test pytest -q -W error -p no:cacheprovider --tb=short --cov=orbitchat --cov-branch --cov-fail-under=90 --cov-report=term:skip-covered --cov-report=json:/evidence/large-transfer-coverage.json",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/backend-full-first.json",
+      "reason": "Actual process exit 137; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e COVERAGE_FILE=/tmp/.coverage backend-test pytest -q -W error -p no:cacheprovider -o faulthandler_timeout=45 --tb=short --cov=orbitchat --cov-branch --cov-fail-under=90 --cov-report=term:skip-covered --cov-report=json:/evidence/large-transfer-coverage.json",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/backend-full-worker-fixed.json",
+      "reason": "Actual process exit 1; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/baseline.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider --tb=short tests/integration/test_shared_upload_budget.py tests/integration/test_uploads_api.py tests/integration/test_upload_streaming_api.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/budget-legacy-tests.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider --tb=short tests/integration/test_multipart_orphans.py tests/unit/test_foundation_faults.py tests/unit/test_upload_no_scanner.py tests/unit/test_moderation_unit.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/corrected-fixtures-orphan.json",
+      "reason": "Actual process exit 1; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider --tb=short tests/integration/test_multipart_api.py tests/integration/test_reliability_batches.py tests/unit/test_foundation_faults.py tests/unit/test_upload_no_scanner.py tests/unit/test_moderation_unit.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/durable-intent-regressions.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider --tb=short tests/integration/test_multipart_orphans.py tests/integration/test_multipart_api.py tests/integration/test_reliability_batches.py tests/unit/test_multipart_adapter.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/expiration-orphans-pg-faults.json",
+      "reason": "Actual process exit 1; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -v /workspace/work/large-transfers:/transfer-work:ro backend-test python /transfer-work/final_checks.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/final-static-contract-migrations.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e PYTHONPATH=/app/src:/app -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/guard_benchmark.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/guard-before-pythonpath.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/guard_benchmark.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/guard-before-readable.json",
+      "reason": "Actual process exit 1; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/guard_benchmark.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/guard-before.json",
+      "reason": "Actual process exit 2; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e PYTHONPATH=/app/src:/app -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/guard_benchmark.py --mode after",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/guard-distinct-after.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e PYTHONPATH=/app/src:/app -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/guard_benchmark.py --mode before",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/guard-distinct-before.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -v /workspace/OrbitChat/server/migrations:/app/migrations:ro -e PYTHONPATH=/app/src migrate-test alembic upgrade head",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/migrate-budget.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -v /workspace/OrbitChat/server/migrations:/app/migrations:ro -e PYTHONPATH=/app/src migrate-test alembic upgrade head",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/migrate.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider tests/integration/test_multipart_api.py tests/integration/test_upload_no_scanner_api.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/multipart-first.json",
+      "reason": "Actual process exit 1; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider --tb=short tests/integration/test_multipart_api.py tests/integration/test_upload_no_scanner_api.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/multipart-second.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e PYTHONPATH=/app/src:/app -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/outbox_benchmark.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/outbox-after.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e PYTHONPATH=/app/src:/app -v /workspace/work/large-transfers:/transfer-evidence:ro backend-test python /transfer-evidence/outbox_benchmark.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/outbox-before.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "docker compose --env-file deploy/server.env.example -f compose.production.example.yaml config --quiet",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/production-example-config.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib real_fastapi_minio_rust_transfer_roundtrip --timings -- --ignored --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/real-rust-api-minio-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib real_fastapi_minio_rust_transfer_roundtrip --timings -- --ignored --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/real-rust-api-minio-first.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -s -W error -p no:cacheprovider --tb=short tests/integration/test_reliability_batches.py tests/integration/test_realtime.py tests/unit/test_realtime_unit.py tests/unit/test_realtime_publisher_faults.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/reliability-revocation-tests.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm backend-test pytest -q -W error -p no:cacheprovider --tb=short tests/integration/test_multipart_api.py tests/integration/test_shared_upload_budget.py tests/integration/test_upload_no_scanner_api.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/reviewed-multipart-budget-tests.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo fmt --manifest-path screenshare/Cargo.toml --all -- --check",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-format-final.json",
+      "reason": "Exit 1: existing repo-wide formatting debt outside this scope, confirmed in base feca855. New transfer modules pass scoped edition-2021 rustfmt. No runtime blocker."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-full-workspace-diagnostics.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-full-workspace-examples.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-full-workspace-fixtures.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-full-workspace-repaired.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-full-workspace.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib network:: --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-multipart-first.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib network::api::transfer_tests --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-resume-regressions-first.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib network::api::transfer_tests --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-resume-regressions-second.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib network:: --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-reviewed-regressions.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare backend::tests:: --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-snapshot-regressions.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "rustfmt --edition 2021 --config skip_children=true --check screenshare/src/network/multipart.rs screenshare/src/network/resumable_download.rs screenshare/src/network/transfer_tests.rs screenshare/examples/support/profile.rs",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-transfer-format-edition2021.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "rustfmt --edition 2024 --config skip_children=true --check screenshare/src/network/multipart.rs screenshare/src/network/resumable_download.rs screenshare/src/network/transfer_tests.rs screenshare/examples/support/profile.rs",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-transfer-format.json",
+      "reason": "Exit 1: command used edition 2024; repository uses 2021. Correct edition-2021 scoped command actually exited 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib network:: --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-transfers-second.json",
+      "reason": "Actual process exit 101; historical failed attempt retained. See failure analysis above; final critical suites rerun with exit 0."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml -p screenshare --lib network:: --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-transfers-third.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-workspace-final-candidate.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --workspace --timings -- --test-threads=1",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/rust-workspace-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e PYTHONPATH=/app/src:/app -v /workspace/work/large-transfers:/transfer-evidence:ro -v /workspace/work/large-transfers/bench-results:/results backend-test python /transfer-evidence/transfer_benchmark.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/transfer-measurements.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/backend-remediation/compose.override.yaml --profile test run --no-deps --rm -e COVERAGE_FILE=/tmp/.coverage backend-test pytest -q -W error -p no:cacheprovider -o faulthandler_timeout=30 --cov=orbitchat --cov-branch --cov-report=term:skip-covered tests/unit/test_multipart_worker.py tests/integration/test_foundation.py",
+      "environment": "Codex Cloud Linux x86_64 / isolated headless Docker; source checkout; local-process receipt, no hosted CI",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/worker-checkout-regressions.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN — cargo test --manifest-path screenshare/Cargo.toml --workspace on native Windows",
+      "environment": "Unavailable or explicitly excluded environment",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "No Windows executor or physical desktop attached"
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "visual",
+      "command": "NOT RUN — physical Linux desktop transfer/preview/Save acceptance",
+      "environment": "Unavailable or explicitly excluded environment",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "Headless-only environment; no GUI/device access"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN — Android native cargo/Gradle build and device acceptance",
+      "environment": "Unavailable or explicitly excluded environment",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "Android metadata/lock validation only; no device/native build in this task"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "NOT RUN — end-to-end actual 100 GB transfer and machine reboot",
+      "environment": "Unavailable or explicitly excluded environment",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "Explicit user prohibition on creating 100 GB in this constrained cloud; metadata and smaller actual transfers used"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "NOT RUN — GitHub Actions and production deployment",
+      "environment": "Unavailable or explicitly excluded environment",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "Explicit user prohibition; local tests used, no updater/release publication"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node .github/scripts/test-evidence.mjs validate /workspace/work/large-transfers/pr-event.json",
+      "environment": "Local Node process; structure validation only, no CI authority",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/verification/large-file-transfers-2026-10-13/pr-evidence-validation.json"
+    }
+  ],
+  "limitations": [
+    "Receipts are local-process provenance; PR text is self-reported and does not establish hosted CI evidence.",
+    "No actual 100 GB transfer, 1000 physical WebSockets, native Windows/Android or physical Linux GUI acceptance.",
+    "Prepared actual MinIO release image used because canonical registry digest was unavailable; no official image attestation.",
+    "No production changes, GitHub Actions, release/updater or antivirus execution.",
+    "Repo-wide rustfmt fails on existing unrelated formatting debt; scoped new-module check passes with repository edition 2021.",
+    "Real Caddy/public TLS, 192h provider retention and infrastructure quotas require operator acceptance."
+  ]
+}

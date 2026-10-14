@@ -81,3 +81,27 @@ Back up the PostgreSQL volume with `pg_dump` and the object bucket with the stor
 versioned backup mechanism as one consistency set. Test restore and `alembic upgrade head` before
 upgrading production. Schedule both `python -m orbitchat.uploads.cleanup --limit 100` and
 `python -m orbitchat.maintenance.cleanup --limit 1000` inside the trusted service network.
+
+### Backend remediation example (2026-10-13)
+
+`compose.production.example.yaml` mounts a dedicated disk-backed `upload_spool`
+volume at `/var/lib/orbitchat/upload-spool`. A fresh named volume inherits the image's
+UID/GID 10001 and mode 0700; existing volumes must have those permissions verified
+by the operator. Apply a filesystem quota and disk alerts to its backing storage.
+`ORBITCHAT_UPLOAD_SPOOL_MAX_CONCURRENT` bounds completions; optional
+`ORBITCHAT_UPLOAD_SPOOL_MAX_BYTES` bounds aggregate reservations per API process;
+`ORBITCHAT_UPLOAD_SPOOL_MIN_FREE_BYTES` keeps a free-space reserve. Multiple workers
+need divided budgets and a shared filesystem quota. These budgets do not establish
+a new application attachment size ceiling. Temporary files remain unlinked on
+close/cancellation, and anonymous open files disappear on process exit.
+
+The example now matches the backend's documented default scanner policy `disabled`:
+attachments report `not_scanned`. ClamAV is explicitly enabled with `--profile scanner`
+and `ORBITCHAT_MALWARE_SCANNER_MODE=clamav`. Before setting `LIMITS_VERIFIED=true`,
+verify the running daemon's StreamMaxLength, MaxFileSize, MaxScanSize and
+AlertExceedsMax, mirror those byte values into API settings and run readiness,
+clean-file, EICAR and oversize probes. Unverified ClamAV remains fail-closed; this
+change does not attest to any running scanner. See `server/README.md` for the
+large-file policy. The one-shot MinIO initializer provisions a bucket-scoped API
+user; see `infra/minio/README.md`. Review example changes before applying them to
+an existing installation. No running production stack is changed by this work.

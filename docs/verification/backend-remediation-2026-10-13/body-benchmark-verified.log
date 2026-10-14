@@ -1,0 +1,12 @@
+[
+  {
+    "chunk_bytes": 1048576,
+    "before_peak_bytes": 2098146,
+    "after_peak_bytes": 1336
+  },
+  {
+    "chunk_bytes": 16384,
+    "before_peak_bytes": 2100087,
+    "after_peak_bytes": 1055089
+  }
+]

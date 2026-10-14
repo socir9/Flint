@@ -1,0 +1,71 @@
+{
+  "scope": "16 MiB real byte transfers; Python tracemalloc allocations, not whole-process RSS; three repetitions",
+  "legacy": [
+    {
+      "acceptance_ms": 182.846479001455,
+      "ready_ms": 182.85056500099017,
+      "python_peak_bytes": 10991939,
+      "storage_read_bytes": 16777216,
+      "api_to_storage_publish_bytes": 16777216,
+      "spool_allocated_bytes": 16777216
+    },
+    {
+      "acceptance_ms": 124.36318000072788,
+      "ready_ms": 124.36395099939546,
+      "python_peak_bytes": 10601764,
+      "storage_read_bytes": 16777216,
+      "api_to_storage_publish_bytes": 16777216,
+      "spool_allocated_bytes": 16777216
+    },
+    {
+      "acceptance_ms": 125.71218199991563,
+      "ready_ms": 125.71264200050791,
+      "python_peak_bytes": 10592056,
+      "storage_read_bytes": 16777216,
+      "api_to_storage_publish_bytes": 16777216,
+      "spool_allocated_bytes": 16777216
+    }
+  ],
+  "multipart": [
+    {
+      "acceptance_ms": 15.172479001194006,
+      "ready_ms": 82.2578710012749,
+      "python_peak_bytes": 645612,
+      "storage_read_bytes": 16777216,
+      "api_to_storage_publish_bytes": 0,
+      "spool_allocated_bytes": 0
+    },
+    {
+      "acceptance_ms": 14.011794000907685,
+      "ready_ms": 64.25392200071656,
+      "python_peak_bytes": 354927,
+      "storage_read_bytes": 16777216,
+      "api_to_storage_publish_bytes": 0,
+      "spool_allocated_bytes": 0
+    },
+    {
+      "acceptance_ms": 12.378282999634393,
+      "ready_ms": 60.12301599912462,
+      "python_peak_bytes": 354075,
+      "storage_read_bytes": 16777216,
+      "api_to_storage_publish_bytes": 0,
+      "spool_allocated_bytes": 0
+    }
+  ],
+  "legacy_medians": {
+    "acceptance_ms": 125.71218199991563,
+    "ready_ms": 125.71264200050791,
+    "python_peak_bytes": 10601764,
+    "storage_read_bytes": 16777216,
+    "api_to_storage_publish_bytes": 16777216,
+    "spool_allocated_bytes": 16777216
+  },
+  "multipart_medians": {
+    "acceptance_ms": 14.011794000907685,
+    "ready_ms": 64.25392200071656,
+    "python_peak_bytes": 354927,
+    "storage_read_bytes": 16777216,
+    "api_to_storage_publish_bytes": 0,
+    "spool_allocated_bytes": 0
+  }
+}

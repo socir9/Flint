@@ -1,5 +1,10 @@
 # OrbitChat backend
 
+Resumable ordinary attachments use [large-file transfer protocol 2](../docs/LARGE_FILE_TRANSFERS.md):
+direct S3 multipart, durable asynchronous SHA-256 verification, seven-day resume
+retention, shared resource leases, and `not_scanned` with the scanner disabled.
+Legacy POST/complete remains available for existing clients.
+
 **License:** Proprietary — All Rights Reserved. See [LICENSE](LICENSE). Third-party dependencies
 retain their own licenses as documented in the repository root `THIRD_PARTY_NOTICES.md`.
 

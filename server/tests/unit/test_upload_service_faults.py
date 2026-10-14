@@ -30,6 +30,10 @@ class RecordingSession:
     async def close(self) -> None:
         self.closes += 1
 
+    async def get(self, *_args: object) -> None:
+        # This legacy-only fixture has no protocol-v2 transfer row.
+        return None
+
 
 class Response:
     def __init__(self, chunks: list[bytes]) -> None:

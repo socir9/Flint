@@ -120,7 +120,9 @@ async def list_channel_messages(
     cursor: str | None = None,
 ) -> MessagesResponse:
     service = MessageService(session, settings)
-    scope = await service.channel_scope(context.user.id, channel_id, interactive=False)
+    scope = await service.channel_scope(
+        context.user.id, channel_id, interactive=False, include_recipients=False
+    )
     return await service.list(scope, limit=limit, cursor=cursor)
 
 
@@ -433,7 +435,9 @@ async def get_channel_read_state(
     settings: SettingsDependency,
 ) -> UnreadStateResponse:
     service = MessageService(session, settings)
-    scope = await service.channel_scope(context.user.id, channel_id, interactive=False)
+    scope = await service.channel_scope(
+        context.user.id, channel_id, interactive=False, include_recipients=False
+    )
     return await service.unread_state(context.user.id, scope)
 
 
@@ -471,7 +475,9 @@ async def update_channel_read_state(
     request_id: RequestIdDependency,
 ) -> ReadStateResponse:
     service = MessageService(session, settings)
-    scope = await service.channel_scope(context.user.id, channel_id, interactive=False)
+    scope = await service.channel_scope(
+        context.user.id, channel_id, interactive=False, include_recipients=False
+    )
     return await service.update_read_state(context, scope, payload.last_read_message_id, request_id)
 
 

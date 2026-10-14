@@ -1,0 +1,19 @@
+{
+  "source": "local pytest-cov output",
+  "totals": {
+    "covered_lines": 7328,
+    "num_statements": 7559,
+    "percent_covered": 95.8212170166936,
+    "percent_covered_display": "96",
+    "missing_lines": 231,
+    "excluded_lines": 46,
+    "percent_statements_covered": 96.94404021695992,
+    "percent_statements_covered_display": "97",
+    "num_branches": 1726,
+    "num_partial_branches": 127,
+    "covered_branches": 1569,
+    "missing_branches": 157,
+    "percent_branches_covered": 90.90382387022017,
+    "percent_branches_covered_display": "91"
+  }
+}

@@ -228,6 +228,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 name: (*name).into(),
                 presence: chat::Presence::Online,
                 avatar: index % 4,
+                avatar_path: None,
                 unread: 0,
             }))?;
     }
@@ -350,3 +351,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Verified Start navigation, typed search, friend selection, offline state, calling screen, animated wave, control toggles, hang-up/restart, live contacts, scrolling, small layout, dismissal, timed answers, duration, remote share error, independent volume faders, actual fullscreen, Escape, and window restoration.");
     Ok(())
 }
+#[path = "support/profile.rs"]
+mod profile;

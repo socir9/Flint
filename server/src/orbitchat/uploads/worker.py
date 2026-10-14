@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import hmac
+import io
+import logging
+import time
+from datetime import UTC, datetime, timedelta
+from threading import Event
+from uuid import UUID
+
+from minio.error import S3Error
+from sqlalchemy import func, select, text
+from urllib3.exceptions import HTTPError
+
+from orbitchat.adapters.storage import StorageAdapter
+from orbitchat.config import Settings
+from orbitchat.core.async_io import finish_owned_task
+from orbitchat.core.errors import ApiError
+from orbitchat.core.ids import uuid7
+from orbitchat.db.models import MultipartTransfer, StorageObject, UploadPurpose, UploadState
+from orbitchat.db.session import Database
+from orbitchat.uploads.multipart import validate_parts
+from orbitchat.uploads.validation import UploadInspection, inspect_upload_file
+
+logger = logging.getLogger(__name__)
+LEASE_SECONDS = 90
+
+
+class MultipartWorker:
+    """One local reader; PostgreSQL leases enforce a shared cross-instance budget.
+
+    Storage I/O and hashing hold no database connection. A periodic lease renewal
+    fences publication; crash recovery re-reads the frozen object with a fresh hash.
+    """
+
+    def __init__(self, database: Database, storage: StorageAdapter, settings: Settings) -> None:
+        self.database = database
+        self.storage = storage
+        self.settings = settings
+        self._task: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        if self._task is None and self.settings.multipart_worker_enabled:
+            self._task = asyncio.create_task(self._run(), name="orbitchat-multipart-worker")
+
+    async def close(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                worked = await self.run_once()
+                await self.cleanup_once()
+            except Exception:
+                logger.exception("multipart_worker_iteration_failed")
+                worked = False
+            await asyncio.sleep(0.25 if worked else 2.0)
+
+    async def claim(self) -> tuple[StorageObject, MultipartTransfer, UUID] | None:
+        async with self.database.sessions() as session, session.begin():
+            # All instances must use the same concurrency setting. Leases expire
+            # after a crash; no process-local counter is used for admission.
+            await session.execute(text("SELECT pg_advisory_xact_lock(741369852)"))
+            now = await session.scalar(select(func.clock_timestamp()))
+            assert isinstance(now, datetime)
+            active = await session.scalar(
+                select(func.count())
+                .select_from(MultipartTransfer)
+                .where(MultipartTransfer.state == "verifying", MultipartTransfer.lease_until > now)
+            )
+            if int(active or 0) >= self.settings.multipart_verification_concurrency:
+                return None
+            row = (
+                await session.execute(
+                    select(StorageObject, MultipartTransfer)
+                    .join(MultipartTransfer, MultipartTransfer.upload_id == StorageObject.id)
+                    .where(
+                        MultipartTransfer.state == "verifying",
+                        (
+                            MultipartTransfer.lease_until.is_(None)
+                            | (MultipartTransfer.lease_until <= now)
+                        ),
+                        (
+                            MultipartTransfer.retry_at.is_(None)
+                            | (MultipartTransfer.retry_at <= now)
+                        ),
+                    )
+                    .order_by(StorageObject.created_at)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                )
+            ).first()
+            if row is None:
+                return None
+            upload, transfer = row
+            token = uuid7()
+            transfer.lease_token = token
+            transfer.lease_until = now + timedelta(seconds=LEASE_SECONDS)
+            transfer.verified_bytes = 0
+            transfer.attempts += 1
+            await session.flush()
+            return upload, transfer, token
+
+    async def renew(self, upload_id: UUID, token: UUID, verified: int) -> None:
+        async with self.database.sessions() as session, session.begin():
+            transfer = await session.scalar(
+                select(MultipartTransfer)
+                .where(MultipartTransfer.upload_id == upload_id)
+                .with_for_update()
+            )
+            if transfer is None or transfer.lease_token != token or transfer.state != "verifying":
+                raise ApiError(
+                    409, "multipart_claim_lost", "Verification was cancelled or reclaimed"
+                )
+            now = await session.scalar(select(func.clock_timestamp()))
+            assert isinstance(now, datetime)
+            if transfer.lease_until is None or transfer.lease_until <= now:
+                raise ApiError(409, "multipart_claim_lost", "Verification lease expired")
+            transfer.lease_until = now + timedelta(seconds=LEASE_SECONDS)
+            transfer.verified_bytes = verified
+
+    async def run_once(self) -> bool:
+        if self.settings.malware_scanner_mode != "disabled":
+            return False
+        claiming = asyncio.create_task(self.claim())
+        try:
+            claimed = await asyncio.shield(claiming)
+        except asyncio.CancelledError:
+            with contextlib.suppress(Exception):
+                await finish_owned_task(claiming)
+            raise
+        if claimed is None:
+            return False
+        upload, transfer, token = claimed
+        started = time.perf_counter()
+        verified = [0]
+        stopping = Event()
+
+        async def heartbeat() -> None:
+            while True:
+                await asyncio.sleep(15)
+                await self.renew(upload.id, token, verified[0])
+
+        async def verify() -> None:
+            if transfer.finalized_at is None:
+                try:
+                    parts = await self.storage.multipart_parts(
+                        upload.object_key, transfer.storage_upload_id
+                    )
+                    validate_parts(parts, upload.expected_size, transfer.part_size)
+                    await self.storage.complete_multipart(
+                        upload.object_key, transfer.storage_upload_id, parts
+                    )
+                except S3Error as exc:
+                    if exc.code != "NoSuchUpload":
+                        raise
+                    # Completion may have succeeded before the previous worker/DB died.
+                    # Only this unique protocol-v2 key exists; no POST/PUT authority can replace it.
+                    await self.storage.stat(upload.object_key)
+                async with self.database.sessions() as session, session.begin():
+                    current = await session.get(MultipartTransfer, upload.id, with_for_update=True)
+                    if (
+                        current is None
+                        or current.lease_token != token
+                        or current.state != "verifying"
+                    ):
+                        raise ApiError(409, "multipart_claim_lost", "Verification claim lost")
+                    current.finalized_at = datetime.now(UTC)
+                if self.storage.metrics:
+                    self.storage.metrics.increment(
+                        "multipart_finalization_seconds_sum", time.perf_counter() - started
+                    )
+            stat = await self.storage.stat(upload.object_key)
+            if stat.size != upload.expected_size:
+                raise ApiError(422, "size_mismatch", "Size does not match preparation")
+            response = await self.storage.get(upload.object_key)
+
+            def digest() -> tuple[str, bytes]:
+                hash_ = hashlib.sha256()
+                preview = bytearray()
+                try:
+                    while chunk := response.read(64 * 1024):
+                        if stopping.is_set():
+                            raise ApiError(409, "multipart_claim_lost", "Verification interrupted")
+                        verified[0] += len(chunk)
+                        if verified[0] > upload.expected_size:
+                            raise ApiError(422, "size_mismatch", "Size does not match preparation")
+                        hash_.update(chunk)
+                        # Only small files keep an inspection body; large attachments
+                        # remain opaque downloads. No file-sized API spool exists.
+                        if upload.expected_size <= 8 * 1024 * 1024:
+                            preview.extend(chunk)
+                    return hash_.hexdigest(), bytes(preview)
+                finally:
+                    response.close()
+                    response.release_conn()
+
+            reading = asyncio.create_task(asyncio.to_thread(digest))
+            try:
+                checksum, preview = await asyncio.shield(reading)
+            except asyncio.CancelledError:
+                stopping.set()
+                with contextlib.suppress(Exception):
+                    await finish_owned_task(reading)
+                raise
+            if verified[0] != upload.expected_size:
+                raise ApiError(422, "size_mismatch", "Size does not match preparation")
+            if not hmac.compare_digest(checksum, upload.expected_checksum_sha256):
+                raise ApiError(422, "checksum_mismatch", "Checksum does not match preparation")
+            inspection = UploadInspection(content_type="application/octet-stream")
+            if upload.expected_size <= 8 * 1024 * 1024:
+                inspection = inspect_upload_file(
+                    io.BytesIO(preview), upload.claimed_content_type, UploadPurpose.ATTACHMENT
+                )
+            await self.renew(upload.id, token, verified[0])
+            async with self.database.sessions() as session, session.begin():
+                stored = await session.get(StorageObject, upload.id, with_for_update=True)
+                current = await session.get(MultipartTransfer, upload.id, with_for_update=True)
+                if (
+                    stored is None
+                    or current is None
+                    or current.lease_token != token
+                    or current.state != "verifying"
+                ):
+                    raise ApiError(409, "multipart_claim_lost", "Verification claim lost")
+                stored.actual_size = verified[0]
+                stored.actual_checksum_sha256 = checksum
+                stored.detected_content_type = inspection.content_type
+                stored.image_width = inspection.image_width
+                stored.image_height = inspection.image_height
+                stored.state = UploadState.READY
+                stored.scan_result = "not_scanned"
+                stored.completed_at = datetime.now(UTC)
+                current.state = "ready"
+                current.error_code = None
+                current.lease_token = None
+                current.lease_until = None
+
+        work = asyncio.create_task(verify())
+        renewing = asyncio.create_task(heartbeat())
+        try:
+            done, _ = await asyncio.wait({work, renewing}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                await task
+        except ApiError as exc:
+            await self._failed(upload.id, token, exc.code, permanent=exc.status_code == 422)
+        except (S3Error, OSError, RuntimeError, HTTPError) as exc:
+            logger.warning("multipart_storage_retry error_type=%s", type(exc).__name__)
+            await self._failed(upload.id, token, "storage_unavailable", permanent=False)
+        finally:
+            stopping.set()
+            work.cancel()
+            renewing.cancel()
+            # Own threads/HTTP responses until completion; no abandoned pool connections.
+            await asyncio.gather(work, renewing, return_exceptions=True)
+            if self.storage.metrics:
+                self.storage.metrics.increment("multipart_bytes_verified_total", verified[0])
+                self.storage.metrics.increment(
+                    "multipart_verification_seconds_sum", time.perf_counter() - started
+                )
+        return True
+
+    async def _failed(self, upload_id: UUID, token: UUID, code: str, *, permanent: bool) -> None:
+        async with self.database.sessions() as session, session.begin():
+            upload = await session.get(StorageObject, upload_id, with_for_update=True)
+            transfer = await session.get(MultipartTransfer, upload_id, with_for_update=True)
+            if (
+                upload is None
+                or transfer is None
+                or transfer.lease_token != token
+                or transfer.state != "verifying"
+            ):
+                return
+            transfer.error_code = code
+            transfer.lease_token = None
+            transfer.lease_until = None
+            if permanent:
+                transfer.state = "failed"
+                upload.state = UploadState.REJECTED
+                upload.scan_result = code
+            else:
+                transfer.retry_at = datetime.now(UTC) + timedelta(
+                    seconds=min(60, 2 ** min(transfer.attempts, 6))
+                )
+                if self.storage.metrics:
+                    self.storage.metrics.increment("multipart_verification_retries_total")
+                    self.storage.metrics.increment("multipart_storage_errors_total")
+
+    async def cleanup_once(self, *, limit: int = 20) -> int:
+        cleaning = asyncio.create_task(self._cleanup_once(limit=limit))
+        try:
+            return await asyncio.shield(cleaning)
+        except asyncio.CancelledError:
+            with contextlib.suppress(Exception):
+                await finish_owned_task(cleaning)
+            raise
+
+    async def _cleanup_once(self, *, limit: int) -> int:
+        cleaned = 0
+        async with self.database.sessions() as session, session.begin():
+            if self.storage.metrics:
+                active = await session.scalar(
+                    select(func.count())
+                    .select_from(MultipartTransfer)
+                    .where(MultipartTransfer.state.in_(("uploading", "verifying")))
+                )
+                self.storage.metrics.gauge("multipart_active_uploads", float(active or 0))
+            now = datetime.now(UTC)
+            stale_verifying_before = now - timedelta(
+                seconds=self.settings.upload_completion_grace_seconds
+            )
+            rows = (
+                await session.execute(
+                    select(StorageObject, MultipartTransfer)
+                    .join(MultipartTransfer, MultipartTransfer.upload_id == StorageObject.id)
+                    .where(
+                        StorageObject.deleted_at.is_(None),
+                        (
+                            MultipartTransfer.state.in_(("failed", "cancelled"))
+                            | (StorageObject.state == UploadState.DELETED)
+                            | (
+                                (MultipartTransfer.state == "verifying")
+                                & (StorageObject.expires_at <= stale_verifying_before)
+                                & (
+                                    MultipartTransfer.lease_until.is_(None)
+                                    | (MultipartTransfer.lease_until <= now)
+                                )
+                            )
+                            | (
+                                (MultipartTransfer.state == "uploading")
+                                & (StorageObject.expires_at <= now)
+                            )
+                        ),
+                    )
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+            for upload, transfer in rows:
+                if transfer.state == "verifying":
+                    transfer.state = "failed"
+                    transfer.error_code = "upload_expired"
+                    transfer.lease_token = None
+                    transfer.lease_until = None
+                    upload.state = UploadState.EXPIRED
+                if upload.state is UploadState.DELETED:
+                    transfer.state = "cancelled"
+                if transfer.state == "uploading":
+                    transfer.state = "cancelled"
+                    upload.state = UploadState.EXPIRED
+                try:
+                    sessions = await self.storage.multipart_sessions(upload.object_key)
+                    ids = {s.upload_id for s in sessions if s.upload_id}
+                    if transfer.storage_upload_id:
+                        ids.add(transfer.storage_upload_id)
+                    for storage_id in ids:
+                        try:
+                            await self.storage.abort_multipart(upload.object_key, storage_id)
+                        except S3Error as exc:
+                            if exc.code != "NoSuchUpload":
+                                raise
+                except S3Error as exc:
+                    if exc.code != "NoSuchUpload":
+                        raise
+                await self.storage.delete(upload.object_key)
+                upload.deleted_at = now
+                cleaned += 1
+        if self.storage.metrics:
+            self.storage.metrics.increment("multipart_abandoned_total", cleaned)
+        return cleaned

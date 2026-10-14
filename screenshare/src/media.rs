@@ -101,6 +101,7 @@ fn probe(path: &Path) -> Result<Info, String> {
     Ok(Info { duration, audio, fps })
 }
 
+#[cfg(all(test,feature="synthetic-media-tests"))]
 fn image(bytes: &[u8]) -> slint::Image {
     slint::Image::from_rgba8(
         slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(bytes, WIDTH, HEIGHT),

@@ -256,3 +256,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     println!("SKIPPED: app-sounds-preview uses Unix executable chooser/player fixtures; Windows sound behavior is NOT RUN.");
 }
+#[path = "support/profile.rs"]
+mod profile;

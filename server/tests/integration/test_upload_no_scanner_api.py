@@ -133,3 +133,58 @@ def test_disabled_scanner_policy_keeps_checksum_mismatch_rejected(
             f"/api/v1/uploads/{prepared['id']}", headers=authorization(owner)
         ).json()
         assert metadata["state"] == "rejected" and metadata["download_path"] is None
+
+
+def test_authorized_byte_ranges_preserve_original_bytes(api_client: TestClient) -> None:
+    owner, _ = _account(api_client, "range.owner")
+    member, _ = _account(api_client, "range.member")
+    stranger, _ = _account(api_client, "range.stranger")
+    _, channel = _community(api_client, owner, member)
+    data = bytes(range(256)) * 257
+    prepared = _prepare(
+        api_client,
+        owner,
+        channel,
+        data,
+        filename="range.bin",
+        content_type="application/octet-stream",
+    )
+    assert prepared.status_code == 201
+    metadata = prepared.json()
+    assert _upload(metadata, data, "range.bin", "application/octet-stream") in {200, 204}
+    completed = api_client.post(
+        f"/api/v1/uploads/{metadata['id']}/complete", headers=authorization(owner), json={}
+    )
+    assert completed.status_code == 200
+    sent = api_client.post(
+        f"/api/v1/channels/{channel}/messages",
+        headers={**authorization(owner), "Idempotency-Key": "range-file"},
+        json={"attachment_ids": [metadata["id"]]},
+    )
+    assert sent.status_code == 201
+    path = completed.json()["download_path"]
+    for header, start, end in [
+        ("bytes=2-15", 2, 15),
+        ("bytes=-13", len(data) - 13, len(data) - 1),
+        ("bytes=65536-", 65536, len(data) - 1),
+    ]:
+        response = api_client.get(path, headers={**authorization(member), "Range": header})
+        assert response.status_code == 206
+        assert response.content == data[start : end + 1]
+        assert response.headers["content-range"] == f"bytes {start}-{end}/{len(data)}"
+        assert int(response.headers["content-length"]) == end - start + 1
+    response = api_client.get(path, headers={**authorization(member), "Range": "bytes=999999-"})
+    assert response.status_code == 416
+    assert response.headers["content-range"] == f"bytes */{len(data)}"
+    for header in ("bytes=0-4", "bytes=999999-"):
+        assert (
+            api_client.get(path, headers={**authorization(stranger), "Range": header}).status_code
+            == 404
+        )
+    response = api_client.get(path, headers=authorization(member))
+    assert response.status_code == 200 and response.content == data
+    response = api_client.get(
+        path,
+        headers={**authorization(member), "Range": "bytes=0-4", "If-Range": "unknown-validator"},
+    )
+    assert response.status_code == 200 and response.content == data

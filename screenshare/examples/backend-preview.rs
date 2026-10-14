@@ -495,3 +495,4 @@ fn main() -> Result {
     println!("PASS: real AuthAdapter login, supplied headless UI history/send/edit/delete/realtime, independent peer readback, deleted-history relogin, logout/reset and unrelated-account isolation; only owned synthetic accounts and MemoryVault, no host media/pickers/notifications.");
     Ok(())
 }
+use screenshare::diagnostics;

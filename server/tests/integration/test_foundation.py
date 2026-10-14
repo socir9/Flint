@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from orbitchat.api.health import EXPECTED_MIGRATION_REVISION
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
@@ -23,7 +24,7 @@ pytestmark = pytest.mark.integration
 async def test_migration_is_at_expected_revision(integration_settings: Settings) -> None:
     database = Database(integration_settings)
     try:
-        assert await database.migration_revision() == "20261012_0014"
+        assert await database.migration_revision() == EXPECTED_MIGRATION_REVISION
     finally:
         await database.close()
 
@@ -108,7 +109,7 @@ def test_production_responses_enable_hsts_and_disable_interactive_docs() -> None
         minio_public_secure=True,
         malware_scanner_mode="clamav",
         livekit_url="https://livekit.internal",
-        livekit_public_url="wss://livekit.example.test",
+        livekit_public_url="wss://ghostdrive.zapto.org:9447",
         livekit_api_secret="secure-livekit-value-with-at-least-32-characters",
         allowed_hosts=["ghostdrive.zapto.org"],
         allowed_origins=["orbitchat://app"],

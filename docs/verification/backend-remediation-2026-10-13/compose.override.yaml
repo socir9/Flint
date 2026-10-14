@@ -1,0 +1,25 @@
+services:
+  migrate-test:
+    image: orbitchat-remediation-test
+    build: null
+  backend-test:
+    image: orbitchat-remediation-test
+    build: null
+    environment: {PYTHONPATH: "/app/src", NO_PROXY: "localhost,127.0.0.1,minio,postgres-test,redis-test,minio-test,livekit-test", no_proxy: "localhost,127.0.0.1,minio,postgres-test,redis-test,minio-test,livekit-test"}
+    volumes:
+      - /workspace/OrbitChat/server/src:/app/src:ro
+      - /workspace/OrbitChat/server/tests:/app/tests:ro
+      - /workspace/OrbitChat/server/migrations:/app/migrations:ro
+      - /workspace/OrbitChat/server/scripts:/app/scripts:ro
+      - /workspace/OrbitChat/contracts:/contracts:ro
+      - /workspace/work/backend-remediation:/evidence
+  minio-test:
+    image: orbitchat-integration-minio
+    healthcheck: {test: ["CMD", "wget", "-Y", "off", "-qO-", "http://localhost:9000/minio/health/live"]}
+    environment: {NO_PROXY: "localhost,127.0.0.1,minio-test", no_proxy: "localhost,127.0.0.1,minio-test"}
+  minio-init-test:
+    image: orbitchat-integration-mc
+    environment: {NO_PROXY: "localhost,127.0.0.1,minio-test", no_proxy: "localhost,127.0.0.1,minio-test"}
+  livekit-test:
+    healthcheck: {test: ["CMD", "wget", "-Y", "off", "-qO-", "http://localhost:7880/"]}
+    environment: {NO_PROXY: "localhost,127.0.0.1,livekit-test", no_proxy: "localhost,127.0.0.1,livekit-test"}

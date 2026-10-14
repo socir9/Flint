@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T19:09:30.367435+00:00",
+  "finished": "2026-10-13T19:11:05.427450+00:00",
+  "child_wall_seconds": 95.058105,
+  "cache_wait_seconds": 4e-06,
+  "exit_code": 0,
+  "receipt": "rust-workspace-final.json",
+  "cargo_timing_report": "rust-workspace-final.cargo-timing.html",
+  "release_test_reason": null
+}

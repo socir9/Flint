@@ -41,6 +41,8 @@ class Settings(BaseSettings):
 
     auth_rate_limit_attempts: int = Field(default=10, ge=1, le=100)
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    auth_ip_rate_limit_attempts: int = Field(default=100, ge=1, le=10000)
+    registration_global_rate_limit_attempts: int = Field(default=100, ge=1, le=10000)
     invite_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
     invite_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
@@ -55,6 +57,15 @@ class Settings(BaseSettings):
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     upload_completion_grace_seconds: int = Field(default=86_400, ge=0)
     upload_spool_directory: Path | None = None
+    upload_spool_max_concurrent: int = Field(default=4, ge=1, le=128)
+    upload_spool_max_bytes: int = Field(default=0, ge=0)
+    upload_spool_min_free_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
+    multipart_part_size: int = Field(
+        default=64 * 1024 * 1024, ge=5 * 1024 * 1024, le=128 * 1024 * 1024
+    )
+    multipart_retention_seconds: int = Field(default=7 * 86400, ge=86400, le=30 * 86400)
+    multipart_verification_concurrency: int = Field(default=4, ge=1, le=32)
+    multipart_worker_enabled: bool = True
     # Legacy limits apply only to avatar/voice purposes, never ordinary attachments.
     upload_max_bytes: int = Field(default=0, ge=0)
     voice_max_bytes: int = Field(default=0, ge=0)
@@ -85,6 +96,7 @@ class Settings(BaseSettings):
 
     realtime_heartbeat_seconds: int = Field(default=25, ge=5, le=120)
     realtime_idle_timeout_seconds: int = Field(default=75, ge=15, le=300)
+    realtime_session_check_seconds: float = Field(default=2.0, ge=0.05, le=10)
     realtime_queue_size: int = Field(default=128, ge=8, le=2048)
     realtime_replay_limit: int = Field(default=500, ge=1, le=5000)
     realtime_event_retention_days: int = Field(default=7, ge=1, le=90)

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"compose\", \"--env-file\", \"deploy/server.env.example\", \"-f\", \"compose.production.example.yaml\", \"config\", \"--quiet\"]",
+  "started": "2026-10-13T19:17:24.759667+00:00",
+  "finished": "2026-10-13T19:17:24.874195+00:00",
+  "duration_seconds": 0.114118,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 260221,
+    "nr_periods_delta": 1,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

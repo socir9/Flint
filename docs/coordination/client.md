@@ -10,6 +10,22 @@ Windows received nonzero PCM from the phone. Original installed APK restored.
 No contract, backend, migration, production feed or GitHub CI change.
 See [local evidence and limits](../../screenshare/docs/PR179_LOCAL_VERIFICATION.md).
 
+## 2026-10-13 — resumable Flint transfers
+
+Shared Rust adapters add streamed S3 multipart for ordinary attachments >=16 MiB,
+private account/API/selection journals, confirmed-part resume, fresh URL retry,
+token renewal and authenticated asynchronous verification polling. Restart resume
+uses reselecting the same local file/target after sign-in. Large private downloads
+persist synced Range checkpoints and return only whole-hash verified unique files.
+Uploaded-original cache copying is limited to 64 MiB. Desktop/Android dependency
+locks include Content-MD5 transport integrity; no signer/updater/release change.
+
+Backend must be migrated through 20261013_0016 first. Old servers fall back to
+legacy transfer up to 5 GiB; larger files require protocol 2. Native Windows,
+Android and real 100 GB acceptance are separate from Linux headless evidence.
+See [protocol guide](../LARGE_FILE_TRANSFERS.md) and
+[verification](../verification/large-file-transfers-2026-10-13.md).
+
 ## 2026-10-11 — frontend/backend integration audit
 
 Audit base: `integration` at `a497ca990af2f33ee5453a81f57dc6bb31d053ee`.

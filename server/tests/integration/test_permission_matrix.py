@@ -15,6 +15,7 @@ from orbitchat.db.models import (
     Channel,
     ChannelPermissionOverride,
     CommunityServer,
+    MembershipState,
     OverrideTargetType,
     Permission,
     ServerMember,
@@ -151,6 +152,12 @@ async def test_complete_permission_override_matrix_and_fail_closed_invariants(
             assert not permissions.has(Permission.STREAM)
             assert permissions.highest_role_position == 1
             assert permissions.role_ids == frozenset({everyone.id, assigned.id})
+            assert await users_with_permission(
+                session,
+                server_id=server_id,
+                channel=channel_row,
+                permission=Permission.SEND_MESSAGES,
+            ) == {owner_id, bob_id}
 
             with pytest.raises(ApiError) as mismatch:
                 await evaluate_permissions(
@@ -205,6 +212,25 @@ async def test_complete_permission_override_matrix_and_fail_closed_invariants(
                 session, server_id=server_row.id, user_id=owner_id, channel=channel_row
             )
             assert owner_permissions.permissions == ALL_PERMISSIONS
+            member.timeout_until = datetime.now(UTC).replace(year=2099)
+            await session.flush()
+            assert await users_with_permission(
+                session,
+                server_id=server_id,
+                channel=channel_row,
+                permission=Permission.SEND_MESSAGES,
+            ) == {owner_id}
+            member.state = MembershipState.BANNED
+            await session.flush()
+            assert await users_with_permission(
+                session,
+                server_id=server_id,
+                channel=channel_row,
+                permission=Permission.VIEW_CHANNEL,
+            ) == {owner_id}
+            member.state = MembershipState.ACTIVE
+            member.timeout_until = None
+            await session.flush()
 
             await session.delete(everyone)
             await session.flush()
