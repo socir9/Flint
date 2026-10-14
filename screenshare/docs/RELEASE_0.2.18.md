@@ -10,6 +10,8 @@ Native and separate Android updater feeds activated. Public HTTPS readback match
 
 Download: https://ghostdrive.zapto.org/native/downloads/0.2.18/
 
+Readback file inventories: [public HTTPS](release-0.2.18-evidence/public-readback-report.json), [server](release-0.2.18-evidence/server-readback-report.json). Process receipts remain separate.
+
 ## Test Evidence
 
 ```json
