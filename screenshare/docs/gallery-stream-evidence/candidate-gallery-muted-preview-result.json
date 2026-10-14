@@ -1,0 +1,8 @@
+{
+  "result": "FAIL",
+  "mode": "phone-to-pc",
+  "phone_exit": 0,
+  "windows_exit": 1,
+  "phone_junit_pass": false,
+  "windows_observations": []
+}

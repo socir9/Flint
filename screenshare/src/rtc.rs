@@ -181,7 +181,7 @@ impl Rtc {
                 ("synthetic", Diagnostic::Bool(_synthetic)),
             ],
         );
-        let audio = if microphone {
+        let audio = if microphone || !_synthetic {
             Some(
                 PlatformAudio::new()
                     .map_err(|_| "Could not initialize audio devices. Check system permissions.")?,
@@ -248,6 +248,11 @@ impl Rtc {
             receive_stats: Mutex::new(Default::default()),
         });
         if let Some(audio) = audio {
+            if !microphone {
+                // Enable the physical output before the subscriber starts; a late
+                // null-to-platform ADM switch can leave Windows playout silent.
+                *rtc.audio.lock().unwrap() = Some(audio);
+            } else {
             if !device.is_empty() {
                 let devices: Vec<_> = audio.recording_devices().collect();
                 let selected = devices
@@ -300,6 +305,7 @@ impl Rtc {
             }
             *rtc.audio.lock().unwrap() = Some(audio);
             *rtc.mic.lock().unwrap() = Some(track);
+            }
         }
         let weak = Arc::downgrade(&rtc);
         let stop = rtc.cancel.clone();

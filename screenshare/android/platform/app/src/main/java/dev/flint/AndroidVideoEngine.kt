@@ -42,6 +42,7 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
     private val lock = Any()
     private var pending: VideoFrame? = null
     private var scheduled = false
+    private var nextDrawAt = 0L
     private var closed = false
     private val thread = HandlerThread(name).apply { start() }
     private val handler = Handler(thread.looper)
@@ -62,7 +63,7 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
         synchronized(lock) {
             if (closed) return
             frame.retain(); pending?.release(); pending = frame
-            if (!scheduled) { scheduled = true; handler.post(draw) }
+            if (!scheduled) { scheduled = true; handler.postDelayed(draw, maxOf(0L,nextDrawAt-android.os.SystemClock.elapsedRealtime())) }
         }
     }
     private fun renderLatest() {
@@ -90,7 +91,8 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
             android.util.Log.e("FlintVideo", "Frame skipped: presentation memory exhausted")
         } finally { frame.release() }
         synchronized(lock) {
-            if (!closed && pending != null) handler.postDelayed(draw, maxOf(0L, intervalMs - (android.os.SystemClock.elapsedRealtime()-started)))
+            nextDrawAt = started + intervalMs
+            if (!closed && pending != null) handler.postDelayed(draw, maxOf(0L,nextDrawAt-android.os.SystemClock.elapsedRealtime()))
             else scheduled = false
         }
     }

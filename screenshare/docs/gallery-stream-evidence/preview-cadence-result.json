@@ -1,0 +1,16 @@
+{
+  "result": "PASS",
+  "exit_code": 0,
+  "junit_pass": true,
+  "command": [
+    "I:/ACLib/.tools/sdk/platform-tools/adb.exe",
+    "shell",
+    "am",
+    "instrument",
+    "-w",
+    "-e",
+    "class",
+    "dev.flint.DeviceChecks#testPreviewCadenceAcrossIdleFrames",
+    "dev.flint.test/android.test.InstrumentationTestRunner"
+  ]
+}

@@ -47,7 +47,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     @Volatile private var localFrame: ByteArray? = null
     private val localFrames = AtomicLong(0)
     private val lastLocalFrame = AtomicLong(0)
-    private val localSink = VideoSink { input -> videoEngine?.preview(input) }
+    private val localSink = VideoSink { input -> if(activity.isRtcPreviewVisible()) videoEngine?.preview(input) }
     private fun detachLocalPreview() {
         localVideo?.removeRenderer(localSink); localVideo = null
         localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
@@ -57,7 +57,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     }
     private val lastFrame = AtomicLong(0)
     private var screenJob: Job? = null
-    private var streamAudio: StreamAudio? = null
+    @Volatile private var streamAudio: StreamAudio? = null
     @Volatile private var microphoneWanted = false
     private var captureAudio = false
     private var screenAudioBitrate = 128000
@@ -156,6 +156,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         if (action == "rtcState") return if (payload != id) "{}" else JSONObject()
             .put("localVideoFrames",localFrames.get()).put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error)
             .put("microphoneEnabled", microphoneWanted).put("screenAudioActive",streamAudio?.active == true)
+            .put("screenAudioCapture",streamAudio?.stats() ?: JSONObject())
             .put("microphoneFailureRequest", microphoneFailureRequest)
             .put("screenAudioFrames",receivedScreenFrames.get()).put("screenAudioNonzero",receivedScreenNonzero.get()).put("screenVolume",screenGain)
             .put("sender", JSONObject(senderStats)).put("receiver", JSONObject(receiverStats)).put("fallback", fallback).toString().also {
@@ -248,7 +249,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         if(action == "rtcVideo") {
             val current=room ?: return "ERROR:Wait for the media connection."
             val egl=EglBase.create()
-            val send=try { DefaultVideoEncoderFactory(egl.eglBaseContext,true,true).supportedCodecs.map{it.name.lowercase()} }
+            val send=try { (if(data.optBoolean("camera")) DefaultVideoEncoderFactory(egl.eglBaseContext,true,true) else livekit.org.webrtc.HardwareVideoEncoderFactory(egl.eglBaseContext,true,true)).supportedCodecs.map{it.name.lowercase()} }
                 finally { egl.release() }
             val requested=data.getString("codec")
             val receivers=current.remoteParticipants.values.map { peer ->
@@ -256,7 +257,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
             }
             fun common(codec:String)=receivers.isNotEmpty() && codec in send && receivers.all{codec in it}
             val selected=if(common(requested)) requested else if(common("h264")) "h264" else return "ERROR:No confirmed common codec. Select H.264 or update the receiver."
-            fallback=if(selected!=requested) "Requested codec unavailable; using H.264." else ""
+            fallback=if(selected!=requested) "Requested codec has no common Android hardware encoder; using H.264." else ""
             data.put("selectedCodec",selected)
         }
         scope.launch {
@@ -370,7 +371,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     }
     fun isConnected(): Boolean = connected
     fun frame(): ByteArray? = frame.getAndSet(null)
-    fun localFrame(): ByteArray? = localFrame
+    fun localFrame(): ByteArray? = if(activity.isRtcPreviewVisible()) localFrame else null
     private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
         val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
         val values=out.members;val codec=report.statsMap[values["codecId"] as? String]?.members?.get("mimeType")
@@ -381,7 +382,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         }
         return result.toString()
     }
-    override fun onFrame(input: VideoFrame) { videoEngine?.receive(input) }
+    override fun onFrame(input: VideoFrame) { if(activity.isRtcPreviewVisible()) videoEngine?.receive(input) }
     fun close() {
         screenJob?.cancel(); screenJob = null
         microphoneIntent.incrementAndGet(); microphoneFailureRequest = 0L; appliedInputId = ""

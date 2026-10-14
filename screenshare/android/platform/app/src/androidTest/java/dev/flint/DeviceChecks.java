@@ -155,6 +155,70 @@ public final class DeviceChecks extends InstrumentationTestCase {
             android.util.Log.i("FlintDeviceCheck","screen_audio_with_muted_microphone=true stop_released=true");
         } finally { if(tone!=null){tone.stop();tone.release();}activity.request("rtcClose",id); }
     }
+    public void testPreviewCadenceAcrossIdleFrames() throws Exception {
+        FlintActivity activity=startFlintActivity();activity.request("rtcCodecs","");
+        java.util.concurrent.atomic.AtomicInteger count=new java.util.concurrent.atomic.AtomicInteger();
+        AndroidVideoEngine engine=new AndroidVideoEngine(pixels->kotlin.Unit.INSTANCE,pixels->{count.incrementAndGet();return kotlin.Unit.INSTANCE;});
+        try {
+            long until=android.os.SystemClock.elapsedRealtime()+1200;
+            while(android.os.SystemClock.elapsedRealtime()<until) {
+                livekit.org.webrtc.JavaI420Buffer buffer=livekit.org.webrtc.JavaI420Buffer.allocate(64,64);
+                livekit.org.webrtc.VideoFrame frame=new livekit.org.webrtc.VideoFrame(buffer,0,System.nanoTime());
+                engine.preview(frame);frame.release();Thread.sleep(10);
+            }
+            Thread.sleep(150);int frames=count.get();
+            assertTrue("Actual GPU frames must arrive: "+frames,frames>=3);
+            assertTrue("Sparse arrivals must not reset the 10fps preview cap: "+frames,frames<=16);
+            android.util.Log.i("FlintDeviceCheck","paced_preview_frames="+frames);
+        } finally {engine.close();}
+    }
+    public void testGalleryPlaybackWhileFlintBackground() throws Exception {
+        FlintActivity activity=startFlintActivity();String id="flint-device-gallery-audio";android.net.Uri movie=null;
+        try {
+            android.content.ContentValues values=new android.content.ContentValues();
+            values.put(android.provider.MediaStore.Video.Media.DISPLAY_NAME,"Flint-generated-stream-check.mp4");values.put(android.provider.MediaStore.Video.Media.MIME_TYPE,"video/mp4");
+            values.put(android.provider.MediaStore.Video.Media.RELATIVE_PATH,"Movies/Flint-check");values.put(android.provider.MediaStore.Video.Media.IS_PENDING,1);
+            movie=activity.getContentResolver().insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,values);assertNotNull(movie);
+            try(InputStream in=getInstrumentation().getContext().getAssets().open("gallery-fixture.mp4");OutputStream out=activity.getContentResolver().openOutputStream(movie)){in.transferTo(out);}
+            values.clear();values.put(android.provider.MediaStore.Video.Media.IS_PENDING,0);activity.getContentResolver().update(movie,values,null,null);
+            assertEquals("OK",activity.request("rtcConnect",audioGrant(id).toString()));waitConnected(activity,id);Thread.sleep(700);
+            java.lang.reflect.Field bridgeField=FlintActivity.class.getDeclaredField("rtc");bridgeField.setAccessible(true);
+            java.lang.reflect.Field roomField=RealtimeBridge.class.getDeclaredField("room");roomField.setAccessible(true);
+            io.livekit.android.room.Room liveRoom=(io.livekit.android.room.Room)roomField.get(bridgeField.get(activity));
+            ((livekit.org.webrtc.audio.JavaAudioDeviceModule)liveRoom.getLkObjects().getAudioDeviceModule()).setMicrophoneMute(true);
+            assertEquals("OK",activity.request("rtcMute",new org.json.JSONObject().put("id",id).put("muted",false).put("muteRequest",1).toString()));
+            Thread.sleep(500);
+            assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("microphoneEnabled"));
+            assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","source").put("fps",60).put("bitrate",20000000).put("codec","h264").put("generation",1).put("captureAudio",true).put("audioBitrate",128000).toString()));
+            long until=System.currentTimeMillis()+60000;
+            while(System.currentTimeMillis()<until){if(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("screenAudioActive"))break;Thread.sleep(100);}
+            assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("screenAudioActive"));
+            long previewStart=new org.json.JSONObject(activity.request("rtcState",id)).optLong("localVideoFrames");
+            Thread.sleep(1200);
+            long previewAdded=new org.json.JSONObject(activity.request("rtcState",id)).optLong("localVideoFrames")-previewStart;
+            assertTrue("Foreground preview must respect the 10fps cap: "+previewAdded,previewAdded<=16);
+            android.net.Uri play=movie;
+            getInstrumentation().runOnMainSync(()->activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(play,"video/mp4").setClassName("com.sec.android.gallery3d","com.sec.android.gallery3d.app.GalleryActivity").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION|android.content.Intent.FLAG_ACTIVITY_NEW_TASK)));
+            Thread.sleep(1800);
+            // Device fixture only: Samsung's observed gallery preview starts muted.
+            // Enable its speaker control before asserting captured PCM.
+            getInstrumentation().getUiAutomation().executeShellCommand("input tap 1320 2495").close();
+            long backgroundStart=new org.json.JSONObject(activity.request("rtcState",id)).optLong("localVideoFrames");
+            Thread.sleep(18000);
+            org.json.JSONObject state=new org.json.JSONObject(activity.request("rtcState",id));
+            assertTrue(state.optBoolean("microphoneEnabled"));assertTrue(state.toString(),state.optBoolean("screenAudioActive"));
+            long backgroundAdded=state.optLong("localVideoFrames")-backgroundStart;
+            assertTrue("Background preview must not keep GPU readback running: "+backgroundAdded,backgroundAdded<=2);
+            assertTrue("Gallery audio must reach the projection capture: "+state.toString(),state.optJSONObject("screenAudioCapture").optLong("nonzeroFrames")>=200);
+            android.util.Log.i("FlintDeviceCheck","preview_foreground_added="+previewAdded+" preview_background_added="+backgroundAdded);
+            android.util.Log.i("FlintDeviceCheck","gallery_background_stream_state="+state.toString());
+        } finally {
+            activity.request("rtcVideoStop",id);activity.request("rtcClose",id);
+            if(movie!=null)activity.getContentResolver().delete(movie,null,null);
+            getInstrumentation().getTargetContext().startActivity(new android.content.Intent(activity,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+    }
     public void testWindowsPlaybackAudioReachesPhone() throws Exception {
         FlintActivity activity=startFlintActivity();String id="flint-device-system-audio-receive";
         try {

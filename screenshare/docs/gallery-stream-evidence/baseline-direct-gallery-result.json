@@ -1,0 +1,33 @@
+{
+  "result": "PASS",
+  "mode": "phone-to-pc",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "phone_junit_pass": true,
+  "windows_observations": [
+    {
+      "audio": {
+        "microphone": {
+          "crossings": 0,
+          "enabled": true,
+          "energy": 10516.0,
+          "frames": 5102,
+          "nonzero_frames": 0,
+          "publisher_muted": true,
+          "samples": 2448960
+        },
+        "screen_audio": {
+          "crossings": 1354,
+          "enabled": true,
+          "energy": 7386423807004.0,
+          "frames": 3171,
+          "nonzero_frames": 206,
+          "publisher_muted": false,
+          "samples": 1522080
+        }
+      },
+      "mode": "phone-to-pc",
+      "result": "PASS"
+    }
+  ]
+}
