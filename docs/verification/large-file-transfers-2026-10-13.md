@@ -202,7 +202,10 @@ abba9bf844960e9e13387ebab9c367c8a0c6188e feat(client): resume streamed uploads a
 6ffeeb47f40a05f57a98ba2e7df1e8f99e46aab7 docs(deploy): configure multipart capacity and stale-part retention [skip ci]
 ```
 
-Link PR i jego ostateczny stan merge są dostępne w końcowej odpowiedzi zadania.
+PR do `integration`: [#181](https://github.com/socir9/OrbitChat/pull/181).
+Ostateczny stan merge i merge SHA są dostępne w metadanych PR oraz końcowej
+odpowiedzi zadania. Krytyczne lokalne testy i oba review nie mają blockerów;
+nie jest to zgoda na deployment produkcyjny.
 Nie usunięto istniejących `client/artifacts/`, branchy, worktree ani danych użytkowników.
 
 ## Test Evidence
