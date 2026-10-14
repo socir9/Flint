@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"-v\", \"I:\\\\flint-gui-integration:/workspace:ro\", \"-w\", \"/workspace/server\", \"--entrypoint\", \"ruff\", \"orbitchat-issue167-backend:local\", \"format\", \"--no-cache\", \"--check\", \"src/orbitchat/auth/security.py\", \"src/orbitchat/auth/schemas.py\", \"tests/unit/test_auth_security.py\"]",
+  "started": "2026-10-14T14:55:39.484953+00:00",
+  "finished": "2026-10-14T14:55:40.081512+00:00",
+  "duration_seconds": 0.547,
+  "exitCode": 1,
+  "result": "FAIL"
+}

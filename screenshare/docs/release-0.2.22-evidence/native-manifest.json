@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \".tmp/release-0.2.22/sign-manifest.ps1\"]",
+  "started": "2026-10-14T15:05:48.950132+00:00",
+  "finished": "2026-10-14T15:05:49.453339+00:00",
+  "duration_seconds": 0.468,
+  "exitCode": 1,
+  "result": "FAIL"
+}

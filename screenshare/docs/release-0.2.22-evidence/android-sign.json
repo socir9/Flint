@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \".tmp/release-0.2.22/sign-android.ps1\"]",
+  "started": "2026-10-14T15:05:46.938600+00:00",
+  "finished": "2026-10-14T15:05:48.845609+00:00",
+  "duration_seconds": 1.859,
+  "exitCode": 0,
+  "result": "PASS"
+}

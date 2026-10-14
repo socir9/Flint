@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T15:03:14.514401+00:00",
+  "finished": "2026-10-14T15:04:13.145966+00:00",
+  "child_wall_seconds": 58.578,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "windows-installer-owned-output.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
