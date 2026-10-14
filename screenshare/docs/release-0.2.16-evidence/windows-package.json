@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/release-0.2.16/package-windows.ps1\"]",
+  "started": "2026-10-14T09:01:26.202289+00:00",
+  "finished": "2026-10-14T09:02:02.291117+00:00",
+  "duration_seconds": 36.047,
+  "exitCode": 0,
+  "result": "PASS"
+}
