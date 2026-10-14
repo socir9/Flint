@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T08:34:25.441087+00:00",
+  "finished": "2026-10-14T08:34:26.860044+00:00",
+  "child_wall_seconds": 1.41634,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "extras-activate.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
