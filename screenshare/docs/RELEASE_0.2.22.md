@@ -70,6 +70,13 @@ the local PC under `.tmp/release-0.2.22/`; server temporary backup copies were r
 Their SHA256 values are `147467b8025a8f0e161861cfdf2120e66473d2b05d1101a6961cc0fcf887b49e`
 and `63a33b4a9b074518a3052fd67fc88de46f454445c480e7dd0bf0c39f3856b6b4`.
 
+The broader final scan also found five standalone Rust/Kotlin fragments outside
+those source directories. They were archived, copied locally with SHA256
+`08923b102a876c08602aec3d93d3397deef551d36e1ebf9392ae76bf4011d6f9`,
+then removed individually; no running service or runtime package was touched.
+Exact paths and process outcome: `client-cleanup-tail-result.json` and
+`client-source-cleanup-tail.json` in the evidence directory.
+
 Full command/outcome history, including initial FAILs, is in
 [RELEASE_0.2.22_TEST_EVIDENCE.md](RELEASE_0.2.22_TEST_EVIDENCE.md).
 Native/Linux/Android production compilation, policy regressions, signatures,
