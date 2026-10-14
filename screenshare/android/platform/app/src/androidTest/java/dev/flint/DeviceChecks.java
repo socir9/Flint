@@ -129,7 +129,10 @@ public final class DeviceChecks extends InstrumentationTestCase {
             @Override protected void onDraw(android.graphics.Canvas canvas){
                 android.graphics.Paint paint=new android.graphics.Paint();
                 for(int i=0;i<32;i++){int phase=(i+(int)(android.os.SystemClock.uptimeMillis()/100))%32;paint.setColor(android.graphics.Color.rgb(phase*8,255-phase*7,40+phase*5));canvas.drawRect(0,getHeight()*i/32f,getWidth(),getHeight()*(i+1)/32f,paint);}
-                paint.setColor(android.graphics.Color.WHITE);paint.setTextSize(90);canvas.drawText("Flint screen test",50,300,paint);postInvalidateDelayed(80);
+                paint.setColor(android.graphics.Color.WHITE);paint.setTextSize(90);canvas.drawText("Flint screen test",50,300,paint);
+                long clock=System.currentTimeMillis();
+                for(int bit=0;bit<32;bit++){paint.setColor(((clock>>>bit)&1)!=0?android.graphics.Color.WHITE:android.graphics.Color.BLACK);canvas.drawRect(getWidth()*bit/32f,getHeight()/4f,getWidth()*(bit+1)/32f,getHeight()/3f,paint);}
+                postInvalidateDelayed(20);
             }
         };
         android.app.Dialog testDisplay=new android.app.Dialog(activity,android.R.style.Theme_Material_NoActionBar_Fullscreen);
@@ -144,7 +147,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             while(!new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected")&&System.currentTimeMillis()<deadline)Thread.sleep(100);
             assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected"));
             Thread.sleep(1500);
-            assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","source").put("fps",10).put("bitrate",3000000).put("codec","h264").put("generation",1).toString()));
+            assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","source").put("fps",60).put("bitrate",40000000).put("codec","h264").put("generation",1).toString()));
             deadline=System.currentTimeMillis()+60000;
             while(System.currentTimeMillis()<deadline){
                 org.json.JSONObject state=new org.json.JSONObject(activity.request("rtcState",id));
@@ -156,7 +159,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             byte[] preview=activity.frame("rtcLocal",0,480,270);assertNotNull(preview);assertEquals(480*270*4,preview.length);
             java.util.Set<Integer> colors=new java.util.HashSet<>();for(int i=0;i<preview.length;i+=68)colors.add(((preview[i]&255)/16)*256+((preview[i+1]&255)/16)*16+(preview[i+2]&255)/16);
             assertTrue("Local preview must not be flat gray",colors.size()>12);
-            Thread.sleep(8000);
+            Thread.sleep(13000);
             android.util.Log.i("FlintDeviceCheck","portrait_screen_local_frames="+state.optLong("localVideoFrames")+" color_buckets="+colors.size());
         } finally {
             getInstrumentation().runOnMainSync(()->{testDisplay.dismiss();});

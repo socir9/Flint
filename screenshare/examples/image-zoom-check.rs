@@ -4,13 +4,16 @@ use std::rc::Rc;
 slint::slint! {
     import { ZoomImage } from "../ui/zoom-image.slint";
     import { MediaViewer } from "../ui/media.slint";
+    import { CallingScreen } from "../ui/calling.slint";
     export component ZoomCheck inherits Window {
         width: 400px; height: 300px;
         in property <image> picture;
         in-out property <bool> movie-mode;
+        in-out property <bool> stream-mode;
         in-out property <float> zoom: 1;
-        MediaViewer { visible: root.movie-mode; width: parent.width; height: parent.height; frame: root.picture; kind: "video"; fullscreen: true; }
-        ZoomImage { visible: !root.movie-mode; width: parent.width; height: parent.height; source: root.picture; zoom <=> root.zoom; }
+        MediaViewer { visible: root.movie-mode && !root.stream-mode; width: parent.width; height: parent.height; frame: root.picture; kind: "video"; fullscreen: true; }
+        CallingScreen { visible: root.stream-mode; width: parent.width; height: parent.height; remote-frame: root.picture; remote-sharing: true; fullscreen: true; }
+        ZoomImage { visible: !root.movie-mode && !root.stream-mode; width: parent.width; height: parent.height; source: root.picture; zoom <=> root.zoom; }
     }
 }
 struct Headless(Rc<MinimalSoftwareWindow>);
@@ -56,6 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let video=render(&w);
     assert!(video[100*400+60].r>200,"Fullscreen video must extend beyond its native 160px box");
     assert!(video[100*400+340].r>200,"Fullscreen video must fill the available aspect-preserving viewport");
-    println!("PASS: original aspect, anchored tap, pan, Fit, fullscreen video fills viewport");
+    app.set_stream_mode(true);
+    let screen=render(&w);
+    for y in 94..142 { for x in 176..224 { assert!(screen[y*400+x].r>220,"Monitor placeholder must not overlay a real stream"); } }
+    println!("PASS: zoom, video fit, stream has no placeholder overlay");
     Ok(())
 }

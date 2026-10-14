@@ -7,7 +7,38 @@ fn main() {
         let rtc=screenshare::rtc::Rtc::connect_device_fixture(grant["url"].as_str().unwrap(),grant["token"].as_str().unwrap()).await.unwrap();
         let until=std::time::Instant::now()+Duration::from_secs(90);
         while std::time::Instant::now()<until && rtc.frames_received.load(Ordering::Relaxed)<8 { tokio::time::sleep(Duration::from_millis(100)).await; }
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        let clock_offset=grant["clock_offset_ms"].as_i64().unwrap_or(0);
+        let start=std::time::Instant::now();
+        let mut ages=Vec::new();let mut last_stamp=0u32;let mut last_arrival=start;let mut max_gap=0u128;
+        while start.elapsed()<Duration::from_secs(10) {
+            {
+                let slot=rtc.remote.lock().unwrap();
+                if let Some(frame)=slot.as_ref() {
+                    let mut stamp=0u32;
+                    for bit in 0..32 {
+                        let x=((bit as f64+0.5)*frame.width as f64/32.) as usize;
+                        let y=(frame.height as f64*0.29) as usize;
+                        let i=(y*frame.width as usize+x)*4;
+                        if frame.rgba[i] as u16+frame.rgba[i+1] as u16+frame.rgba[i+2] as u16>384 {stamp|=1<<bit;}
+                    }
+                    if stamp!=last_stamp {
+                        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64+clock_offset;
+                        let age=(now as u32).wrapping_sub(stamp);
+                        if age<5000 && start.elapsed()>Duration::from_secs(2) {
+                            ages.push(age);
+                            max_gap=max_gap.max(last_arrival.elapsed().as_millis());
+                        }
+                        last_arrival=std::time::Instant::now();last_stamp=stamp;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(ages.len()>=20,"Readable source clock required for latency measurement");
+        ages.sort_unstable();let p50=ages[ages.len()/2];let p95=ages[(ages.len()-1)*95/100];
+        println!("{}",serde_json::json!({"latency_p50_ms":p50,"latency_p95_ms":p95,"max_frame_gap_ms":max_gap,"samples":ages.len(),"slow_stats_injected":true}));
+        assert!(p95<1000,"Several-second latency is unacceptable");
+        assert!(max_gap<800,"Slow statistics must not stall video frames");
         let frame=rtc.remote.lock().unwrap().clone().expect("Android screen frame must reach the Windows production receiver");
         assert!(frame.height>frame.width,"Real phone must send portrait frames");
         let mut colors=std::collections::HashSet::new();

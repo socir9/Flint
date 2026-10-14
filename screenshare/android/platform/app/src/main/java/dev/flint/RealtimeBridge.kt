@@ -331,7 +331,14 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     }
     // UI thumbnails only. The encoder continues to consume the original track.
     private fun preview(input: VideoFrame): ByteArray? {
-        val buffer = input.buffer.toI420() ?: return null
+        val rotatedInput = input.rotation == 90 || input.rotation == 270
+        val source = input.buffer
+        val fit = minOf(1.0, (if (rotatedInput) 270.0 else 480.0) / source.width,
+            (if (rotatedInput) 480.0 else 270.0) / source.height)
+        val scaledWidth = maxOf(2, (source.width * fit).toInt() and -2)
+        val scaledHeight = maxOf(2, (source.height * fit).toInt() and -2)
+        val scaled = source.cropAndScale(0, 0, source.width, source.height, scaledWidth, scaledHeight)
+        val buffer = try { scaled.toI420() } finally { scaled.release() } ?: return null
         try {
             val output = ByteArray(480 * 270 * 4)
             for (i in 3 until output.size step 4) output[i] = 255.toByte()

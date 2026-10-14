@@ -80,6 +80,7 @@ pub struct Rtc {
     capture_permit: Mutex<Option<CancellationToken>>,
     capture_generation: AtomicU64,
     cancel: CancellationToken,
+    remote_video_cancel: Mutex<Option<CancellationToken>>,
     pub remote: Mutex<Option<Frame>>,
     pub local: Mutex<Option<Frame>>,
     pub remote_sharing: AtomicBool,
@@ -219,6 +220,7 @@ impl Rtc {
             capture_permit: Mutex::new(None),
             capture_generation: AtomicU64::new(0),
             cancel,
+            remote_video_cancel: Mutex::new(None),
             remote: Mutex::new(None),
             local: Mutex::new(None),
             remote_sharing: AtomicBool::new(false),
@@ -364,11 +366,31 @@ impl Rtc {
                         record("media_video_subscribed", &[("connection", Diagnostic::Count(rtc.connection))]);
                         rtc.remote_sharing.store(true, Ordering::Release);
                         let weak = Arc::downgrade(&rtc);
-                        let stop = stop.clone();
+                        let stop = stop.child_token();
+                        if let Some(previous) = rtc.remote_video_cancel.lock().unwrap().replace(stop.clone()) { previous.cancel(); }
+                        let stats_stop = stop.clone();
+                        let stats_weak = weak.clone();
+                        let stats_track = track.clone();
                         tokio::spawn(async move {
-                            let mut stream = NativeVideoStream::new(track.rtc_track());
                             let mut sampler = crate::media_stats::Sampler::default();
-                            let mut next_stats = std::time::Instant::now();
+                            let mut interval = tokio::time::interval(Duration::from_secs(1));
+                            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                            loop {
+                                tokio::select! { biased; _=stats_stop.cancelled()=>break, _=interval.tick()=>{} }
+                                #[cfg(feature = "synthetic-media-tests")]
+                                if stats_weak.upgrade().is_some_and(|r| r.synthetic) && std::env::var("SCREENSHARE_TEST_SLOW_VIDEO_STATS").as_deref() == Ok("1") {
+                                    tokio::select! { _=stats_stop.cancelled()=>break, _=tokio::time::sleep(Duration::from_millis(1500))=>{} }
+                                }
+                                let reports = tokio::select! { biased; _=stats_stop.cancelled()=>break, r=tokio::time::timeout(Duration::from_secs(2),stats_track.get_stats())=>r };
+                                let Some(rtc) = stats_weak.upgrade() else { break };
+                                if stats_stop.is_cancelled() { break; }
+                                if let Ok(Ok(reports)) = reports { *rtc.receive_stats.lock().unwrap() = sampler.received(&reports); }
+                            }
+                        });
+                        tokio::spawn(async move {
+                            // One queued frame: keep the freshest decoded screen, never build latency.
+                            let mut stream = NativeVideoStream::with_options(track.rtc_track(),
+                                libwebrtc::video_stream::native::NativeVideoStreamOptions { queue_size_frames: Some(1) });
                             let mut reported_frame = false;
                             let mut reported_rejection = false;
                             loop {
@@ -402,15 +424,8 @@ impl Rtc {
                                     rgba,
                                 });
                                 rtc.frames_received.fetch_add(1, Ordering::Relaxed);
-                                if std::time::Instant::now() >= next_stats {
-                                    next_stats = std::time::Instant::now() + Duration::from_secs(1);
-                                    let reports = tokio::select! { _=stop.cancelled()=>break, r=tokio::time::timeout(Duration::from_secs(2),track.get_stats())=>r };
-                                    if let Ok(Ok(reports)) = reports {
-                                        *rtc.receive_stats.lock().unwrap() =
-                                            sampler.received(&reports);
-                                    }
-                                }
                             }
+                            stop.cancel();
                             stream.close();
                         });
                     }
@@ -418,6 +433,7 @@ impl Rtc {
                         track: RemoteTrack::Video(_),
                         ..
                     } => {
+                        if let Some(stop) = rtc.remote_video_cancel.lock().unwrap().take() { stop.cancel(); }
                         rtc.remote_sharing.store(false, Ordering::Release);
                         *rtc.remote.lock().unwrap() = None;
                     }

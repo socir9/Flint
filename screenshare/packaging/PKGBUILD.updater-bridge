@@ -1,7 +1,7 @@
 # One transition release for signed helpers that accept only legacy owned paths.
 # The current helper can subsequently migrate to the regular flint-chat package.
 pkgname=orbitchat-rust
-pkgver=0.2.16
+pkgver=0.2.17
 pkgrel=1
 conflicts=('flint-chat')
 replaces=('flint-chat')
