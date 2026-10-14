@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T08:49:40.269555+00:00",
+  "finished": "2026-10-14T08:49:53.442086+00:00",
+  "child_wall_seconds": 13.14,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "fullscreen-fit.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

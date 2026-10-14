@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class FlintActivity extends NativeActivity {
     private static native void nativeSetActivity(FlintActivity activity);
     private static native void nativeBack();
+    static native String nativeVideoReadbackCheck(int samples);
     private static native void nativeClearActivity(FlintActivity activity);
     private final ConcurrentHashMap<String,String> results = new ConcurrentHashMap<>();
     private final LinkedHashMap<String,MediaMetadataRetriever> decoders = new LinkedHashMap<>(8,0.75f,true);
@@ -39,6 +40,8 @@ public class FlintActivity extends NativeActivity {
     private volatile AudioRecord recorder;
     private volatile String preferredInput="";
     private RealtimeBridge rtc;
+    private volatile boolean rtcPreviewVisible;
+    public boolean isRtcPreviewVisible() { return rtcPreviewVisible; }
     private SessionStore sessions;
     private AndroidUpdater updater;
     private String rtcShareId;
@@ -59,8 +62,8 @@ public class FlintActivity extends NativeActivity {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
     }
     @Override public void onBackPressed() { nativeBack(); }
-    @Override protected void onResume() { nativeSetActivity(this); super.onResume(); }
-    @Override protected void onPause() { super.onPause(); stopMicrophone(); if(originalVideo!=null)originalVideo.pause(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
+    @Override protected void onResume() { rtcPreviewVisible=true; nativeSetActivity(this); super.onResume(); }
+    @Override protected void onPause() { rtcPreviewVisible=false; super.onPause(); stopMicrophone(); if(originalVideo!=null)originalVideo.pause(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
     @Override protected void onDestroy() {
         stopMicrophone(); stopSound(); stopMedia();
         if(notificationSound!=null) { notificationSound.release(); notificationSound=null; }
@@ -154,7 +157,12 @@ public class FlintActivity extends NativeActivity {
     public void requestRtcShare(String id,long generation){
         rtcShareId=id;rtcShareGeneration=generation;
         MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(manager.createScreenCaptureIntent(),73);
+        // This control shares the entire phone, including audio from the next app.
+        // Keep the OS consent dialog; avoid accidentally selecting Flint alone.
+        Intent consent = Build.VERSION.SDK_INT>=34
+            ? manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+            : manager.createScreenCaptureIntent();
+        startActivityForResult(consent,73);
     }
     private synchronized String picker(String mime,String source,String name) {
         if(pendingTicket!=null)return "ERROR:A file picker is already open.";
@@ -300,6 +308,7 @@ public class FlintActivity extends NativeActivity {
 
     public byte[] frame(String path,long position,int width,int height){
         if(path.equals("rtc"))return rtc.frame();
+        if(path.equals("rtcLocal"))return rtc.localFrame();
         Bitmap source=null;
         try{
             if(path.equals("screen"))return CaptureService.frame(width,height);

@@ -21,7 +21,7 @@ AllowNetworkDrive=no
 AllowUNCPath=no
 AllowRootDirectory=no
 SetupIconFile={#InstallerIcon}
-UninstallDisplayIcon={app}\uninstall\OrbitChat.ico
+UninstallDisplayIcon={app}\runtime\orbitchat.exe
 UninstallDisplayName=Flint
 UninstallFilesDir={app}\uninstall
 UninstallLogMode=overwrite
@@ -48,8 +48,8 @@ Name: "{app}\runtime"; Flags: uninsneveruninstall
 #include PayloadEntries
 
 [Icons]
-Name: "{group}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\uninstall\OrbitChat.ico"; AppUserModelID: "OrbitChat.Native"
-Name: "{userdesktop}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\uninstall\OrbitChat.ico"; AppUserModelID: "OrbitChat.Native"; Tasks: desktopicon
+Name: "{group}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"
+Name: "{userdesktop}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; Description: "Launch Flint"; Flags: postinstall unchecked skipifsilent nowait

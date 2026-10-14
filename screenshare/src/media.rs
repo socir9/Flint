@@ -510,6 +510,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         Duration::from_millis(16),
         move || {
             let Some(app) = weak.upgrade() else { return };
+            app.set_media_pixel_ratio(app.window().scale_factor());
             let model = app.get_chat_messages();
             let drafts = app.get_chat_draft_attachments();
             let mut visible_paths = HashSet::new();

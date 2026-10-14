@@ -260,14 +260,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         app.set_device_status(audio_status.into());
                     }
                 }
-                if let Some(frame) = rtc.remote.lock().unwrap().clone() {
-                    app.set_call_remote_frame(backend::frame_image(frame));
-                }
-            } else {
-                app.set_call_remote_frame(slint::Image::default());
             }
         },
     );
+    let video_timer = slint::Timer::default();
+    let weak = app.as_weak();
+    let video_hub = hub.clone();
+    let mut last_video: Option<std::sync::Weak<screenshare::rtc::Rtc>> = None;
+    video_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(rtc) = video_hub.rtc() {
+            let same = last_video.as_ref().and_then(|v| v.upgrade()).is_some_and(|old| std::sync::Arc::ptr_eq(&old, &rtc));
+            if !same { app.set_call_remote_frame(slint::Image::default()); last_video = Some(std::sync::Arc::downgrade(&rtc)); }
+            let frame = rtc.remote.lock().unwrap().take();
+            if let Some(frame) = frame { app.set_call_remote_frame(backend::frame_image(frame)); }
+        } else if last_video.take().is_some() { app.set_call_remote_frame(slint::Image::default()); }
+    });
     if let Ok(colors) = read_palette(&palette_path()) {
         apply_palette(&app, colors);
         app.global::<Theme>().set_matugen(true);

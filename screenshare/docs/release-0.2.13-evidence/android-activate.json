@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-pr179-release-20261013/android/publish-android.py\"]",
+  "started": "2026-10-13T10:11:46.729821+00:00",
+  "finished": "2026-10-13T10:11:49.098271+00:00",
+  "duration_seconds": 2.367427,
+  "exitCode": 0,
+  "result": "PASS"
+}

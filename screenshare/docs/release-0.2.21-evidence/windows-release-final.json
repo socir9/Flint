@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"build\", \"--offline\", \"--locked\", \"--workspace\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--bin\", \"orbitchat-update\", \"--bin\", \"orbitchat-release\", \"--release\", \"--timings\"]",
+  "started": "2026-10-14T12:20:44.393120+00:00",
+  "finished": "2026-10-14T12:23:57.569288+00:00",
+  "duration_seconds": 193.109,
+  "exitCode": 0,
+  "result": "PASS"
+}

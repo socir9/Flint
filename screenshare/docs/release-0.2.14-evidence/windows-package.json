@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/media-rendering-0.2.14/package-windows.ps1\"]",
+  "started": "2026-10-13T11:29:16.692510+00:00",
+  "finished": "2026-10-13T11:30:00.156214+00:00",
+  "duration_seconds": 43.437,
+  "exitCode": 0,
+  "result": "PASS"
+}

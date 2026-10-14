@@ -30,16 +30,18 @@ export component Action inherits Rectangle {
     out property <bool> focused: keys.has-focus;
     out property <bool> down: touch.pressed || key-down;
     private property <bool> key-down: false;
+    private property <bool> pointer-focus: false;
     forward-focus: keys;
     accessible-role: button;
     accessible-label: label;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     border-radius: 9px;
-    border-width: keys.has-focus ? 1px : 0px;
+    border-width: keys.has-focus && !root.pointer-focus ? 1px : 0px;
     border-color: Theme.accent;
     keys := FocusScope {
         key-pressed(event) => {
+            root.pointer-focus = false;
             if !root.enabled { return reject; }
             if (event.text == " " || event.text == Key.Return) {
                 root.key-down = true;
@@ -69,7 +71,7 @@ export component Action inherits Rectangle {
             }
             EventResult.reject
         }
-        clicked => { keys.focus(); root.clicked(); }
+        clicked => { root.pointer-focus = true; keys.focus(); root.clicked(); }
     }
 }
 

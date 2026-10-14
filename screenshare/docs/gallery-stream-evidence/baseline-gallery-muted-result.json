@@ -1,0 +1,24 @@
+{
+  "result": "PASS",
+  "mode": "phone-to-pc",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "phone_junit_pass": true,
+  "windows_observations": [
+    {
+      "audio": {
+        "screen_audio": {
+          "crossings": 1383,
+          "enabled": true,
+          "energy": 7581076982479.0,
+          "frames": 285,
+          "nonzero_frames": 210,
+          "publisher_muted": false,
+          "samples": 136800
+        }
+      },
+      "mode": "phone-to-pc",
+      "result": "PASS"
+    }
+  ]
+}

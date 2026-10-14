@@ -1,0 +1,19 @@
+{
+  "result": "PASS",
+  "physical_android_joined": true,
+  "windows_sdk_connected": true,
+  "windows_received_phone_pcm_frames": 486,
+  "windows_audio_observations": {
+    "microphone": {
+      "crossings": 1813,
+      "enabled": false,
+      "energy": 6128515668917.0,
+      "frames": 486,
+      "nonzero_frames": 410,
+      "publisher_muted": false,
+      "samples": 233280
+    }
+  },
+  "windows_exit": 0,
+  "android_instrumentation_exit": 0
+}

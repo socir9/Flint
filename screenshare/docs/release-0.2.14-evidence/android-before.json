@@ -1,0 +1,12 @@
+{
+  "version": "0.2.13",
+  "version_code": 20213,
+  "url": "https://ghostdrive.zapto.org/native/android/releases/0.2.13/Flint-0.2.13-arm64.apk",
+  "bytes": 66417354,
+  "sha256": "2728b66dfbe1aef5d27a577e3655441da723de8c5e9085e68bbd918d002e2f6f",
+  "schema": 1,
+  "package": "dev.flint",
+  "abi": "arm64-v8a",
+  "min_sdk": 28,
+  "apk_signer_sha256": "5ab606000aa886bd4f580c0fd7f6eff53ca456d60bd77fabbbc704d542c2646e"
+}

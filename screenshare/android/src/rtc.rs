@@ -23,6 +23,8 @@ pub struct VideoSettings {
     pub bitrate_bps: u64,
     pub codec: crate::video_policy::Codec,
     pub camera: bool,
+    pub capture_audio: bool,
+    pub audio_bitrate_bps: u64,
     pub request_cancel: CancellationToken,
     pub request_id: u64,
 }
@@ -133,7 +135,13 @@ impl Rtc {
             }
         }
         let failed_request = state["microphoneFailureRequest"].as_u64().unwrap_or(0);
-        if failed_request > 0 && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request {
+        if failed_request > 0
+            && failed_request == self.mute_request.load(Ordering::Acquire)
+            && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request
+        {
+            // A denied intent has completed. Restore the actual state so the
+            // user's next explicit retry is not mistaken for the pending request.
+            self.requested_muted.store(self.is_muted(), Ordering::Release);
             *self.mute_error.lock().unwrap() = Some(
                 state["error"].as_str().unwrap_or("Microphone change failed.").to_owned()
             );
@@ -154,18 +162,12 @@ impl Rtc {
             }
             *self.error.lock().unwrap() = e.into();
         }
-        if self.remote_sharing.load(Ordering::Acquire) {
-            if let Ok(image) = native::frame("rtc", 0, 480, 270) {
+        if self.capture_requested() {
+            if let Ok(image) = native::frame("rtcLocal", 0, 480, 270) {
                 if let Some(pixels) = image.to_rgba8() {
-                    *self.remote.lock().unwrap() = Some(Frame {
-                        width: 480,
-                        height: 270,
-                        rgba: pixels.as_bytes().to_vec(),
-                    });
+                    *self.local.lock().unwrap() = Some(Frame { width: 480, height: 270, rgba: pixels.as_bytes().to_vec() });
                 }
             }
-        } else {
-            self.remote.lock().unwrap().take();
         }
         for (key, target) in [("sender", &self.stats), ("receiver", &self.receive_stats)] {
             let value = &state[key];
@@ -195,6 +197,13 @@ impl Rtc {
             *target.lock().unwrap() = stats;
         }
     }
+    pub fn poll_video(&self) {
+        if self.remote_sharing.load(Ordering::Acquire) {
+            if let Ok(rgba) = native::frame_pixels("rtc", 0, 960, 540) {
+                *self.remote.lock().unwrap() = Some(Frame { width: 960, height: 540, rgba });
+            }
+        } else { self.remote.lock().unwrap().take(); }
+    }
     pub fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Acquire)
     }
@@ -218,6 +227,9 @@ impl Rtc {
             );
         }
         Ok(())
+    }
+    pub fn set_receive_volumes(&self, screen: f32, voice: f32) {
+        let _ = native::request("rtcVolumes", &serde_json::json!({"id":self.id,"screen":screen.clamp(0.0,1.0),"voice":voice.clamp(0.0,1.0)}).to_string());
     }
     pub fn select_microphone(&self, device: &str) -> Result<(), String> {
         native::request("audioRoute", device).map(|_| ())
@@ -243,7 +255,7 @@ impl Rtc {
         if s.request_cancel.is_cancelled() || self.cancel.is_cancelled() {
             return Ok(());
         }
-        native::request("rtcVideo",&serde_json::json!({"id":self.id,"camera":s.camera,"device":s.device,"resolution":s.resolution,"fps":s.frame_rate,"bitrate":s.bitrate_bps,"codec":s.codec.name(),"generation":s.request_id}).to_string())?;
+        native::request("rtcVideo",&serde_json::json!({"id":self.id,"camera":s.camera,"device":s.device,"resolution":s.resolution,"fps":s.frame_rate,"bitrate":s.bitrate_bps,"codec":s.codec.name(),"generation":s.request_id,"captureAudio":s.capture_audio,"audioBitrate":s.audio_bitrate_bps}).to_string())?;
         Ok(())
     }
     pub async fn stop_video_before(&self, before: u64) {

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-media-rendering-20261013/protected-publish.py\", \"dry-run\"]",
+  "started": "2026-10-13T11:42:35.658003+00:00",
+  "finished": "2026-10-13T11:42:38.881814+00:00",
+  "duration_seconds": 3.222057,
+  "exitCode": 0,
+  "result": "PASS"
+}

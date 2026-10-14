@@ -1,0 +1,14 @@
+{
+  "result": "PASS",
+  "mode": "pc-to-phone",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "phone_junit_pass": true,
+  "windows_observations": [
+    {
+      "audio": {},
+      "mode": "pc-to-phone",
+      "result": "PASS"
+    }
+  ]
+}

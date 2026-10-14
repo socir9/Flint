@@ -195,6 +195,8 @@ async fn capture_pipeline_fallback_and_restart_release_the_child() {
                 bitrate_bps: bitrate,
                 codec,
                 camera: false,
+                capture_audio: false,
+                audio_bitrate_bps: 128_000,
                 request_cancel,
                 request_id,
             })

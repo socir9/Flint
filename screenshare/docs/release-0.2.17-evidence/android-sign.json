@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/release-0.2.17/sign-android.ps1\"]",
+  "started": "2026-10-14T09:27:41.859797+00:00",
+  "finished": "2026-10-14T09:27:43.375481+00:00",
+  "duration_seconds": 1.485,
+  "exitCode": 0,
+  "result": "PASS"
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T09:06:07.121037+00:00",
+  "finished": "2026-10-14T09:06:12.179275+00:00",
+  "child_wall_seconds": 5.016,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "native-manifest-sign.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

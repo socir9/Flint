@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-release-0.2.17/protected-publish.py\", \"extras\"]",
+  "started": "2026-10-14T09:34:50.820070+00:00",
+  "finished": "2026-10-14T09:34:52.337734+00:00",
+  "duration_seconds": 1.516657,
+  "exitCode": 0,
+  "result": "PASS"
+}

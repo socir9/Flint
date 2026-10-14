@@ -39,10 +39,15 @@ pub fn compile(
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("Cargo OUT_DIR is required")?);
     let source = output.join(format!("{binary}-version.rc"));
     let resource = output.join(format!("{binary}-version.res"));
-    fs::write(
-        &source,
-        version_info(&version, &format!("{binary}.exe"), description)?,
-    )
+    let mut contents = version_info(&version, &format!("{binary}.exe"), description)?;
+    if binary == "screenshare" {
+        let icon = manifest.join("assets/flint.ico").canonicalize()
+            .map_err(|error| format!("Cannot locate Flint application icon: {error}"))?;
+        println!("cargo:rerun-if-changed={}", icon.display());
+        let icon = icon.to_string_lossy().replace('\\', "\\\\");
+        contents.push_str(&format!("\n1 ICON \"{icon}\"\n"));
+    }
+    fs::write(&source, contents)
     .map_err(|error| error.to_string())?;
     let compiler = resource_compiler()?;
     let status = Command::new(&compiler)

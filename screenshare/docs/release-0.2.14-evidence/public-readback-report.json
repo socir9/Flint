@@ -1,0 +1,78 @@
+{
+  "result": "PASS",
+  "exit_code": 0,
+  "mode": "public",
+  "version": "0.2.14",
+  "android_version_code": 20214,
+  "source_commit": "27e3303867f2ead5cd64eda813e716b0e31c386d",
+  "matched_files": 13,
+  "files": [
+    {
+      "path": "native-update-manifest.json",
+      "bytes": 993,
+      "sha256": "1decd7ca634a2510ce9c4f183f795d5efcfa1f358fdfda848e4b4fc8e26112e5"
+    },
+    {
+      "path": "releases/0.2.14/native-update-manifest.json",
+      "bytes": 993,
+      "sha256": "1decd7ca634a2510ce9c4f183f795d5efcfa1f358fdfda848e4b4fc8e26112e5"
+    },
+    {
+      "path": "releases/0.2.14/OrbitChat-Rust-0.2.14-native-runtime-windows-x86_64.zip",
+      "bytes": 204675225,
+      "sha256": "36a480b128483f808317600bf42110c256fecde37e13da41aac86879c2ed28a0"
+    },
+    {
+      "path": "releases/0.2.14/orbitchat-rust-0.2.14-1-x86_64.pkg.tar.zst",
+      "bytes": 35121334,
+      "sha256": "bbb79762b426f30f68e963dad1d730a5184c4cb9f9b0d6d1ae64b04eed5ded48"
+    },
+    {
+      "path": "arch/0.2.14/flint-chat-0.2.14-1-x86_64.pkg.tar.zst",
+      "bytes": 70029440,
+      "sha256": "7ec502452aecbd6a132fbc9c5d23aee08c8da82be1f739e730cd2b1a3c98a2e0"
+    },
+    {
+      "path": "downloads/0.2.14/index.html",
+      "bytes": 899,
+      "sha256": "d7423efb99d5e710d0972de87728f694dd267e5871ac549b6c0983abbc22c662"
+    },
+    {
+      "path": "downloads/0.2.14/SHA256SUMS.txt",
+      "bytes": 698,
+      "sha256": "6a0c45f961ae28a6ec7a3ad9b4b274ce7f15331e1fecdd03c60b2ceec02961bb"
+    },
+    {
+      "path": "downloads/0.2.14/SOURCE.json",
+      "bytes": 352,
+      "sha256": "0f052dd359f672fe2c908bb34090784c4277bff8024d5c17357c1e3d5aca0f02"
+    },
+    {
+      "path": "android/mobile-update-manifest.json",
+      "bytes": 430,
+      "sha256": "87b35fb4bfe620e369e3c0fbbd096a10f652ba1a81c2f49788a563a3bf105ef6"
+    },
+    {
+      "path": "android/releases/0.2.14/mobile-update-manifest.json",
+      "bytes": 430,
+      "sha256": "87b35fb4bfe620e369e3c0fbbd096a10f652ba1a81c2f49788a563a3bf105ef6"
+    },
+    {
+      "path": "android/releases/0.2.14/Flint-0.2.14-arm64.apk",
+      "bytes": 66417354,
+      "sha256": "e2618351e4c6508ba40ee21f2f5aed1c8cfa1f2e95e2ea91e7db571ff9b9b76a"
+    },
+    {
+      "path": "android/releases/0.2.14/SOURCE.json",
+      "bytes": 352,
+      "sha256": "0f052dd359f672fe2c908bb34090784c4277bff8024d5c17357c1e3d5aca0f02"
+    },
+    {
+      "path": "android/releases/0.2.14/SHA256SUMS.txt",
+      "bytes": 698,
+      "sha256": "6a0c45f961ae28a6ec7a3ad9b4b274ce7f15331e1fecdd03c60b2ceec02961bb"
+    }
+  ],
+  "previous_0.2.13_retained": true,
+  "at": "2026-10-13T11:45:43.205339+00:00"
+}

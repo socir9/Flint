@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--timings\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-13T09:36:26.701469+00:00",
+  "finished": "2026-10-13T09:37:29.571812+00:00",
+  "duration_seconds": 62.869281,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "800000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 110212785,
+    "nr_periods_delta": 629,
+    "nr_throttled_delta": 10,
+    "throttled_usec_delta": 433320
+  }
+}

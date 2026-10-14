@@ -36,9 +36,13 @@ impl Rtc {
         let bytes=base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(token.split('.').nth(1).ok_or("Invalid fixture grant")?).map_err(|_|"Invalid fixture grant")?;
         let claims:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid fixture claims")?;
         if !claims["video"]["room"].as_str().is_some_and(|s|s.starts_with("flint-device-")) || !claims["sub"].as_str().is_some_and(|s|s.starts_with("flint-device-")){return Err("Only owned disposable participants are allowed.".into());}
-        Self::connect_internal(url,token,false,"",128_000,CancellationToken::new(),true).await
+        Self::connect_internal(url,token,false,"",128_000,CancellationToken::new(),std::env::var("SCREENSHARE_TEST_REAL_PLAYOUT").as_deref()!=Ok("1")).await
     }
 
+    pub async fn publish_device_loopback_audio(self: &Arc<Self>) -> Result<(), String> {
+        if !self.synthetic_mode() { return Err("Disposable device fixture required".into()); }
+        self.start_screen_audio(self.cancel.child_token(),128000).await.map(|_| ())
+    }
     pub async fn publish_synthetic_tone(
         self: &Arc<Self>,
         screen: bool,
@@ -131,5 +135,35 @@ impl Rtc {
             state.publisher_muted = publication.is_muted();
         }
         result
+    }
+}
+
+impl Rtc {
+    /// Screen-only device acceptance, no desktop/camera capture.
+    pub async fn publish_device_color_video(self: &Arc<Self>) -> Result<(), String> {
+        let width=1280u32;let height=720u32;
+        let source=NativeVideoSource::new(VideoResolution{width,height},true);
+        let track=LocalVideoTrack::create_video_track("device-color-check",RtcVideoSource::Native(source.clone()));
+        self.room.local_participant().publish_track(LocalTrack::Video(track),
+            crate::video_policy::publish_options(crate::video_policy::Codec::H264,width,height,60,8_000_000,false)).await.map_err(|_|"Device color publication failed")?;
+        let rtc=Arc::downgrade(self);let stop=self.cancel.clone();
+        tokio::spawn(async move {
+            let mut timer=tokio::time::interval(Duration::from_micros(16667));
+            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let colors=[(81u8,90u8,240u8),(145,54,34),(41,240,110),(126,128,128)];
+            let mut y_template=vec![0; (width*height) as usize];let mut u_template=vec![0; (width*height/4) as usize];let mut v_template=u_template.clone();
+            for row in 0..height as usize {for x in 0..width as usize {y_template[row*width as usize+x]=colors[x/(width as usize/4)].0;}}
+            for row in 0..height as usize/2 {for x in 0..width as usize/2 {let c=colors[x/(width as usize/8)];u_template[row*width as usize/2+x]=c.1;v_template[row*width as usize/2+x]=c.2;}}
+            loop {
+                tokio::select!{_=stop.cancelled()=>break,_=timer.tick()=>{}}
+                let mut buffer=I420Buffer::new(width,height);
+                let (y,u,v)=buffer.data_mut();y.copy_from_slice(&y_template);u.copy_from_slice(&u_template);v.copy_from_slice(&v_template);
+                let mut frame=VideoFrame::new(VideoRotation::VideoRotation0,buffer);
+                frame.timestamp_us=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as i64;
+                source.capture_frame(&frame);
+                if rtc.upgrade().is_none(){break;}
+            }
+        });
+        Ok(())
     }
 }

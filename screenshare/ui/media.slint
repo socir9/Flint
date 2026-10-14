@@ -1,3 +1,4 @@
+import { ZoomImage } from "zoom-image.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Action } from "widgets.slint";
 
@@ -133,6 +134,7 @@ export component MediaViewer inherits Rectangle {
     private property <bool> original-size: false;
     in-out property <float> zoom: 1;
     in property <bool> fullscreen;
+    in property <float> pixel-ratio: 1;
     in property <string> filename;
     in property <string> kind;
     in property <image> frame;
@@ -156,8 +158,8 @@ export component MediaViewer inherits Rectangle {
         key-pressed(event) => {
             if event.text == Key.Escape { root.dismissed(); return accept; }
             if event.text == " " && root.kind != "image" { root.toggle(); return accept; }
-            if root.kind == "image" && (event.text == "+" || event.text == "=") { root.original-size = true; root.zoom = min(8, root.zoom * 1.5); return accept; }
-            if root.kind == "image" && event.text == "-" { root.original-size = true; root.zoom = max(0.125, root.zoom / 1.5); return accept; }
+            if root.kind == "image" && (event.text == "+" || event.text == "=") { photo.zoom-center(root.zoom * 1.5); return accept; }
+            if root.kind == "image" && event.text == "-" { photo.zoom-center(root.zoom / 1.5); return accept; }
             reject
         }
     panel := Rectangle {
@@ -168,26 +170,32 @@ export component MediaViewer inherits Rectangle {
         TouchArea { }
         Text { x: 24px; y: 18px; width: parent.width - 90px; height: 28px; text: root.filename; color: Theme.text; font-size: 18px; font-weight: 600; overflow: elide; vertical-alignment: center; visible: root.kind == "audio"; }
         Rectangle { x: root.kind != "audio" ? 8px : 20px; y: root.kind != "audio" ? 8px : 66px; width: parent.width - (root.kind != "audio" ? 16px : 40px); height: parent.height - (root.kind == "image" ? 16px : root.kind == "video" ? 112px : 172px); background: Theme.background; border-radius: 8px; clip: true;
-            if root.kind != "audio" && !root.original-size: Image { width: parent.width; height: parent.height; source: root.frame; image-fit: contain; }
-            if root.kind != "audio" && root.original-size: ScrollView { width: parent.width; height: parent.height; content-width: max(self.width, root.frame.width * root.zoom * 1px); content-height: max(self.height, root.frame.height * root.zoom * 1px);
-                Image { width: root.frame.width * root.zoom * 1px; height: root.frame.height * root.zoom * 1px; source: root.frame; image-fit: contain; }
+            if root.kind == "video" && !root.original-size: Image {
+                width: root.fullscreen ? parent.width : min(parent.width, root.frame.width * 1px / max(1, root.pixel-ratio));
+                height: root.fullscreen ? parent.height : min(parent.height, root.frame.height * 1px / max(1, root.pixel-ratio));
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                source: root.frame; image-fit: contain; image-rendering: smooth;
             }
+            if root.kind == "video" && root.original-size: ScrollView { width: parent.width; height: parent.height; content-width: max(self.width, root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio)); content-height: max(self.height, root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio));
+                Image { width: root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio); height: root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio); source: root.frame; image-fit: contain; image-rendering: smooth; }
+            }
+            photo := ZoomImage { visible: root.kind == "image"; width: parent.width; height: parent.height; source: root.frame; pixel-ratio: root.pixel-ratio; zoom <=> root.zoom; }
             if root.kind == "audio": Image { x: (parent.width - 52px) / 2; y: (parent.height - 52px) / 2; width: 52px; height: 52px; source: @image-url("icons/audio.svg"); colorize: Theme.accent; }
             if root.loading || root.error != "": Rectangle { width: parent.width; height: parent.height; background: Theme.background.with-alpha(0.9);
                 Text { x: 24px; width: parent.width - 48px; height: parent.height; text: root.loading ? "Loading preview…" : root.error; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
         if root.kind != "audio": Action { x: 14px; y: 14px; width: 64px; height: 36px; label: "Original pixels"; background: Theme.surface.with-alpha(0.9);
-            Text { text: root.original-size ? "Fit" : "1:1"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
-            clicked => { root.original-size = !root.original-size; root.zoom = 1; }
+            Text { text: root.kind == "image" ? (root.zoom > 1 ? "Fit" : "1:1") : (root.original-size ? "Fit" : "1:1"); color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { if root.kind == "image" { if root.zoom > 1 { photo.zoom-center(1); } else { photo.original(); } } else { root.original-size = !root.original-size; root.zoom = 1; } }
         }
         if root.kind == "image": Action { x: 84px; y: 14px; width: 40px; height: 36px; label: "Zoom out"; background: Theme.surface.with-alpha(0.95);
             Text { text: "−"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
-            clicked => { root.original-size = true; root.zoom = max(0.125, root.zoom / 1.5); }
+            clicked => { photo.zoom-center(root.zoom / 1.5); }
         }
         if root.kind == "image": Action { x: 130px; y: 14px; width: 40px; height: 36px; label: "Zoom in"; background: Theme.surface.with-alpha(0.95);
             Text { text: "+"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
-            clicked => { root.original-size = true; root.zoom = min(8, root.zoom * 1.5); }
+            clicked => { photo.zoom-center(root.zoom * 1.5); }
         }
         Action { x: parent.width - 50px; y: 14px; width: 36px; height: 36px; label: root.fullscreen ? "Exit fullscreen" : "Close preview"; border-radius: 9px; background: self.hovered ? Theme.selected : Theme.surface.with-alpha(0.9);
             Image { x: 8px; y: 8px; width: 20px; height: 20px; source: @image-url("icons/close.svg"); colorize: Theme.muted; }

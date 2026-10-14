@@ -165,7 +165,52 @@ fn update_existing(
     } != 0 || read(&key, "DisplayName")? != "Flint" {
         return Err(fail());
     }
+    let executable = root.join("runtime").join("orbitchat.exe");
+    let icon = format!("\"{}\",0", executable.display());
+    let value = wide(&icon);
+    if unsafe { RegSetValueExW(key.0, wide("DisplayIcon").as_ptr(), 0, REG_SZ,
+        value.as_ptr().cast(), (value.len() * 2) as u32) } != 0
+        || read(&key, "DisplayIcon")? != icon
+    { return Err(fail()); }
+    if key_path == INNO_KEY { sync_existing_shortcut_icons(&executable)?; }
     Ok(true)
+}
+
+/// Update icons only for known existing shortcuts targeting this verified runtime.
+/// Keep their arguments, application identity and all unrelated shortcuts intact.
+fn sync_existing_shortcut_icons(executable: &Path) -> Result<()> {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let script = r#"
+$ErrorActionPreference='Stop'
+[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+$app=[Console]::In.ReadToEnd() | ConvertFrom-Json
+$runtime=Split-Path -Parent $app
+$valid=@((Join-Path $runtime 'orbitchat.exe'),(Join-Path $runtime 'Flint.exe'),(Join-Path $runtime 'ScreenShare.exe'))
+$programs=[Environment]::GetFolderPath('Programs')
+$desktop=[Environment]::GetFolderPath('Desktop')
+$roaming=[Environment]::GetFolderPath('ApplicationData')
+$paths=@((Join-Path $programs 'OrbitChat\Flint.lnk'),(Join-Path $programs 'Flint\Flint.lnk'),(Join-Path $desktop 'Flint.lnk'),(Join-Path $roaming 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Flint.lnk'))
+$shell=New-Object -ComObject WScript.Shell
+foreach($path in $paths){
+ if(-not [IO.File]::Exists($path)){continue}
+ if(([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0){continue}
+ $link=$shell.CreateShortcut($path)
+ if($valid -notcontains $link.TargetPath){continue}
+ $icon=$app+',0'
+ if($link.IconLocation -ne $icon -and [IO.File]::Exists($path)){$link.IconLocation=$icon;$link.Save()}
+}
+"#;
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn()?;
+    child.stdin.take().ok_or_else(fail)?.write_all(
+        serde_json::to_string(&executable.to_string_lossy()).map_err(|_| fail())?.as_bytes())?;
+    if !child.wait()?.success() { return Err(fail()); }
+    Ok(())
 }
 /// Caller holds the installation lock. Derive version from the currently validated tree,
 /// never from a historical completed journal or a failed target release.

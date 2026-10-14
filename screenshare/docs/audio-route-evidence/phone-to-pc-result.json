@@ -1,0 +1,41 @@
+{
+  "result": "PASS",
+  "mode": "phone-to-pc",
+  "phone_exit": 0,
+  "windows_exit": 0,
+  "phone_junit_pass": true,
+  "windows_observations": [
+    {
+      "audio": {
+        "microphone": {
+          "crossings": 0,
+          "enabled": true,
+          "energy": 1590.0,
+          "frames": 1362,
+          "nonzero_frames": 0,
+          "publisher_muted": true,
+          "samples": 653760
+        },
+        "screen_audio": {
+          "crossings": 4617,
+          "enabled": true,
+          "energy": 25297181614835.0,
+          "frames": 999,
+          "nonzero_frames": 700,
+          "publisher_muted": false,
+          "samples": 479520
+        }
+      },
+      "mode": "phone-to-pc",
+      "result": "PASS"
+    }
+  ],
+  "output_exit": 0,
+  "output_observations": {
+    "nonzero": 618412,
+    "peak": 3893,
+    "result": "PASS",
+    "route": "default_multimedia_endpoint",
+    "samples": 3840000
+  }
+}

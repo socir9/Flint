@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python\", \"screenshare/scripts/package-runtime.py\", \"stage-arch\", \"--binary\", \"/build/release/screenshare\", \"--helper\", \"/build/release/orbitchat-update\", \"--output\", \"screenshare/artifacts/release-0.2.19/arch-runtime\"]",
+  "started": "2026-10-14T10:55:35.355491+00:00",
+  "finished": "2026-10-14T10:55:36.923790+00:00",
+  "duration_seconds": 1.566629,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "800000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 1560996,
+    "nr_periods_delta": 16,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

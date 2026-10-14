@@ -1,5 +1,27 @@
 # Client coordination
 
+## 2026-10-14 — screen receive latency
+
+Separate cancelled stats worker from video decoding; present fresh frames once at 16ms; downsample Android UI texture before readback; hide monitor placeholder over live frames. No backend/contract change. Physical controlled p95 decode availability 107ms (+/-34ms clock alignment), with 1500ms stats delay. [Evidence](../../screenshare/docs/SCREEN_LATENCY_REPAIR.md).
+
+## 2026-10-14 — Android portrait screen and fullscreen video
+
+Accepted rotated 4K within unchanged pixel budget; connected Android local preview to the actual published track and cancelled superseded consent work. Fullscreen video now fills the available viewport proportionally. Physical Android -> Windows: 182 frames at 1440x3120. No backend/contract change. [Evidence](../../screenshare/docs/SCREEN_FULLSCREEN_REPAIR.md).
+
+## 2026-10-14 — phone-verified point zoom and touch focus
+
+Preserved latest integration plus previous client fixes. Both viewers anchor zoom at the tap position and support pan/Fit; Android honors physical density and suppresses pointer-acquired focus outlines. No contract or backend change. Physical phone and bounded headless evidence: [ANDROID_POINT_ZOOM.md](../../screenshare/docs/ANDROID_POINT_ZOOM.md).
+
+## 2026-10-13 — local acceptance of PR 179
+
+Verified integration `5d4f510` with 13 focused Windows and 13 Linux regressions,
+ARM64/Kotlin/Java/APK compilation and the connected Samsung. Fixed Android Rust
+handling of denied/superseded microphone intents. Physical 4K pixels, EXIF rotation,
+selected input, receive-only join, tester shutdown and publish/mute/unmute passed;
+Windows received nonzero PCM from the phone. Original installed APK restored.
+No contract, backend, migration, production feed or GitHub CI change.
+See [local evidence and limits](../../screenshare/docs/PR179_LOCAL_VERIFICATION.md).
+
 ## 2026-10-13 — resumable Flint transfers
 
 Shared Rust adapters add streamed S3 multipart for ordinary attachments >=16 MiB,
@@ -232,3 +254,12 @@ Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate
 ### Follow-up: explicit merge without GitHub CI
 
 User authorized merge to `integration` and requested no GitHub CI. Follow-up fixes cover native Android original-image decoding, actual microphone input selection, mute before initial publication, and ordered/cancelled avatar changes with stale-download rejection. Internal own-profile events now include image-intent revisions; no HTTP/realtime contract or migration changes. All intended local checks remain **NOT RUN** because the managed executor failed before exposing a shell. See the same verification report. Subsequent commits and the merge use `[skip ci]`; no runtime success or release acceptance is claimed.
+
+
+2026-10-14: Android video color/FPS/JNI repair on fix/android-video-codecs-color-stability; evidence screenshare/docs/ANDROID_VIDEO_REPAIR.md. No backend contract change.
+
+2026-10-14: System playback sharing repaired for Android/Windows, existing capture setting and RTC grant retained. Android SDK mixed input documented in screenshare/docs/STREAM_AUDIO_REPAIR.md; no backend contract change.
+
+2026-10-14: Gallery stream verification exposed late desktop output activation; platform output now acquired before subscription. Android hardware encoder selection, preview cadence/background gates and numeric capture diagnostics; no backend contract change. See screenshare/docs/GALLERY_STREAM_REPAIR.md.
+
+2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.
