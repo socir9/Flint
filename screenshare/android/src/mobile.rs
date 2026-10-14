@@ -203,6 +203,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         }
     });
     crate::theme_maker::setup(&app, crate::config_dir().join("flint/theme.json"));
+    let _appearance = crate::appearance::setup(&app, crate::config_dir().join("flint"));
     let _login = crate::login::setup_with_backend(
         &app,
         crate::config_dir().join("screenshare/login.json"),
@@ -220,7 +221,11 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
     let weak = app.as_weak();
     app.on_mobile_back(move || {
         let Some(app) = weak.upgrade() else { return };
-        if app.global::<crate::CustomTheme>().get_opened() {
+        if app.get_incoming_preview() {
+            app.set_incoming_preview(false);
+        } else if !app.get_chat_reply_label().is_empty() {
+            app.invoke_chat_cancel_reply();
+        } else if app.global::<crate::CustomTheme>().get_opened() {
             app.global::<crate::CustomTheme>().invoke_dismissed();
         } else if app.get_mobile_emoji_open() {
             app.set_mobile_emoji_open(false);

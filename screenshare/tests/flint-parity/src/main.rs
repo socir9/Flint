@@ -183,6 +183,10 @@ fn compare(
     println!("PASS {label}: {} identical pixels", actual.len());
 }
 fn main() {
+    if std::env::args().any(|arg| arg == "--zip-controls") {
+        zip_controls();
+        return;
+    }
     let android_only = std::env::args().skip(1).any(|arg| arg == "--android-only");
     let platform = Rc::new(Headless::default());
     slint::platform::set_platform(Box::new(PlatformRef(platform.clone()))).unwrap();
@@ -245,6 +249,54 @@ fn main() {
                 width,
                 height,
             );
+        }
+    }
+}
+
+mod actual_zip {
+    include!(concat!(env!("OUT_DIR"), "/actual_zip.rs"));
+}
+mod reference_zip {
+    include!(concat!(env!("OUT_DIR"), "/reference_zip.rs"));
+}
+fn zip_controls() {
+    let platform = Rc::new(Headless::default());
+    slint::platform::set_platform(Box::new(PlatformRef(platform.clone()))).unwrap();
+    macro_rules! render_control {
+        ($module:ident,$width:expr,$height:expr,$view:expr,$light:expr,$size:expr) => {{
+            let app = $module::ZipControls::new().unwrap();
+            let window = platform.windows.borrow().last().unwrap().clone();
+            window.set_size(slint::LogicalSize::new($width as f32, $height as f32));
+            app.set_view($view);
+            app.set_size_percent($size);
+            app.global::<$module::Theme>().set_light($light);
+            app.show().unwrap();
+            let mut pixels = vec![slint::Rgb8Pixel::default(); $width * $height];
+            window.window().request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, $width);
+            });
+            app.hide().unwrap();
+            pixels
+        }};
+    }
+    for (width, height) in [(660usize, 740usize), (504, 560)] {
+        for view in 0..3 {
+            for light in [false, true] {
+                for size in [75., 100., 150.] {
+                    let actual = render_control!(actual_zip, width, height, view, light, size);
+                    let expected = render_control!(reference_zip, width, height, view, light, size);
+                    compare(
+                        &format!(
+                            "ZIP controls {width}x{height} view={view} light={light} size={size}"
+                        ),
+                        &actual,
+                        &expected,
+                        width,
+                        height,
+                    );
+                }
+            }
         }
     }
 }

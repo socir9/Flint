@@ -34,6 +34,10 @@ pub mod media;
 #[path = "../android/src/mobile_media.rs"]
 pub mod media;
 pub use capture_settings::CaptureSettings;
+#[path = "chat/conversation.rs"]
+mod conversation;
+#[path = "chat/avatar_cache.rs"]
+mod avatar_cache;
 pub use capture_settings::{AudioSettings, CameraSettings};
 
 #[derive(Clone, Debug, Default)]
@@ -151,8 +155,19 @@ pub struct Message {
 /// Events accepted from a future network worker. The UI thread applies them.
 #[derive(Clone, Debug)]
 pub enum ChatEvent {
-    CallFailed { conversation:String,error:String },
-    ProfileImageShared(Result<(),String>),
+    TypingChanged {
+        contact_id: String,
+        typing: bool,
+    },
+    MessagesRead {
+        conversation: String,
+        message_ids: Vec<i32>,
+    },
+    CallFailed {
+        conversation: String,
+        error: String,
+    },
+    ProfileImageShared(Result<(), String>),
     FriendRequests(Vec<Contact>),
     OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool, image_intents: [u64; 2] },
     PublicProfile {
@@ -272,6 +287,30 @@ pub struct Reaction {
     pub own: bool,
 }
 pub trait ChatBackend {
+    fn message_read(&self, _conversation: &str, _id: i32) -> bool {
+        false
+    }
+    fn set_typing(&mut self, _conversation: &str, _typing: bool) -> Result<(), String> {
+        Ok(())
+    }
+    fn reply_to(&self, _conversation: &str, _id: i32) -> Option<i32> {
+        None
+    }
+    fn pending_reply(&self, _conversation: &str) -> Option<i32> {
+        None
+    }
+    fn send_many_reply(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        files: Vec<Attachment>,
+        reply_to: Option<i32>,
+    ) -> Result<(), String> {
+        if reply_to.is_some() {
+            return Err("Replies are unavailable in this adapter.".into());
+        }
+        self.send_many(conversation, body, files)
+    }
     fn view_profile(&mut self, _contact: &str, _request: i32) -> Result<(), String> {
         Err("Public profiles require a connected account.".into())
     }
@@ -418,6 +457,7 @@ pub trait ChatBackend {
 pub struct DemoBackend {
     contacts: Vec<Contact>,
     messages: Vec<Message>,
+    replies: HashMap<(String, i32), i32>,
     next_id: i32,
     active_call: Option<String>,
     incoming_call: Option<(String, String)>,
@@ -501,6 +541,7 @@ impl DemoBackend {
             sharing_settings: None,
             camera_settings: None,
             audio_settings: AudioSettings::default(),
+            replies: HashMap::new(),
         }
     }
     fn contact_exists(&self, id: &str) -> bool {
@@ -514,6 +555,39 @@ impl DemoBackend {
     }
 }
 impl ChatBackend for DemoBackend {
+    fn reply_to(&self, conversation: &str, id: i32) -> Option<i32> {
+        self.replies.get(&(conversation.into(), id)).copied()
+    }
+    fn send_many_reply(
+        &mut self,
+        conversation: &str,
+        body: &str,
+        files: Vec<Attachment>,
+        reply: Option<i32>,
+    ) -> Result<(), String> {
+        if let Some(id) = reply {
+            if !self
+                .messages
+                .iter()
+                .any(|m| m.conversation == conversation && m.id == id)
+            {
+                return Err("Message unavailable.".into());
+            }
+        }
+        self.send_many(conversation, body, files)?;
+        if let Some(reply) = reply {
+            if let Some(message) = self
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.conversation == conversation && m.outgoing)
+            {
+                self.replies
+                    .insert((conversation.into(), message.id), reply);
+            }
+        }
+        Ok(())
+    }
     fn local_screen_preview_status(&self, _contact: &str) -> String {
         "Preview unavailable in this demo call.".into()
     }
@@ -599,7 +673,12 @@ impl ChatBackend for DemoBackend {
 
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::ProfileImageShared(_) | ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
+            ChatEvent::TypingChanged { .. } | ChatEvent::MessagesRead { .. } => {}
+            ChatEvent::ProfileImageShared(_)
+            | ChatEvent::FriendRequests(_)
+            | ChatEvent::OwnProfileImages { .. }
+            | ChatEvent::PublicProfile { .. }
+            | ChatEvent::PublicProfileFailed { .. } => {}
             ChatEvent::IncomingCall {
                 conversation,
                 call_id,
@@ -811,6 +890,7 @@ mod clock_format_regression {
 
 #[derive(Clone, Default)]
 struct Draft {
+    reply_to: Option<i32>,
     text: String,
     attachment: Option<Attachment>,
     extra: Vec<Attachment>,
@@ -832,6 +912,10 @@ pub struct ChatController {
     viewing: bool,
     follow_incoming: bool,
     hidden_messages: HashSet<(String, i32)>,
+    read_messages: HashSet<(String, i32)>,
+    typing: HashMap<String, Instant>,
+    local_typing: Option<(String, Instant, Instant)>,
+    avatar_cache: RefCell<avatar_cache::AvatarCache>,
 }
 // Preserve delegate identity while transfer progress or thumbnails update data.
 // Replacing ModelRc cancels a TouchArea press before its release event arrives.
@@ -870,6 +954,10 @@ impl ChatController {
             viewing: false,
             follow_incoming: true,
             hidden_messages: HashSet::new(),
+            read_messages: HashSet::new(),
+            typing: HashMap::new(),
+            local_typing: None,
+            avatar_cache: RefCell::new(avatar_cache::AvatarCache::default()),
         }
     }
     fn draft(&mut self) -> &mut Draft {
@@ -879,6 +967,7 @@ impl ChatController {
         if !self.backend.contacts().iter().any(|c| c.id == id) {
             return Err("Conversation not found.".into());
         }
+        self.stop_typing();
         self.active = id.into();
         self.backend.mark_read(id);
         self.status.clear();
@@ -886,6 +975,7 @@ impl ChatController {
         Ok(())
     }
     fn begin_edit(&mut self, id: i32) -> Result<(), String> {
+        self.stop_typing();
         if self.backend.is_sending(&self.active) {
             return Err("Wait for the pending message before editing.".into());
         }
@@ -937,7 +1027,9 @@ impl ChatController {
             if files.iter().any(|file| !file.path.is_file()) {
                 return Err("An attached file is no longer available.".into());
             }
-            self.backend.send_many(&self.active, text, files)?;
+            self.backend
+                .send_many_reply(&self.active, text, files, draft.reply_to)?;
+            self.stop_typing();
             *self.draft() = Draft::default();
             self.status.clear();
             self.revision += 1;
@@ -996,6 +1088,34 @@ impl ChatController {
     }
     fn receive(&mut self, event: ChatEvent) -> Result<(), String> {
         match &event {
+            ChatEvent::TypingChanged { contact_id, typing } => {
+                if self.backend.contacts().iter().any(|c| &c.id == contact_id) {
+                    if *typing {
+                        self.typing.insert(contact_id.clone(), Instant::now());
+                    } else {
+                        self.typing.remove(contact_id);
+                    }
+                }
+                return Ok(());
+            }
+            ChatEvent::MessagesRead {
+                conversation,
+                message_ids,
+            } => {
+                for message in self.backend.messages(conversation) {
+                    if message.outgoing && message_ids.contains(&message.id) {
+                        self.read_messages
+                            .insert((conversation.clone(), message.id));
+                    }
+                }
+                return Ok(());
+            }
+            ChatEvent::MessageUpsert(m) if !m.outgoing => {
+                self.typing.remove(&m.conversation);
+            }
+            _ => {}
+        }
+        match &event {
             ChatEvent::OlderPage { conversation, .. } if conversation == &self.active => {
                 self.prepend_revision += 1;
             }
@@ -1033,6 +1153,10 @@ impl ChatController {
                 self.active.clear();
                 self.drafts.clear();
                 self.hidden_messages.clear();
+                self.read_messages.clear();
+                self.typing.clear();
+                self.local_typing = None;
+                self.avatar_cache.borrow_mut().reset();
                 self.status.clear();
                 self.ringing_started = None;
                 self.revision += 1;
@@ -1047,9 +1171,11 @@ impl ChatController {
                 attachment,
                 error,
             } => {
+                let reply = self.backend.pending_reply(conversation);
                 let extras = self.backend.pending_extras(conversation);
                 let draft = self.drafts.entry(conversation.clone()).or_default();
                 if draft.text.is_empty() && draft.attachment.is_none() {
+                    draft.reply_to = reply;
                     draft.extra = extras;
                     draft.text = body.clone();
                     draft.attachment = attachment.clone();
@@ -1135,6 +1261,28 @@ impl ChatController {
                 .cloned()
                 .unwrap_or_default(),
         };
+        app.set_chat_reply_label(
+            self.drafts
+                .get(&self.active)
+                .filter(|d| d.editing.is_none())
+                .and_then(|d| d.reply_to)
+                .map(|id| self.quote_label(id))
+                .unwrap_or_default()
+                .into(),
+        );
+        app.set_chat_typing_name(
+            if self.typing.contains_key(&self.active) {
+                self.backend
+                    .contacts()
+                    .iter()
+                    .find(|c| c.id == self.active)
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+            .into(),
+        );
         app.set_chat_sending(self.backend.is_sending(&self.active));
         app.set_chat_transferring(self.backend.transfers_active(&self.active));
         app.set_chat_can_discard(self.backend.can_discard_send(&self.active));
@@ -1147,6 +1295,12 @@ impl ChatController {
             ]
         });
         let contacts = self.backend.contacts();
+        app.set_chat_unread_count(
+            contacts
+                .iter()
+                .fold(0usize, |sum, c| sum.saturating_add(c.unread))
+                .min(i32::MAX as usize) as i32,
+        );
         let active = contacts.iter().find(|c| c.id == self.active);
         app.set_chat_contacts(ModelRc::new(VecModel::from(
             contacts
@@ -1155,7 +1309,11 @@ impl ChatController {
                     id: c.id.clone().into(),
                     name: c.name.clone().into(),
                     presence: c.presence.label().into(),
-                    avatar: c.avatar_path.as_ref().and_then(|p| screenshare::profile_images::load(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
+                    avatar: c
+                        .avatar_path
+                        .as_ref()
+                        .and_then(|p| self.avatar_cache.borrow_mut().get(p))
+                        .unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
                     unread: c.unread as i32,
                 })
                 .collect::<Vec<_>>(),
@@ -1171,9 +1329,20 @@ impl ChatController {
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
             active
-                .map(|c| c.avatar_path.as_ref().and_then(|p| screenshare::profile_images::load(p).ok()).unwrap_or_else(|| avatars[c.avatar.min(3)].clone()))
+                .map(|c| {
+                    c.avatar_path
+                        .as_ref()
+                        .and_then(|p| self.avatar_cache.borrow_mut().get(p))
+                        .unwrap_or_else(|| avatars[c.avatar.min(3)].clone())
+                })
                 .unwrap_or_default(),
         );
+        let latest_outgoing = self
+            .visible_messages()
+            .iter()
+            .rev()
+            .find(|m| m.outgoing)
+            .map(|m| m.id);
         let mut previous: Option<(bool, String)> = None;
         let messages = self
             .visible_messages()
@@ -1185,6 +1354,24 @@ impl ChatController {
                 previous = Some((m.outgoing, m.time.clone()));
                 let old = previous_messages.get(&m.id).cloned().unwrap_or_default();
                 ChatMessage {
+                    reply_label: self
+                        .backend
+                        .reply_to(&self.active, m.id)
+                        .map(|id| self.quote_label(id))
+                        .unwrap_or_default()
+                        .into(),
+                    receipt: if latest_outgoing == Some(m.id) {
+                        if self.backend.message_read(&self.active, m.id)
+                            || self.read_messages.contains(&(self.active.clone(), m.id))
+                        {
+                            "Read"
+                        } else {
+                            "Sent"
+                        }
+                    } else {
+                        ""
+                    }
+                    .into(),
                     extra_attachments: stable_rows(
                         &old.extra_attachments,
                         self.backend
@@ -1414,6 +1601,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
 
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
+    conversation::setup(app, state.clone());
     let weak_response = app.as_weak();
     let response_state = state.clone();
     app.on_chat_respond_friend(move |id, accept| {
@@ -1866,7 +2054,9 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     });
     let shared = state.clone();
     app.on_chat_draft_updated(move |text: SharedString| {
-        shared.borrow_mut().draft().text = text.into();
+        let mut state = shared.borrow_mut();
+        state.update_typing(!text.trim().is_empty());
+        state.draft().text = text.into();
     });
     let weak = app.as_weak();
     let shared = state.clone();
@@ -2073,7 +2263,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 preview_conversation = state.active.clone();
                 auto_previews.clear();
             }
-            let mut updated = false;
+            let avatars_changed = state.avatar_cache.borrow_mut().poll();
+            let mut updated = state.expire_typing() || avatars_changed;
             let polled = state.backend.poll_events();
             for event in polled.into_iter().chain(receiver.try_iter()) {
                 match &event {
@@ -2165,6 +2356,17 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         invitation_deadline = Some(*expires_at);
                         app.set_incoming_contact_id(conversation.clone().into());
                         app.set_incoming_caller(caller.clone().into());
+                        let contact = app
+                            .get_chat_contacts()
+                            .iter()
+                            .find(|c| c.id.as_str() == conversation)
+                            .unwrap_or_else(|| ChatContact {
+                                id: conversation.clone().into(),
+                                name: caller.clone().into(),
+                                ..ChatContact::default()
+                            });
+                        app.set_incoming_contact(contact);
+                        app.set_incoming_preview(false);
                         app.set_incoming_call_id(call_id.clone().into());
                         app.invoke_incoming_call_notification(caller.clone().into());
                         app.invoke_call_sound(1);

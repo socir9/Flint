@@ -1,4 +1,7 @@
 export global CustomTheme {
+    in-out property <bool> borderless-messages;
+    in-out property <int> message-alignment: 1;
+    callback message-style-changed();
     in-out property <bool> active: false;
     in-out property <bool> opened: false;
     in-out property <[color]> palette: [#a688ef, #131217, #24212c, #efeaf4, #d4c4f4];

@@ -6020,6 +6020,7 @@ dependencies = [
  "orbitchat-update-core",
  "percent-encoding",
  "reqwest",
+ "resvg",
  "rfd",
  "secrecy",
  "semver",

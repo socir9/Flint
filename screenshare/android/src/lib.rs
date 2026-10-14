@@ -27,6 +27,8 @@ pub mod profile_images;
 pub mod media_types;
 pub mod rtc;
 mod theme_maker;
+#[path = "../../src/appearance.rs"]
+mod appearance;
 pub mod updates;
 #[cfg(feature = "ui-preview")]
 mod ui_preview;

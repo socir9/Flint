@@ -3,6 +3,27 @@ use crate::{AppWindow, ProfileRendering};
 use serde_json::{json, Value};
 use slint::ComponentHandle;
 
+fn small_avatar(source: &slint::Image) -> slint::Image {
+    let Some(pixels) = source.to_rgba8() else {
+        return source.clone();
+    };
+    let Some(pixels) =
+        image::RgbaImage::from_raw(pixels.width(), pixels.height(), pixels.as_bytes().to_vec())
+    else {
+        return source.clone();
+    };
+    let scaled = screenshare::profile_images::avatar_thumbnail(&pixels, 128);
+    circle_picture(slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::clone_from_slice(
+            scaled.as_raw(),
+            scaled.width(),
+            scaled.height(),
+        ),
+    ))
+}
+
+
+
 // Center-crop before masking so rectangular photos keep their proportions.
 fn circle_picture(image: slint::Image) -> slint::Image {
     let Some(source) = image.to_rgba8() else {
@@ -12,7 +33,7 @@ fn circle_picture(image: slint::Image) -> slint::Image {
     if side == 0 {
         return slint::Image::default();
     }
-    let size = side.min(256);
+    let size = side;
     let mut output = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(size, size);
     let offset_x = (source.width() - side) / 2;
     let offset_y = (source.height() - side) / 2;
@@ -221,6 +242,7 @@ struct State {
     profile: Profile,
     path: PathBuf,
     avatar: slint::Image,
+    small_avatar: slint::Image,
     background: slint::Image,
     picker: slint::Timer,
     busy: bool,
@@ -242,6 +264,7 @@ impl State {
         );
         app.set_profile_email(self.profile.email.clone().into());
         app.set_profile_picture(self.avatar.clone());
+        app.set_profile_small_picture(if self.profile.has_picture { self.small_avatar.clone() } else { slint::Image::default() });
         app.set_profile_has_picture(self.profile.has_picture);
         app.set_profile_background_picture(self.background.clone());
         app.set_profile_style(self.profile.style);
@@ -398,6 +421,7 @@ fn start_picker(app: &AppWindow, shared: &Rc<RefCell<State>>, kind: Picker) {
                     Ok((path, image)) => {
                         match kind {
                             Picker::Picture => {
+                                state.small_avatar = small_avatar(&image);
                                 state.avatar = image;
                                 state.profile.picture = Some(path.clone());
                                 state.profile.has_picture = true;
@@ -441,7 +465,19 @@ pub fn setup_account(
     path: PathBuf,
     user: Option<&screenshare::network::models::User>,
 ) {
-    app.global::<ProfileRendering>().on_circle(circle_picture);
+    let circles = RefCell::new(Vec::<(slint::Image, slint::Image)>::new());
+    app.global::<ProfileRendering>().on_circle(move |source| {
+        if let Some((_, image)) = circles.borrow().iter().find(|(key, _)| key == &source) {
+            return image.clone();
+        }
+        let image = circle_picture(source.clone());
+        let mut cache = circles.borrow_mut();
+        if cache.len() >= 12 {
+            cache.remove(0);
+        }
+        cache.push((source, image.clone()));
+        image
+    });
     app.global::<ProfileRendering>().on_swatch(circle_swatch);
     app.global::<ProfileRendering>().on_pill(pill_background);
     app.global::<ProfileRendering>().set_ready(true);
@@ -483,6 +519,7 @@ pub fn setup_account(
     let state = Rc::new(RefCell::new(State {
         profile,
         path,
+        small_avatar: small_avatar(&avatar),
         avatar,
         background,
         picker: slint::Timer::default(),
@@ -528,6 +565,7 @@ pub fn setup_account(
         } else {
             state.profile.has_picture = decoded.is_some();
             state.avatar = decoded.unwrap_or_default();
+            state.small_avatar = small_avatar(&state.avatar);
             state.profile.picture = path;
         }
         state.feedback = match save(&state.profile, &state.path) {
@@ -560,6 +598,8 @@ pub fn setup_account(
             let mut state = shared.borrow_mut();
             state.profile.picture = None;
             state.profile.has_picture = false;
+            state.avatar = slint::Image::default();
+            state.small_avatar = slint::Image::default();
             state.commit(&app);
             app.invoke_profile_sync_remove_picture();
         }

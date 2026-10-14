@@ -23,6 +23,20 @@ conversation scroll signal as the reference controller. This is Linux
 headless layout evidence, not Windows execution, an APK/device test, Qt rendering,
 physical media or a production-server acceptance test.
 
+For the newer 2026-10-14 archive, the production app includes subsequent transport
+and mobile repairs. Compare the newly ported alignment/call controls independently:
+
+```sh
+FLINT_REFERENCE_ROOT=/path/to/flint-gui cargo run --locked --manifest-path screenshare/tests/flint-parity/Cargo.toml -- --zip-controls
+```
+
+This performs 36 pixel comparisons at two sizes, Dark/Light and 75/100/150 percent
+call scaling. It does not assert that the whole production app equals the older
+demo UI. The historical default full-app comparisons remain available for their
+original reference snapshot. Desktop behavior/async preferences use
+`cargo test --locked --manifest-path screenshare/Cargo.toml --test gui_zip_ui`;
+Android touch navigation uses its existing `android/preview` harness.
+
 The UI has a small transport ABI supplement: metadata/callbacks, async send guard,
 server history anchoring, authenticated remote attachment downloads, remote RTC
 frames/failures and the verified-update action. The software renderer retains

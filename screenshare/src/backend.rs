@@ -85,6 +85,7 @@ impl SecretStore for RememberVault {
 
 #[derive(Clone)]
 struct PendingSend {
+    reply: Option<Uuid>,
     body: String,
     attachment: Option<Attachment>,
     nonce: Uuid,
@@ -122,6 +123,7 @@ fn reserve_send(
         return Ok(old.clone());
     }
     let operation = PendingSend {
+        reply: None,
         body: body.into(),
         attachment,
         nonce: Uuid::new_v4(),
@@ -164,6 +166,7 @@ enum Command {
     Refresh,
     AddFriend(FriendRequest),
     Send {
+        reply: Option<Uuid>,
         conversation: Uuid,
         body: String,
         attachment: Option<Attachment>,
@@ -244,6 +247,7 @@ pub struct Hub {
     allowed_call: Mutex<Option<Uuid>>,
     revisions: Mutex<MessageRevisions>,
     remote_messages: Mutex<HashMap<Uuid, models::Message>>,
+    peer_read: Mutex<HashMap<Uuid, chrono::DateTime<chrono::Utc>>>,
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
     history: Mutex<HashMap<Uuid, HistoryCursor>>,
     audio_settings: Mutex<crate::chat::AudioSettings>,
@@ -311,6 +315,7 @@ impl Hub {
             allowed_call: Mutex::new(None),
             revisions: Mutex::new(MessageRevisions::default()),
             remote_messages: Mutex::new(HashMap::new()),
+            peer_read: Mutex::new(HashMap::new()),
             downloads: Mutex::new(HashMap::new()),
             history: Mutex::new(HashMap::new()),
             audio_settings: Mutex::new(Default::default()),
@@ -901,6 +906,7 @@ impl Hub {
         }
         *self.revisions.lock().unwrap() = MessageRevisions::default();
         self.remote_messages.lock().unwrap().clear();
+        self.peer_read.lock().unwrap().clear();
         self.history.lock().unwrap().clear();
         *self.allowed_call.lock().unwrap() = None;
         *self.call.lock().unwrap() = None;
@@ -1129,6 +1135,9 @@ impl Hub {
             .lock()
             .unwrap()
             .map(message.id, conversation)?;
+        if let Some(reply) = message.reply_to_id.filter(|reply| *reply != message.id) {
+            self.identities.lock().unwrap().map(reply, conversation)?;
+        }
         let user = self.current_user().ok_or("Session unavailable.")?;
         let outgoing = message.author_id == Some(user.id);
         let mut attachment = None;
@@ -1396,6 +1405,82 @@ impl Hub {
                         // This event has no scope in realtime v1. A message
                         // outside the loaded page can still change unread.
                         self.request_refresh(epoch);
+                    }
+                }
+            }
+            "typing.started" | "typing.stopped" => {
+                let scope = envelope.data["conversation_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                let user = envelope.data["user_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                if let (Some(scope), Some(user)) = (scope, user) {
+                    if self.peers.lock().unwrap().get(&scope) == Some(&user) {
+                        self.emit(
+                            epoch,
+                            ChatEvent::TypingChanged {
+                                contact_id: scope.to_string(),
+                                typing: envelope.kind == "typing.started",
+                            },
+                        );
+                    }
+                }
+            }
+            "read_state.updated"
+                if envelope.data["user_id"].as_str()
+                    != self.current_user().map(|u| u.id.to_string()).as_deref() =>
+            {
+                let scope = envelope.data["scope"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("d:"))
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                let user = envelope.data["user_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                let last = envelope.data["last_read_message_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                if let (Some(scope), Some(user), Some(last)) = (scope, user, last) {
+                    if self.peers.lock().unwrap().get(&scope) == Some(&user) {
+                        let known = self.remote_messages.lock().unwrap().get(&last).cloned();
+                        let target = match known {
+                            Some(message) => message,
+                            None => self
+                                .api
+                                .scoped(epoch)
+                                .get::<models::Message>(&format!("messages/{last}"))
+                                .await
+                                .map_err(|e| e.to_string())?,
+                        };
+                        if target.direct_conversation_id == Some(scope) && self.api.epoch() == epoch
+                        {
+                            self.peer_read
+                                .lock()
+                                .unwrap()
+                                .entry(scope)
+                                .and_modify(|old| *old = (*old).max(target.created_at))
+                                .or_insert(target.created_at);
+                            let own = self.current_user().map(|u| u.id);
+                            let identities = self.identities.lock().unwrap();
+                            let remote = self.remote_messages.lock().unwrap();
+                            let message_ids = remote
+                                .values()
+                                .filter(|m| {
+                                    m.direct_conversation_id == Some(scope)
+                                        && m.author_id == own
+                                        && m.created_at <= target.created_at
+                                })
+                                .filter_map(|m| identities.by_server.get(&m.id).copied())
+                                .collect();
+                            self.emit(
+                                epoch,
+                                ChatEvent::MessagesRead {
+                                    conversation: scope.to_string(),
+                                    message_ids,
+                                },
+                            );
+                        }
                     }
                 }
             }
@@ -1707,6 +1792,7 @@ impl Hub {
                 self.snapshot(epoch).await?;
             }
             Command::Send {
+                reply,
                 conversation,
                 body,
                 attachment,
@@ -1797,7 +1883,7 @@ impl Hub {
                         models::Scope::Conversation(conversation),
                         &body,
                         nonce,
-                        None,
+                        reply,
                         &uploads,
                     )
                     .await
@@ -2192,7 +2278,12 @@ impl ChatBackend for ChatAdapter {
     }
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::ProfileImageShared(_) | ChatEvent::FriendRequests(_) | ChatEvent::OwnProfileImages { .. } | ChatEvent::PublicProfile { .. } | ChatEvent::PublicProfileFailed { .. } => {},
+            ChatEvent::TypingChanged { .. } | ChatEvent::MessagesRead { .. } => {}
+            ChatEvent::ProfileImageShared(_)
+            | ChatEvent::FriendRequests(_)
+            | ChatEvent::OwnProfileImages { .. }
+            | ChatEvent::PublicProfile { .. }
+            | ChatEvent::PublicProfileFailed { .. } => {}
             ChatEvent::Reset => {
                 self.contacts.clear();
                 self.messages.clear();
@@ -2394,12 +2485,40 @@ impl ChatBackend for ChatAdapter {
         &mut self,
         conversation: &str,
         body: &str,
+        files: Vec<Attachment>,
+    ) -> Result<(), String> {
+        self.send_many_reply(conversation, body, files, None)
+    }
+    fn send_many_reply(
+        &mut self,
+        conversation: &str,
+        body: &str,
         mut files: Vec<Attachment>,
+        reply_to: Option<i32>,
     ) -> Result<(), String> {
         if files.len() > 10 {
             return Err("A message can have at most 10 attachments.".into());
         }
         let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        let reply = reply_to
+            .map(|id| self.hub.identities.lock().unwrap().server(id, scope))
+            .transpose()?;
+        if let Some(reply) = reply {
+            if !self
+                .hub
+                .remote_messages
+                .lock()
+                .unwrap()
+                .get(&reply)
+                .is_some_and(|m| {
+                    !m.is_deleted
+                        && m.deleted_at.is_none()
+                        && m.direct_conversation_id == Some(scope)
+                })
+            {
+                return Err("The message you are replying to is no longer available.".into());
+            }
+        }
         let first = if files.is_empty() {
             None
         } else {
@@ -2408,7 +2527,7 @@ impl ChatBackend for ChatAdapter {
         {
             let mut pending = self.hub.pending.lock().unwrap();
             if let Some(old) = pending.get(&scope) {
-                if old.extra != files {
+                if old.extra != files || old.reply != reply {
                     return Err(
                         "Retry or discard the previous send before changing attachments.".into(),
                     );
@@ -2422,6 +2541,7 @@ impl ChatBackend for ChatAdapter {
                 first.clone(),
             )?;
             operation.inflight = false;
+            operation.reply = reply;
             operation.extra = files;
             operation
                 .extra_uploads
@@ -2657,6 +2777,67 @@ impl ChatBackend for ChatAdapter {
             }
         }
     }
+    fn set_typing(&mut self, conversation: &str, typing: bool) -> Result<(), String> {
+        let scope = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
+        if !self.hub.peers.lock().unwrap().contains_key(&scope) {
+            return Err("Conversation unavailable.".into());
+        }
+        let commands = self
+            .hub
+            .realtime_commands
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("Realtime unavailable.")?;
+        commands.try_send(json!({"op": if typing {"typing.start"} else {"typing.stop"}, "conversation_id": scope})).map_err(|_| "Typing update queue is busy.".into())
+    }
+    fn message_read(&self, conversation: &str, id: i32) -> bool {
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return false;
+        };
+        let Ok(server) = self.hub.identities.lock().unwrap().server(id, scope) else {
+            return false;
+        };
+        let cutoff = self.hub.peer_read.lock().unwrap().get(&scope).copied();
+        let own = self.hub.current_user().map(|u| u.id);
+        self.hub
+            .remote_messages
+            .lock()
+            .unwrap()
+            .get(&server)
+            .is_some_and(|message| {
+                message.author_id == own && cutoff.is_some_and(|time| message.created_at <= time)
+            })
+    }
+    fn reply_to(&self, conversation: &str, id: i32) -> Option<i32> {
+        let scope = Uuid::parse_str(conversation).ok()?;
+        let server = self.hub.identities.lock().unwrap().server(id, scope).ok()?;
+        let reply = self
+            .hub
+            .remote_messages
+            .lock()
+            .unwrap()
+            .get(&server)?
+            .reply_to_id?;
+        self.hub
+            .identities
+            .lock()
+            .unwrap()
+            .by_server
+            .get(&reply)
+            .copied()
+    }
+    fn pending_reply(&self, conversation: &str) -> Option<i32> {
+        let scope = Uuid::parse_str(conversation).ok()?;
+        let reply = self.hub.pending.lock().unwrap().get(&scope)?.reply?;
+        self.hub
+            .identities
+            .lock()
+            .unwrap()
+            .by_server
+            .get(&reply)
+            .copied()
+    }
     fn add_contact(&mut self, name: &str) -> Result<String, String> {
         self.add_friend(FriendRequest::Username(name.into()))
     }
@@ -2683,6 +2864,7 @@ impl ChatBackend for ChatAdapter {
             attachment,
         )?;
         let result = self.hub.queue(Command::Send {
+            reply: operation.reply,
             conversation,
             body: operation.body,
             attachment: operation.attachment,
@@ -2987,6 +3169,88 @@ mod tests {
         hub.authenticated_epoch
             .store(hub.api.epoch(), Ordering::Release);
         hub
+    }
+
+    #[test]
+    fn gui_zip_reply_typing_receipts_keep_scope_and_account_boundaries() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:1/api/v1/");
+        let scope = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let peer = Uuid::new_v4();
+        hub.peers.lock().unwrap().insert(scope, peer);
+        let target = fixture_message(scope, Uuid::new_v4(), "target");
+        hub.upsert_message(0, target.clone()).unwrap();
+        let id = hub.identities.lock().unwrap().by_server[&target.id];
+        let mut reply = fixture_message(scope, Uuid::new_v4(), "reply");
+        reply.reply_to_id = Some(target.id);
+        reply.created_at += chrono::Duration::seconds(1);
+        hub.upsert_message(0, reply.clone()).unwrap();
+        let ui = hub.identities.lock().unwrap().by_server[&reply.id];
+        let mut adapter = ChatAdapter::new(hub.clone());
+        assert_eq!(adapter.reply_to(&scope.to_string(), ui), Some(id));
+        assert_eq!(adapter.reply_to(&other.to_string(), ui), None);
+        assert!(!adapter.message_read(&scope.to_string(), ui));
+        let (commands, mut outbound) = tokio::sync::mpsc::channel(4);
+        *hub.realtime_commands.lock().unwrap() = Some(commands);
+        adapter.set_typing(&scope.to_string(), true).unwrap();
+        assert_eq!(
+            outbound.try_recv().unwrap(),
+            json!({"op":"typing.start","conversation_id":scope})
+        );
+        assert!(adapter.set_typing(&other.to_string(), true).is_err());
+        let event = |kind: &str, user: Uuid, data: Value| realtime::Envelope {
+            version: 1,
+            event_id: Uuid::new_v4(),
+            kind: kind.into(),
+            sequence: 0,
+            occurred_at: "2026-10-14T12:00:00Z".into(),
+            data: {
+                let mut data = data;
+                data["user_id"] = user.to_string().into();
+                data
+            },
+        };
+        hub.runtime.block_on(async {
+            hub.remote_event(
+                0,
+                &event("typing.started", peer, json!({"conversation_id":scope})),
+            )
+            .await
+            .unwrap();
+            hub.remote_event(
+                0,
+                &event(
+                    "read_state.updated",
+                    Uuid::new_v4(),
+                    json!({"scope":format!("d:{scope}"),"last_read_message_id":reply.id}),
+                ),
+            )
+            .await
+            .unwrap();
+            assert!(!adapter.message_read(&scope.to_string(), ui));
+            hub.remote_event(
+                0,
+                &event(
+                    "read_state.updated",
+                    peer,
+                    json!({"scope":format!("d:{scope}"),"last_read_message_id":reply.id}),
+                ),
+            )
+            .await
+            .unwrap();
+        });
+        assert!(adapter.message_read(&scope.to_string(), ui));
+        assert!(!adapter.message_read(&other.to_string(), ui));
+        assert!(adapter
+            .poll_events()
+            .iter()
+            .any(|e| matches!(e, ChatEvent::TypingChanged { typing: true, .. })));
+        assert!(adapter
+            .send_many_reply(&other.to_string(), "cross-scope", vec![], Some(id))
+            .is_err());
+        hub.clear_local();
+        assert!(hub.peer_read.lock().unwrap().is_empty());
     }
 
     #[test]

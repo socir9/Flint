@@ -15,6 +15,8 @@ pub mod profile;
 mod profile_lock;
 mod startup;
 mod theme_maker;
+mod appearance;
+mod sidebar_image;
 pub mod updates;
 pub use screenshare::{diagnostics, network};
 
@@ -281,6 +283,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.global::<Theme>().set_matugen(true);
     }
     theme_maker::setup(&app, config_dir().join("screenshare/theme.json"));
+    let _appearance = appearance::setup(&app, config_dir().join("screenshare"));
+    let _sidebar = sidebar_image::setup(&app, config_dir().join("screenshare/sidebar-image.json"));
     let weak = app.as_weak();
     app.on_matugen_toggled(move || {
         let Some(app) = weak.upgrade() else { return };
