@@ -17,7 +17,7 @@ class RegisterRequest(BaseModel):
         examples=["ada.lovelace"],
     )
     display_name: str = Field(min_length=1, max_length=64, examples=["Ada"])
-    password: SecretStr = Field(min_length=12, max_length=1024)
+    password: SecretStr = Field(min_length=8, max_length=1024)
     device_name: str = Field(min_length=1, max_length=100, examples=["Ada's laptop"])
 
     @field_validator("username")
@@ -51,7 +51,7 @@ class LoginRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: SecretStr = Field(min_length=1, max_length=1024)
-    new_password: SecretStr = Field(min_length=12, max_length=1024)
+    new_password: SecretStr = Field(min_length=8, max_length=1024)
 
 
 class SessionResponse(BaseModel):

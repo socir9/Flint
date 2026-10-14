@@ -9,7 +9,7 @@ import jwt
 import pytest
 from pydantic import ValidationError
 
-from orbitchat.auth.schemas import LoginRequest, RegisterRequest
+from orbitchat.auth.schemas import ChangePasswordRequest, LoginRequest, RegisterRequest
 from orbitchat.auth.security import (
     PasswordManager,
     TokenError,
@@ -40,7 +40,8 @@ def test_normalize_username_rejects_unsafe_values(username: str) -> None:
 @pytest.mark.parametrize(
     ("password", "username", "reason"),
     [
-        ("too-short", None, "password_length"),
+        ("short07", None, "password_length"),
+        ("ą" * 7, None, "password_length"),
         ("alice-password-is-long", "alice", "password_contains_username"),
         ("x" * 1025, None, "password_length"),
     ],
@@ -48,6 +49,23 @@ def test_normalize_username_rejects_unsafe_values(username: str) -> None:
 def test_password_policy(password: str, username: str | None, reason: str) -> None:
     with pytest.raises(ValueError, match=reason):
         PasswordManager.validate_password(password, username)
+
+
+@pytest.mark.parametrize("password", ["abcdefgh", "abcdefghijk", "ą" * 8])
+def test_eight_character_password_boundary_matches_registration_and_change(password: str) -> None:
+    PasswordManager.validate_password(password, "river")
+    RegisterRequest(username="river", display_name="River", password=password, device_name="test")
+    ChangePasswordRequest(current_password="existing", new_password=password)
+
+
+@pytest.mark.parametrize("password", ["abcdefg", "ą" * 7])
+def test_registration_and_password_change_reject_seven_characters(password: str) -> None:
+    with pytest.raises(ValidationError):
+        RegisterRequest(
+            username="river", display_name="River", password=password, device_name="test"
+        )
+    with pytest.raises(ValidationError):
+        ChangePasswordRequest(current_password="existing", new_password=password)
 
 
 async def test_argon2id_password_hash_and_generic_verification() -> None:

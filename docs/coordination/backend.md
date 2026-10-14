@@ -1,5 +1,15 @@
 # Backend coordination
 
+## 2026-10-14 — owner-requested eight-character passwords
+
+Registration and password changes now accept eight Unicode characters, retaining
+the 1024-byte transport/hash limit and username-in-password rejection. Login
+continues to accept existing credentials without applying new-password policy.
+Pydantic schemas, PasswordManager, OpenAPI and shared native validation agree.
+No database migration or session protocol change. Deploy only these auth changes
+onto the inspected running backend image; preserve the previous image for rollback.
+See [release and test evidence](../../screenshare/docs/RELEASE_0.2.22.md).
+
 ## 2026-10-13 — large-file transfer protocol 2
 
 Adds owner/target-authorized multipart preparation, part URL renewal/status,
