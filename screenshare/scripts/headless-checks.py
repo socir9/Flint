@@ -31,7 +31,7 @@ def cpu_snapshot():
         return None
 
 
-def cargo_command(command, release=False, release_test_reason=None):
+def cargo_command(command, release=False, release_test_reason=None, cargo_timings=False):
     """Keep Cargo options before the test-argument separator."""
     command = list(command)
     if Path(command[0]).name.lower() not in {"cargo", "cargo.exe"}:
@@ -56,9 +56,18 @@ def cargo_command(command, release=False, release_test_reason=None):
     if release and not any(x in options for x in ("--release", "-r")):
         options.append("--release")
     timed = operation in {"build", "check", "test", "rustc"}
-    if timed and not any(x.startswith("--timings") for x in options):
+    if timed and cargo_timings and not any(x.startswith("--timings") for x in options):
         options.append("--timings")
     return options + trailing, timed
+
+
+def default_target():
+    """Reuse the main checkout's existing cache even from a feature worktree."""
+    if os.environ.get("CARGO_TARGET_DIR"):
+        return Path(os.environ["CARGO_TARGET_DIR"])
+    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    return Path(common).parent / "screenshare" / "target"
 
 
 @contextmanager
@@ -142,10 +151,12 @@ def run_recorded(command, env, output, heartbeat):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target-dir", type=Path, required=True)
+    parser.add_argument("--target-dir", type=Path, help="Existing cache; defaults to CARGO_TARGET_DIR or main checkout/screenshare/target")
     parser.add_argument("--evidence-dir", type=Path, required=True)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--release-test-reason", help="Explicit reason an optimized test binary is required")
+    parser.add_argument("--cargo-timings", action="store_true", help="Opt in to Cargo HTML only when diagnosing compiler time")
+    parser.add_argument("--dry-run", action="store_true", help="Print command/cache plan without builds, locks or output files")
     parser.add_argument("--heartbeat", type=float, default=30)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--snapshots", type=Path)
@@ -160,13 +171,14 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", args.name):
         parser.error("name must be a bounded file-safe step name")
     try:
-        command, timed = cargo_command(command, args.release, args.release_test_reason)
+        command, timed = cargo_command(command, args.release, args.release_test_reason, args.cargo_timings)
     except ValueError as error:
         parser.error(str(error))
+    target = (args.target_dir or default_target()).resolve()
     env = os.environ.copy()
     env.update({
         "DISABLE_TELEMETRY": "1",
-        "CARGO_TARGET_DIR": str(args.target_dir.resolve()),
+        "CARGO_TARGET_DIR": str(target),
         "CARGO_BUILD_JOBS": str(args.jobs),
         "CARGO_INCREMENTAL": "0",
         "CARGO_PROFILE_DEV_DEBUG": "0",
@@ -182,23 +194,28 @@ def main():
     else:
         env.pop("FLINT_PREVIEW_ARTIFACTS", None)
     output = args.evidence_dir.resolve() / (args.name + ".json")
+    if args.dry_run:
+        print(json.dumps({"command": command, "target": str(target), "cache_exists": target.exists(),
+                          "jobs": args.jobs, "cargo_timings": any(x.startswith("--timings") for x in command),
+                          "receipt": str(output), "executed": False}))
+        return 0
     output.parent.mkdir(parents=True, exist_ok=True)
     # Reserve the receipt before launch: failed/previous runs cannot be overwritten.
     try:
         output.open("x").close()
     except FileExistsError:
         parser.error("Evidence already exists; choose a new step name to retain prior results")
-    target = args.target_dir.resolve()
     started = datetime.now(timezone.utc).isoformat()
     report = None
     wait = 0.0
     if timed:
         with cache_lock(target, args.heartbeat) as wait:
             timing_root = target / "cargo-timings"
-            before = {p: p.stat().st_mtime_ns for p in timing_root.glob("cargo-timing-*.html")}
+            collect_timings = any(x.startswith("--timings") for x in command)
+            before = {p: p.stat().st_mtime_ns for p in timing_root.glob("cargo-timing-*.html")} if collect_timings else {}
             code, elapsed = run_recorded(command, env, output, args.heartbeat)
             created = [p for p in timing_root.glob("cargo-timing-*.html")
-                       if not p.is_symlink() and p.stat().st_mtime_ns != before.get(p)]
+                       if not p.is_symlink() and p.stat().st_mtime_ns != before.get(p)] if collect_timings else []
             if created:
                 source = max(created, key=lambda p: p.stat().st_mtime_ns)
                 report = args.name + ".cargo-timing.html"
