@@ -257,3 +257,5 @@ User authorized merge to `integration` and requested no GitHub CI. Follow-up fix
 
 
 2026-10-14: Android video color/FPS/JNI repair on fix/android-video-codecs-color-stability; evidence screenshare/docs/ANDROID_VIDEO_REPAIR.md. No backend contract change.
+
+2026-10-14: System playback sharing repaired for Android/Windows, existing capture setting and RTC grant retained. Android SDK mixed input documented in screenshare/docs/STREAM_AUDIO_REPAIR.md; no backend contract change.

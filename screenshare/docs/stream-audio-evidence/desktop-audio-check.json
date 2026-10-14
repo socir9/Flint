@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"check\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"--bin\", \"screenshare\", \"--timings\"]",
+  "started": "2026-10-14T10:37:46.645227+00:00",
+  "finished": "2026-10-14T10:38:13.170603+00:00",
+  "duration_seconds": 26.484,
+  "exitCode": 101,
+  "result": "FAIL"
+}

@@ -64,12 +64,15 @@ pub struct VideoSettings {
     pub bitrate_bps: u64,
     pub codec: crate::video_policy::Codec,
     pub camera: bool,
+    pub capture_audio: bool,
+    pub audio_bitrate_bps: u64,
     pub request_cancel: CancellationToken,
     pub request_id: u64,
 }
 struct CaptureRun {
     cancel: CancellationToken,
     sid: livekit::id::TrackSid,
+    audio_sid: Option<livekit::id::TrackSid>,
     id: u64,
     done: tokio::sync::oneshot::Receiver<()>,
 }
@@ -849,10 +852,23 @@ impl Rtc {
             }
         };
         let stop = settings.request_cancel.clone();
+        let audio_sid = if settings.capture_audio && !settings.camera {
+            match self.start_screen_audio(stop.clone(), settings.audio_bitrate_bps).await {
+                Ok(sid) => Some(sid),
+                Err(error) => {
+                    stop.cancel();
+                    let _ = child.kill().await; let _ = child.wait().await;
+                    let _ = self.room.local_participant().unpublish_track(&publication.sid()).await;
+                    return Err(error);
+                }
+            }
+        } else { None };
         let request_id = settings.request_id;
         let mut capture = self.capture.lock().await;
         if stop.is_cancelled() || self.capture_generation.load(Ordering::Acquire) != request_id {
             drop(capture);
+            stop.cancel();
+            if let Some(sid) = &audio_sid { let _ = self.room.local_participant().unpublish_track(sid).await; }
             let _ = child.kill().await;
             let _ = child.wait().await;
             let _ = self
@@ -866,6 +882,7 @@ impl Rtc {
         *capture = Some(CaptureRun {
             cancel: stop.clone(),
             sid: publication.sid(),
+            audio_sid,
             id: request_id,
             done: finished,
         });
@@ -1042,6 +1059,36 @@ impl Rtc {
         });
         Ok(())
     }
+    async fn start_screen_audio(self: &Arc<Self>, stop: CancellationToken, bitrate: u64) -> Result<livekit::id::TrackSid, String> {
+        use libwebrtc::audio_source::{native::NativeAudioSource, AudioSourceOptions, RtcAudioSource};
+        let mut input = crate::screen_audio::start(stop.clone()).await?;
+        let source = NativeAudioSource::new(AudioSourceOptions { echo_cancellation:false, noise_suppression:false, auto_gain_control:false }, 48000, 2, 0);
+        let track = LocalAudioTrack::create_audio_track("screen-playback", RtcAudioSource::Native(source.clone()));
+        let publication = match publication_while_consented(&stop, self.room.local_participant().publish_track(LocalTrack::Audio(track), TrackPublishOptions {
+            source: TrackSource::ScreenshareAudio, dtx:false,
+            audio_encoding:Some(livekit::options::AudioEncoding { max_bitrate:bitrate.clamp(64000,320000) }), ..Default::default()
+        })).await? {
+            Ok(p) => p, Err(_) => { stop.cancel(); return Err("The call server rejected screen audio publication.".into()); }
+        };
+        record("screen_audio_started", &[("connection",Diagnostic::Count(self.connection))]);
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut pending = Vec::with_capacity(3840);
+            loop {
+                let next = tokio::select! { biased; _=stop.cancelled()=>break, next=input.samples.recv()=>next };
+                let Some(pcm) = next else { if let Some(rtc)=weak.upgrade() { *rtc.error.lock().unwrap()="System audio capture stopped. Restart screen sharing.".into(); } break; };
+                pending.extend(pcm);
+                while pending.len()>=960 {
+                    let frame=libwebrtc::audio_frame::AudioFrame { data:std::borrow::Cow::Owned(pending.drain(..960).collect()), sample_rate:48000, num_channels:2, samples_per_channel:480 };
+                    let sent=tokio::select! { biased; _=stop.cancelled()=>break, r=source.capture_frame(&frame)=>r };
+                    if sent.is_err() { stop.cancel(); break; }
+                }
+            }
+            stop.cancel(); drop(input.samples);
+            let _=tokio::time::timeout(Duration::from_secs(2), &mut input.done).await;
+        });
+        Ok(publication.sid())
+    }
     pub async fn stop_video_before(&self, before: u64) {
         let old = {
             let mut capture = self.capture.lock().await;
@@ -1053,6 +1100,7 @@ impl Rtc {
         };
         if let Some(run) = old {
             run.cancel.cancel();
+            if let Some(sid) = run.audio_sid { let _ = self.room.local_participant().unpublish_track(&sid).await; }
             let _ = tokio::time::timeout(Duration::from_secs(3), run.done).await;
             let _ = self
                 .room

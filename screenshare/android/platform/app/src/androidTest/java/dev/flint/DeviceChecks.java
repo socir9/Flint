@@ -123,6 +123,53 @@ public final class DeviceChecks extends InstrumentationTestCase {
             activity.request("rtcClose",new org.json.JSONObject().put("id",call).toString());
         }
     }
+    private org.json.JSONObject audioGrant(String id) throws Exception {
+        try(InputStream in=getInstrumentation().getContext().getAssets().open("phone-grant.private.json")) {
+            return new org.json.JSONObject(new String(in.readAllBytes(),StandardCharsets.UTF_8)).put("id",id).put("microphone",false).put("bitrate",128000);
+        }
+    }
+    private void waitConnected(FlintActivity activity,String id) throws Exception {
+        long until=System.currentTimeMillis()+15000;
+        while(System.currentTimeMillis()<until) { if(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected"))return;Thread.sleep(100); }
+        fail("Fixture media must connect");
+    }
+    public void testPhoneApplicationAudioWithMutedMicrophone() throws Exception {
+        FlintActivity activity=startFlintActivity();String id="flint-device-system-audio";
+        android.media.AudioTrack tone=null;
+        try {
+            assertEquals("OK",activity.request("rtcConnect",audioGrant(id).toString()));waitConnected(activity,id);Thread.sleep(700);
+            assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","1280x720").put("fps",30).put("bitrate",3000000).put("codec","h264").put("generation",1).put("captureAudio",true).put("audioBitrate",128000).toString()));
+            long until=System.currentTimeMillis()+60000;
+            while(System.currentTimeMillis()<until) { if(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("screenAudioActive"))break;Thread.sleep(100); }
+            org.json.JSONObject state=new org.json.JSONObject(activity.request("rtcState",id));
+            assertTrue(state.toString(),state.optBoolean("screenAudioActive"));assertFalse("Starting screen audio must not unmute microphone",state.optBoolean("microphoneEnabled"));
+            short[] pcm=new short[48000];for(int n=0;n<pcm.length;n++)pcm[n]=(short)(Math.sin(n*2*Math.PI*440/48000)*7000);
+            tone=new android.media.AudioTrack.Builder().setAudioAttributes(new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .setAllowedCapturePolicy(android.media.AudioAttributes.ALLOW_CAPTURE_BY_ALL).build())
+                .setAudioFormat(new android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48000).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length*2).build();
+            assertEquals(pcm.length,tone.write(pcm,0,pcm.length));tone.setLoopPoints(0,pcm.length,-1);tone.play();Thread.sleep(6500);
+            activity.request("rtcVideoStop",id);Thread.sleep(1000);
+            state=new org.json.JSONObject(activity.request("rtcState",id));assertFalse(state.optBoolean("screenAudioActive"));assertFalse(state.optBoolean("microphoneEnabled"));
+            android.util.Log.i("FlintDeviceCheck","screen_audio_with_muted_microphone=true stop_released=true");
+        } finally { if(tone!=null){tone.stop();tone.release();}activity.request("rtcClose",id); }
+    }
+    public void testWindowsPlaybackAudioReachesPhone() throws Exception {
+        FlintActivity activity=startFlintActivity();String id="flint-device-system-audio-receive";
+        try {
+            assertEquals("OK",activity.request("rtcConnect",audioGrant(id).toString()));waitConnected(activity,id);
+            long until=System.currentTimeMillis()+20000;org.json.JSONObject state=new org.json.JSONObject();
+            while(System.currentTimeMillis()<until) { state=new org.json.JSONObject(activity.request("rtcState",id));if(state.optLong("screenAudioNonzero")>=200)break;Thread.sleep(100); }
+            assertTrue("Real Windows loopback PCM must reach Android: "+state.toString(),state.optLong("screenAudioNonzero")>=200);
+            assertFalse(state.optBoolean("microphoneEnabled"));
+            activity.request("rtcVolumes",new org.json.JSONObject().put("id",id).put("screen",0).put("voice",1).toString());Thread.sleep(150);
+            assertEquals(0.0,new org.json.JSONObject(activity.request("rtcState",id)).optDouble("screenVolume"));
+            activity.request("rtcVolumes",new org.json.JSONObject().put("id",id).put("screen",1).put("voice",0).toString());Thread.sleep(150);
+            assertEquals(1.0,new org.json.JSONObject(activity.request("rtcState",id)).optDouble("screenVolume"));
+            android.util.Log.i("FlintDeviceCheck","windows_loopback_receive_frames="+state.optLong("screenAudioFrames")+" nonzero="+state.optLong("screenAudioNonzero"));
+        } finally { activity.request("rtcClose",id); }
+    }
     public void testScopedPortraitScreenShare() throws Exception {
         FlintActivity activity=startFlintActivity();
         android.view.View fixture=new android.view.View(activity){

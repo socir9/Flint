@@ -23,6 +23,8 @@ pub struct VideoSettings {
     pub bitrate_bps: u64,
     pub codec: crate::video_policy::Codec,
     pub camera: bool,
+    pub capture_audio: bool,
+    pub audio_bitrate_bps: u64,
     pub request_cancel: CancellationToken,
     pub request_id: u64,
 }
@@ -226,6 +228,9 @@ impl Rtc {
         }
         Ok(())
     }
+    pub fn set_receive_volumes(&self, screen: f32, voice: f32) {
+        let _ = native::request("rtcVolumes", &serde_json::json!({"id":self.id,"screen":screen.clamp(0.0,1.0),"voice":voice.clamp(0.0,1.0)}).to_string());
+    }
     pub fn select_microphone(&self, device: &str) -> Result<(), String> {
         native::request("audioRoute", device).map(|_| ())
     }
@@ -250,7 +255,7 @@ impl Rtc {
         if s.request_cancel.is_cancelled() || self.cancel.is_cancelled() {
             return Ok(());
         }
-        native::request("rtcVideo",&serde_json::json!({"id":self.id,"camera":s.camera,"device":s.device,"resolution":s.resolution,"fps":s.frame_rate,"bitrate":s.bitrate_bps,"codec":s.codec.name(),"generation":s.request_id}).to_string())?;
+        native::request("rtcVideo",&serde_json::json!({"id":self.id,"camera":s.camera,"device":s.device,"resolution":s.resolution,"fps":s.frame_rate,"bitrate":s.bitrate_bps,"codec":s.codec.name(),"generation":s.request_id,"captureAudio":s.capture_audio,"audioBitrate":s.audio_bitrate_bps}).to_string())?;
         Ok(())
     }
     pub async fn stop_video_before(&self, before: u64) {

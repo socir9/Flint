@@ -57,6 +57,30 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
     }
     private val lastFrame = AtomicLong(0)
     private var screenJob: Job? = null
+    private var streamAudio: StreamAudio? = null
+    @Volatile private var microphoneWanted = false
+    private var captureAudio = false
+    private var screenAudioBitrate = 128000
+    private val receivedScreenFrames = AtomicLong(0)
+    private val receivedScreenNonzero = AtomicLong(0)
+    private val screenAudioSink = livekit.org.webrtc.AudioTrackSink { buffer, bits, _, _, _, _ ->
+        receivedScreenFrames.incrementAndGet()
+        if(bits==16) { val pcm=buffer.duplicate().order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+            var audible=false
+            while(pcm.hasRemaining()) { if(kotlin.math.abs(pcm.get().toInt())>128) { audible=true;break } }
+            if(audible)receivedScreenNonzero.incrementAndGet()
+        }
+    }
+    private var screenGain = 1.0
+    private var voiceGain = 1.0
+    private val remoteSound = mutableMapOf<AudioTrack, Track.Source>()
+    private fun applyVolumes() { remoteSound.forEach { (track, source) ->
+        (track as? io.livekit.android.room.track.RemoteAudioTrack)?.setVolume(if(source == Track.Source.SCREEN_SHARE_AUDIO) screenGain else voiceGain)
+    } }
+    private suspend fun stopStreamAudio(current: Room) {
+        val old=streamAudio; streamAudio=null
+        if(old!=null) { old.close(); check(current.localParticipant.setMicrophoneEnabled(microphoneWanted)) }
+    }
     private var generation = 0L
     private val connectionEpoch = AtomicLong(0)
     private var eventJob: Job? = null
@@ -131,8 +155,9 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         if (action == "rtcCodecs") return codecs()
         if (action == "rtcState") return if (payload != id) "{}" else JSONObject()
             .put("localVideoFrames",localFrames.get()).put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error)
-            .put("microphoneEnabled", room?.localParticipant?.isMicrophoneEnabled == true)
+            .put("microphoneEnabled", microphoneWanted).put("screenAudioActive",streamAudio?.active == true)
             .put("microphoneFailureRequest", microphoneFailureRequest)
+            .put("screenAudioFrames",receivedScreenFrames.get()).put("screenAudioNonzero",receivedScreenNonzero.get()).put("screenVolume",screenGain)
             .put("sender", JSONObject(senderStats)).put("receiver", JSONObject(receiverStats)).put("fallback", fallback).toString().also {
                 if(System.nanoTime()-lastStats > 1_000_000_000) {
                     lastStats=System.nanoTime(); val current=room
@@ -155,6 +180,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                     return@launch
                 }
                 if (epoch != connectionEpoch.get() || id != commandId) return@launch
+                microphoneWanted = microphone
                 activity.stopMicrophoneForCall()
                 LiveKit.init(activity.applicationContext)
                 lateinit var engine: AndroidVideoEngine
@@ -182,11 +208,11 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                                 video = event.track as VideoTrack
                                 video?.addRenderer(this@RealtimeBridge); remoteVideo = true
                             }
-                            else if(event.track is AudioTrack){remoteAudioTracks++}
+                            else if(event.track is AudioTrack){remoteAudioTracks++;remoteSound[event.track as AudioTrack]=event.publication.source;if(event.publication.source==Track.Source.SCREEN_SHARE_AUDIO)(event.track as AudioTrack).addSink(screenAudioSink);applyVolumes()}
                             is RoomEvent.TrackUnsubscribed -> if (event.track === video) {
                                 video?.removeRenderer(this@RealtimeBridge); video = null; remoteVideo = false; frame.set(null)
                             }
-                            else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1)}
+                            else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1);(event.track as AudioTrack).removeSink(screenAudioSink);remoteSound.remove(event.track)}
                             is RoomEvent.Disconnected -> { connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null) }
                             else -> Unit
                         }
@@ -253,9 +279,22 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                         }
                         if (room !== current || id != commandId || muteIntent != microphoneIntent.get()) return@launch
                         if (enabled) activity.stopMicrophoneForCall()
-                        check(current.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone publication failed" }
+                        val audio=streamAudio
+                        if(audio?.active==true) audio.microphone(enabled)
+                        else check(current.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone publication failed" }
+                        microphoneWanted = enabled
+                    }
+                    "rtcVolumes" -> {
+                        screenGain=data.optDouble("screen",1.0).coerceIn(0.0,1.0)
+                        voiceGain=data.optDouble("voice",1.0).coerceIn(0.0,1.0)
+                        applyVolumes()
                     }
                     "rtcVideo" -> {
+                        stopStreamAudio(current)
+                        captureAudio = !data.getBoolean("camera") && data.optBoolean("captureAudio", false)
+                        screenAudioBitrate = data.optInt("audioBitrate",128000)
+                        if(captureAudio && !ensureMicrophonePermission()) { error="Allow audio permission to share application sound."; return@launch }
+                        if(room !== current || id != commandId) return@launch
                         screenJob?.cancel(); screenJob = null
                         generation = data.getLong("generation")
                         val camera=data.getBoolean("camera")
@@ -274,6 +313,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                         else activity.requestRtcShare(commandId, generation)
                     }
                     "rtcVideoStop" -> {
+                        stopStreamAudio(current)
                         generation++
                         screenJob?.cancel(); screenJob = null
                         detachLocalPreview()
@@ -300,7 +340,9 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
             if (result != Activity.RESULT_OK || data == null) { error = "Screen sharing permission declined."; return@launch }
             val current = room ?: return@launch
             try {
-                check(current.localParticipant.setScreenShareEnabled(true, ScreenCaptureParams(data))) { "Screen publication rejected" }
+                check(current.localParticipant.setScreenShareEnabled(true, ScreenCaptureParams(data,onStop={
+                    scope.launch { if(room === current && callId==id && request==generation) stopStreamAudio(current) }
+                }))) { "Screen publication rejected" }
                 if (room !== current || callId != id || request != generation) {
                     current.localParticipant.setScreenShareEnabled(false)
                     return@launch
@@ -308,10 +350,22 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
                 val track = current.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
                     ?: error("Screen track unavailable")
                 attachLocalPreview(track)
+                if(captureAudio) {
+                    val audio=StreamAudio(activity,current);streamAudio=audio
+                    audio.start(track,microphoneWanted,screenAudioBitrate)
+                    if(room !== current || callId != id || request != generation) { audio.close(); if(streamAudio===audio)streamAudio=null; return@launch }
+                }
                 error = ""
             }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = "Screen sharing could not start." }
+            catch (failure: Exception) {
+                if(room === current && callId == id) {
+                    stopStreamAudio(current)
+                    current.localParticipant.setScreenShareEnabled(false)
+                    error = "Screen sharing audio/video could not start. Check capture and audio permissions."
+                    android.util.Log.e("FlintAudio","screen_audio_start_failed: ${failure.javaClass.simpleName}")
+                }
+            }
         }
     }
     fun isConnected(): Boolean = connected
@@ -335,6 +389,7 @@ class RealtimeBridge(private val activity: FlintActivity) : VideoSink {
         eventJob?.cancel(); eventJob = null
         detachLocalPreview()
         video?.removeRenderer(this); video = null
+        streamAudio?.close(); streamAudio=null; remoteSound.keys.forEach { it.removeSink(screenAudioSink) };remoteSound.clear();receivedScreenFrames.set(0);receivedScreenNonzero.set(0); microphoneWanted=false
         room?.disconnect(); room?.release(); room = null
         val engine = videoEngine; videoEngine = null; engine?.close()
         connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null); id = ""; generation++

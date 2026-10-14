@@ -1663,7 +1663,6 @@ impl Hub {
                 .await;
                 match result {
                     Ok(rtc) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
-                        #[cfg(not(target_os = "android"))]
                         {
                             let gains = *hub.receive_gains.lock().unwrap();
                             rtc.set_receive_volumes(gains.0, gains.1);
@@ -2852,6 +2851,8 @@ impl ChatBackend for ChatAdapter {
                 bitrate_bps: settings.bitrate_bps,
                 codec: screenshare::video_policy::Codec::setting(&settings.codec)?,
                 camera: false,
+                capture_audio: settings.capture_audio,
+                audio_bitrate_bps: settings.audio.bitrate_bps,
                 request_cancel,
                 request_id,
             })))
@@ -2895,6 +2896,8 @@ impl ChatBackend for ChatAdapter {
                 bitrate_bps: 2_000_000,
                 codec: screenshare::video_policy::Codec::H264,
                 camera: true,
+                capture_audio: false,
+                audio_bitrate_bps: 128_000,
                 request_cancel,
                 request_id,
             }
@@ -2920,7 +2923,6 @@ impl ChatBackend for ChatAdapter {
     }
     fn set_call_volumes(&mut self, _contact: &str, screen: f32, voice: f32) -> Result<(), String> {
         *self.hub.receive_gains.lock().unwrap() = (screen, voice);
-        #[cfg(not(target_os = "android"))]
         if let Some(rtc) = self.hub.rtc() {
             rtc.set_receive_volumes(screen, voice);
         }

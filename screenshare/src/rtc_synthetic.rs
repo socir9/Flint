@@ -39,6 +39,10 @@ impl Rtc {
         Self::connect_internal(url,token,false,"",128_000,CancellationToken::new(),true).await
     }
 
+    pub async fn publish_device_loopback_audio(self: &Arc<Self>) -> Result<(), String> {
+        if !self.synthetic_mode() { return Err("Disposable device fixture required".into()); }
+        self.start_screen_audio(self.cancel.child_token(),128000).await.map(|_| ())
+    }
     pub async fn publish_synthetic_tone(
         self: &Arc<Self>,
         screen: bool,

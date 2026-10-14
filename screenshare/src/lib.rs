@@ -12,3 +12,5 @@ pub mod video_policy;
 pub mod audio_devices;
 
 pub mod capture_sources;
+
+pub mod screen_audio;
