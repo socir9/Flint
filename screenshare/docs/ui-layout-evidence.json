@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "baseCommit": "116930416288bdcf20e9ece73ec3c84ed94fb26d",
+  "testedSourcesSha256": {
+    "screenshare/ui/app.slint": "81ff7f99d49ec2d8a9e11bfa055dc35ff961f448740742a0f04d12dc0a45273b",
+    "screenshare/ui/chat.slint": "16be5e8d82befa2eb7134a4110658f2c0e6d52f000aa104743820272a4a05db6",
+    "screenshare/examples/profile-preview.rs": "c877d16fb16a31af88c01bd45911830d0f6d4ec0d658bf374ea0e047ba4ea0fa",
+    "screenshare/tests/ui_layout.rs": "9ff80926fdbdfd7c9efafa1f09d317b48d2bb0ee81d7721224a7432896d1e762"
+  },
+  "tests": [
+    {"platform":"Windows","kind":"automated","area":"client","command":"cargo build --offline --locked --manifest-path screenshare/Cargo.toml --target-dir I:\\flint-ui-build-cache --example profile-preview --test ui_layout","environment":"Windows x64 MSVC; DISABLE_TELEMETRY=1; LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin; dev profile","result":"PASS","source":"self-reported","artifact":"I:\\flint-ui-build-cache\\debug\\examples\\profile-preview.exe"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"node .github/scripts/test-evidence.mjs run I:\\flint-layout-evidence\\focused-tests-final.json -- cargo test --offline --locked --manifest-path screenshare/Cargo.toml --target-dir I:\\flint-ui-build-cache --test ui_layout --test settings_scroll","environment":"Windows x64 MSVC, offline, reused target directory","result":"PASS","source":"self-reported","artifact":"screenshare/docs/ui-layout-evidence/focused-tests-final.json","detail":"3 tests passed: authentication rendering/callbacks, visible quote/constrained author, Settings wheel behavior."},
+    {"platform":"Windows","kind":"automated","area":"client","command":"rustfmt --edition 2021 --config skip_children=true --check screenshare/examples/profile-preview.rs screenshare/tests/ui_layout.rs; git diff --check","environment":"PowerShell in I:\\flint-ui-layout-audit","result":"PASS","source":"self-reported","artifact":"Changed source files"},
+    {"platform":"Windows","kind":"manual","area":"visual","command":"Launch debug/examples/profile-preview.exe with FLINT_PROFILE_NATIVE=1, SLINT_BACKEND=winit-software, FLINT_LAYOUT_VIEW=<view>, FLINT_LAYOUT_WIDTH=<width>, FLINT_LAYOUT_HEIGHT=<height>, FLINT_PREVIEW_ARTIFACTS=<owned directory>. Inspect native snapshots before/after; capture the returned Flint process MainWindowHandle with take_screenshot.ps1 -WindowHandle <handle>.","environment":"Slint 1.18.1, real winit/software window, fixture data; 720x560, 924x800, 1920x1080; process-only SLINT_SCALE_FACTOR=1/1.25/1.5; Dark and Light chat","result":"PASS","source":"self-reported","artifact":"screenshare/docs/ui-layout-evidence/*.png; additional native snapshots in I:\\flint-layout-evidence","detail":"Inspected Home, login, registration, Meetings/composer/reply/typing, Settings/Appearance/sidebar image, Customize, Profile, Updates, call chooser and incoming-call preview. No device/call actions. Matched 720x560 Dark before/after pairs retained. OS-window capture independently confirms a visible native window."},
+    {"platform":"Linux","kind":"automated","area":"client","command":"python /source/screenshare/scripts/package-arch.py --input /runtime --output /output/package; pacman -Qip /output/package/flint-chat-0.2.22-1-x86_64.pkg.tar.zst; bsdtar -xOf /output/package/flint-chat-0.2.22-1-x86_64.pkg.tar.zst usr/bin/flint | sha256sum","environment":"Isolated archlinux@sha256:3c64b538588416593f69a1aebd2f2ec0f2541b29159f32556fa7def2167147a0 container; makepkg as unprivileged builder; original 0.2.22 runtime mounted read-only","result":"PASS","source":"self-reported","artifact":"G:\\pobrane\\flint-chat-0.2.22-1-x86_64.pkg.tar.zst","detail":"makepkg generated .PKGINFO/.BUILDINFO/.MTREE; pacman reads the package; packaged binary SHA256 f25ab39c93ee72577d58ad64ab3e8c896bf89c5bc7cd216843813537c7f0ae0d equals the original. Package SHA256 f135837bb820104849abd322adb788ff983f84d8de64cda008fa607c6f65a139. Metadata-only repackaging, not a new UI release."},
+    {"platform":"Linux","kind":"manual","area":"visual","command":"Run native Linux Flint and install the Arch package with dependencies","environment":"Linux graphical host / real Arch installation","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"No Linux graphical session used; pacman -Qip is metadata validation, not installation or application startup."}
+  ],
+  "failureHistory": [
+    "Baseline ui_layout authentication regression failed: Login must render its form, not a blank window. Native login/register snapshots were blank too.",
+    "Initial post-fix quote pixel assertion failed; native screenshot exposed the accent bar centered across the text. Explicit x/y anchors fixed it; final tests and native captures passed.",
+    "pacman -Qip on the original Flint-0.2.22-linux-x86_64.tar.gz reproduced missing package metadata (exit 1). It is a runtime bundle, not a pacman package."
+  ],
+  "limitations": [
+    "Local evidence only, not hosted CI or production backend acceptance. No login/account/network/media transaction was performed.",
+    "Native inspection uses the existing AppWindow preview, not the production startup adapters; no personal preferences, private apps, microphone, camera or host capture accessed.",
+    "Native automation service was unavailable. Window-specific screenshots succeeded via the existing screenshot helper; interactive dragging, live resize, keyboard/focus traversal and native scrolling were NOT RUN. Focused callbacks/scrolling were checked headlessly.",
+    "Per-process scale overrides do not change or certify Windows system DPI settings. Dark/Light were inspected; Matugen/Custom palette semantics were unchanged, not exhaustively retested.",
+    "Android has a separate UI build; unchanged and NOT RUN. Linux GUI compilation/startup NOT RUN. Existing unused pulse_source Windows warning retained.",
+    "Arch 0.2.22 package contains unchanged release binaries, not these unreleased UI changes. It is unsigned, was not uploaded, and the existing signed update feed was not altered. No merge, release, deployment or server deletion."
+  ]
+}

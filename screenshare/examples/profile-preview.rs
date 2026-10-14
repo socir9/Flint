@@ -59,6 +59,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("FLINT_PROFILE_NATIVE").is_some() {
         let app = AppWindow::new()?;
         app.set_page(3);
+        // Use the real winit window/renderer, with local fixture data only.
+        // No login, network, capture, device enumeration or preference writes.
+        let view = std::env::var("FLINT_LAYOUT_VIEW").unwrap_or_else(|_| "profile".into());
+        match view.as_str() {
+            "home" => app.set_page(0),
+            "settings" => app.set_page(2),
+            "appearance" => {
+                app.set_page(2);
+                app.set_settings_scroll_position(-730.0);
+            }
+            "sidebar" => {
+                app.set_page(2);
+                app.set_settings_scroll_position(-1136.0);
+            }
+            "customize" => app.global::<CustomTheme>().set_opened(true),
+            "login" | "register" => {
+                app.set_login_visible(true);
+                app.set_register_visible(view == "register");
+            }
+            "chat" => {
+                app.set_page(1);
+                app.set_chat_active_name("A very long conversation name".into());
+                app.set_chat_unread_count(123);
+                app.set_chat_reply_label(
+                    "Reply to a long message from a conversation participant".into(),
+                );
+                app.set_chat_typing_name("A participant with a very long name".into());
+                app.set_chat_status("Message is queued while the connection is restored.".into());
+                app.set_chat_contacts(slint::ModelRc::new(slint::VecModel::from(vec![
+                    ChatContact {
+                        id: "fixture".into(),
+                        name: "A very long participant name".into(),
+                        unread: 123,
+                        ..Default::default()
+                    },
+                ])));
+                app.set_chat_messages(slint::ModelRc::new(slint::VecModel::from(vec![
+                    ChatMessage {
+                        id: 1,
+                        author: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW".into(),
+                        reply_label: "Quoted message from another participant".into(),
+                        body: "A message that wraps at the minimum window width.".into(),
+                        time: "12:00".into(),
+                        ..Default::default()
+                    },
+                ])));
+            }
+            "call" => app.set_call_open(true),
+            "incoming" => app.set_incoming_preview(true),
+            "updates" => app.set_page(4),
+            "profile" => {}
+            _ => return Err("Unknown FLINT_LAYOUT_VIEW".into()),
+        }
+        app.global::<Theme>()
+            .set_light(std::env::var("FLINT_LAYOUT_THEME").as_deref() == Ok("light"));
         if std::env::var_os("FLINT_PROFILE_COLOR").is_some() {
             profile::setup_at(
                 &app,
@@ -66,11 +121,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             app.invoke_profile_choose_color();
         }
+        let width = std::env::var("FLINT_LAYOUT_WIDTH")
+            .unwrap_or_else(|_| "1400".into())
+            .parse::<u32>()?;
+        let height = std::env::var("FLINT_LAYOUT_HEIGHT")
+            .unwrap_or_else(|_| "920".into())
+            .parse::<u32>()?;
         app.window()
-            .set_size(slint::LogicalSize::new(1400.0, 920.0));
+            .set_size(slint::LogicalSize::new(width as f32, height as f32));
         app.show()?;
         let weak = app.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(200), move || {
+        let delay = std::env::var("FLINT_LAYOUT_CAPTURE_DELAY_MS")
+            .unwrap_or_else(|_| "700".into())
+            .parse::<u64>()?
+            .min(10_000);
+        slint::Timer::single_shot(std::time::Duration::from_millis(delay), move || {
             slint::invoke_from_event_loop(move || {
                 let app = weak.upgrade().unwrap();
                 let snapshot = app.window().take_snapshot().unwrap();
@@ -79,7 +144,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 for p in snapshot.as_slice() {
                     data.extend_from_slice(&[p.r, p.g, p.b]);
                 }
-                std::fs::write("/tmp/flint-profile-native.ppm", data).unwrap();
+                println!(
+                    "Native winit snapshot: {view}, {}x{}, scale {}",
+                    snapshot.width(),
+                    snapshot.height(),
+                    app.window().scale_factor()
+                );
+                preview_outputs::save(format!("native-{view}-{width}x{height}.ppm"), &data)
+                    .unwrap();
                 slint::quit_event_loop().unwrap();
             })
             .unwrap();

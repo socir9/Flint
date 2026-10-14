@@ -53,6 +53,19 @@ Windows keeps its legacy signed executable and feed archive identities. Windows 
 signed `Flint.exe` and compatibility `ScreenShare.exe`; UI/desktop branding is Flint. Existing accounts, the OS-vault identity and the `screenshare/` preference
 directory are retained.
 
+### Installing on Arch Linux
+
+Use the native `flint-chat-<version>-1-x86_64.pkg.tar.zst` package:
+
+```sh
+sudo pacman -U ./flint-chat-0.2.22-1-x86_64.pkg.tar.zst
+```
+
+`Flint-<version>-linux-x86_64.tar.gz` is a runtime bundle, **not** a pacman
+package: it has no `.PKGINFO`. Renaming it will not fix “missing package
+metadata”. Distribution must supply the separate package produced by
+`scripts/package-arch.py`; do not replace the signed updater feed with the bundle.
+
 The Windows installer registers **Flint** in Installed Apps and creates a Flint
 Start menu shortcut. Existing verified Inno registrations migrate their display
 name when update metadata is reconciled. Arch's application-menu entry is Flint
