@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.adapters.livekit import LiveKitAdapter, participant_publish_sources
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
@@ -193,6 +193,7 @@ class MediaService:
                 event_id,
                 PARTICIPANT_EVENT_STATES[event_type],
                 occurred_at,
+                participant_publish_sources(event.participant),
             )
         await self.session.commit()
         # A still-valid join token must not outlive a kick, ban or timeout.
@@ -297,6 +298,7 @@ class MediaService:
         event_id: str,
         state: MediaParticipantState,
         occurred_at: datetime,
+        publish_sources: frozenset[str],
     ) -> None:
         try:
             parsed_identity = parse_participant_identity(identity)
@@ -320,7 +322,7 @@ class MediaService:
                 self.session,
                 room_name,
                 identity,
-                frozenset(grant.publish_sources) if grant is not None else None,
+                publish_sources,
             )
             if not allowed:
                 # Signed webhooks can arrive after grant retention or revocation.

@@ -202,7 +202,9 @@ async def test_livekit_lists_participants_of_prefixed_rooms_only(
                             can_publish=True, can_publish_sources=[api.TrackSource.MICROPHONE]
                         ),
                     ),
-                    api.ParticipantInfo(identity="two"),
+                    api.ParticipantInfo(
+                        identity="two", permission=api.ParticipantPermission(can_publish=False)
+                    ),
                 ]
             ),
             api.TwirpError("not_found", "room closed", status=404),

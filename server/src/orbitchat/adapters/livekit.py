@@ -18,6 +18,30 @@ class LiveParticipant(NamedTuple):
     publish_sources: frozenset[str]
 
 
+ALL_PUBLISH_SOURCES = frozenset({"microphone", "camera", "screen_share", "screen_share_audio"})
+
+
+def participant_publish_sources(participant: api.ParticipantInfo) -> frozenset[str]:
+    # Missing capability evidence cannot establish that a publisher is a listener.
+    # Require all source permissions for legacy payloads without this field.
+    if not participant.HasField("permission"):
+        return ALL_PUBLISH_SOURCES
+    permission = participant.permission
+    if not permission.can_publish:
+        return frozenset()
+    if not permission.can_publish_sources:
+        return ALL_PUBLISH_SOURCES
+    sources: set[str] = set()
+    for source in permission.can_publish_sources:
+        try:
+            sources.add(api.TrackSource.Name(source).lower())
+        except ValueError:
+            # Preserve unsupported capabilities as unauthorized, rather than
+            # dropping them or aborting processing of a signed webhook.
+            sources.add(f"unknown:{source}")
+    return frozenset(sources)
+
+
 class LiveKitAdapter:
     def __init__(self, settings: Settings) -> None:
         self.server_url = str(settings.livekit_url).rstrip("/")
@@ -105,18 +129,7 @@ class LiveKitAdapter:
                     LiveParticipant(
                         room.name,
                         participant.identity,
-                        (
-                            frozenset(
-                                api.TrackSource.Name(source).lower()
-                                for source in participant.permission.can_publish_sources
-                            )
-                            if participant.permission.can_publish_sources
-                            else frozenset(
-                                {"microphone", "camera", "screen_share", "screen_share_audio"}
-                            )
-                        )
-                        if participant.permission.can_publish
-                        else frozenset(),
+                        participant_publish_sources(participant),
                     )
                     for participant in listed.participants
                 )

@@ -90,6 +90,46 @@ The external read-only Compose mount uses cached locked dependencies, disposable
       "source": "self-reported",
       "artifact": "none",
       "reason": "Headless backend validation only; no release or device access requested."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.media.yaml run --rm --no-deps backend-test python -m pytest -p no:cacheprovider -q --maxfail=1 tests/integration/test_media_revocation.py tests/integration/test_media_api.py tests/unit/test_media_unit.py tests/unit/test_moderation_unit.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #200",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "52 passed in 25.01s; review-200-final.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.media.yaml run --rm --no-deps backend-test pyright src/orbitchat/adapters/livekit.py src/orbitchat/media/service.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #200",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "0 errors, 0 warnings, 0 informations"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker run --rm --user 1000 --network none -v /workspace/work/orbitchat-media/server:/audit -w /audit orbitchat-integration-backend-test:latest ruff check --no-cache src/orbitchat/adapters/livekit.py src/orbitchat/media/service.py tests/integration/test_media_revocation.py tests/unit/test_media_unit.py tests/unit/test_moderation_unit.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #200",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "All checks passed / 5 files already formatted"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker run --rm --user 1000 --network none -v /workspace/work/orbitchat-media/server:/audit -w /audit orbitchat-integration-backend-test:latest ruff format --check --no-cache src/orbitchat/adapters/livekit.py src/orbitchat/media/service.py tests/integration/test_media_revocation.py tests/unit/test_media_unit.py tests/unit/test_moderation_unit.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #200",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "All checks passed / 5 files already formatted"
     }
   ],
   "limitations": [
@@ -102,3 +142,38 @@ The external read-only Compose mount uses cached locked dependencies, disposable
 ```
 
 Final generation guard check: `docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.media.yaml run --rm --no-deps backend-test python -m pytest -p no:cacheprovider -q --maxfail=1 tests/integration/test_media_revocation.py::test_direct_call_block_or_end_revokes_both_participants tests/integration/test_direct_calls.py` — Linux Docker, PASS (exit 0), **4 passed in 3.66s**, local `media-generation-final.log`. Confirms a legacy room cannot join a newer accepted invitation; no-call legacy issuance is retained.
+
+
+## Codex Review follow-up — PR #200
+
+Review comment [4281712839](https://github.com/socir9/OrbitChat/pull/200#discussion_r4281712839)
+correctly identified that the newest local grant is not proof of the capabilities
+of the token that actually joined. A signed JOINED webhook now passes its own
+`ParticipantInfo.permission` into current authorization, before the no-retained-grant
+return. Local grants remain event/state correlation data; their sources never
+replace webhook capability evidence.
+
+The adapter shares capability parsing between authoritative participant listings
+and signed webhooks: explicit can_publish=false is receive-only (even if a stale
+source list remains); publish=true with no restriction includes all four sources;
+missing permission cannot prove listener status and conservatively requires all
+four current source permissions. Fully authorized legacy payloads continue to work;
+a restricted voice join needs explicit safe capability evidence. Unsupported enum
+numbers remain unauthorized sentinels, rather than disappearing or causing 500.
+Direct-call membership/block/generation rules and leave-event handling are unchanged.
+No dependency, schema migration, public endpoint or client-token format changed.
+
+The original signed-webhook reproduction issued a broad camera token, revoked
+SPEAK/STREAM and issued a newer listener token; before the fix it failed to create
+the required eviction. Ten database-backed cases now cover broad, omitted,
+unrestricted, receive-only and unknown capabilities with a newer listener grant
+or with all grants retained away. They check immediate durable pending eviction
+under a simulated SFU outage, no unauthorized participant insertion, and preservation
+of legitimate receive-only behavior. Seven parser cases cover protobuf field presence,
+false publishing with stale sources, empty restrictions and unknown enums. The
+nearest existing media tests, including real LiveKit token validation, also pass.
+
+Final checks: 52 PASS, scoped Ruff/format PASS and Pyright zero errors. The pre-fix
+trigger failed as expected (one FAIL); it is not counted as a passing check. No full
+suite, Windows/Android/real RTC, production changes, merge or manual Actions dispatch.
+The self-hosted JWT and reconciliation timing limitations above still apply.

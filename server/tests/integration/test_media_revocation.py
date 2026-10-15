@@ -260,3 +260,89 @@ async def test_direct_call_block_or_end_revokes_both_participants(
                 )
     finally:
         await database.close()
+
+
+@pytest.mark.parametrize(
+    "retained", [True, False], ids=["newer-listener-grant", "grants-retained-away"]
+)
+@pytest.mark.parametrize(
+    "capability", ["camera", "omitted", "unrestricted", "receive_only", "unknown"]
+)
+async def test_join_checks_signed_participant_sources_not_latest_grant(
+    api_client: TestClient,
+    integration_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    retained: bool,
+    capability: str,
+) -> None:
+    from sqlalchemy import delete
+
+    from orbitchat.db.models import MediaParticipant, MediaRoomGrant
+
+    owner, _ = _account(api_client, "owner")
+    member, member_id = _account(api_client, "member")
+    _, channel, membership = _voice_community(api_client, owner, member)
+    broad = _media_token(api_client, member, "voice_channel", channel["id"], ["camera"]).json()
+    denied = api_client.put(
+        f"/api/v1/channels/{channel['id']}/permission-overrides/member/{membership['id']}",
+        headers=authorization(owner),
+        json={"deny_permissions": int(Permission.SPEAK | Permission.STREAM)},
+    )
+    assert denied.status_code == 200
+    listener = _media_token(api_client, member, "voice_channel", channel["id"], [])
+    assert listener.status_code == 201, listener.text
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            if not retained:
+                await session.execute(
+                    delete(MediaRoomGrant).where(MediaRoomGrant.user_id == UUID(member_id))
+                )
+                await session.commit()
+            else:
+                latest = await session.scalar(
+                    select(MediaRoomGrant)
+                    .where(MediaRoomGrant.user_id == UUID(member_id))
+                    .order_by(MediaRoomGrant.expires_at.desc())
+                    .limit(1)
+                )
+                assert latest is not None and latest.publish_sources == []
+
+        async def unavailable(self: LiveKitAdapter, **kwargs: str) -> None:
+            raise ConnectionError("simulated SFU outage")
+
+        monkeypatch.setattr(LiveKitAdapter, "remove_participant", unavailable)
+        participant = {"identity": broad["participant_identity"]}
+        permissions = {
+            "camera": {"canPublish": True, "canPublishSources": ["CAMERA"]},
+            "unrestricted": {"canPublish": True},
+            "receive_only": {"canPublish": False},
+            "unknown": {"canPublish": True, "canPublishSources": [999]},
+        }
+        if capability in permissions:
+            participant["permission"] = permissions[capability]
+        body, headers = _signed_webhook(
+            integration_settings,
+            {
+                "id": str(uuid7()),
+                "event": "participant_joined",
+                "createdAt": int(datetime.now(UTC).timestamp()),
+                "room": {"name": broad["room_name"]},
+                "participant": participant,
+            },
+        )
+        response = api_client.post("/api/v1/media/webhooks/livekit", content=body, headers=headers)
+        assert response.status_code == 204, response.text
+        async with database.sessions() as session:
+            queued = list(await session.scalars(select(MediaEviction)))
+            participants = list(await session.scalars(select(MediaParticipant)))
+            if capability == "receive_only":
+                assert queued == []
+                assert len(participants) == int(retained)
+            else:
+                assert len(queued) == 1
+                assert queued[0].participant_identity == broad["participant_identity"]
+                assert queued[0].completed_at is None and queued[0].attempts == 1
+                assert participants == []
+    finally:
+        await database.close()
