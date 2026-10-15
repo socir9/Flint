@@ -27,6 +27,10 @@ def presence_session_key(user_id: UUID, session_id: UUID, connection_id: UUID | 
     return f"{base}:{connection_id}" if connection_id else base
 
 
+def presence_registry_key(user_id: UUID) -> str:
+    return f"orbitchat:presence-index:{user_id}"
+
+
 class PresenceService:
     def __init__(
         self,
@@ -47,6 +51,7 @@ class PresenceService:
             presence_session_key(context.user.id, context.session.id, self.connection_id),
             json.dumps({"status": status.value, "updated_at": now.isoformat()}),
             self.settings.presence_ttl_seconds,
+            registry_key=presence_registry_key(context.user.id),
         )
         aggregate = await self.aggregate(context.user.id)
         await self._publish(context.user.id, aggregate, now)
@@ -64,6 +69,7 @@ class PresenceService:
                 key,
                 json.dumps({"status": status.value, "updated_at": datetime.now(UTC).isoformat()}),
                 self.settings.presence_ttl_seconds,
+                registry_key=presence_registry_key(context.user.id),
             )
             aggregate = await self.aggregate(context.user.id)
             now = datetime.now(UTC)
@@ -89,7 +95,8 @@ class PresenceService:
 
     async def disconnect(self, context: AuthContext) -> PresenceStatus:
         await self.redis.delete(
-            presence_session_key(context.user.id, context.session.id, self.connection_id)
+            presence_session_key(context.user.id, context.session.id, self.connection_id),
+            registry_key=presence_registry_key(context.user.id),
         )
         now = datetime.now(UTC)
         aggregate = await self.aggregate(context.user.id)
@@ -97,7 +104,7 @@ class PresenceService:
         return aggregate
 
     async def aggregate(self, user_id: UUID) -> PresenceStatus:
-        payloads = await self.redis.values_for_pattern(f"orbitchat:presence:{user_id}:*")
+        payloads = await self.redis.presence_values(presence_registry_key(user_id))
         statuses: set[PresenceStatus] = set()
         for payload in payloads:
             try:

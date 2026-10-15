@@ -21,7 +21,7 @@ class EphemeralRedis:
     async def get(self, _key: str) -> str | None:
         return self.existing
 
-    async def values_for_pattern(self, _pattern: str) -> list[str]:
+    async def presence_values(self, _pattern: str) -> list[str]:
         return self.payloads
 
     async def set_if_absent(self, key: str, value: str, _ttl: int) -> bool:
@@ -97,7 +97,7 @@ async def test_heartbeat_refreshes_device_ttl_without_republishing_current_statu
     auth = context()
     now = datetime.now(UTC)
     redis = AsyncMock()
-    redis.values_for_pattern.return_value = ['{"status":"invisible"}']
+    redis.presence_values.return_value = ['{"status":"invisible"}']
     redis.get.side_effect = [
         '{"status":"invisible"}',
         json.dumps({"status": "invisible", "emitted_at": now.isoformat()}),
@@ -117,7 +117,7 @@ async def test_heartbeat_refreshes_device_ttl_without_republishing_current_statu
     service._publish.assert_awaited_once()
     # A different device's status has priority and causes an immediate transition.
     service._publish.reset_mock()
-    redis.values_for_pattern.return_value = ['{"status":"invisible"}', '{"status":"online"}']
+    redis.presence_values.return_value = ['{"status":"invisible"}', '{"status":"online"}']
     redis.get.side_effect = [
         '{"status":"invisible"}',
         json.dumps({"status": "invisible", "emitted_at": now.isoformat()}),
