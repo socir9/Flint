@@ -26,11 +26,11 @@ pierwotnych ustaleń pozostają w raporcie PR #195.
 | OC-10 | FIXED | Anulowanie i await poprzednika; cleanup wyłącznie przez właściciela timera | PASS: stary task nie usuwa zastępcy; istniejące timeouty | `3cac4bd`, [#199](https://github.com/socir9/OrbitChat/pull/199) |
 | OC-11 | FIXED | Saturacja publish_attempts przy 32767, dalsze publikowanie zaległości | PASS: PostgreSQL SMALLINT i realny Redis | `3cac4bd`, [#199](https://github.com/socir9/OrbitChat/pull/199) |
 | OC-12 | FIXED | Zbiorczy join użytkowników/profili i osobne zbiorcze role; zachowany snapshot | PASS: N=2 9→6 SQL, N=10 25→6 SQL; identyczne odpowiedzi | `054f0af`, [#201](https://github.com/socir9/OrbitChat/pull/201) |
-| OC-13 | FIXED | Rejestr połączeń per-user w Redis; atomowy zapis/TTL/usunięcie, bez globalnego SCAN przy agregacji | PASS: 10 000 obcych kluczy, SCAN 300→0 dla 3 odczytów, wygaśnięcie i odłączenie połączeń | PR optymalizacji, zależny od [#199](https://github.com/socir9/OrbitChat/pull/199) |
-| OC-14 | DEFERRED | Zmierzono duplikację payloadu, WAL, serializację i blokadę sequence; większa migracja osobno | PASS: mały pomiar rzeczywistego allocatora; migracja NOT RUN | [Plan migracji](outbox-migration-plan.md), PR optymalizacji |
-| OC-15 | FIXED | Ograniczona lokalna pula czytników korzysta z istniejących globalnych lease/fencing; osobny cleanup | PASS: duży zablokowany transfer nie zatrzymuje małego ani cleanup; kontrolowane zamknięcie | PR optymalizacji |
-| OC-16 | DEFERRED | Naprawiono SFU: krótki claim, I/O bez blokad, warunkowa finalizacja. Pozostają transakcje multipart status/cleanup | PASS: regresja pierwotnie FAIL na NOWAIT, po zmianie lock dostępny i stary claim nie finalizuje; reszta NOT RUN | PR optymalizacji, zakres częściowy opisany poniżej |
-| OC-17 | DEFERRED | Zmierzono małą serię uwierzytelnionych operacji; brak produkcyjnego progu nadużycia i budżetów | PASS: 20 nowych wiadomości → 40 wierszy outbox; limitowanie NOT RUN | PR optymalizacji, uzasadnienie poniżej |
+| OC-13 | FIXED | Rejestr połączeń per-user w Redis; atomowy zapis/TTL/usunięcie, bez globalnego SCAN przy agregacji | PASS: 10 000 obcych kluczy, SCAN 300→0 dla 3 odczytów, wygaśnięcie i odłączenie połączeń | `36888c2`, [#202](https://github.com/socir9/OrbitChat/pull/202), zależny od [#199](https://github.com/socir9/OrbitChat/pull/199) |
+| OC-14 | DEFERRED | Zmierzono duplikację payloadu, WAL, serializację i blokadę sequence; większa migracja osobno | PASS: mały pomiar rzeczywistego allocatora; migracja NOT RUN | [Plan migracji](outbox-migration-plan.md), [PR #202](https://github.com/socir9/OrbitChat/pull/202) |
+| OC-15 | FIXED | Ograniczona lokalna pula czytników korzysta z istniejących globalnych lease/fencing; osobny cleanup | PASS: duży zablokowany transfer nie zatrzymuje małego ani cleanup; kontrolowane zamknięcie | `36888c2`, [PR #202](https://github.com/socir9/OrbitChat/pull/202) |
+| OC-16 | DEFERRED | Naprawiono SFU: krótki claim, I/O bez blokad, warunkowa finalizacja. Pozostają transakcje multipart status/cleanup | PASS: regresja pierwotnie FAIL na NOWAIT, po zmianie lock dostępny i stary claim nie finalizuje; reszta NOT RUN | [PR #202](https://github.com/socir9/OrbitChat/pull/202), zakres częściowy opisany poniżej |
+| OC-17 | DEFERRED | Zmierzono małą serię uwierzytelnionych operacji; brak produkcyjnego progu nadużycia i budżetów | PASS: 20 nowych wiadomości → 40 wierszy outbox; limitowanie NOT RUN | [PR #202](https://github.com/socir9/OrbitChat/pull/202), uzasadnienie poniżej |
 
 ## Szczegóły, kompatybilność i weryfikacja produkcyjna
 
@@ -186,7 +186,7 @@ bez twierdzenia o potwierdzonym pełnym DoS.
   [B #200](https://github.com/socir9/OrbitChat/pull/200),
   [C #199](https://github.com/socir9/OrbitChat/pull/199),
   [D #201](https://github.com/socir9/OrbitChat/pull/201).
-  PR E opiera się na gałęzi C i wymaga jej wcześniejszego scalenia; A/B/D są
+  [E #202](https://github.com/socir9/OrbitChat/pull/202) opiera się na gałęzi C i wymaga jej wcześniejszego scalenia; A/B/D są
   niezależne od C. Nie scalać bez zwykłego review. Raport audytu: #195.
 
 Szczegółowe polecenia i strukturalny Test Evidence dla PR E zapisano poniżej.
@@ -266,3 +266,25 @@ Evidence w dokumentacji jest self-reported; nie stanowi manifestu CI.
   ]
 }
 ```
+
+## Wspólna weryfikacja przygotowanych poprawek
+
+Po przeglądzie obu osi przygotowano odrębną, odłączoną kopię roboczą na `36888c2`
+(zawiera C i E), na którą nałożono `git apply --3way` dokładne patche A `8160f4a`,
+B `84d02b9` i D `b8b4ea0` względem `8519943`. Wszystkie patche zastosowały się bez
+konfliktu. Nie tworzono merge commita ani nie scalano PR-ów. Kopia służy wyłącznie
+weryfikacji interakcji zmian; nie jest wdrożeniem ani dodatkowym PR.
+
+`docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.combined.yaml run --rm --no-deps backend-test python -m pytest -p no:cacheprovider -q --maxfail=1 tests/integration/test_realtime_remediation.py tests/unit/test_realtime_authorization_lock.py tests/integration/test_concurrency_remediation.py tests/unit/test_concurrency_remediation_unit.py tests/integration/test_media_revocation.py tests/integration/test_storage_remediation.py tests/integration/test_backend_optimization_remediation.py tests/unit/test_multipart_worker.py tests/unit/test_presence_typing_faults.py`
+
+Linux Docker, **PASS**, exit 0, **35 passed in 20.49s**, lokalny
+`combined-regressions.log`. Obejmuje nowe regresje wszystkich pięciu grup razem;
+nie jest całym zestawem testowym repozytorium. Pyright wszystkich 22 zmienionych
+modułów w tej samej kopii: **0 errors, 0 warnings, 0 informations**. Oddzielne
+raporty etapów zachowują dokładne wcześniejsze polecenia i ograniczenia. Kod
+żadnego PR nie został zmieniony po tej próbie; ostatnie uzupełnienie dotyczy raportu.
+
+Wszystkie pięć PR-ów ma status OPEN, bez merge/deploy. Dla headów kodu A–E API
+GitHub Actions po utworzeniu PR zwróciło zero uruchomień. Nie wywoływano
+workflow_dispatch. Ostateczny head dokumentacji i stan PR są ponownie sprawdzane
+przed przekazaniem wyników; lokalne testy nie są przedstawiane jako udane CI.
