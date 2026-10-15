@@ -11,12 +11,16 @@ from sqlalchemy import select, text, union
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.adapters.livekit import LiveKitAdapter, LiveParticipant
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
+    AccountState,
     Channel,
     ChannelType,
+    DeviceSession,
+    DirectCall,
+    DirectConversationParticipant,
     MediaEviction,
     MediaParticipant,
     MediaParticipantState,
@@ -24,6 +28,7 @@ from orbitchat.db.models import (
     MediaRoomGrant,
     Permission,
     User,
+    UserBlock,
 )
 from orbitchat.db.session import Database
 from orbitchat.media.rooms import parse_media_room, parse_participant_identity
@@ -34,6 +39,170 @@ VOICE_ROOM_PREFIX = "oc_v1_vc_"
 EVICTION_WARNING_ATTEMPTS = 20
 MAX_EVICTION_BACKOFF_SECONDS = 300
 MAX_RECORDED_ATTEMPTS = 32_767
+
+
+async def schedule_user_media_evictions(
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    now: datetime,
+    session_id: UUID | None = None,
+    exclude_session_id: UUID | None = None,
+) -> list[UUID]:
+    """Persist revocation for all retained rooms, including expired join tokens."""
+    conditions = [MediaRoomGrant.user_id == user_id]
+    participant_conditions = [
+        MediaParticipant.user_id == user_id,
+        MediaParticipant.state == MediaParticipantState.JOINED,
+    ]
+    if session_id is not None:
+        conditions.append(MediaRoomGrant.session_id == session_id)
+        participant_conditions.append(MediaParticipant.session_id == session_id)
+    if exclude_session_id is not None:
+        conditions.append(MediaRoomGrant.session_id != exclude_session_id)
+        participant_conditions.append(MediaParticipant.session_id != exclude_session_id)
+    targets = (
+        await session.execute(
+            union(
+                select(MediaRoomGrant.room_name, MediaRoomGrant.participant_identity).where(
+                    *conditions
+                ),
+                select(MediaParticipant.room_name, MediaParticipant.participant_identity).where(
+                    *participant_conditions
+                ),
+            )
+        )
+    ).all()
+    scheduled: list[UUID] = []
+    for room_name, identity in targets:
+        eviction = await schedule_participant_eviction(
+            session,
+            user_id=user_id,
+            room_name=room_name,
+            participant_identity=identity,
+            now=now,
+        )
+        if eviction is not None:
+            scheduled.append(eviction)
+    return scheduled
+
+
+async def schedule_direct_media_evictions(
+    session: AsyncSession,
+    *,
+    conversation_id: UUID,
+    now: datetime,
+) -> None:
+    targets = (
+        await session.execute(
+            union(
+                select(
+                    MediaRoomGrant.user_id,
+                    MediaRoomGrant.room_name,
+                    MediaRoomGrant.participant_identity,
+                ).where(
+                    MediaRoomGrant.resource_type == MediaResourceType.DIRECT_CALL,
+                    MediaRoomGrant.resource_id == conversation_id,
+                ),
+                select(
+                    MediaParticipant.user_id,
+                    MediaParticipant.room_name,
+                    MediaParticipant.participant_identity,
+                ).where(
+                    MediaParticipant.resource_type == MediaResourceType.DIRECT_CALL,
+                    MediaParticipant.resource_id == conversation_id,
+                    MediaParticipant.state == MediaParticipantState.JOINED,
+                ),
+            )
+        )
+    ).all()
+    for user_id, room_name, identity in targets:
+        await schedule_participant_eviction(
+            session,
+            user_id=user_id,
+            room_name=room_name,
+            participant_identity=identity,
+            now=now,
+        )
+
+
+async def media_participant_allowed(
+    session: AsyncSession,
+    room_name: str,
+    identity: str,
+    sources: frozenset[str] | None,
+) -> bool:
+    room = parse_media_room(room_name)
+    participant = parse_participant_identity(identity)
+    now = datetime.now(UTC)
+    user = await session.get(User, participant.user_id)
+    device = await session.get(DeviceSession, participant.session_id)
+    if (
+        user is None
+        or user.state is not AccountState.ACTIVE
+        or device is None
+        or device.user_id != user.id
+        or device.revoked_at is not None
+        or device.expires_at <= now
+    ):
+        return False
+    if room.resource_type is MediaResourceType.VOICE_CHANNEL and room.server_id is not None:
+        if not await voice_access_allowed(
+            session, server_id=room.server_id, channel_id=room.resource_id, user_id=user.id
+        ):
+            return False
+        channel = await session.get(Channel, room.resource_id)
+        assert channel is not None
+        permissions = await evaluate_permissions(
+            session, server_id=room.server_id, user_id=user.id, channel=channel
+        )
+        allowed: set[str] = set()
+        if permissions.has(Permission.SPEAK):
+            allowed.add("microphone")
+            if channel.media_settings.get("video_enabled", True):
+                allowed.add("camera")
+        if permissions.has(Permission.STREAM) and channel.media_settings.get(
+            "screen_share_enabled", True
+        ):
+            allowed.update({"screen_share", "screen_share_audio"})
+        if sources is None:
+            grant = await session.scalar(
+                select(MediaRoomGrant)
+                .where(
+                    MediaRoomGrant.room_name == room_name,
+                    MediaRoomGrant.participant_identity == identity,
+                )
+                .order_by(MediaRoomGrant.issued_at.desc())
+                .limit(1)
+            )
+            sources = frozenset(grant.publish_sources) if grant is not None else frozenset()
+        return sources <= allowed
+    participants = set(
+        await session.scalars(
+            select(DirectConversationParticipant.user_id).where(
+                DirectConversationParticipant.conversation_id == room.resource_id
+            )
+        )
+    )
+    if user.id not in participants:
+        return False
+    if (
+        await session.scalar(
+            select(UserBlock.blocker_id).where(
+                UserBlock.blocker_id.in_(participants), UserBlock.blocked_id.in_(participants)
+            )
+        )
+        is not None
+    ):
+        return False
+    call = await session.get(DirectCall, room.resource_id)
+    if call is None:
+        return room.call_id is None  # Existing legacy direct-call protocol.
+    return (
+        call.state == "accepted"
+        and call.expires_at > now
+        and room.call_id == call.call_id
+    )
 
 
 async def schedule_participant_eviction(
@@ -130,17 +299,19 @@ async def reconcile_voice_participants(session: AsyncSession, livekit: LiveKitAd
     now = datetime.now(UTC)
     queued = 0
     orphans: list[tuple[str, str]] = []
-    for room_name, identity in await livekit.list_room_participants(room_prefix=VOICE_ROOM_PREFIX):
+    for item in await livekit.list_room_participants(room_prefix="oc_v1_"):
+        if isinstance(item, LiveParticipant):
+            room_name, identity, sources = item
+        else:
+            room_name, identity = item
+            sources = None
         try:
-            room = parse_media_room(room_name)
+            parse_media_room(room_name)
             user_id = parse_participant_identity(identity).user_id
+            allowed = await media_participant_allowed(session, room_name, identity, sources)
         except ValueError:
             continue  # Not an OrbitChat-issued room or identity.
-        if room.resource_type is not MediaResourceType.VOICE_CHANNEL or room.server_id is None:
-            continue  # Direct calls are authorized per call, not by server membership.
-        if await voice_access_allowed(
-            session, server_id=room.server_id, channel_id=room.resource_id, user_id=user_id
-        ):
+        if allowed:
             continue
         if await session.get(User, user_id) is None:
             # A deleted account cannot own a queued row; the next reconciliation retries it.

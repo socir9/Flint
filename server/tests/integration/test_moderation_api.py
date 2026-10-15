@@ -1488,20 +1488,27 @@ async def test_voice_reconciliation_evicts_unauthorized_live_participants(
     room = voice_channel_room(server_id, UUID(community.voice_id))
 
     def identity(name: str) -> str:
-        return participant_identity(UUID(community.users[name]), uuid7())
+        session_id = next(
+            item["id"]
+            for item in api_client.get(
+                "/api/v1/auth/sessions", headers=community.headers(name)
+            ).json()["items"]
+            if item["current"]
+        )
+        return participant_identity(UUID(community.users[name]), UUID(session_id))
 
     stranger = participant_identity(uuid7(), uuid7())
     unauthorized = [
         (room, identity("normal")),
         (voice_channel_room(server_id, UUID(community.channel_id)), identity("mod")),
         (voice_channel_room(server_id, uuid7()), identity("mod")),
+        (direct_call_room(uuid7()), identity("mod")),
     ]
     live = [
         *unauthorized,
         (room, stranger),
         (room, identity("mod")),
         (room, identity("owner")),
-        (direct_call_room(uuid7()), identity("mod")),
         ("oc_v1_vc_invalid", identity("mod")),
         (room, "not-an-orbitchat-identity"),
     ]
@@ -1511,7 +1518,7 @@ async def test_voice_reconciliation_evicts_unauthorized_live_participants(
     async def list_room_participants(
         self: LiveKitAdapter, *, room_prefix: str
     ) -> list[tuple[str, str]]:
-        assert room_prefix == "oc_v1_vc_"
+        assert room_prefix == "oc_v1_"
         return live
 
     async def remove_participant(

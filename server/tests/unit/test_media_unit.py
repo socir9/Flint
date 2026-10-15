@@ -14,7 +14,12 @@ from livekit import api
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
-from orbitchat.adapters.livekit import LiveKitAdapter, LiveKitWebhookError
+from orbitchat.adapters.livekit import (
+    ALL_PUBLISH_SOURCES,
+    LiveKitAdapter,
+    LiveKitWebhookError,
+    participant_publish_sources,
+)
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
@@ -250,3 +255,31 @@ def test_native_receive_capabilities_are_optional_bounded_and_strict() -> None:
     for invalid in (["h264", "h264"], ["amf"], ["h264"] * 6, "h264"):
         with pytest.raises(ValidationError):
             MediaTokenRequest.model_validate({**base, "video_receive_codecs": invalid})
+
+
+@pytest.mark.parametrize(
+    ("permission", "expected"),
+    [
+        (None, ALL_PUBLISH_SOURCES),
+        ({}, frozenset()),
+        ({"can_publish": False, "can_publish_sources": [api.TrackSource.CAMERA]}, frozenset()),
+        ({"can_publish": True}, ALL_PUBLISH_SOURCES),
+        (
+            {"can_publish": True, "can_publish_sources": [api.TrackSource.MICROPHONE]},
+            frozenset({"microphone"}),
+        ),
+        ({"can_publish": True, "can_publish_sources": [999]}, frozenset({"unknown:999"})),
+        (
+            {"can_publish": True, "can_publish_sources": [api.TrackSource.UNKNOWN]},
+            frozenset({"unknown"}),
+        ),
+    ],
+)
+def test_participant_capabilities_preserve_missing_listener_and_unknown_states(
+    permission: dict[str, Any] | None,
+    expected: frozenset[str],
+) -> None:
+    participant = api.ParticipantInfo(identity="synthetic")
+    if permission is not None:
+        participant.permission.CopyFrom(api.ParticipantPermission(**permission))
+    assert participant_publish_sources(participant) == expected
