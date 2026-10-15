@@ -61,16 +61,16 @@ The installed user shortcut was backed up and retargeted to orbitchat.exe withou
       "kind": "manual",
       "area": "visual",
       "command": "Launch repaired Start-menu Flint shortcut; Updates > Scan for updates > Install and restart",
-      "environment": "Installed Flint 0.2.22 to signed published 0.2.24",
-      "result": "NOT RUN",
+      "environment": "User operated GUI after explicit approval; independent file/journal readback verified 0.2.24, previous 0.2.22, phase complete",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none",
-      "reason": "User approved GUI test, but Computer Use native pipe was unavailable after prescribed retries. Manual user verification requested."
+      "artifact": "I:\\OrbitChat-cache\\reports\\windows-update-handoff-fix\\installed-update-readback.json"
     }
   ],
   "limitations": [
-    "No new signed binary publication in this patch.",
-    "Installed GUI update outcome depends on user readback because Windows Computer Use is unavailable."
+    "Windows Computer Use unavailable; GUI interactions performed and confirmed by user, installed version and completed journal independently checked.",
+    "No new signed release in this PR; existing signed 0.2.24 was installed using the repaired canonical shortcut.",
+    "Supplementary Windows metadata sync reports worker-not-started; installed application and update journal are complete."
   ]
 }
 ```
