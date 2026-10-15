@@ -48,11 +48,11 @@ Name: "{app}\runtime"; Flags: uninsneveruninstall
 #include PayloadEntries
 
 [Icons]
-Name: "{group}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"
-Name: "{userdesktop}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"; Tasks: desktopicon
+Name: "{group}\Flint"; Filename: "{app}\runtime\orbitchat.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"
+Name: "{userdesktop}\Flint"; Filename: "{app}\runtime\orbitchat.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; Description: "Launch Flint"; Flags: postinstall unchecked skipifsilent nowait
+Filename: "{app}\runtime\orbitchat.exe"; WorkingDir: "{app}"; Description: "Launch Flint"; Flags: postinstall unchecked skipifsilent nowait
 
 [Code]
 const
