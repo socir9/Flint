@@ -421,7 +421,9 @@ async def test_typing_timeout_handles_removed_and_newly_unauthorized_targets(
 
     monkeypatch.setattr(gateway, "TypingService", DeniedTyping)
     connection.typing_targets[target.key] = target
-    await connection._typing_timeout(target.key)
+    task = asyncio.create_task(connection._typing_timeout(target.key))
+    connection.typing_timers[target.key] = task
+    await task
     assert target.key not in connection.typing_targets
     assert target.key not in connection.typing_timers
 

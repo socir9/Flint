@@ -1060,14 +1060,11 @@ class MessageService:
         target = await self.session.get(Message, last_read_message_id)
         if target is None or target.scope_key != scope.key:
             raise ApiError(422, "invalid_read_state", "Read-state message is outside this scope")
-        read_state = await self.session.scalar(
-            select(ReadState)
-            .where(ReadState.user_id == context.user.id, ReadState.scope_key == scope.key)
-            .with_for_update()
-        )
         now = datetime.now(UTC)
-        if read_state is None:
-            read_state = ReadState(
+        inserted = await self.session.scalar(
+            insert(ReadState)
+            .values(
+                id=uuid7(),
                 user_id=context.user.id,
                 direct_conversation_id=scope.conversation_id,
                 channel_id=scope.channel_id,
@@ -1075,9 +1072,18 @@ class MessageService:
                 last_read_message_id=target.id,
                 last_read_at=now,
             )
-            self.session.add(read_state)
-            await self.session.flush()
-        elif read_state.last_read_message_id is not None:
+            .on_conflict_do_nothing(constraint="uq_read_states_user_scope")
+            .returning(ReadState.id)
+        )
+        read_state = await self.session.scalar(
+            select(ReadState)
+            .where(ReadState.user_id == context.user.id, ReadState.scope_key == scope.key)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if read_state is None:
+            raise RuntimeError("read-state upsert failed")  # pragma: no cover
+        if inserted is None and read_state.last_read_message_id is not None:
             current = await self.session.get(Message, read_state.last_read_message_id)
             if current is not None and (current.created_at, current.id.int) >= (
                 target.created_at,
@@ -1086,7 +1092,7 @@ class MessageService:
                 return self._read_response(read_state)
             read_state.last_read_message_id = target.id
             read_state.last_read_at = now
-        else:
+        elif inserted is None:
             read_state.last_read_message_id = target.id
             read_state.last_read_at = now
         recipients = set(scope.recipients) if scope.conversation is not None else {context.user.id}
