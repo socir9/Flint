@@ -81,9 +81,10 @@ async def load_replay(
             or (rows[-1].sequence if rows else after) != current_sequence
         ):
             return ReplayBatch([], current_sequence, "events_no_longer_retained")
-        events = [
-            await project_event(session, user_id, outbox_event_envelope(event)) for event in rows
-        ]
+        # Fetch immutable envelopes only. Authorization belongs to _send_event,
+        # after the send lock, so replay neither holds the pool for per-event
+        # checks nor duplicates checks against an already stale access snapshot.
+        events = [outbox_event_envelope(event) for event in rows]
         return ReplayBatch(events, current_sequence)
 
 

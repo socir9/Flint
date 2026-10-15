@@ -120,8 +120,12 @@ async def test_queued_payload_and_replay_are_redacted_after_private_change(
         assert replay.resync_reason is None
         invalidations = [e for e in replay.events if e.type == "channel.deleted"]
         assert invalidations[-1].data == {"server_id": server, "channel_id": channel}
-        assert not any("secret" in str(e.data) for e in replay.events)
         assert [e.sequence for e in replay.events] == list(range(1, replay.current_sequence + 1))
+        for event in replay.events:
+            await connection._send_event(event)
+        assert not any(
+            "secret" in str(call.args[0]["data"]) for call in transport.send_json.await_args_list
+        )
         with api_client.websocket_connect(
             "/api/v1/realtime?after=0", headers=authorization(viewer_token)
         ) as socket:
@@ -236,3 +240,67 @@ async def test_retention_batch_and_skip_locked_only_remove_prefix(
             assert remaining == [2]
     finally:
         await database.close()
+
+
+async def test_large_replay_fetch_defers_projection_until_send(
+    api_client: TestClient,
+    integration_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typing import Any, cast
+
+    from sqlalchemy import event
+
+    from orbitchat.db.models import EventSequence
+    from orbitchat.realtime import gateway
+
+    token, viewer = _account(api_client, "viewer")
+    resources = ApplicationResources.create(integration_settings)
+    statements: list[str] = []
+
+    def count(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+
+    try:
+        async with resources.database.sessions() as session:
+            context = await authenticate_access_token(token, session, integration_settings)
+            stream = await session.get(EventSequence, UUID(viewer))
+            assert stream is not None
+            cursor = stream.last_sequence
+            stream.last_sequence = cursor + 500
+            session.add_all(
+                [
+                    OutboxEvent(
+                        recipient_user_id=UUID(viewer),
+                        sequence=index,
+                        event_type="message.updated",
+                        occurred_at=datetime.now(UTC),
+                        data={"message_id": str(UUID(int=1))},
+                        publish_attempts=0,
+                    )
+                    for index in range(cursor + 1, cursor + 501)
+                ]
+            )
+            await session.commit()
+        projection = AsyncMock(wraps=project_event)
+        monkeypatch.setattr(gateway, "project_event", projection)
+        event.listen(resources.database.engine.sync_engine, "before_cursor_execute", count)
+        replay = await load_replay(resources, UUID(viewer), after=cursor, limit=500)
+        event.remove(resources.database.engine.sync_engine, "before_cursor_execute", count)
+        assert replay.resync_reason is None and replay.current_sequence == cursor + 500
+        assert [item.sequence for item in replay.events] == list(range(cursor + 1, cursor + 501))
+        projection.assert_not_awaited()
+        assert len(statements) == 1
+        transport = AsyncMock()
+        connection = RealtimeConnection(
+            cast(Any, transport), resources, integration_settings, context, after=0
+        )
+        await connection._send_event(replay.events[0])
+        projection.assert_awaited_once()
+        assert transport.send_json.call_args.args[0]["type"] == "connection.heartbeat"
+        assert transport.send_json.call_args.args[0]["sequence"] == cursor + 1
+        assert transport.send_json.call_args.args[0]["data"] == {}
+    finally:
+        if event.contains(resources.database.engine.sync_engine, "before_cursor_execute", count):
+            event.remove(resources.database.engine.sync_engine, "before_cursor_execute", count)
+        await resources.close()

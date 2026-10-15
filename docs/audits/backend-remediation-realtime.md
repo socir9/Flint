@@ -82,6 +82,46 @@ A fresh read-only security review identified authorization before the send lock 
       "source": "self-reported",
       "artifact": "none",
       "reason": "Backend-only change validated in Linux Docker; no GUI, media-device or client release tests requested."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.override.yaml run --rm --no-deps backend-test python -m pytest -p no:cacheprovider -q --maxfail=1 tests/integration/test_realtime_remediation.py tests/unit/test_realtime_authorization_lock.py tests/integration/test_realtime.py tests/unit/test_realtime_unit.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #198",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "25 passed in 16.26s; review-198-final.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.override.yaml run --rm --no-deps backend-test pyright src/orbitchat/realtime/gateway.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #198",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "0 errors, 0 warnings, 0 informations"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker run --rm --user 1000 --network none -v /workspace/work/orbitchat-remediation/server:/audit -w /audit orbitchat-integration-backend-test:latest ruff check --no-cache src/orbitchat/realtime/gateway.py tests/integration/test_realtime_remediation.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #198",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "All checks passed / 2 files already formatted"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "docker run --rm --user 1000 --network none -v /workspace/work/orbitchat-remediation/server:/audit -w /audit orbitchat-integration-backend-test:latest ruff format --check --no-cache src/orbitchat/realtime/gateway.py tests/integration/test_realtime_remediation.py",
+      "environment": "Docker; disposable orbitchat-remediation services; Codex Review follow-up #198",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "All checks passed / 2 files already formatted"
     }
   ],
   "limitations": [
@@ -91,3 +131,26 @@ A fresh read-only security review identified authorization before the send lock 
   ]
 }
 ```
+
+
+## Codex Review follow-up — PR #198
+
+Review comment [4281639043](https://github.com/socir9/OrbitChat/pull/198#discussion_r4281639043)
+correctly identified duplicate projection during fetch and send. `load_replay`
+now returns immutable internal envelopes after the same single-snapshot continuity
+check; only `_send_event` projects after acquiring the send lock. Both initial
+replay and gap recovery use that path. The database connection is returned after
+fetch, without per-event authorization queries. Current access is still checked
+at delivery, including a revocation while waiting on the transport lock. Wire
+format and denied-event sequence preservation remain unchanged.
+
+A PostgreSQL regression with 500 retained protected envelopes originally failed:
+projection was awaited 500 times while fetching. It now asserts one SQL statement,
+zero projections while loading, exactly one when sending a selected envelope,
+and an empty denied heartbeat with the same sequence. The existing revoke/private
+channel test now asserts redaction at actual delivery (mock transport and real
+WebSocket), rather than expecting an internal fetch result to be pre-authorized.
+The initial new-test fixture attempted to insert an already-created EventSequence;
+it was corrected to advance the existing stream before reproducing the real issue.
+Final focused checks: 25 PASS, scoped Ruff/format PASS, Pyright zero errors. No full
+suite, client runtime, production changes, merge, or manual Actions dispatch.
