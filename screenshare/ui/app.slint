@@ -86,6 +86,7 @@ export component AppWindow inherits Window {
     in-out property <string> login-identifier;
     in-out property <string> login-password;
     in-out property <bool> login-remember: true;
+    in-out property <string> remember-warning;
     in-out property <bool> login-reveal;
     in property <bool> login-busy;
     in property <string> login-status;
@@ -180,7 +181,7 @@ export component AppWindow inherits Window {
     in-out property <length> settings-scroll-position: 0px;
     // Available card width: sidebar, two 32px margins and the 14px scroll gutter.
     private property <length> sidebar-settings-height: root.width - sidebar.width - 78px < 640px ? 680px : 440px;
-    private property <length> settings-content-height: 5106px + root.sidebar-settings-height + 16px;
+    private property <length> settings-content-height: 4980px + root.sidebar-settings-height + 16px;
     in property <[string]> sound-filenames: ["Default · notification-sound.mp3", "Default · ring.mp3", "Default · busy.mp3"];
     in property <bool> sound-picking;
     in property <string> sound-status;
@@ -206,7 +207,6 @@ export component AppWindow inherits Window {
     in-out property <bool> chat-at-bottom: true;
     callback chat-opened();
     callback chat-notification();
-    in-out property <bool> desktop-notifications: true;
     in-out property <string> incoming-call-id;
     in-out property <string> incoming-contact-id;
     in-out property <string> incoming-caller;
@@ -258,6 +258,8 @@ export component AppWindow inherits Window {
     in property <string> chat-reply-label;
     in property <string> chat-typing-name;
     callback chat-pick-attachment();
+    pure callback chat-accepts-drop(data-transfer) -> bool;
+    callback chat-drop-files(data-transfer) -> bool;
     callback chat-remove-attachment();
     in-out property <string> profile-name: "alex";
     in property <string> profile-preview-name: "alex";
@@ -428,6 +430,9 @@ export component AppWindow inherits Window {
             download-attachment(id) => { root.chat-download-attachment(id); }
             cancel-edit => { root.chat-cancel-edit(); }
             pick-attachment => { root.chat-pick-attachment(); }
+            accepts-drop(data) => { root.chat-accepts-drop(data) }
+            drop-files(data) => { root.chat-drop-files(data) }
+            drop-enabled: !root.login-visible && !root.chat-friend-open && !root.chat-requests-open && !root.call-open && !root.peer-profile-open && root.incoming-call-id == "" && !(root.media-open && (root.media-kind == "image" || root.media-fullscreen || root.media-standalone));
             remove-attachment => { root.chat-remove-attachment(); }
         }
         if root.page == 3: ProfilePage {
@@ -448,6 +453,7 @@ export component AppWindow inherits Window {
             account-action(value) => { root.profile-account-error = ""; root.profile-account-dialog = value; }
         }
         if root.page == 2: settings-scroll := ThemedScroll {
+            smooth: true;
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             content-height: root.settings-content-height;
             content-y <=> root.settings-scroll-position;
@@ -636,15 +642,25 @@ export component AppWindow inherits Window {
                         Text { width: parent.width; height: parent.height; text: "Restore default sounds"; color: Theme.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                         clicked => { root.sounds-reset(); }
                     }
-                    SettingsToggle { x: 0px; y: 4952px + root.sidebar-settings-height + 16px; width: parent.width; title: "Desktop call notifications";
-                        description: "Show a system notification when a friend calls."; icon: @image-url("icons/phone.svg");
-                        checked <=> root.desktop-notifications; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
-                        edited => { root.capture-settings-changed(); }
-                    }
                     Text { x: 0px; y: sounds-reset.y + sounds-reset.height + 16px; width: parent.width; text: root.sound-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
 
                 }
             }
+        }
+    }
+    if root.remember-warning != "" && !root.login-visible: Rectangle {
+        x: max(sidebar.width + 18px, parent.width - self.width - 18px);
+        y: parent.height - self.height - 18px;
+        width: min(440px, parent.width - sidebar.width - 36px);
+        height: 86px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 14px;
+        Text { x: 18px; y: 12px; width: parent.width - 62px; height: parent.height - 24px; text: root.remember-warning; color: Theme.text; font-size: 13px; wrap: word-wrap; vertical-alignment: center; }
+        Action { x: parent.width - 42px; y: 8px; width: 34px; height: 34px; label: "Dismiss remember me warning";
+            Text { width: parent.width; height: parent.height; text: "×"; color: Theme.muted; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.remember-warning = ""; }
         }
     }
     if root.login-visible && !root.register-visible: LoginPage {

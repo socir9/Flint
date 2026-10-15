@@ -1,6 +1,6 @@
 pkgname=flint-chat
-pkgver=0.2.23
-pkgrel=15
+pkgver=0.2.25
+pkgrel=16
 provides=("orbitchat-rust=$pkgver")
 conflicts=('orbitchat-rust')
 replaces=('orbitchat-rust')
@@ -10,7 +10,6 @@ url='https://github.com/socir9/OrbitChat'
 license=('custom')
 options=('!strip' '!debug') # Prebuilt Cargo release binaries; retain their exact bytes.
 depends=('gcc-libs' 'glibc' 'libxkbcommon' 'libglvnd' 'mesa' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity' 'dbus' 'alsa-lib' 'libpulse' 'xorg-xrandr' 'wmctrl' 'libnotify' 'wf-recorder' 'pipewire' 'xdg-desktop-portal')
-optdepends=('gnome-keyring: Secret Service provider for Remember me (KWallet or another compatible provider also works)')
 source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar' 'icons.tar')
 sha256sums=()
 

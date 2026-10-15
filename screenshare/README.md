@@ -1,21 +1,37 @@
 # Flint
 
-Flint 0.2.9 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.25 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 
-Implemented: registration/login/remembered sessions using the OS credential
-vault, account isolation, profile display names, friends/DMs, realtime
+Implemented: registration/login/remembered sessions using native session
+storage, account isolation, profile display names, friends/DMs, realtime
 history/presence/read state, send/retry/discard/edit/delete, streamed attachments,
 call signaling and native LiveKit transport, explicit video capture and signed
 updates. Downloads are requested explicitly and length/SHA256 verified before
 the save dialog. Login preferences contain no password or session credential.
 
-On Linux, Remember me requires an unlocked Secret Service provider (GNOME
-Keyring, or a compatible desktop wallet) on the desktop session D-Bus. Temporary
-keyring/network failures retain the nonsecret restart marker; expired/revoked
-sessions are cleared by the authenticated API. Refresh cookies stay exclusively
-in the system vault. No plaintext credential fallback is used.
+On Linux, Remember me uses Flint's built-in encrypted session store; no GNOME
+Keyring, Secret Service, or wallet is needed. Only the server-issued refresh
+session is saved, never the password. Data lives under the existing app profile
+(`$XDG_CONFIG_HOME/screenshare/sessions`, or `~/.config/screenshare/sessions`).
+The session and its random encryption key are owner-only files (0600) in private
+directories (0700), separated per server. This protects against other OS users,
+not software already running as your user. Windows retains its native store.
+
+A first sign-in is needed when upgrading from keyring-based storage. With Remember
+me checked, later starts validate/refresh the saved session with the server.
+Logout, session expiry/revocation, and signing in with Remember me unchecked
+prevent automatic restoration. Network failures keep the saved session so a later
+start can retry. Storage failures show an in-app warning instead of silently
+pretending the session was saved.
+
+Drop one or more local files onto an open chat to attach them. Flint displays a
+drop hint and stages previews in that conversation's draft; press Send to upload.
+Folders and unavailable files are rejected, duplicate paths are ignored, and
+dropping during login, editing, or an active send is disabled. Resetting the
+session cancels pending attachment staging. The desktop call notification switch
+is deliberately absent from Settings.
 
 Default API: `https://ghostdrive.zapto.org/api/v1/`. Configurable audited endpoints
 are defined in `src/network/endpoints.rs`; never distribute server secrets.

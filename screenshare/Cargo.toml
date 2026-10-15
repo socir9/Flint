@@ -59,8 +59,7 @@ keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
-dbus-secret-service = { version = "=4.1.0", default-features = false, features = ["crypto-rust"] }
+ring = "=0.17.14"
 
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }

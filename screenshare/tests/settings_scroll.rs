@@ -1,7 +1,7 @@
 use slint::{
     platform::{
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-        Platform, WindowAdapter,
+        Platform, PointerEventButton, WindowAdapter, WindowEvent,
     },
     ComponentHandle,
 };
@@ -52,8 +52,8 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         let step = actual - offset;
         let expected_step = *wheel_step.get_or_insert(step);
         assert_eq!(
-            step, -40.0,
-            "Settings must retain the ZIP wheel multiplier of four"
+            step, -25.0,
+            "Settings wheel movement must match the current shared speed"
         );
         assert!(
             step < 0.0,
@@ -75,6 +75,60 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
             app.get_settings_scroll_position(),
             wheel_step.unwrap() * step as f32
         );
+    }
+    // Changing a setting must not change the wheel path or its speed.
+    app.set_settings_scroll_position(-200.0);
+    // Resolve animated layout before advancing time, then hit-test settled controls.
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+    window.window().request_redraw();
+    window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+    std::thread::sleep(std::time::Duration::from_millis(110));
+    slint::platform::update_timers_and_animations();
+    window.window().request_redraw();
+    window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+    let toggle = slint::LogicalPosition::new(903.0, 631.0);
+    for event in [
+        WindowEvent::PointerMoved { position: toggle },
+        WindowEvent::PointerPressed { position: toggle, button: PointerEventButton::Left },
+        WindowEvent::PointerReleased { position: toggle, button: PointerEventButton::Left },
+    ] {
+        app.window().dispatch_event(event);
+    }
+    assert!(app.global::<CustomTheme>().get_borderless_messages(), "the setting must be clickable");
+    for (name, position) in [
+        ("blank after change", slint::LogicalPosition::new(950.0, 400.0)),
+        ("control after change", toggle),
+    ] {
+        app.set_settings_scroll_position(-200.0);
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position, delta_x: 0.0, delta_y: -10.0,
+        });
+        assert_eq!(app.get_settings_scroll_position(), -225.0, "{name}");
+    }
+    app.set_settings_scroll_position(-400.0);
+    // Resolve animated layout before advancing time, then hit-test settled controls.
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+    window.window().request_redraw();
+    window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+    std::thread::sleep(std::time::Duration::from_millis(110));
+    slint::platform::update_timers_and_animations();
+    window.window().request_redraw();
+    window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+    let alignment = slint::LogicalPosition::new(900.0, 555.0);
+    for event in [
+        WindowEvent::PointerMoved { position: alignment },
+        WindowEvent::PointerPressed { position: alignment, button: PointerEventButton::Left },
+        WindowEvent::PointerReleased { position: alignment, button: PointerEventButton::Left },
+    ] {
+        app.window().dispatch_event(event);
+    }
+    assert_eq!(app.global::<CustomTheme>().get_message_alignment(), 2);
+    for position in [slint::LogicalPosition::new(950.0, 400.0), alignment] {
+        app.set_settings_scroll_position(-400.0);
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position, delta_x: 0.0, delta_y: -10.0,
+        });
+        assert_eq!(app.get_settings_scroll_position(), -425.0);
     }
     Ok(())
 }

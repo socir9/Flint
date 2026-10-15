@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python\", \"screenshare/scripts/package-runtime.py\", \"stage-arch\", \"--binary\", \"../OrbitChat-integration/screenshare/target/release/screenshare\", \"--helper\", \"../OrbitChat-integration/screenshare/target/release/orbitchat-update\", \"--output\", \"screenshare/dist/local-session-drop/runtime\"]",
+  "started": "2026-10-15T20:43:11.632787+00:00",
+  "finished": "2026-10-15T20:43:12.999083+00:00",
+  "duration_seconds": 1.365884,
+  "exitCode": 0,
+  "result": "PASS"
+}

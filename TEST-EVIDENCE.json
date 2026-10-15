@@ -1,0 +1,67 @@
+{
+  "started": "2026-10-15T20:21:38.754186+00:00",
+  "finished": "2026-10-15T20:44:21.597303+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 1362.843117,
+  "command_seconds_sum": 676.710682,
+  "measured_wall_seconds": 676.710682,
+  "unmeasured_wall_seconds": 686.132435,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "release",
+      "seconds": 324.259248,
+      "result": "PASS"
+    },
+    {
+      "name": "ui-session",
+      "seconds": 82.179775,
+      "result": "FAIL"
+    },
+    {
+      "name": "regression",
+      "seconds": 81.008762,
+      "result": "FAIL"
+    },
+    {
+      "name": "final-ui",
+      "seconds": 53.122023,
+      "result": "FAIL"
+    },
+    {
+      "name": "final-ui-corrected",
+      "seconds": 41.305103,
+      "result": "PASS"
+    },
+    {
+      "name": "drop-callbacks",
+      "seconds": 34.483352,
+      "result": "PASS"
+    },
+    {
+      "name": "final-drop",
+      "seconds": 33.473267,
+      "result": "PASS"
+    },
+    {
+      "name": "check",
+      "seconds": 17.550258,
+      "result": "FAIL"
+    },
+    {
+      "name": "package",
+      "seconds": 7.398106,
+      "result": "PASS"
+    },
+    {
+      "name": "stage",
+      "seconds": 1.365884,
+      "result": "PASS"
+    },
+    {
+      "name": "verify-package",
+      "seconds": 0.564904,
+      "result": "PASS"
+    }
+  ]
+}
