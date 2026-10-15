@@ -1178,14 +1178,14 @@ impl Hub {
                         "formatTime",
                         &message.created_at.timestamp_millis().to_string(),
                     )
-                    .unwrap_or_else(|_| message.created_at.format("%I:%M %p").to_string())
+                    .unwrap_or_else(|_| message.created_at.format("%H:%M").to_string())
                 }
                 #[cfg(not(target_os = "android"))]
                 {
                     message
                         .created_at
                         .with_timezone(&chrono::Local)
-                        .format("%I:%M %p")
+                        .format("%H:%M")
                         .to_string()
                 }
             },
@@ -2141,14 +2141,15 @@ impl LoginBackend for AuthAdapter {
         self.0.authenticated(user);
         Ok(())
     }
-    fn remembered_session(&self, _: &str) -> Option<String> {
-        self.0
-            .remember
-            .load(Ordering::Acquire)
-            .then(|| "system-vault-v1".into())
+    fn remembered_session(&self, _: &str) -> Result<Option<String>, String> {
+        if !self.0.remember.load(Ordering::Acquire) { return Ok(None); }
+        if let Some(error) = self.0.runtime.block_on(async { self.0.api.persistence_error.lock().await.clone() }) {
+            return Err(error);
+        }
+        Ok(Some("flint-session-v1".into()))
     }
     fn restore_session(&self, _: &str, session: &str) -> Result<(), String> {
-        if session != "system-vault-v1" {
+        if !matches!(session, "flint-session-v1" | "system-vault-v1") {
             return Err("Sign in again to connect to your account.".into());
         }
         self.0.clear_local();

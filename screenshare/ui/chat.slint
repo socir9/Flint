@@ -154,10 +154,9 @@ export component MessageRow inherits Rectangle {
     message-header := HorizontalLayout {
         visible: !root.compact-grouped;
         x: root.align-right ? parent.width - self.width - (root.plain-message ? 94px : 110px) : 70px; y: 0px;
-        width: 208px; height: 24px; spacing: 10px; alignment: root.align-right ? end : start;
-        if !root.message.outgoing: Text { min-width: 0px; overflow: elide; text: root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        width: min(208px, parent.width - 116px); height: 24px; spacing: 10px; alignment: root.align-right ? end : start;
+        Text { min-width: 0px; overflow: elide; text: root.message.outgoing ? root.self-name : root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         Text { horizontal-stretch: 0; text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
-        if root.message.outgoing: Text { min-width: 0px; overflow: elide; text: root.self-name; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
     }
     row-menu := IconButton {
         x: parent.width - 28px; y: bubble.y + 2px; width: 28px; height: 24px;
@@ -188,7 +187,7 @@ export component MessageRow inherits Rectangle {
             }
         }
         body := Text {
-            x: root.plain-message ? 0px : 16px; y: root.plain-message ? 2px : 12px; width: parent.width - (root.plain-message ? 0px : 32px); height: root.message.body == "" ? 0px : max(self.preferred-height, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
+            x: root.plain-message ? 0px : 16px; y: root.plain-message ? 2px : 12px; width: parent.width - (root.plain-message ? 0px : 32px); height: root.message.body == "" ? 0px : max(self.preferred-height + 4px, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
             text: root.message.body; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 16px; wrap: word-wrap; font-family: EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji";
         }
         if root.message.emoji-only && root.message.emoji-images.length > 0: Rectangle {
@@ -337,6 +336,9 @@ export component ChatPanel inherits Rectangle {
     callback download-attachment(int);
     callback cancel-edit();
     callback pick-attachment();
+    in property <bool> drop-enabled: true;
+    pure callback accepts-drop(data-transfer) -> bool;
+    callback drop-files(data-transfer) -> bool;
     callback remove-attachment();
     in-out property <length> scroll-position: 0px;
     changed scroll-position => {
@@ -382,6 +384,7 @@ export component ChatPanel inherits Rectangle {
         Rectangle { height: 1px; background: Theme.line; vertical-stretch: 0; }
     }
     history := ThemedScroll {
+        smooth: true;
         changed content-height => {
             if root.preserve-anchor { root.scroll-position = root.scroll-position - (self.content-height - root.previous-height); root.preserve-anchor = false; }
             else if root.follow-tail { root.scroll-position = -self.max-scroll; }
@@ -480,6 +483,20 @@ export component ChatPanel inherits Rectangle {
             background: !self.enabled ? Theme.accent.with-alpha(0.45) : self.down ? Theme.accent.darker(12%) : self.hovered ? Theme.accent.brighter(12%) : Theme.accent;
             Image { x: 12px; y: 12px; width: 24px; height: 24px; source: @image-url("icons/send.svg"); colorize: Theme.on-accent; }
             clicked => { root.send(); }
+        }
+    }
+    drop-target := DropArea {
+        x: 16px; y: 140px; width: max(0px, parent.width - 32px); height: max(0px, parent.height - 156px);
+        enabled: root.drop-enabled && root.active-id != "" && !root.editing && !root.sending && !root.picking-attachment && !root.emoji-open;
+        can-drop(event) => { root.accepts-drop(event.data) ? DragAction.copy : DragAction.none }
+        dropped(event) => { root.drop-files(event.data) ? DragAction.copy : DragAction.none }
+        if self.has-drag: Rectangle {
+            width: parent.width; height: parent.height; border-radius: 14px;
+            background: Theme.background.with-alpha(0.94); border-width: 2px; border-color: Theme.accent;
+            Text { width: parent.width - 32px; x: 16px; height: parent.height;
+                text: "Drop files to attach\nReview them before sending"; color: Theme.text; font-size: 20px;
+                horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+            }
         }
     }
     if root.emoji-open: Rectangle {
@@ -618,7 +635,7 @@ export component FriendRequestsDialog inherits Rectangle {
             Text { text: "Add friend"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; }
             clicked => { root.add(); }
         }
-        ThemedScroll { x: 12px; y: 62px; width: parent.width - 24px; height: parent.height - 118px; content-height: max(self.height, root.requests.length * 64px);
+        ThemedScroll { x: 12px; y: 62px; width: parent.width - 24px; height: parent.height - 118px; smooth: true; content-height: max(self.height, root.requests.length * 64px);
             for request[index] in root.requests: Rectangle { y: index * 64px; width: parent.width; height: 60px;
                 Text { x: 4px; width: parent.width - (request.unread == 1 ? 162px : 8px); height: 60px; text: request.name; color: Theme.text; wrap: word-wrap; vertical-alignment: center; }
                 if request.unread == 1: Action { x: parent.width - 152px; y: 12px; width: 70px; height: 36px; label: "Accept"; background: Theme.accent;

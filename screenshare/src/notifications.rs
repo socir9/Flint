@@ -47,20 +47,14 @@ pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
 
 // Separate dispatch from OS effects so headless regressions cannot show a toast.
 pub(crate) fn setup_incoming(app: &crate::AppWindow, dispatch: impl Fn(String) + 'static) {
-    let weak = app.as_weak();
     app.on_incoming_call_notification(move |caller| {
-        if weak
-            .upgrade()
-            .is_some_and(|app| app.get_desktop_notifications())
-        {
-            dispatch(
-                caller
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(160)
-                    .collect(),
-            );
-        }
+        dispatch(
+            caller
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(160)
+                .collect(),
+        );
     });
 }
 
@@ -165,7 +159,7 @@ mod issue167_ui_tests {
         slint::platform::update_timers_and_animations();
     }
     #[test]
-    fn issue167_incoming_notification_preferences_and_settings_keep_call_alive() {
+    fn incoming_notification_and_settings_navigation_keep_call_alive() {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
         let app = crate::AppWindow::new().unwrap();
@@ -186,9 +180,8 @@ mod issue167_ui_tests {
         runtime.events.send(invitation).unwrap();
         tick();
         assert_eq!(observed.borrow().len(), 1);
-        app.set_desktop_notifications(false);
-        app.invoke_incoming_call_notification("Hidden fixture".into());
-        assert_eq!(observed.borrow().len(), 1);
+        app.invoke_incoming_call_notification("Another fixture".into());
+        assert_eq!(&*observed.borrow(), &["Fixture", "Another fixture"]);
         app.invoke_incoming_call_accepted();
         assert!(app.get_incoming_call_id().is_empty());
         assert!(app.get_call_active());

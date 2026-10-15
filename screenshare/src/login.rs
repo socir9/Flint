@@ -10,8 +10,8 @@ use std::{
 pub trait LoginBackend: Send + Sync {
     fn login(&self, identifier: &str, password: &str) -> Result<(), String>;
     /// Return a backend-issued session credential after successful login, never a password.
-    fn remembered_session(&self, _identifier: &str) -> Option<String> {
-        None
+    fn remembered_session(&self, _identifier: &str) -> Result<Option<String>, String> {
+        Ok(None)
     }
     /// Validate a saved session with the account service before entering the app.
     fn restore_session(&self, _identifier: &str, _session: &str) -> Result<(), String> {
@@ -37,9 +37,9 @@ impl LoginBackend for Demo {
     fn register(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
-    fn remembered_session(&self, _: &str) -> Option<String> {
+    fn remembered_session(&self, _: &str) -> Result<Option<String>, String> {
         // This marker restores local demo access; it is not online authentication.
-        Some("flint-local-demo-v1".into())
+        Ok(Some("flint-local-demo-v1".into()))
     }
     fn restore_session(&self, identifier: &str, session: &str) -> Result<(), String> {
         if !identifier.trim().is_empty()
@@ -52,7 +52,10 @@ impl LoginBackend for Demo {
     }
 }
 enum Event {
-    Login(Result<(), String>),
+    Login {
+        result: Result<(), String>,
+        warning: Option<String>,
+    },
     Restored(Result<(), String>),
     Registered {
         username: String,
@@ -178,7 +181,7 @@ pub fn setup_with_backend(
         let sender = sender.clone();
         std::thread::spawn(move || {
             let result = backend.restore_session(&identifier, &session);
-            // A locked/starting Linux keyring or an offline backend is temporary.
+            // An offline backend is temporary.
             // Keep the nonsecret vault marker so the next start can retry. The
             // authenticated adapter erases expired/revoked credentials itself.
             let _ = sender.send(Event::Restored(result));
@@ -206,6 +209,8 @@ pub fn setup_with_backend(
         app.set_register_visible(false);
         app.set_page(0);
         app.set_login_visible(true);
+        #[cfg(not(target_os = "android"))]
+        app.set_remember_warning("".into());
         match save_preferences(
             &logout_path,
             app.get_login_remember(),
@@ -251,18 +256,27 @@ pub fn setup_with_backend(
         let path = login_path.clone();
         std::thread::spawn(move || {
             let result = backend.login(&identifier, &password);
+            let mut warning = None;
             if result.is_ok() {
                 let session = if remember {
-                    backend.remembered_session(&identifier)
+                    match backend.remembered_session(&identifier) {
+                        Ok(session) => session,
+                        Err(error) => {
+                            warning =
+                                Some(format!("Remember me could not save your session: {error}"));
+                            None
+                        }
+                    }
                 } else {
                     None
                 };
-                let saved = save_preferences(&path, remember, &identifier, session.as_deref());
-                if let Err(error) = saved {
-                    eprintln!("Could not save login preference: {error}");
+                if let Err(error) =
+                    save_preferences(&path, remember, &identifier, session.as_deref())
+                {
+                    warning = Some(format!("Could not save your login preference: {error}"));
                 }
             }
-            let _ = sender.send(Event::Login(result));
+            let _ = sender.send(Event::Login { result, warning });
         });
     });
     let weak = app.as_weak();
@@ -366,7 +380,23 @@ pub fn setup_with_backend(
                         }
                         Err(error) => app.set_login_status(error.into()),
                     },
-                    Event::Login(result) | Event::Restored(result) => match result {
+                    Event::Login { result, warning } => match result {
+                        Ok(()) => {
+                            if let Some(name) = backend.current_name() {
+                                app.set_profile_name(name.into());
+                            }
+                            #[cfg(not(target_os = "android"))]
+                            app.set_remember_warning(warning.unwrap_or_default().into());
+                            #[cfg(target_os = "android")]
+                            let _ = warning;
+                            app.invoke_session_ready();
+                            app.set_login_visible(false);
+                            app.set_page(0);
+                            app.set_login_status("".into());
+                        }
+                        Err(error) => app.set_login_status(error.into()),
+                    },
+                    Event::Restored(result) => match result {
                         Ok(()) => {
                             if let Some(name) = backend.current_name() {
                                 app.set_profile_name(name.into());

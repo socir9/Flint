@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"chat::tests::\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-15T20:31:48.314401+00:00",
+  "finished": "2026-10-15T20:32:22.798175+00:00",
+  "duration_seconds": 34.483352,
+  "exitCode": 0,
+  "result": "PASS"
+}

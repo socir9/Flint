@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"remember_me\", \"--test\", \"settings_scroll\", \"--test\", \"gui_zip_ui\", \"--test\", \"chat-history-scroll\", \"--test\", \"ui_layout\"]",
+  "started": "2026-10-15T20:28:54.986687+00:00",
+  "finished": "2026-10-15T20:30:17.166963+00:00",
+  "duration_seconds": 82.179775,
+  "exitCode": 101,
+  "result": "FAIL"
+}

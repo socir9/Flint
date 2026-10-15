@@ -59,7 +59,13 @@ export component SidebarImageCard inherits Rectangle {
         x: 20px; y: 102px; width: root.stacked ? parent.width - 40px : (parent.width - 60px) * 0.42;
         height: root.stacked ? 180px : 250px;
         background: Theme.background; border-radius: 10px; border-width: 1px; border-color: Theme.line; clip: true;
-        SidebarArtwork { width: parent.width; height: parent.height; }
+        // Show the selected file itself here. The sidebar's size, position and
+        // offsets only affect the live artwork, not this source-image preview.
+        Image {
+            x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px;
+            source: SidebarImage.picture; image-fit: contain; image-rendering: smooth;
+            visible: SidebarImage.has-picture;
+        }
         Text { width: parent.width; height: parent.height; text: "Choose a sidebar image"; visible: !SidebarImage.has-picture; color: Theme.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
     }
     for title[index] in ["Change image", "Remove"]: Action {

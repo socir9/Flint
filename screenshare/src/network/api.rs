@@ -437,6 +437,12 @@ impl ApiClient {
         let Some(snapshot) = snapshot else {
             return Ok(());
         };
+        if snapshot.cookies.is_empty() {
+            *self.persistence_error.lock().await = Some(
+                "The server did not provide a refresh cookie, so Remember me cannot save this sign-in.".into(),
+            );
+            return Ok(());
+        }
         let encoded = serde_json::to_string(&snapshot)
             .map_err(|_| ApiError::local("storage", "Could not encode protected session"))?;
         let vault = self.vault.clone();
@@ -1689,6 +1695,7 @@ mod codec_contract_tests {
 #[cfg(test)]
 mod restoration_tests {
     use super::*;
+    #[cfg(not(target_os = "linux"))]
     use crate::network::vault::MemoryVault;
     use axum::{
         routing::{get, post},
@@ -1721,6 +1728,11 @@ mod restoration_tests {
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
+        #[cfg(target_os = "linux")]
+        let profile = tempfile::tempdir().unwrap();
+        #[cfg(target_os = "linux")]
+        let vault = crate::network::vault::SystemVault::for_profile(format!("http://{address}/api/v1/"), profile.path().into());
+        #[cfg(not(target_os = "linux"))]
         let vault = Arc::new(MemoryVault::default());
         let encoded = serde_json::to_string(&SavedSession {
             cookies: HashMap::from([(
