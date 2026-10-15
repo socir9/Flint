@@ -30,7 +30,7 @@ LEASE_SECONDS = 90
 
 
 class MultipartWorker:
-    """One local reader; PostgreSQL leases enforce a shared cross-instance budget.
+    """Bounded local readers; PostgreSQL leases enforce a shared instance budget.
 
     Storage I/O and hashing hold no database connection. A periodic lease renewal
     fences publication; crash recovery re-reads the frozen object with a fresh hash.
@@ -54,14 +54,29 @@ class MultipartWorker:
             self._task = None
 
     async def _run(self) -> None:
+        async with asyncio.TaskGroup() as tasks:
+            for index in range(self.settings.multipart_verification_concurrency):
+                tasks.create_task(
+                    self._verification_loop(), name=f"orbitchat-multipart-reader-{index}"
+                )
+            tasks.create_task(self._cleanup_loop(), name="orbitchat-multipart-cleanup")
+
+    async def _verification_loop(self) -> None:
         while True:
             try:
                 worked = await self.run_once()
-                await self.cleanup_once()
             except Exception:
                 logger.exception("multipart_worker_iteration_failed")
                 worked = False
             await asyncio.sleep(0.25 if worked else 2.0)
+
+    async def _cleanup_loop(self) -> None:
+        while True:
+            try:
+                await self.cleanup_once()
+            except Exception:
+                logger.exception("multipart_cleanup_iteration_failed")
+            await asyncio.sleep(2.0)
 
     async def claim(self) -> tuple[StorageObject, MultipartTransfer, UUID] | None:
         async with self.database.sessions() as session, session.begin():

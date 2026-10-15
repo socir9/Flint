@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select, text, union
+from sqlalchemy import select, text, union, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -168,39 +168,65 @@ async def attempt_evictions(
     ids: Sequence[UUID] | None = None,
     limit: int = 50,
 ) -> int:
-    """Try due evictions once; failures stay pending with capped backoff until LiveKit confirms."""
-    now = datetime.now(UTC)
-    statement = select(MediaEviction).where(
-        MediaEviction.completed_at.is_(None), MediaEviction.next_attempt_at <= now
-    )
-    if ids is not None:
-        statement = statement.where(MediaEviction.id.in_(ids))
-    evictions = list(
-        (
-            await session.scalars(
-                statement.order_by(MediaEviction.next_attempt_at, MediaEviction.id)
-                .limit(limit)
-                .with_for_update(skip_locked=True)
-            )
-        ).all()
-    )
+    """Claim briefly, remove without SQL locks, then finalize only the same claim."""
     removed = 0
-    for eviction in evictions:
+    for _ in range(limit):
+        now = datetime.now(UTC)
+        statement = select(MediaEviction).where(
+            MediaEviction.completed_at.is_(None), MediaEviction.next_attempt_at <= now
+        )
+        if ids is not None:
+            statement = statement.where(MediaEviction.id.in_(ids))
+        eviction = await session.scalar(
+            statement.order_by(MediaEviction.next_attempt_at, MediaEviction.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        if eviction is None:
+            await session.commit()
+            break
         eviction.attempts = min(eviction.attempts + 1, MAX_RECORDED_ATTEMPTS)
+        # Existing due-time acts as a short claim lease. Its exact value fences
+        # completion even when the attempts counter is saturated.
+        deadline = now + timedelta(seconds=30)
+        eviction.next_attempt_at = deadline
+        eviction_id, room, identity, attempts = (
+            eviction.id,
+            eviction.room_name,
+            eviction.participant_identity,
+            eviction.attempts,
+        )
+        await session.commit()
+        succeeded = False
         try:
-            await livekit.remove_participant(
-                room_name=eviction.room_name, participant_identity=eviction.participant_identity
-            )
-        except Exception:  # LiveKit may be unavailable; the row is never dropped unconfirmed.
-            eviction.next_attempt_at = now + _backoff(eviction.attempts)
-            if eviction.attempts >= EVICTION_WARNING_ATTEMPTS:
-                logger.warning("voice_eviction_still_pending eviction_id=%s", eviction.id)
+            async with asyncio.timeout(10):
+                await livekit.remove_participant(room_name=room, participant_identity=identity)
+            succeeded = True
+        except Exception:
+            if attempts >= EVICTION_WARNING_ATTEMPTS:
+                logger.warning("voice_eviction_still_pending eviction_id=%s", eviction_id)
             else:
-                logger.info("voice_eviction_retry_scheduled eviction_id=%s", eviction.id)
-            continue
-        eviction.completed_at = now
-        removed += 1
-    await session.commit()
+                logger.info("voice_eviction_retry_scheduled eviction_id=%s", eviction_id)
+        finished = datetime.now(UTC)
+        values = (
+            {"completed_at": finished}
+            if succeeded
+            else {"next_attempt_at": finished + _backoff(attempts)}
+        )
+        finalized = await session.scalar(
+            update(MediaEviction)
+            .where(
+                MediaEviction.id == eviction_id,
+                MediaEviction.completed_at.is_(None),
+                MediaEviction.next_attempt_at == deadline,
+                MediaEviction.attempts == attempts,
+            )
+            .values(**values)
+            .returning(MediaEviction.id)
+        )
+        await session.commit()
+        removed += succeeded and finalized is not None
     return removed
 
 
