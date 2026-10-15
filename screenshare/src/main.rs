@@ -135,6 +135,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         hub.shutdown();
         return Ok(());
     }
+    // The Qt backend forwards native file-manager drop events on Linux.
+    #[cfg(target_os = "linux")]
+    slint::BackendSelector::new().backend_name("qt".into()).select()?;
     let app = AppWindow::new()?;
     devices::setup(&app);
     capture::setup(&app);

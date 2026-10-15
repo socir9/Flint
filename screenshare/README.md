@@ -45,10 +45,12 @@ cargo build --workspace --locked --release --manifest-path screenshare/Cargo.tom
 
 Windows needs MSVC/C++ tooling and static CRT (root `.cargo/config.toml`). Linux
 needs Clang 21 or newer for the pinned native WebRTC SDK, pkg-config, D-Bus,
-GLib, Fontconfig, XKB, X11, ALSA and OpenSSL development libraries. FFmpeg is
+GLib, Fontconfig, XKB, X11, ALSA, OpenSSL and Qt6 Widgets development libraries. FFmpeg is
 also required for synthetic media tests and sound-file validation. Media tools
-are bundled on Windows and provided by the Arch FFmpeg dependency. Slint uses
-winit/software, without Qt.
+are bundled on Windows and provided by the Arch FFmpeg dependency. Linux selects the Slint Qt backend for native Wayland/X11 file drops and needs
+the Qt6 Wayland runtime plugin. Windows keeps Winit. Run the native drop regression
+with `QT_QPA_PLATFORM=offscreen cargo test --manifest-path screenshare/Cargo.toml
+--test native_file_drop -- --ignored` (as one shell command).
 
 See [backend acceptance](tests/BACKEND_LIVE.md),
 [release procedure](packaging/RELEASE.md) and
@@ -58,7 +60,9 @@ See [backend acceptance](tests/BACKEND_LIVE.md),
 Windows/X11 source selectors and SDK microphone device IDs are retained.
 Outgoing H.264/HEVC/AV1 selection is checked against sender/receiver capabilities;
 the currently pinned runtime supports H.264 and AV1 and falls back to H.264 for
-HEVC. Native gain, Wayland portal capture and system audio remain unavailable. Physical media acceptance is NOT RUN. Communities, links, blocks,
+HEVC. Wayland named-output capture uses wf-recorder and FFmpeg, including the
+Both setting. A complete capture frame is required before publishing. Physical
+media acceptance is NOT RUN. Communities, links, blocks,
 recovery, avatar upload, account deletion and voice recordings are absent from
 this supplied UI; their backend contracts remain available.
 
@@ -71,10 +75,10 @@ directory are retained.
 
 ### Installing on Arch Linux
 
-Use the native `flint-chat-<version>-1-x86_64.pkg.tar.zst` package:
+Use the native `flint-chat-<version>-<revision>-x86_64.pkg.tar.zst` package:
 
 ```sh
-sudo pacman -U ./flint-chat-0.2.22-1-x86_64.pkg.tar.zst
+sudo pacman -U ./flint-chat-0.2.25-17-x86_64.pkg.tar.zst
 ```
 
 `Flint-<version>-linux-x86_64.tar.gz` is a runtime bundle, **not** a pacman
@@ -93,7 +97,7 @@ shortcodes and cursor-aware insertion, editing focus/selection, independent
 App volume and percentage sliders. All chat timestamps use `HH:MM`. Picker and
 emoji-only messages render the supplied artwork as cached SVG images; mixed
 text and the composer use the outline fallback with ordinary text spacing.
-No Qt/Skia renderer dependency is added. Playback volume commits on release
+Playback volume commits on release
 to avoid restarting video decoders throughout a drag.
 
 Efficient local checks reuse an explicit target directory and disable debug

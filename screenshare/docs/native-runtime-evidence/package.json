@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"screenshare/scripts/package-arch.py\", \"--input\", \"/home/blender/Downloads/screenshare/integration-work/fix-native-runtime/runtime\", \"--output\", \"/home/blender/Downloads/screenshare/integration-work/fix-native-runtime/package\"]",
+  "started": "2026-10-15T21:48:32.051989+00:00",
+  "finished": "2026-10-15T21:48:38.428536+00:00",
+  "duration_seconds": 6.376141,
+  "exitCode": 0,
+  "result": "PASS"
+}

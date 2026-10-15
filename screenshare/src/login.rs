@@ -17,6 +17,14 @@ pub trait LoginBackend: Send + Sync {
     fn restore_session(&self, _identifier: &str, _session: &str) -> Result<(), String> {
         Err("Saved sign-in is unavailable. Please log in again.".into())
     }
+    fn restore_without_marker(&self) -> bool { false }
+    /// Discover saved server sessions independently of the UI preference marker.
+    fn restore_on_startup(&self, identifier: &str, marker: Option<&str>) -> Result<bool, String> {
+        match marker {
+            Some(marker) => self.restore_session(identifier, marker).map(|()| true),
+            None => Ok(false),
+        }
+    }
     fn register(&self, _username: &str, _password: &str) -> Result<(), String> {
         Err("Registration is not connected to an account service yet.".into())
     }
@@ -56,7 +64,7 @@ enum Event {
         result: Result<(), String>,
         warning: Option<String>,
     },
-    Restored(Result<(), String>),
+    Restored(Result<bool, String>),
     Registered {
         username: String,
         result: Result<(), String>,
@@ -174,16 +182,17 @@ pub fn setup_with_backend(
     app.set_login_status("".into());
     let (sender, receiver) = mpsc::channel();
     backend.set_remember(app.get_login_remember());
-    if let Some((identifier, session)) = remembered {
+    if app.get_login_remember() && (remembered.is_some() || backend.restore_without_marker()) {
+        let identifier = app.get_login_identifier().to_string();
+        let session = remembered.map(|(_, marker)| marker);
         app.set_login_busy(true);
         app.set_login_status("Signing you in…".into());
         let backend = backend.clone();
         let sender = sender.clone();
         std::thread::spawn(move || {
-            let result = backend.restore_session(&identifier, &session);
-            // An offline backend is temporary.
-            // Keep the nonsecret vault marker so the next start can retry. The
-            // authenticated adapter erases expired/revoked credentials itself.
+            let result = backend.restore_on_startup(&identifier, session.as_deref());
+            // The authenticated adapter preserves sessions on transient errors
+            // and erases expired/revoked credentials itself.
             let _ = sender.send(Event::Restored(result));
         });
     }
@@ -397,7 +406,8 @@ pub fn setup_with_backend(
                         Err(error) => app.set_login_status(error.into()),
                     },
                     Event::Restored(result) => match result {
-                        Ok(()) => {
+                        Ok(false) => app.set_login_status("".into()),
+                        Ok(true) => {
                             if let Some(name) = backend.current_name() {
                                 app.set_profile_name(name.into());
                             }

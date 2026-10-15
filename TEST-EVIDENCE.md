@@ -1,45 +1,26 @@
-# Final result and coverage
+# Flint 0.2.25-17 verification
 
-Built Flint 0.2.25-16 for Arch from integration `04217035cf6418a23f8af6999e6ab2d2c6232f84` plus this update.
+The installed 0.2.25-16 binary matched the previous package. Its Winit backend
+could not forward native file drops. The Linux client now selects Qt, with the
+required runtime dependencies and an offscreen native drop regression.
 
-- Final login restart/logout/unchecked-Remember-me UI test: PASS.
-- Multiple-file drop callback and draft ownership tests: PASS (20 focused chat tests, followed by the final callback check).
-- Encrypted session lifecycle, tamper rejection and logout marker tests: PASS within the 37-test library run.
-- Final settings speed/click interaction and actual login/chat layout tests: PASS.
-- Optimized client/helper build, runtime staging and Arch packaging: PASS.
-- Packaged client/helper bytes match the freshly built release binaries: PASS.
-- Server and Android-specific files match upstream Git blob hashes.
+Passed: native Qt event delivery/rejection while logged out; 38 desktop unit
+tests; login UI restart without the preference marker, logout and unchecked
+Remember me; Settings/chat layout checks; secure cookie reconstruction from the
+production encrypted store; two synthetic Wayland streams with mismatched
+monitor-mode dimensions; release build; Arch packaging and binary hash checks.
 
-Earlier failures are retained below: the first compile exposed an API type mismatch
-that was fixed; UI runs exposed stale scrolling expectations/hit coordinates in
-the tests, which were corrected and passed. The broad binary test run had 73
-passing tests and eight existing backend fixture tests blocked by localhost socket
-creation (`Operation not permitted`); their network assertions could not run here.
-The API refresh/revocation test now uses the production local store on Linux, but
-its localhost fixture was not run in this restricted workspace. No live server,
-file-manager drag, camera/microphone/screen, or installed-package GUI session was
-accessed. Windows and Android builds were not requested or run. No release was
-published and no server deployment was performed.
+The actual saved login was present and unexpired. The reported live login failure
+was not independently reproduced: startup now discovers saved server sessions
+without the UI marker and retries temporary connection errors. Server validation
+is still mandatory. No claim of a verified live production login or call is made.
 
-# Recorded task timings
+Package SHA-256: `097b5f41d23fac6b08e6852d512b50f513a9bad972217171b5cf4baf7dfe85a2`.
+Packaged app/helper bytes match the release build. Qt6 libraries resolve.
+The release binary also passed `--verify-ui` using the headless software probe.
 
-Window (explicit task boundaries): 1362.843s; measured command coverage: 676.711s; outside measurements: 686.132s.
-
-Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.
-
-| Step | Seconds | Outcome |
-| --- | ---: | --- |
-| release | 324.259 | PASS |
-| ui-session | 82.180 | FAIL |
-| regression | 81.009 | FAIL |
-| final-ui | 53.122 | FAIL |
-| final-ui-corrected | 41.305 | PASS |
-| drop-callbacks | 34.483 | PASS |
-| final-drop | 33.473 | PASS |
-| check | 17.550 | FAIL |
-| package | 7.398 | PASS |
-| stage | 1.366 | PASS |
-| verify-package | 0.565 | PASS |
+Prior revision receipts remain in `screenshare/docs/local-session-drop-evidence/`.
+The current verification script is retained alongside the new receipts.
 
 ## Test Evidence
 
@@ -51,131 +32,121 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"cargo\", \"check\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--bin\", \"screenshare\"]",
-      "environment": "Local process receipt; CI authority is separate",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/check.json",
-      "reason": "Process exited 101; retained, including failures preceding fixes."
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"chat::tests::\", \"--\", \"--test-threads=1\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "QT_QPA_PLATFORM=offscreen cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --test native_file_drop -- --ignored --nocapture",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/drop-callbacks.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/native-drop.json"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"chat::tests::file_drop_callback\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --lib -- --skip network::api",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/final-drop.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/desktop-unit.json"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"settings_scroll\", \"--test\", \"ui_layout\", \"--test\", \"remember_me\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --test remember_me --test settings_scroll --test ui_layout",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/final-ui-corrected.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/ui-session.json"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"settings_scroll\", \"--test\", \"ui_layout\", \"--test\", \"remember_me\"]",
-      "environment": "Local process receipt; CI authority is separate",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/final-ui.json",
-      "reason": "Process exited 101; retained, including failures preceding fixes."
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"python\", \"screenshare/scripts/package-arch.py\", \"--input\", \"screenshare/dist/local-session-drop/runtime\", \"--output\", \"screenshare/dist/local-session-drop/package\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --lib saved_secure_cookie_is_reloaded_without_login_preferences",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/package.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/cookie-restore.json"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--bin\", \"screenshare\", \"--\", \"--skip\", \"network::api\"]",
-      "environment": "Local process receipt; CI authority is separate",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/regression.json",
-      "reason": "Process exited 101; retained, including failures preceding fixes."
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"cargo\", \"build\", \"--locked\", \"--offline\", \"--release\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"-p\", \"orbitchat-update\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --lib wayland_direct::tests::",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/release.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/capture-pipeline.json"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"python\", \"screenshare/scripts/package-runtime.py\", \"stage-arch\", \"--binary\", \"../OrbitChat-integration/screenshare/target/release/screenshare\", \"--helper\", \"../OrbitChat-integration/screenshare/target/release/orbitchat-update\", \"--output\", \"screenshare/dist/local-session-drop/runtime\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "cargo build --locked --offline --release --manifest-path screenshare/Cargo.toml -p screenshare -p orbitchat-update",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/stage.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/release.json"
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"remember_me\", \"--test\", \"settings_scroll\", \"--test\", \"gui_zip_ui\", \"--test\", \"chat-history-scroll\", \"--test\", \"ui_layout\"]",
-      "environment": "Local process receipt; CI authority is separate",
-      "result": "FAIL",
-      "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/ui-session.json",
-      "reason": "Process exited 101; retained, including failures preceding fixes."
-    },
-    {
-      "platform": "Linux",
-      "kind": "automated",
-      "area": "client",
-      "command": "[\"bash\", \"-c\", \"set -euo pipefail; tar --zstd -xOf screenshare/dist/local-session-drop/package/flint-chat-0.2.25-16-x86_64.pkg.tar.zst usr/bin/flint | cmp - ../OrbitChat-integration/screenshare/target/release/screenshare; tar --zstd -xOf screenshare/dist/local-session-drop/package/flint-chat-0.2.25-16-x86_64.pkg.tar.zst usr/bin/flint-update | cmp - ../OrbitChat-integration/screenshare/target/release/orbitchat-update\"]",
-      "environment": "Local process receipt; CI authority is separate",
+      "command": "python3 screenshare/scripts/package-runtime.py stage-arch --binary /home/blender/Downloads/screenshare/integration-work/OrbitChat-integration/screenshare/target/release/screenshare --helper /home/blender/Downloads/screenshare/integration-work/OrbitChat-integration/screenshare/target/release/orbitchat-update --output /home/blender/Downloads/screenshare/integration-work/fix-native-runtime/runtime",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/local-session-drop-evidence/verify-package.json"
+      "artifact": "screenshare/docs/native-runtime-evidence/stage.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python3 screenshare/scripts/package-arch.py --input /home/blender/Downloads/screenshare/integration-work/fix-native-runtime/runtime --output /home/blender/Downloads/screenshare/integration-work/fix-native-runtime/package",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/package.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python3 /tmp/flint17-verify-package.py",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/verify-package.json"
     },
     {
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
-      "command": "Platform checks",
-      "environment": "No supplied process receipt",
+      "command": "NOT RUN \u2014 cargo test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "No Windows runner in this task",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none",
-      "reason": "No execution receipt for this platform in the selected evidence directory."
+      "artifact": "none \u2014 not run",
+      "reason": "User requested the main Arch package only."
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "integration",
+      "command": "NOT RUN \u2014 restart the installed app against production, then make a two-person screen share",
+      "environment": "Deployed server and physical desktop",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none \u2014 not run",
+      "reason": "Workspace cannot access the service or host capture; even local fixture socket binds are denied."
     }
   ],
   "limitations": [
-    "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
-    "This report does not infer GUI/device acceptance or hosted CI success. Add task-specific limitations before publication."
+    "Native drop was tested using offscreen Qt events; no host file-manager interaction was performed.",
+    "Encrypted session loading, cookie reconstruction, UI restoration and logout were checked; live server refresh acceptance is unverified.",
+    "Screen capture tests use synthetic FFmpeg frames, including dimensions different from monitor metadata; no physical monitor or peer call was accessed.",
+    "Windows and Android builds were not run. Existing server and Android-specific source files were not modified.",
+    "No signed updater release or server deployment was performed."
   ]
 }
 ```
