@@ -50,6 +50,7 @@ async def enqueue_events(
     event_type: str,
     occurred_at: datetime,
     data: dict[str, Any],
+    recipient_overrides: dict[UUID, tuple[str, dict[str, Any]]] | None = None,
 ) -> None:
     recipients = sorted(recipient_user_ids, key=str)
     # Sorted chunks keep overlapping fanouts in the same lock order. An atomic
@@ -76,9 +77,9 @@ async def enqueue_events(
                 OutboxEvent(
                     recipient_user_id=recipient,
                     sequence=sequence,
-                    event_type=event_type,
+                    event_type=(recipient_overrides or {}).get(recipient, (event_type, data))[0],
                     occurred_at=occurred_at,
-                    data=data,
+                    data=(recipient_overrides or {}).get(recipient, (event_type, data))[1],
                     published_at=None,
                     publish_attempts=0,
                 )

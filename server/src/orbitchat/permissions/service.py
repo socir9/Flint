@@ -79,26 +79,31 @@ async def evaluate_permissions(
     server_id: UUID,
     user_id: UUID,
     channel: Channel | None = None,
+    fresh: bool = False,
 ) -> PermissionContext:
-    server = await session.get(CommunityServer, server_id)
+    server = await session.get(CommunityServer, server_id, populate_existing=fresh)
     if server is None:
         raise ApiError(404, "server_not_found", "Server not found")
     member = await session.scalar(
-        select(ServerMember).where(
+        select(ServerMember)
+        .where(
             ServerMember.server_id == server_id,
             ServerMember.user_id == user_id,
             ServerMember.state == MembershipState.ACTIVE,
         )
+        .execution_options(populate_existing=fresh)
     )
     if member is None:
         raise ApiError(404, "server_not_found", "Server not found")
 
     everyone_role = await session.scalar(
-        select(ServerRole).where(
+        select(ServerRole)
+        .where(
             ServerRole.server_id == server_id,
             ServerRole.managed.is_(True),
             ServerRole.position == 0,
         )
+        .execution_options(populate_existing=fresh)
     )
     if everyone_role is None:
         raise ApiError(500, "permission_configuration_invalid", "Server permissions unavailable")
@@ -112,6 +117,7 @@ async def evaluate_permissions(
                     ServerMemberRole.member_id == member.id,
                     ServerRole.server_id == server_id,
                 )
+                .execution_options(populate_existing=fresh)
             )
         ).all()
     )
@@ -141,9 +147,9 @@ async def evaluate_permissions(
     overrides = list(
         (
             await session.scalars(
-                select(ChannelPermissionOverride).where(
-                    ChannelPermissionOverride.channel_id == channel.id
-                )
+                select(ChannelPermissionOverride)
+                .where(ChannelPermissionOverride.channel_id == channel.id)
+                .execution_options(populate_existing=fresh)
             )
         ).all()
     )
@@ -228,15 +234,16 @@ async def users_with_permission(
     server_id: UUID,
     permission: Permission,
     channel: Channel | None = None,
+    fresh: bool = False,
 ) -> set[UUID]:
-    contexts = await load_permission_contexts(session, server_ids={server_id})
+    contexts = await load_permission_contexts(session, server_ids={server_id}, fresh=fresh)
     overrides = (
         list(
             (
                 await session.scalars(
-                    select(ChannelPermissionOverride).where(
-                        ChannelPermissionOverride.channel_id == channel.id
-                    )
+                    select(ChannelPermissionOverride)
+                    .where(ChannelPermissionOverride.channel_id == channel.id)
+                    .execution_options(populate_existing=fresh)
                 )
             ).all()
         )
@@ -261,6 +268,7 @@ async def load_permission_contexts(
     server_ids: set[UUID],
     user_ids: set[UUID] | None = None,
     skip_invalid: bool = False,
+    fresh: bool = False,
 ) -> dict[tuple[UUID, UUID], PermissionContext]:
     """Load server-level authorization in four queries, independent of fanout size.
 
@@ -272,7 +280,11 @@ async def load_permission_contexts(
     servers = {
         row.id: row
         for row in (
-            await session.scalars(select(CommunityServer).where(CommunityServer.id.in_(server_ids)))
+            await session.scalars(
+                select(CommunityServer)
+                .where(CommunityServer.id.in_(server_ids))
+                .execution_options(populate_existing=fresh)
+            )
         ).all()
     }
     statement = select(ServerMember).where(
@@ -280,18 +292,22 @@ async def load_permission_contexts(
     )
     if user_ids is not None:
         statement = statement.where(ServerMember.user_id.in_(user_ids))
-    members = list((await session.scalars(statement)).all())
+    members = list(
+        (await session.scalars(statement.execution_options(populate_existing=fresh))).all()
+    )
     if not members:
         return {}
     everyone = {
         row.server_id: row
         for row in (
             await session.scalars(
-                select(ServerRole).where(
+                select(ServerRole)
+                .where(
                     ServerRole.server_id.in_(server_ids),
                     ServerRole.managed.is_(True),
                     ServerRole.position == 0,
                 )
+                .execution_options(populate_existing=fresh)
             )
         ).all()
     }
@@ -307,6 +323,7 @@ async def load_permission_contexts(
                 ServerRole.server_id == ServerMember.server_id,
                 *([ServerMember.user_id.in_(user_ids)] if user_ids is not None else []),
             )
+            .execution_options(populate_existing=fresh)
         )
     ).all():
         assigned.setdefault(member_id, []).append(role)

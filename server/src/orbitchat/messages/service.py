@@ -114,12 +114,13 @@ class MessageService:
         *,
         interactive: bool,
         include_recipients: bool = True,
+        fresh: bool = False,
     ) -> MessageScope:
-        channel = await self.session.get(Channel, channel_id)
+        channel = await self.session.get(Channel, channel_id, populate_existing=fresh)
         if channel is None:
             raise ApiError(404, "channel_not_found", "Channel not found")
         permissions = await evaluate_permissions(
-            self.session, server_id=channel.server_id, user_id=user_id, channel=channel
+            self.session, server_id=channel.server_id, user_id=user_id, channel=channel, fresh=fresh
         )
         if not permissions.has(Permission.VIEW_CHANNEL):
             raise ApiError(404, "channel_not_found", "Channel not found")
@@ -133,6 +134,7 @@ class MessageService:
                 server_id=channel.server_id,
                 channel=channel,
                 permission=Permission.VIEW_CHANNEL,
+                fresh=fresh,
             )
             if include_recipients
             else set()
@@ -509,6 +511,11 @@ class MessageService:
                 if permissions.timeout_until is not None:
                     raise member_timed_out(permissions.timeout_until)
                 raise ApiError(403, "permission_denied", "Message permission denied")
+            # The caller's snapshot can predate a committed override/kick/ban.
+            # Refresh fanout inside the write; delivery also rechecks resources.
+            scope = await self.channel_scope(
+                context.user.id, channel.id, interactive=True, fresh=True
+            )
             if channel.slowmode_seconds and not permissions.has(Permission.MANAGE_MESSAGES):
                 # Only one author in one channel is serialized for slowmode.
                 # Acquire before replay lookup and the database-clock read.
