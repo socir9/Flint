@@ -213,3 +213,71 @@ async def test_member_list_batches_queries_preserving_snapshots(
     finally:
         event.remove(database.engine.sync_engine, "before_cursor_execute", count)
         await database.close()
+
+
+@pytest.mark.parametrize("target", ["channel", "server"])
+async def test_cascade_locks_messages_before_event_streams(
+    api_client: TestClient,
+    integration_settings: Settings,
+    target: str,
+) -> None:
+    import asyncio
+
+    from orbitchat.api.dependencies import authenticate_access_token
+    from orbitchat.communities.channel_service import ChannelService
+    from orbitchat.db.models import Message
+    from orbitchat.db.session import CancellationSafeAsyncSession
+    from orbitchat.realtime.outbox import enqueue_event
+
+    owner, owner_id = _account(api_client, "owner")
+    member, _ = _account(api_client, "member")
+    server, channel = _community(api_client, owner, member)
+    message = api_client.post(
+        f"/api/v1/channels/{channel}/messages",
+        headers={**authorization(owner), "Idempotency-Key": "lock-order"},
+        json={"content": "synthetic"},
+    ).json()
+    database = Database(integration_settings)
+    entered = asyncio.Event()
+
+    class GatedSession(CancellationSafeAsyncSession):
+        async def execute(self, statement, *args, **kwargs):
+            if "FROM messages" in str(statement) and "FOR UPDATE" in str(statement):
+                entered.set()
+            return await super().execute(statement, *args, **kwargs)
+
+    task = None
+    try:
+        async with database.sessions() as writer:
+            await writer.scalar(
+                select(Message).where(Message.id == UUID(message["id"])).with_for_update()
+            )
+
+            async def remove() -> None:
+                async with GatedSession(database.engine, expire_on_commit=False) as session:
+                    context = await authenticate_access_token(owner, session, integration_settings)
+                    if target == "server":
+                        await ServerService(session).delete(context, UUID(server), "lock-test")
+                    else:
+                        await ChannelService(session).delete(context, UUID(channel), "lock-test")
+
+            task = asyncio.create_task(remove())
+            await asyncio.wait_for(entered.wait(), 2)
+            assert not task.done()
+            await asyncio.wait_for(
+                enqueue_event(
+                    writer,
+                    recipient_user_id=UUID(owner_id),
+                    event_type="measurement.lock",
+                    occurred_at=datetime.now(UTC),
+                    data={},
+                ),
+                2,
+            )
+            await writer.commit()
+        await asyncio.wait_for(task, 2)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await database.close()

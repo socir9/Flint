@@ -197,6 +197,19 @@ class ServerService:
         if server is None or server.owner_id != context.user.id:
             raise ApiError(404, "server_not_found", "Server not found")
         now = datetime.now(UTC)
+        # Fence message creation on every existing channel before collecting files.
+        await self.session.execute(
+            select(Channel.id)
+            .where(Channel.server_id == server_id)
+            .order_by(Channel.id)
+            .with_for_update()
+        )
+        await retire_message_files(
+            self.session,
+            select(Message.id)
+            .join(Channel, Message.channel_id == Channel.id)
+            .where(Channel.server_id == server_id),
+        )
         recipients = await active_member_user_ids(self.session, server_id)
         await enqueue_events(
             self.session,
@@ -215,19 +228,6 @@ class ServerService:
             session_id=context.session.id,
             target_type="server",
             target_id=server_id,
-        )
-        # Fence message creation on every existing channel before collecting files.
-        await self.session.execute(
-            select(Channel.id)
-            .where(Channel.server_id == server_id)
-            .order_by(Channel.id)
-            .with_for_update()
-        )
-        await retire_message_files(
-            self.session,
-            select(Message.id)
-            .join(Channel, Message.channel_id == Channel.id)
-            .where(Channel.server_id == server_id),
         )
         await self.session.delete(server)
         await self.session.commit()

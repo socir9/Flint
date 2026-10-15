@@ -107,3 +107,13 @@ Initial authoring/lint issues were corrected (settings fixture bucket name, unus
   ]
 }
 ```
+
+Final lock-order review: the independent spec reviewer identified a pre-existing
+sequence/channel cycle in server deletion. The deletion fence and retirement now
+run **before** fanout in both channel/server deletion: server → channel → message
+→ storage → event sequence. A gated PostgreSQL regression holds a message row,
+waits until deletion reaches that row, and verifies the writer can allocate its
+event before releasing the message; both deletion paths then complete. This also
+avoids a message/sequence cycle with concurrent individual message deletion.
+
+Final command: `docker compose -p orbitchat-remediation -f compose.test.yaml -f /workspace/work/remediation-evidence/compose.storage.yaml run --rm --no-deps backend-test python -m pytest -p no:cacheprovider -q --maxfail=1 tests/integration/test_storage_remediation.py` — Linux Docker, **PASS**, exit 0, **6 passed in 6.37s**, local `storage-lock-order-final.log`. Scoped Ruff check/format passed after the test addition. The earlier 27-test result still covers the unchanged cleanup and member implementations. Independent standards review found no concrete issue.
