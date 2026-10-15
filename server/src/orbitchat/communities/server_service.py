@@ -13,6 +13,7 @@ from orbitchat.auth.service import AuthContext
 from orbitchat.communities.common import (
     active_member_user_ids,
     member_response,
+    member_snapshot,
     server_response,
 )
 from orbitchat.communities.schemas import (
@@ -25,12 +26,16 @@ from orbitchat.communities.schemas import (
 from orbitchat.core.errors import ApiError
 from orbitchat.db.models import (
     DEFAULT_MEMBER_PERMISSIONS,
+    Channel,
     CommunityServer,
     MembershipState,
+    Message,
     Permission,
     ServerMember,
     ServerMemberRole,
     ServerRole,
+    User,
+    UserProfile,
 )
 from orbitchat.moderation.evictions import attempt_after_commit, schedule_server_voice_evictions
 from orbitchat.moderation.schemas import ModerationAction
@@ -46,6 +51,7 @@ from orbitchat.moderation.service import (
 )
 from orbitchat.permissions.service import evaluate_permissions, require_permission
 from orbitchat.realtime.outbox import enqueue_event, enqueue_events
+from orbitchat.uploads.lifecycle import retire_message_files
 
 
 class ServerService:
@@ -210,24 +216,50 @@ class ServerService:
             target_type="server",
             target_id=server_id,
         )
+        # Fence message creation on every existing channel before collecting files.
+        await self.session.execute(
+            select(Channel.id)
+            .where(Channel.server_id == server_id)
+            .order_by(Channel.id)
+            .with_for_update()
+        )
+        await retire_message_files(
+            self.session,
+            select(Message.id)
+            .join(Channel, Message.channel_id == Channel.id)
+            .where(Channel.server_id == server_id),
+        )
         await self.session.delete(server)
         await self.session.commit()
 
     async def list_members(self, user_id: UUID, server_id: UUID) -> list[ServerMemberResponse]:
         await evaluate_permissions(self.session, server_id=server_id, user_id=user_id)
-        members = list(
-            (
-                await self.session.scalars(
-                    select(ServerMember)
-                    .where(
-                        ServerMember.server_id == server_id,
-                        ServerMember.state == MembershipState.ACTIVE,
-                    )
-                    .order_by(ServerMember.joined_at, ServerMember.id)
+        rows = (
+            await self.session.execute(
+                select(ServerMember, User, UserProfile)
+                .join(User, User.id == ServerMember.user_id)
+                .join(UserProfile, UserProfile.user_id == User.id)
+                .where(
+                    ServerMember.server_id == server_id,
+                    ServerMember.state == MembershipState.ACTIVE,
                 )
-            ).all()
-        )
-        return [await member_response(self.session, member) for member in members]
+                .order_by(ServerMember.joined_at, ServerMember.id)
+            )
+        ).all()
+        roles: dict[UUID, list[UUID]] = {}
+        for member_id, role_id in await self.session.execute(
+            select(ServerMemberRole.member_id, ServerMemberRole.role_id)
+            .join(ServerMember, ServerMember.id == ServerMemberRole.member_id)
+            .where(
+                ServerMember.server_id == server_id, ServerMember.state == MembershipState.ACTIVE
+            )
+            .order_by(ServerMemberRole.role_id)
+        ):
+            roles.setdefault(member_id, []).append(role_id)
+        return [
+            member_snapshot(member, user, profile, roles.get(member.id, []))
+            for member, user, profile in rows
+        ]
 
     async def _target_member(self, server_id: UUID, member_id: UUID) -> ServerMember:
         return await lock_target_member(self.session, server_id, member_id)

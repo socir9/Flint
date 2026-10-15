@@ -88,6 +88,12 @@ async def member_response(session: AsyncSession, member: ServerMember) -> Server
             )
         ).all()
     )
+    return member_snapshot(member, user, profile, role_ids)
+
+
+def member_snapshot(
+    member: ServerMember, user: User, profile: UserProfile, role_ids: list[UUID]
+) -> ServerMemberResponse:
     return ServerMemberResponse(
         id=member.id,
         server_id=member.server_id,
