@@ -32,6 +32,7 @@ from orbitchat.db.models import (
     User,
     UserProfile,
 )
+from orbitchat.moderation.evictions import schedule_user_media_evictions
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +267,9 @@ class AuthService:
         if stored.used_at is not None or stored.revoked_at is not None:
             device_session.suspicious_reuse = True
             device_session.revoked_at = device_session.revoked_at or now
+            await schedule_user_media_evictions(
+                self.session, user_id=user.id, session_id=device_session.id, now=now
+            )
             await self.session.execute(
                 update(RefreshToken)
                 .where(RefreshToken.session_id == device_session.id)
@@ -295,6 +299,9 @@ class AuthService:
             or user.state is not AccountState.ACTIVE
         ):
             stored.revoked_at = stored.revoked_at or now
+            await schedule_user_media_evictions(
+                self.session, user_id=user.id, session_id=device_session.id, now=now
+            )
             await self.session.commit()
             raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid")
 
@@ -337,6 +344,9 @@ class AuthService:
         if device_session is None or device_session.user_id != context.user.id:
             raise ApiError(401, "invalid_access_token", "Authentication is required")
         device_session.revoked_at = device_session.revoked_at or now
+        await schedule_user_media_evictions(
+            self.session, user_id=context.user.id, session_id=device_session.id, now=now
+        )
         await self.session.execute(
             update(RefreshToken)
             .where(RefreshToken.session_id == device_session.id, RefreshToken.revoked_at.is_(None))
@@ -356,6 +366,7 @@ class AuthService:
 
     async def logout_all(self, context: AuthContext, request_id: str) -> None:
         now = datetime.now(UTC)
+        await schedule_user_media_evictions(self.session, user_id=context.user.id, now=now)
         session_ids = select(DeviceSession.id).where(DeviceSession.user_id == context.user.id)
         await self.session.execute(
             update(DeviceSession)
@@ -404,6 +415,9 @@ class AuthService:
             raise ApiError(404, "session_not_found", "Session not found")
         now = datetime.now(UTC)
         device_session.revoked_at = device_session.revoked_at or now
+        await schedule_user_media_evictions(
+            self.session, user_id=context.user.id, session_id=device_session.id, now=now
+        )
         await self.session.execute(
             update(RefreshToken)
             .where(RefreshToken.session_id == device_session.id, RefreshToken.revoked_at.is_(None))
@@ -447,6 +461,9 @@ class AuthService:
         if user is None:
             raise ApiError(401, "invalid_access_token", "Authentication is required")
         user.password_hash = await self.passwords.hash(new_password)
+        await schedule_user_media_evictions(
+            self.session, user_id=user.id, exclude_session_id=context.session.id, now=now
+        )
         user.password_changed_at = now
         user.updated_at = now
         other_sessions = select(DeviceSession.id).where(

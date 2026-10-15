@@ -40,7 +40,11 @@ from orbitchat.media.rooms import (
 )
 from orbitchat.media.schemas import MediaPublishSource, MediaTokenRequest, MediaTokenResponse
 from orbitchat.messages.service import MessageService, member_timed_out
-from orbitchat.moderation.evictions import attempt_after_commit, schedule_participant_eviction
+from orbitchat.moderation.evictions import (
+    attempt_after_commit,
+    media_participant_allowed,
+    schedule_participant_eviction,
+)
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
 
@@ -311,6 +315,29 @@ class MediaService:
             .order_by(MediaRoomGrant.expires_at.desc())
             .limit(1)
         )
+        if state is MediaParticipantState.JOINED:
+            allowed = await media_participant_allowed(
+                self.session,
+                room_name,
+                identity,
+                frozenset(grant.publish_sources) if grant is not None else None,
+            )
+            if not allowed:
+                # Signed webhooks can arrive after grant retention or revocation.
+                # Persist the removal even if this token has already expired.
+                from orbitchat.db.models import User
+
+                if await self.session.get(User, parsed_identity.user_id) is not None:
+                    eviction_id = await schedule_participant_eviction(
+                        self.session,
+                        user_id=parsed_identity.user_id,
+                        room_name=room_name,
+                        participant_identity=identity,
+                        now=datetime.now(UTC),
+                    )
+                    if eviction_id is not None:
+                        self._unauthorized_joins.append(eviction_id)
+                return
         if grant is None:
             return
         if state is MediaParticipantState.JOINED and occurred_at > grant.expires_at + timedelta(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import NamedTuple
 
 from livekit import api
 
@@ -9,6 +10,12 @@ from orbitchat.config import Settings
 
 class LiveKitWebhookError(ValueError):
     """A LiveKit webhook failed signature, digest, or payload verification."""
+
+
+class LiveParticipant(NamedTuple):
+    room_name: str
+    identity: str
+    publish_sources: frozenset[str]
 
 
 class LiveKitAdapter:
@@ -74,12 +81,14 @@ class LiveKitAdapter:
         finally:
             await client.aclose()
 
-    async def list_room_participants(self, *, room_prefix: str) -> list[tuple[str, str]]:
+    async def list_room_participants(
+        self, *, room_prefix: str
+    ) -> list[LiveParticipant | tuple[str, str]]:
         """Return (room, identity) for every live participant in rooms named with the prefix."""
         client = api.LiveKitAPI(self.server_url, self.api_key, self.api_secret)
         try:
             rooms = await client.room.list_rooms(api.ListRoomsRequest(names=[]))
-            participants: list[tuple[str, str]] = []
+            participants: list[LiveParticipant | tuple[str, str]] = []
             for room in rooms.rooms:
                 if not room.name.startswith(room_prefix):
                     continue
@@ -93,7 +102,23 @@ class LiveKitAdapter:
                         raise
                     continue
                 participants.extend(
-                    (room.name, participant.identity) for participant in listed.participants
+                    LiveParticipant(
+                        room.name,
+                        participant.identity,
+                        (
+                            frozenset(
+                                api.TrackSource.Name(source).lower()
+                                for source in participant.permission.can_publish_sources
+                            )
+                            if participant.permission.can_publish_sources
+                            else frozenset(
+                                {"microphone", "camera", "screen_share", "screen_share_audio"}
+                            )
+                        )
+                        if participant.permission.can_publish
+                        else frozenset(),
+                    )
+                    for participant in listed.participants
                 )
             return participants
         finally:

@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from livekit import api
 
-from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.adapters.livekit import LiveKitAdapter, LiveParticipant
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.db.models import (
@@ -196,7 +196,12 @@ async def test_livekit_lists_participants_of_prefixed_rooms_only(
         side_effect=[
             api.ListParticipantsResponse(
                 participants=[
-                    api.ParticipantInfo(identity="one"),
+                    api.ParticipantInfo(
+                        identity="one",
+                        permission=api.ParticipantPermission(
+                            can_publish=True, can_publish_sources=[api.TrackSource.MICROPHONE]
+                        ),
+                    ),
                     api.ParticipantInfo(identity="two"),
                 ]
             ),
@@ -206,8 +211,8 @@ async def test_livekit_lists_participants_of_prefixed_rooms_only(
     monkeypatch.setattr(api, "LiveKitAPI", MagicMock(return_value=client))
     adapter = LiveKitAdapter(Settings(environment="test"))
     assert await adapter.list_room_participants(room_prefix="oc_v1_vc_") == [
-        ("oc_v1_vc_a", "one"),
-        ("oc_v1_vc_a", "two"),
+        LiveParticipant("oc_v1_vc_a", "one", frozenset({"microphone"})),
+        LiveParticipant("oc_v1_vc_a", "two", frozenset()),
     ]
     assert [call.args[0].room for call in client.room.list_participants.await_args_list] == [
         "oc_v1_vc_a",

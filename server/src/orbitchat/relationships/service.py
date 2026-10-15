@@ -23,6 +23,7 @@ from orbitchat.db.models import (
     UserBlock,
     UserProfile,
 )
+from orbitchat.moderation.evictions import schedule_direct_media_evictions
 from orbitchat.realtime.outbox import enqueue_event, enqueue_events
 from orbitchat.relationships.schemas import (
     BlockResponse,
@@ -356,6 +357,18 @@ class RelationshipService:
         low, high = canonical_friendship(context.user.id, blocked_id)
         await self._lock_pair(context.user.id, blocked_id)
         now = datetime.now(UTC)
+        conversations = select(DirectConversationParticipant.conversation_id).where(
+            DirectConversationParticipant.user_id == context.user.id,
+            DirectConversationParticipant.conversation_id.in_(
+                select(DirectConversationParticipant.conversation_id).where(
+                    DirectConversationParticipant.user_id == blocked_id
+                )
+            ),
+        )
+        for conversation_id in await self.session.scalars(conversations):
+            await schedule_direct_media_evictions(
+                self.session, conversation_id=conversation_id, now=now
+            )
         await self.session.execute(
             insert(UserBlock)
             .values(blocker_id=context.user.id, blocked_id=blocked_id, created_at=now)

@@ -15,6 +15,7 @@ from orbitchat.db.models import (
     UserBlock,
 )
 from orbitchat.messages.service import MessageService
+from orbitchat.moderation.evictions import schedule_direct_media_evictions
 from orbitchat.realtime.outbox import enqueue_events
 
 CallState = Literal["ringing", "accepted", "declined", "ended", "expired"]
@@ -137,6 +138,10 @@ class DirectCallService:
             if target == "accepted":
                 call.expires_at = now + timedelta(hours=24)
         response = DirectCallResponse.model_validate(call)
+        if call.state in ("ended", "declined"):
+            await schedule_direct_media_evictions(
+                self.session, conversation_id=conversation_id, now=now
+            )
         await enqueue_events(
             self.session,
             recipient_user_ids=set(scope.recipients),
