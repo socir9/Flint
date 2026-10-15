@@ -432,8 +432,8 @@ export component AppWindow inherits Window {
             max-scroll <=> root.settings-scroll-range;
             settings-content := Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: root.settings-content-height;
-                Rectangle {
-                    x: 16px; y: 24px; width: min(660px, parent.width - 32px); height: root.settings-content-height - 44px;
+                settings-body := Rectangle {
+                    x: 16px; y: 24px; width: max(0px, parent.width - 32px); height: root.settings-content-height - 44px;
                     Text { x: 0px; y: 0px; width: parent.width; text: "Settings"; color: Theme.text; font-size: 30px; font-weight: 600; }
                     Text { x: 0px; y: 46px; width: parent.width; text: "Customize the appearance and devices for Flint."; color: Theme.muted; font-size: 16px; wrap: word-wrap; }
                     Text { x: 0px; y: 110px; text: "Appearance"; color: Theme.text; font-size: 19px; font-weight: 600; }
@@ -596,20 +596,24 @@ export component AppWindow inherits Window {
                     }
                     Rectangle { x: 0px; y: 4266px; width: parent.width; height: 1px; background: Theme.line; }
                     Text { x: 0px; y: 4298px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    Text { x: 0px; y: 4330px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-                    for title[index] in ["Notification", "Ringtone", "Busy / no answer"]: SettingsSound {
-                        x: 0px; y: 3942px + index * 144px; width: parent.width;
-                        title: title; filename: root.sound-filenames[index]; busy: root.sound-picking;
-                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
-                        choose => { root.sound-choose(index); }
+                    sounds-description := Text { x: 0px; y: 4330px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    sound-cards := VerticalLayout {
+                        x: 0px; y: sounds-description.y + sounds-description.height + 24px;
+                        width: parent.width; height: self.preferred-height;
+                        spacing: 16px; padding: 0px;
+                        for title[index] in ["Notification", "Ringtone", "Busy / no answer"]: SettingsSound {
+                            title: title; filename: root.sound-filenames[index]; busy: root.sound-picking;
+                            scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                            choose => { root.sound-choose(index); }
+                        }
                     }
-                    Action { x: 0px; y: 4822px; width: 190px; height: 40px; label: "Restore default sounds"; enabled: !root.sound-picking;
+                    sounds-reset := Action { x: 0px; y: sound-cards.y + sound-cards.height + 16px; width: 190px; height: 40px; label: "Restore default sounds"; enabled: !root.sound-picking;
                         accelerate-scroll: true; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         background: self.hovered ? Theme.selected : Theme.surface; border-width: 1px; border-color: Theme.line;
                         Text { width: parent.width; height: parent.height; text: "Restore default sounds"; color: Theme.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                         clicked => { root.sounds-reset(); }
                     }
-                    Text { x: 0px; y: 4878px; width: parent.width; text: root.sound-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                    Text { x: 0px; y: sounds-reset.y + sounds-reset.height + 16px; width: parent.width; text: root.sound-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
 
                 }
             }
