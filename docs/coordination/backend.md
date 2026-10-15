@@ -1310,3 +1310,13 @@ Linux/Docker final suite: **373 PASS, 0 FAIL**, **97.12%** combined coverage aga
 transfer/denial checks: 8 PASS. Native Windows/Android/physical client acceptance,
 running ClamAV attestation and hosted CI NOT RUN. Known failed attempts, review fixes,
 exact commands, measurements and limits: [structured evidence](../verification/backend-remediation-2026-10-13.md).
+
+## 2026-10-15 — audit remediation: realtime authorization and replay
+
+OC-01/03/08 preserve realtime v1. Denied durable resource events become existing
+`connection.heartbeat` envelopes with the original sequence and empty data; current
+access is checked after the send lock and before transport I/O. Loss of channel
+visibility emits the existing `channel.deleted` with IDs only. Replay validates
+all rows against a single-snapshot high-water; retention deletes contiguous
+published prefixes. No migration or new client event type. Evidence and rollout
+limits: [realtime remediation](../audits/backend-remediation-realtime.md).

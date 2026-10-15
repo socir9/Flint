@@ -92,3 +92,12 @@ attachment metadata and realtime v1 are preserved. OpenAPI response descriptions
 are updated. No client implementation change is required for existing full-download
 paths. Native preview/resume use of Range requires separate Windows/Linux/Android
 acceptance; those checks were not run. See [backend evidence](../verification/backend-remediation-2026-10-13.md).
+
+## 2026-10-15 — audit remediation compatibility (OC-01/03/08)
+
+No new client implementation requested: consume existing durable
+`connection.heartbeat` as an ACK-able neutral envelope and `channel.deleted` as a
+channel invalidation. A durable heartbeat can replace a resource event whose
+access was revoked; its data is empty and its sequence is retained. Channel
+invalidation contains only server/channel IDs, with no private channel metadata.
+No new event type or schema field. Native desktop/Android decoder accepts both.

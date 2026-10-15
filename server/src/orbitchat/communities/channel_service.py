@@ -240,6 +240,7 @@ class ChannelService:
         previous_slowmode_seconds = (
             channel.slowmode_seconds if "slowmode_seconds" in fields else None
         )
+        previous_viewers = await self._visible_users(channel)
         category_id = payload.category_id if "category_id" in fields else channel.category_id
         await self._validate_category(channel.server_id, channel.type, category_id)
         if "name" in fields:
@@ -279,6 +280,7 @@ class ChannelService:
             fields,
             reason=payload.reason,
             previous_slowmode_seconds=previous_slowmode_seconds,
+            previous_viewers=previous_viewers,
         )
         await self.session.commit()
         await self.session.refresh(channel)
@@ -339,6 +341,7 @@ class ChannelService:
             channel=channel,
         )
         await self._validate_override_target(channel.server_id, target_type, target_id)
+        previous_viewers = await self._visible_users(channel)
         override_id = uuid7()
         row = (
             await self.session.execute(
@@ -362,7 +365,14 @@ class ChannelService:
             )
         ).scalar_one()
         now = datetime.now(UTC)
-        await self._event_and_audit(context, channel, "channel.override_updated", request_id, now)
+        await self._event_and_audit(
+            context,
+            channel,
+            "channel.override_updated",
+            request_id,
+            now,
+            previous_viewers=previous_viewers,
+        )
         await self.session.commit()
         return PermissionOverrideResponse(
             id=row.id,
@@ -389,6 +399,7 @@ class ChannelService:
             permission=Permission.MANAGE_CHANNELS,
             channel=channel,
         )
+        previous_viewers = await self._visible_users(channel)
         await self.session.execute(
             delete(ChannelPermissionOverride).where(
                 ChannelPermissionOverride.channel_id == channel_id,
@@ -397,7 +408,14 @@ class ChannelService:
             )
         )
         now = datetime.now(UTC)
-        await self._event_and_audit(context, channel, "channel.override_deleted", request_id, now)
+        await self._event_and_audit(
+            context,
+            channel,
+            "channel.override_deleted",
+            request_id,
+            now,
+            previous_viewers=previous_viewers,
+        )
         await self.session.commit()
 
     async def _validate_override_target(
@@ -431,13 +449,28 @@ class ChannelService:
         *,
         reason: str | None = None,
         previous_slowmode_seconds: int | None = None,
+        previous_viewers: set[UUID] | None = None,
     ) -> None:
         event_type = "channel.deleted" if action == "channel.deleted" else "channel.updated"
         if action == "channel.created":
             event_type = "channel.created"
+        # Flush only before calculating the post-mutation view. Refreshes must
+        # not restore an identity-map snapshot of the previous override.
+        await self.session.flush()
+        viewers = await users_with_permission(
+            self.session,
+            server_id=channel.server_id,
+            channel=channel,
+            permission=Permission.VIEW_CHANNEL,
+            fresh=True,
+        )
+        lost = (previous_viewers or set()) - viewers
+        # Allocate every stream in one global order, including invalidations.
+        # Separate lost/current fanouts could acquire overlapping streams in
+        # opposite orders during mutations in different channels.
         await enqueue_events(
             self.session,
-            recipient_user_ids=await self._visible_users(channel),
+            recipient_user_ids=viewers | lost,
             event_type=event_type,
             occurred_at=now,
             data={
@@ -445,6 +478,13 @@ class ChannelService:
                 "channel_id": str(channel.id),
                 "action": action,
                 "slowmode_seconds": channel.slowmode_seconds,
+            },
+            recipient_overrides={
+                user_id: (
+                    "channel.deleted",
+                    {"server_id": str(channel.server_id), "channel_id": str(channel.id)},
+                )
+                for user_id in lost
             },
         )
         metadata: dict[str, object] = {"fields": sorted(fields)} if fields is not None else {}

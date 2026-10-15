@@ -11,7 +11,7 @@ from uuid import UUID
 from anyio import CancelScope, ClosedResourceError, EndOfStream
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, select
 
 from orbitchat.api.dependencies import authenticate_access_token
 from orbitchat.auth.service import AuthContext
@@ -21,6 +21,7 @@ from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import EventSequence, OutboxEvent
 from orbitchat.presence.service import PresenceService
+from orbitchat.realtime.authorization import project_event
 from orbitchat.realtime.publisher import outbox_event_envelope, user_event_channel
 from orbitchat.realtime.schemas import (
     ClientCommand,
@@ -51,33 +52,40 @@ async def load_replay(
     limit: int,
 ) -> ReplayBatch:
     async with resources.database.sessions() as session:
-        current = await session.scalar(
-            select(EventSequence.last_sequence).where(EventSequence.user_id == user_id)
-        )
-        current_sequence = int(current or 0)
+        # One statement sees one MVCC snapshot for high-water and retained rows,
+        # even when enqueue/retention commits during reconnect.
+        pairs = (
+            await session.execute(
+                select(EventSequence.last_sequence, OutboxEvent)
+                .outerjoin(
+                    OutboxEvent,
+                    and_(
+                        OutboxEvent.recipient_user_id == EventSequence.user_id,
+                        OutboxEvent.sequence > after,
+                        OutboxEvent.sequence <= EventSequence.last_sequence,
+                    ),
+                )
+                .where(EventSequence.user_id == user_id)
+                .order_by(OutboxEvent.sequence)
+                .limit(limit + 1)
+            )
+        ).all()
+        current_sequence = int(pairs[0][0]) if pairs else 0
         if after > current_sequence:
             return ReplayBatch([], current_sequence, "cursor_ahead_of_stream")
-        minimum = await session.scalar(
-            select(func.min(OutboxEvent.sequence)).where(OutboxEvent.recipient_user_id == user_id)
-        )
-        if current_sequence > after and (minimum is None or int(minimum) > after + 1):
-            return ReplayBatch([], current_sequence, "events_no_longer_retained")
-        rows = list(
-            (
-                await session.scalars(
-                    select(OutboxEvent)
-                    .where(
-                        OutboxEvent.recipient_user_id == user_id,
-                        OutboxEvent.sequence > after,
-                    )
-                    .order_by(OutboxEvent.sequence)
-                    .limit(limit + 1)
-                )
-            ).all()
-        )
+        rows = [row for _, row in pairs if row is not None]
         if len(rows) > limit:
             return ReplayBatch([], current_sequence, "replay_limit_exceeded")
-        return ReplayBatch([outbox_event_envelope(event) for event in rows], current_sequence)
+        if (
+            any(row.sequence != after + offset for offset, row in enumerate(rows, 1))
+            or (rows[-1].sequence if rows else after) != current_sequence
+        ):
+            return ReplayBatch([], current_sequence, "events_no_longer_retained")
+        # Fetch immutable envelopes only. Authorization belongs to _send_event,
+        # after the send lock, so replay neither holds the pool for per-event
+        # checks nor duplicates checks against an already stale access snapshot.
+        events = [outbox_event_envelope(event) for event in rows]
+        return ReplayBatch(events, current_sequence)
 
 
 class RealtimeConnection:
@@ -158,7 +166,7 @@ class RealtimeConnection:
                 ).model_dump(mode="json")
             )
             for event in replay.events:
-                await self._send_json(event.model_dump(mode="json"))
+                await self._send_event(event)
                 self.highest_queued_sequence = event.sequence
                 self.last_sent_sequence = event.sequence
             self.initial_replay_done.set()
@@ -219,6 +227,12 @@ class RealtimeConnection:
     async def _send_json(self, payload: dict[str, Any]) -> None:
         async with self.send_lock:
             await self.websocket.send_json(payload)
+
+    async def _send_event(self, event: RealtimeEvent) -> None:
+        async with self.send_lock:
+            async with self.resources.database.sessions() as session:
+                projected = await project_event(session, self.context.user.id, event)
+            await self.websocket.send_json(projected.model_dump(mode="json"))
 
     async def _redis_listener(self) -> None:
         async for message in self.resources.redis.subscribe(
@@ -282,7 +296,7 @@ class RealtimeConnection:
     async def _sender(self) -> None:
         while True:
             event = await self.outgoing.get()
-            await self._send_json(event.model_dump(mode="json"))
+            await self._send_event(event)
             if event.sequence > 0:
                 self.last_sent_sequence = event.sequence
 

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from orbitchat.config import Settings
 from orbitchat.db.models import (
@@ -93,20 +95,54 @@ class RetentionService:
                 delete(MediaWebhookEvent).where(MediaWebhookEvent.id.in_(webhook_ids))
             )
 
-        outbox_ids = list(
+        previous = aliased(OutboxEvent)
+        outbox_rows = list(
             (
                 await self.session.scalars(
-                    select(OutboxEvent.id)
+                    select(OutboxEvent)
                     .where(
                         OutboxEvent.published_at.is_not(None),
-                        OutboxEvent.occurred_at < outbox_cutoff,
+                        OutboxEvent.published_at < outbox_cutoff,
+                        ~exists().where(
+                            previous.recipient_user_id == OutboxEvent.recipient_user_id,
+                            previous.sequence < OutboxEvent.sequence,
+                            or_(
+                                previous.published_at.is_(None),
+                                previous.published_at >= outbox_cutoff,
+                            ),
+                        ),
                     )
-                    .order_by(OutboxEvent.occurred_at, OutboxEvent.id)
+                    .order_by(OutboxEvent.recipient_user_id, OutboxEvent.sequence)
                     .limit(limit)
                     .with_for_update(skip_locked=True)
                 )
             ).all()
         )
+        minimums = (
+            {
+                recipient: minimum
+                for recipient, minimum in (
+                    await self.session.execute(
+                        select(OutboxEvent.recipient_user_id, func.min(OutboxEvent.sequence))
+                        .where(
+                            OutboxEvent.recipient_user_id.in_(
+                                {row.recipient_user_id for row in outbox_rows}
+                            )
+                        )
+                        .group_by(OutboxEvent.recipient_user_id)
+                    )
+                ).all()
+            }
+            if outbox_rows
+            else {}
+        )
+        outbox_ids: list[UUID] = []
+        for row in outbox_rows:
+            # SKIP LOCKED must never skip a retained prefix and delete behind it.
+            expected = minimums.get(row.recipient_user_id)
+            if row.sequence == expected:
+                outbox_ids.append(row.id)
+                minimums[row.recipient_user_id] = row.sequence + 1
         if outbox_ids:
             await self.session.execute(delete(OutboxEvent).where(OutboxEvent.id.in_(outbox_ids)))
 
