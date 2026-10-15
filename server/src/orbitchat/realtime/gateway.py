@@ -95,6 +95,7 @@ class RealtimeConnection:
         self.resources = resources
         self.settings = settings
         self.context = context
+        self.connection_id = uuid7()
         self.after = after
         self.subprotocol = subprotocol
         self.outgoing: asyncio.Queue[RealtimeEvent] = asyncio.Queue(
@@ -306,12 +307,12 @@ class RealtimeConnection:
                 request_id: str | None = None
                 if isinstance(payload, dict):
                     candidate = cast(dict[str, object], payload).get("request_id")
-                    if isinstance(candidate, str):
+                    if isinstance(candidate, str) and len(candidate) <= 128:
                         request_id = candidate
                 await self._send_error(
                     "invalid_command",
                     "Realtime command is invalid",
-                    {"errors": exc.errors(include_input=False)},
+                    {"errors": exc.errors(include_input=False, include_context=False)},
                     request_id=request_id,
                 )
                 continue
@@ -331,9 +332,9 @@ class RealtimeConnection:
             return
         if command.op == "heartbeat":
             async with self.resources.database.sessions() as session:
-                await PresenceService(session, self.resources.redis, self.settings).heartbeat(
-                    self.context
-                )
+                await PresenceService(
+                    session, self.resources.redis, self.settings, connection_id=self.connection_id
+                ).heartbeat(self.context)
             return
         if command.op == "presence.update":
             status = cast(PresenceStatus, command.status)
@@ -345,9 +346,9 @@ class RealtimeConnection:
                 )
                 return
             async with self.resources.database.sessions() as session:
-                await PresenceService(session, self.resources.redis, self.settings).set(
-                    self.context, status
-                )
+                await PresenceService(
+                    session, self.resources.redis, self.settings, connection_id=self.connection_id
+                ).set(self.context, status)
             return
         if command.op == "typing.start":
             await self._typing_start(command)
@@ -371,6 +372,7 @@ class RealtimeConnection:
         old_timer = self.typing_timers.pop(target.key, None)
         if old_timer is not None:
             old_timer.cancel()
+            await asyncio.gather(old_timer, return_exceptions=True)
         self.typing_targets[target.key] = target
         self.typing_timers[target.key] = asyncio.create_task(
             self._typing_timeout(target.key), name=f"typing-timeout-{target.key}"
@@ -412,8 +414,9 @@ class RealtimeConnection:
                     return
                 await service.stop(self.context, refreshed)
         finally:
-            self.typing_timers.pop(target_key, None)
-            self.typing_targets.pop(target_key, None)
+            if self.typing_timers.get(target_key) is asyncio.current_task():
+                self.typing_timers.pop(target_key, None)
+                self.typing_targets.pop(target_key, None)
 
     async def _heartbeat_sender(self) -> None:
         while True:
@@ -490,9 +493,9 @@ class RealtimeConnection:
 
     async def _set_initial_presence(self) -> None:
         async with self.resources.database.sessions() as session:
-            await PresenceService(session, self.resources.redis, self.settings).set(
-                self.context, PresenceStatus.ONLINE
-            )
+            await PresenceService(
+                session, self.resources.redis, self.settings, connection_id=self.connection_id
+            ).set(self.context, PresenceStatus.ONLINE)
 
     async def _cleanup(self) -> None:
         targets = list(self.typing_targets.values())
@@ -511,9 +514,9 @@ class RealtimeConnection:
                     )
                     await service.stop(self.context, refreshed)
         async with self.resources.database.sessions() as session:
-            await PresenceService(session, self.resources.redis, self.settings).disconnect(
-                self.context
-            )
+            await PresenceService(
+                session, self.resources.redis, self.settings, connection_id=self.connection_id
+            ).disconnect(self.context)
 
 
 @router.websocket("/realtime", name="realtime")

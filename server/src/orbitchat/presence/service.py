@@ -22,20 +22,29 @@ from orbitchat.realtime.ephemeral import publish_ephemeral_event
 from orbitchat.realtime.schemas import PresenceStatus
 
 
-def presence_session_key(user_id: UUID, session_id: UUID) -> str:
-    return f"orbitchat:presence:{user_id}:{session_id}"
+def presence_session_key(user_id: UUID, session_id: UUID, connection_id: UUID | None = None) -> str:
+    base = f"orbitchat:presence:{user_id}:{session_id}"
+    return f"{base}:{connection_id}" if connection_id else base
 
 
 class PresenceService:
-    def __init__(self, session: AsyncSession, redis: RedisAdapter, settings: Settings) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        redis: RedisAdapter,
+        settings: Settings,
+        *,
+        connection_id: UUID | None = None,
+    ) -> None:
         self.session = session
         self.redis = redis
         self.settings = settings
+        self.connection_id = connection_id
 
     async def set(self, context: AuthContext, status: PresenceStatus) -> PresenceStatus:
         now = datetime.now(UTC)
         await self.redis.set_presence(
-            presence_session_key(context.user.id, context.session.id),
+            presence_session_key(context.user.id, context.session.id, self.connection_id),
             json.dumps({"status": status.value, "updated_at": now.isoformat()}),
             self.settings.presence_ttl_seconds,
         )
@@ -44,7 +53,7 @@ class PresenceService:
         return aggregate
 
     async def heartbeat(self, context: AuthContext) -> PresenceStatus:
-        key = presence_session_key(context.user.id, context.session.id)
+        key = presence_session_key(context.user.id, context.session.id, self.connection_id)
         existing = await self.redis.get(key)
         if existing is not None:
             try:
@@ -79,7 +88,9 @@ class PresenceService:
         return await self.set(context, PresenceStatus.ONLINE)
 
     async def disconnect(self, context: AuthContext) -> PresenceStatus:
-        await self.redis.delete(presence_session_key(context.user.id, context.session.id))
+        await self.redis.delete(
+            presence_session_key(context.user.id, context.session.id, self.connection_id)
+        )
         now = datetime.now(UTC)
         aggregate = await self.aggregate(context.user.id)
         await self._publish(context.user.id, aggregate, now)

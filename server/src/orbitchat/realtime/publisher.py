@@ -174,7 +174,7 @@ class OutboxPublisher:
                             self.metrics.increment("outbox_publish_attempts_total")
                             if event.publish_attempts:
                                 self.metrics.increment("outbox_publish_retries_total")
-                        event.publish_attempts += 1
+                        event.publish_attempts = min(event.publish_attempts + 1, 32_767)
                 if not events:
                     return 0
                 try:
