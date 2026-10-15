@@ -61,11 +61,46 @@ pub fn union(sources: &[Source]) -> Option<Rect> {
         height: (bottom - top).try_into().ok()?,
     })
 }
+#[cfg(target_os = "linux")]
+fn niri_outputs(value: &serde_json::Value) -> Vec<Source> {
+    let Some(outputs) = value.as_object() else { return vec![] };
+    outputs.iter().filter_map(|(name, output)| {
+        let mode = &output["modes"][output["current_mode"].as_u64()? as usize];
+        let width = u32::try_from(mode["width"].as_u64()?).ok()?;
+        let height = u32::try_from(mode["height"].as_u64()?).ok()?;
+        if width == 0 || height == 0 { return None; }
+        let model = output["model"].as_str().filter(|s| !s.is_empty()).unwrap_or(name);
+        Some(Source { id: format!("monitor:{name}"), name: format!("{model} · {name} ({width} × {height})"),
+            rect: Rect { x: output["logical"]["x"].as_i64().unwrap_or(0) as i32,
+                y: output["logical"]["y"].as_i64().unwrap_or(0) as i32, width, height } })
+    }).collect()
+}
+#[cfg(target_os = "linux")]
+fn hyprland_outputs(value: &serde_json::Value) -> Vec<Source> {
+    let Some(outputs) = value.as_array() else { return vec![] };
+    outputs.iter().filter_map(|output| {
+        if output["disabled"].as_bool() == Some(true) { return None; }
+        let name = output["name"].as_str()?;
+        let width = u32::try_from(output["width"].as_u64()?).ok()?;
+        let height = u32::try_from(output["height"].as_u64()?).ok()?;
+        if width == 0 || height == 0 { return None; }
+        Some(Source { id: format!("monitor:{name}"), name: format!("{name} ({width} × {height})"),
+            rect: Rect { x: output["x"].as_i64().unwrap_or(0) as i32,
+                y: output["y"].as_i64().unwrap_or(0) as i32, width, height } })
+    }).collect()
+}
 pub fn monitors() -> Vec<Source> {
     #[cfg(target_os = "linux")]
     {
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            return vec![];
+            let source = if std::env::var_os("NIRI_SOCKET").is_some() {
+                crate::process::command("niri").args(["msg", "--json", "outputs"]).output().ok()
+                    .filter(|o| o.status.success()).and_then(|o| serde_json::from_slice(&o.stdout).ok()).map(|value| niri_outputs(&value))
+            } else if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+                crate::process::command("hyprctl").args(["-j", "monitors"]).output().ok()
+                    .filter(|o| o.status.success()).and_then(|o| serde_json::from_slice(&o.stdout).ok()).map(|value| hyprland_outputs(&value))
+            } else { None };
+            return source.unwrap_or_default();
         }
         crate::process::command("xrandr")
             .args(["--query"])
@@ -184,5 +219,18 @@ mod tests {
         );
         assert!(window_id("window:0x120003").is_ok());
         assert!(window_id("window:0x1; rm").is_err());
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_parsers_keep_only_active_named_outputs() {
+        let niri = serde_json::json!({"DP-1":{"model":"Display","current_mode":0,"modes":[{"width":1920,"height":1080}],"logical":{"x":0,"y":0}},"HDMI-A-1":{"current_mode":null,"modes":[],"logical":null}});
+        let found = niri_outputs(&niri);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "monitor:DP-1");
+        assert_eq!(found[0].rect.width, 1920);
+        let hypr = serde_json::json!([{"name":"DP-2","width":2560,"height":1440,"x":1920,"y":0},{"name":"DP-3","disabled":true,"width":1920,"height":1080}]);
+        let found = hyprland_outputs(&hypr);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "monitor:DP-2");
     }
 }

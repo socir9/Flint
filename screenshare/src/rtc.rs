@@ -1,5 +1,7 @@
 //! Native LiveKit transport. Platform capture starts only after an accepted call.
 use futures_util::StreamExt;
+#[cfg(target_os = "linux")]
+use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 #[path = "rtc_audio_metrics.rs"]
 mod audio_metrics;
 #[cfg(feature = "synthetic-media-tests")]
@@ -191,6 +193,16 @@ impl Rtc {
         };
         if let Some(audio) = audio.as_ref() {
             crate::playout_route::select(audio)?;
+            #[cfg(target_os = "linux")]
+            {
+                let available = crate::process::command("pw-cat").arg("--version").output()
+                    .is_ok_and(|output| output.status.success());
+                if !available { return Err("PipeWire playback utility (pw-cat) is unavailable.".into()); }
+                // ADM mixes remote tracks before playback, which makes the
+                // two call sliders binary gates. Play decoded tracks ourselves.
+                livekit::rtc_engine::lk_runtime::LkRuntime::instance()
+                    .pc_factory().set_adm_playout_enabled(false);
+            }
             record("media_playout_selected", &[("connection",Diagnostic::Count(connection)),("route",Diagnostic::Code("system_output"))]);
         }
         let started = std::time::Instant::now();
@@ -716,7 +728,11 @@ impl Rtc {
         let synthetic = settings.synthetic;
         #[cfg(not(feature = "synthetic-media-tests"))]
         let synthetic = false;
-        let geometry = if !synthetic && !settings.camera && !settings.device.starts_with("window:")
+        #[cfg(target_os = "linux")]
+        let wayland = !synthetic && !settings.camera && std::env::var_os("WAYLAND_DISPLAY").is_some();
+        #[cfg(not(target_os = "linux"))]
+        let wayland = false;
+        let geometry = if !synthetic && !settings.camera && !wayland && !settings.device.starts_with("window:")
         {
             let monitors = crate::capture_sources::monitors();
             Some(if settings.device.is_empty() {
@@ -733,14 +749,33 @@ impl Rtc {
         } else {
             None
         };
+        #[cfg(target_os = "linux")]
+        let wayland_sources = if wayland { crate::capture_sources::monitors() } else { vec![] };
+        #[cfg(target_os = "linux")]
+        let wayland_selected = if wayland {
+            Some(crate::wayland_direct::selected(&wayland_sources, &settings.device)?)
+        } else { None };
         let (width, height) = if settings.resolution == "source" {
             geometry
                 .map(|r| dimensions(&format!("{}x{}", r.width, r.height)))
+                .or_else(|| {
+                    #[cfg(target_os = "linux")]
+                    { wayland_selected.as_ref().and_then(|sources| {
+                        let width: u32 = sources.iter().map(|s| s.rect.width).sum();
+                        let height = sources.iter().map(|s| s.rect.height).max()?;
+                        Some(dimensions(&format!("{width}x{height}")))
+                    }) }
+                    #[cfg(not(target_os = "linux"))]
+                    { None }
+                })
                 .unwrap_or((1280, 720))
         } else {
             dimensions(&settings.resolution)
         };
         let fps = settings.frame_rate.clamp(1, 120);
+        #[cfg(target_os = "linux")]
+        let mut recorder_guard = None;
+        let command = {
         let mut command = crate::process::command("ffmpeg");
         command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
         if synthetic {
@@ -804,9 +839,7 @@ impl Rtc {
             }
             #[cfg(target_os = "linux")]
             {
-                if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                    return Err("This build needs an X11 session for screen capture. Wayland portal capture is not connected yet.".into());
-                }
+                if !wayland {
                 let display = std::env::var("DISPLAY")
                     .map_err(|_| "No desktop session is available for screen capture.")?;
                 command
@@ -830,9 +863,19 @@ impl Rtc {
                         .arg("-i")
                         .arg(format!("{display}+{},{}", rect.x, rect.y));
                 }
+                }
             }
         }
         command.arg("-vf").arg(format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        #[cfg(target_os = "linux")]
+        if let Some(ref sources) = wayland_selected {
+            let (direct_command, guard) = crate::wayland_direct::command(sources, width, height, fps)?;
+            command = direct_command;
+            recorder_guard = Some(guard);
+        }
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        command
+        };
         let mut command = tokio::process::Command::from(command);
         command.kill_on_drop(true);
         let mut child = command
@@ -1019,6 +1062,8 @@ impl Rtc {
         });
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
+            #[cfg(target_os = "linux")]
+            let _recorders = recorder_guard;
             let frame_bytes = (width as usize) * (height as usize) * 3 / 2;
             let mut bytes = vec![0; frame_bytes];
             let mut preview_due = std::time::Instant::now();

@@ -55,12 +55,17 @@ def main():
         with tarfile.open(stage / "licenses.tar", "w") as archive:
             archive.add(args.input / "licenses", arcname="licenses")
         names.append("licenses.tar")
+        with tarfile.open(stage / "icons.tar", "w") as archive:
+            for size in (16, 32, 48, 64, 128, 256, 512):
+                archive.add(ROOT / "assets" / "icons" / str(size) / "flint.png", arcname=f"hicolor/{size}x{size}/apps/flint.png")
+            archive.add(ROOT / "assets" / "flint.svg", arcname="hicolor/scalable/apps/flint.svg")
         # These are owned temporary copies, never hardlinks to user input/cache.
-        hashes = {name: digest(stage / name) for name in names}
+        hashes = {name: digest(stage / name) for name in [*names, "icons.tar"]}
         for legacy in selected:
+            variant_names = names if legacy else [*names, "icons.tar"]
             variant = stage / ('bridge' if legacy else 'regular')
             variant.mkdir()
-            for name in names:
+            for name in variant_names:
                 if name == 'screenshare.desktop':
                     shutil.copy2(stage / name, variant / name)
                 else:
@@ -72,7 +77,7 @@ def main():
             template = (ROOT / "packaging" / template_name).read_text()
             template = re.sub(r"(?m)^pkgver=.*$", "pkgver=" + version, template)
             variant_hashes = dict(hashes, **{'screenshare.desktop': digest(variant / 'screenshare.desktop')})
-            checksums = "sha256sums=(" + " ".join("'" + variant_hashes[name] + "'" for name in names) + ")"
+            checksums = "sha256sums=(" + " ".join("'" + variant_hashes[name] + "'" for name in variant_names) + ")"
             (variant / "PKGBUILD").write_text(template.replace("sha256sums=()", checksums))
             subprocess.run(["makepkg", "--noconfirm", "--nodeps"], cwd=variant, check=True)
             package_name = "orbitchat-rust" if legacy else "flint-chat"

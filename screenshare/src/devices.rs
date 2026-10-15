@@ -309,11 +309,18 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
             )));
             app.set_camera_index(camera_index);
             state.cameras = cameras;
-            let (monitors, monitor_index) = with_defaults(
-                monitors,
-                &state.preferences.monitor,
-                "Entire desktop (all displays)",
-            );
+            // Older preferences stored the connector name without the monitor: prefix.
+            // Match it against currently connected outputs before marking it unavailable.
+            if !state.preferences.monitor.is_empty()
+                && !state.preferences.monitor.starts_with("monitor:")
+            {
+                let prefixed = format!("monitor:{}", state.preferences.monitor);
+                if monitors.iter().any(|device| device.id == prefixed) {
+                    state.preferences.monitor = prefixed;
+                }
+            }
+            let (monitors, monitor_index) =
+                with_defaults(monitors, &state.preferences.monitor, "Both (all monitors)");
             let (microphones, microphone_index) = with_defaults(
                 microphones,
                 &state.preferences.microphone,
@@ -339,12 +346,14 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
             state.monitors = monitors;
             state.microphones = microphones;
             app.set_devices_loading(false);
-            let message = match (monitor_count, microphone_count) {
+            let message = if cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                if monitor_count == 0 { "No active monitors found. Refresh sources after connecting a display." } else { "Choose a monitor or Both; sharing starts directly." }
+            } else { match (monitor_count, microphone_count) {
                 (0, 0) => "No devices found. Check your desktop and audio services, then refresh.",
                 (0, _) => "No monitors found. Refresh after connecting a display.",
                 (_, 0) => "No microphones found. Connect one and check system audio permissions.",
                 _ => "",
-            };
+            }};
             app.set_device_status(message.into());
         });
     });

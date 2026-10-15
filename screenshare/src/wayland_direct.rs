@@ -1,0 +1,122 @@
+//! Picker-free capture for compositors with wlr-screencopy (including Niri).
+//! A recorder is bound to each named output; FFmpeg combines them into the
+//! fixed-size I420 stream consumed by the call and local preview.
+use crate::capture_sources::Source;
+use std::{os::fd::{AsRawFd, FromRawFd, OwnedFd}, os::unix::process::CommandExt, process::{Child, Command, Stdio}};
+
+pub struct Recorders(Vec<Child>);
+impl Drop for Recorders {
+    fn drop(&mut self) {
+        for recorder in &mut self.0 { let _ = recorder.kill(); }
+        for recorder in &mut self.0 { let _ = recorder.wait(); }
+    }
+}
+
+pub fn selected<'a>(sources: &'a [Source], selector: &str) -> Result<Vec<&'a Source>, String> {
+    if sources.is_empty() {
+        return Err("No active Wayland monitors found. Check the compositor and refresh sources.".into());
+    }
+    if selector.is_empty() {
+        let mut chosen: Vec<_> = sources.iter().collect();
+        chosen.sort_by_key(|source| (source.rect.x, source.rect.y));
+        return Ok(chosen);
+    }
+    sources.iter().find(|source| source.id == selector)
+        .map(|source| vec![source])
+        .ok_or_else(|| "Selected monitor disconnected. Refresh sources.".into())
+}
+
+pub fn command(sources: &[&Source], width: u32, height: u32, fps: u64) -> Result<(Command, Recorders), String> {
+    command_with_recorder(sources, width, height, fps, "wf-recorder")
+}
+
+fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64, recorder_program: &str) -> Result<(Command, Recorders), String> {
+    if sources.is_empty() { return Err("Choose a monitor before sharing.".into()); }
+    if sources.len() > 16 { return Err("Too many monitors to combine in one stream.".into()); }
+    let mut recorders = Vec::with_capacity(sources.len());
+    for source in sources {
+        let name = source.id.strip_prefix("monitor:").ok_or("Invalid monitor selection.")?;
+        let recorder = (if recorder_program == "wf-recorder" { crate::process::command(recorder_program) } else { Command::new(recorder_program) })
+            .args(["--output", name, "--codec", "rawvideo", "--muxer", "rawvideo", "--pixel-format", "yuv420p", "--no-damage", "--framerate"])
+            .arg(fps.to_string())
+            .args(["--file", "/dev/stdout"])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
+            .spawn().map_err(|_| "Could not start Wayland recorder. Install wf-recorder and check compositor capture support.")?;
+        recorders.push(recorder);
+    }
+    let pass_fds: Vec<OwnedFd> = recorders.iter().map(|r| {
+        let source = r.stdout.as_ref().unwrap().as_raw_fd();
+        let fd = unsafe { libc::fcntl(source, libc::F_DUPFD_CLOEXEC, 256) };
+        if fd < 0 { Err("Could not prepare Wayland capture pipes.".to_string()) }
+        else { Ok(unsafe { OwnedFd::from_raw_fd(fd) }) }
+    }).collect::<Result<_, _>>()?;
+    let mut command = crate::process::command("ffmpeg");
+    command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
+    for (index, source) in sources.iter().enumerate() {
+        command.args(["-f", "rawvideo", "-pixel_format", "yuv420p", "-framerate"])
+            .arg(fps.to_string()).args(["-video_size"])
+            .arg(format!("{}x{}", source.rect.width, source.rect.height))
+            .args(["-i"]).arg(format!("pipe:{}", 3 + index));
+    }
+    let scale = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+    if sources.len() == 1 {
+        command.args(["-vf", &scale]);
+    } else {
+        let resized = (0..sources.len())
+            .map(|i| format!("[{i}:v]scale=-2:{height},setsar=1[t{i}];"))
+            .collect::<String>();
+        let inputs = (0..sources.len()).map(|i| format!("[t{i}]")).collect::<String>();
+        command.args(["-filter_complex"])
+            .arg(format!("{resized}{inputs}hstack=inputs={},{}[out]", sources.len(), scale))
+            .args(["-map", "[out]"]);
+    }
+    command.args(["-an", "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"]);
+    unsafe {
+        command.pre_exec(move || {
+            for (index, fd) in pass_fds.iter().enumerate() {
+                if libc::dup2(fd.as_raw_fd(), 3 + index as i32) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    Ok((command, Recorders(recorders)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture_sources::Rect;
+    #[test]
+    fn both_selects_all_outputs_in_screen_order() {
+        let sources = vec![
+            Source { id:"monitor:DP-2".into(), name:"right".into(), rect:Rect{x:1920,y:0,width:1920,height:1080} },
+            Source { id:"monitor:DP-1".into(), name:"left".into(), rect:Rect{x:0,y:0,width:1920,height:1080} },
+        ];
+        let both = selected(&sources, "").unwrap();
+        assert_eq!(both.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec!["monitor:DP-1", "monitor:DP-2"]);
+        assert_eq!(selected(&sources, "monitor:DP-2").unwrap().len(), 1);
+        assert!(selected(&sources, "monitor:missing").is_err());
+    }
+    #[test]
+    fn two_synthetic_outputs_make_one_raw_frame_without_a_picker() {
+        use std::{io::Read, os::unix::fs::PermissionsExt};
+        let folder = tempfile::tempdir().unwrap();
+        let recorder = folder.path().join("synthetic-recorder");
+        std::fs::write(&recorder, b"#!/bin/sh\nexec ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=160x90:rate=2 -frames:v 2 -pix_fmt yuv420p -f rawvideo pipe:1\n").unwrap();
+        std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let sources = [
+            Source { id:"monitor:DP-1".into(), name:"left".into(), rect:Rect{x:0,y:0,width:160,height:90} },
+            Source { id:"monitor:DP-2".into(), name:"right".into(), rect:Rect{x:160,y:0,width:160,height:90} },
+        ];
+        let refs: Vec<_> = sources.iter().collect();
+        let (mut command, _recorders) = command_with_recorder(&refs, 320, 90, 2, recorder.to_str().unwrap()).unwrap();
+        let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut frame = vec![0u8; 320 * 90 * 3 / 2];
+        child.stdout.take().unwrap().read_exact(&mut frame).unwrap();
+        assert!(frame.iter().any(|byte| *byte != 0));
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}

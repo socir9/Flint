@@ -288,3 +288,5 @@ User authorized merge to `integration` and requested no GitHub CI. Follow-up fix
 2026-10-14: Gallery stream verification exposed late desktop output activation; platform output now acquired before subscription. Android hardware encoder selection, preview cadence/background gates and numeric capture diagnostics; no backend contract change. See screenshare/docs/GALLERY_STREAM_REPAIR.md.
 
 2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.
+
+2026-10-15: Linux Niri/Hyprland Settings now lists active monitors and Both; direct output capture starts without a portal picker. Separate call voice and screen audio players apply live percentage faders. No server/signaling contract change. Headless branch-compatibility and packaging evidence: screenshare/docs/FLINT_DIRECT_CAPTURE_PUSH_EVIDENCE.md. Live capture and playback remain unverified.

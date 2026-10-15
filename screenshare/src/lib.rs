@@ -14,5 +14,8 @@ pub mod audio_devices;
 pub mod capture_sources;
 
 pub mod screen_audio;
+pub mod audio_playback;
+#[cfg(target_os = "linux")]
+pub mod wayland_direct;
 
 pub mod playout_route;

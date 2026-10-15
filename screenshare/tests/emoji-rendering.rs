@@ -75,6 +75,13 @@ fn software_renderer_shows_colored_picker_and_emoji_messages(
     assert!(message.emoji_only);
     app.set_chat_messages(ModelRc::new(VecModel::from(vec![message])));
     app.set_chat_scroll_revision(app.get_chat_scroll_revision() + 1);
+    for _ in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        slint::platform::update_timers_and_animations();
+        window.window().request_redraw();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+    }
     assert!(
         yellow_pixels(&window, (300, 200, 1060, 590)) > 100,
         "emoji-only chat messages must show colored images, not missing glyphs"

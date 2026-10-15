@@ -6014,6 +6014,7 @@ dependencies = [
  "futures-util",
  "image",
  "keyring",
+ "libc",
  "libwebrtc",
  "livekit",
  "md-5",

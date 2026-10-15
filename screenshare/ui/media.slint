@@ -1,5 +1,4 @@
 import { ZoomImage } from "zoom-image.slint";
-import { ScrollView } from "std-widgets.slint";
 import { Theme, Action } from "widgets.slint";
 
 export global ChatAudio {
@@ -49,7 +48,7 @@ export component MediaSlider inherits Rectangle {
         }
     }
     TouchArea { mouse-cursor: pointer; enabled: root.enabled;
-        scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + event.delta-y * 4)); return accept; } EventResult.reject }
+        scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + event.delta-y * 2.5)); return accept; } EventResult.reject }
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 keys.focus(); root.dragging = true;
@@ -176,7 +175,7 @@ export component MediaViewer inherits Rectangle {
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 source: root.frame; image-fit: contain; image-rendering: smooth;
             }
-            if root.kind == "video" && root.original-size: ScrollView { width: parent.width; height: parent.height; content-width: max(self.width, root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio)); content-height: max(self.height, root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio));
+            if root.kind == "video" && root.original-size: Flickable { width: parent.width; height: parent.height; content-width: max(self.width, root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio)); content-height: max(self.height, root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio));
                 Image { width: root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio); height: root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio); source: root.frame; image-fit: contain; image-rendering: smooth; }
             }
             photo := ZoomImage { visible: root.kind == "image"; width: parent.width; height: parent.height; source: root.frame; pixel-ratio: root.pixel-ratio; zoom <=> root.zoom; }

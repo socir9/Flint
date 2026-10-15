@@ -1,6 +1,8 @@
 //! Numeric receiver diagnostics. Decoded PCM is never persisted.
 use super::*;
 use libwebrtc::audio_stream::native::NativeAudioStream;
+#[cfg(target_os = "linux")]
+use tokio::io::AsyncWriteExt;
 use serde::Serialize;
 
 #[derive(Clone, Default, Serialize)]
@@ -61,6 +63,18 @@ impl Rtc {
         let stop = self.cancel.clone();
         tokio::spawn(async move {
             let mut stream = NativeAudioStream::new(track.rtc_track(), 48_000, 1);
+            #[cfg(target_os = "linux")]
+            let mut player = match crate::audio_playback::start() {
+                Ok(player) => player,
+                Err(error) => {
+                    if let Some(rtc) = weak.upgrade() { *rtc.error.lock().unwrap() = error; }
+                    return;
+                }
+            };
+            #[cfg(target_os = "linux")]
+            let mut input = player.stdin.take().expect("PipeWire playback input");
+            #[cfg(target_os = "linux")]
+            let mut pcm = Vec::new();
             let mut logged = std::time::Instant::now();
             let mut previous = Snapshot::default();
             loop {
@@ -71,6 +85,20 @@ impl Rtc {
                 let Some(rtc) = weak.upgrade() else { break };
                 if stop.is_cancelled() {
                     break;
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    let gains = *rtc.receive_gains.lock().unwrap();
+                    let gain = if source == TrackSource::ScreenshareAudio { gains.0 } else { gains.1 };
+                    crate::audio_playback::scale_pcm(&frame.data, gain, &mut pcm);
+                    let written = tokio::select! { biased;
+                        _ = stop.cancelled() => break,
+                        result = input.write_all(&pcm) => result,
+                    };
+                    if written.is_err() {
+                        *rtc.error.lock().unwrap() = "PipeWire call playback stopped. Check your audio service.".into();
+                        break;
+                    }
                 }
                 let current = {
                     let mut metrics = rtc.audio_metrics.lock().unwrap();
@@ -109,6 +137,8 @@ impl Rtc {
                 }
             }
             stream.close();
+            #[cfg(target_os = "linux")]
+            { let _ = player.kill().await; let _ = player.wait().await; }
         });
     }
 }
