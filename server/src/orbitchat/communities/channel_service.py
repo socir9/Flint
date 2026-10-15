@@ -25,6 +25,7 @@ from orbitchat.db.models import (
     ChannelType,
     CommunityServer,
     MembershipState,
+    Message,
     OverrideTargetType,
     Permission,
     ServerMember,
@@ -37,6 +38,7 @@ from orbitchat.permissions.service import (
     users_with_permission,
 )
 from orbitchat.realtime.outbox import enqueue_events
+from orbitchat.uploads.lifecycle import retire_message_files
 
 
 class ChannelService:
@@ -298,6 +300,9 @@ class ChannelService:
             channel=channel,
         )
         now = datetime.now(UTC)
+        await retire_message_files(
+            self.session, select(Message.id).where(Message.channel_id == channel.id)
+        )
         await self._event_and_audit(context, channel, "channel.deleted", request_id, now)
         server_id = channel.server_id
         removed_position = channel.position
