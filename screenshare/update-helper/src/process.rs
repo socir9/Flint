@@ -1063,6 +1063,44 @@ pub fn start_user_and_confirm(
     result
 }
 #[cfg(windows)]
+fn owner_image_matches(actual: &Path, expected: &Path) -> Result<bool> {
+    let actual = actual.canonicalize()?;
+    let expected = expected.canonicalize()?;
+    if actual == expected {
+        return Ok(true);
+    }
+    // Installed Windows launchers are copies of the same signed application.
+    // Accept only those exact aliases in the verified installation directory;
+    // a matching basename or bytes elsewhere must never authorize a process.
+    if expected.file_name().and_then(|name| name.to_str()) != Some("orbitchat.exe")
+        || actual.parent() != expected.parent()
+        || !matches!(
+            actual.file_name().and_then(|name| name.to_str()),
+            Some("Flint.exe" | "ScreenShare.exe")
+        )
+    {
+        return Ok(false);
+    }
+    let mut actual = std::fs::File::open(actual)?;
+    let mut expected = std::fs::File::open(expected)?;
+    let metadata = actual.metadata()?;
+    if !metadata.is_file() || metadata.len() != expected.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut remaining = metadata.len();
+    let (mut left, mut right) = ([0u8; 65536], [0u8; 65536]);
+    while remaining > 0 {
+        let count = remaining.min(left.len() as u64) as usize;
+        actual.read_exact(&mut left[..count])?;
+        expected.read_exact(&mut right[..count])?;
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
+        remaining -= count as u64;
+    }
+    Ok(true)
+}
+#[cfg(windows)]
 pub fn wait_owner_ready(
     pid: u32,
     expected: &Path,
@@ -1098,7 +1136,7 @@ pub fn wait_owner_ready(
             }
             let actual =
                 std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..size as usize]));
-            if actual.canonicalize()? != expected.canonicalize()? {
+            if !owner_image_matches(&actual, expected)? {
                 return Err(Error::new(
                     "process",
                     "Owner PID belongs to a different binary",
@@ -1633,6 +1671,73 @@ fn main(){
         ) {
             std::fs::write(temp.path().join("wrong-package-profile"), b"owned fixture").unwrap();
             assert!(package_health(temp.path(), &"0.2.0".parse().unwrap()).is_err());
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_updater_owner_accepts_identical_installed_launcher_aliases() {
+        let temp = tempfile::tempdir().unwrap();
+        let binary = fixture(temp.path());
+        let canonical = temp.path().join("orbitchat.exe");
+        std::fs::copy(&binary, &canonical).unwrap();
+        for name in ["Flint.exe", "ScreenShare.exe"] {
+            let alias = temp.path().join(name);
+            std::fs::copy(&binary, &alias).unwrap();
+            let mut command = Command::new(&alias);
+            command.arg("--sleep");
+            hidden(&mut command);
+            let mut child = command.spawn().unwrap();
+            let mut acknowledged = false;
+            let result = wait_owner_ready(child.id(), &canonical, || {
+                acknowledged = true;
+                child.kill()?;
+                Ok(())
+            });
+            // Always stop our fixture, including when the regression fails.
+            let _ = child.kill();
+            child.wait().unwrap();
+            assert!(result.is_ok(), "{name}: {result:?}");
+            assert!(acknowledged);
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_updater_owner_rejects_untrusted_launcher_aliases() {
+        let temp = tempfile::tempdir().unwrap();
+        let binary = fixture(temp.path());
+        let canonical = temp.path().join("orbitchat.exe");
+        std::fs::copy(&binary, &canonical).unwrap();
+        let outside = temp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for alias in [
+            temp.path().join("unknown.exe"),
+            outside.join("Flint.exe"),
+            temp.path().join("Flint.exe"),
+        ] {
+            std::fs::copy(&binary, &alias).unwrap();
+            if alias == temp.path().join("Flint.exe") {
+                use std::io::Write;
+                std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&alias)
+                    .unwrap()
+                    .write_all(b"changed")
+                    .unwrap();
+            }
+            let mut command = Command::new(&alias);
+            command.arg("--sleep");
+            hidden(&mut command);
+            let mut child = command.spawn().unwrap();
+            let mut acknowledged = false;
+            let result = wait_owner_ready(child.id(), &canonical, || {
+                acknowledged = true;
+                Ok(())
+            });
+            assert!(child.try_wait().unwrap().is_none());
+            child.kill().unwrap();
+            child.wait().unwrap();
+            assert!(result.is_err(), "unexpected accepted alias: {alias:?}");
+            assert!(!acknowledged);
         }
     }
     #[cfg(windows)]
