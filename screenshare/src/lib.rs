@@ -5,6 +5,8 @@ pub mod media_types;
 pub mod network;
 pub mod process;
 pub mod rtc;
+pub mod gpu_encoder;
+pub mod microphone;
 
 pub mod media_stats;
 pub mod video_policy;

@@ -1,0 +1,393 @@
+//! Full-band microphone PCM, without the device track's forced AGC/NS.
+use libwebrtc::{
+    audio_frame::AudioFrame,
+    audio_source::{native::NativeAudioSource, AudioSourceOptions},
+};
+use std::{
+    borrow::Cow,
+    process::Stdio,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex,
+    },
+};
+use tokio::{io::AsyncReadExt, sync::watch};
+use tokio_util::sync::CancellationToken;
+#[derive(Clone, PartialEq)]
+struct Selection {
+    id: String,
+    name: String,
+    muted: bool,
+}
+pub struct Microphone {
+    selection: watch::Sender<Selection>,
+    gain: Arc<AtomicU32>,
+    status: Arc<Mutex<String>>,
+    stop: CancellationToken,
+}
+impl Drop for Microphone {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+pub fn source() -> NativeAudioSource {
+    NativeAudioSource::new(
+        AudioSourceOptions {
+            echo_cancellation: true,
+            noise_suppression: false,
+            auto_gain_control: false,
+        },
+        48000,
+        1,
+        0,
+    )
+}
+fn scale(samples: &mut [i16], gain: f32) {
+    let gain = if gain.is_finite() {
+        gain.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    for value in samples {
+        *value = (*value as f32 * gain).round() as i16;
+    }
+}
+fn input_gain(volume: f32) -> f32 {
+    if volume.is_finite() {
+        volume.clamp(0.0, 100.0) / 100.0
+    } else {
+        0.0
+    }
+}
+async fn command(selection: &Selection) -> Result<tokio::process::Command, String> {
+    let mut command = tokio::process::Command::from(crate::process::command("ffmpeg"));
+    command.args(["-nostdin", "-v", "error"]);
+    #[cfg(test)]
+    if selection.id == "owned-synthetic-unavailable" {
+        return Err("Owned synthetic input unavailable".into());
+    }
+    #[cfg(test)]
+    if selection.id == "owned-synthetic-sine" {
+        command
+            .args([
+                "-re",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=1000:sample_rate=48000",
+                "-ac",
+                "1",
+                "-f",
+                "s16le",
+                "pipe:1",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        return Ok(command);
+    }
+    #[cfg(windows)]
+    {
+        // Refuse ambiguous friendly names rather than quietly recording a
+        // different microphone with the same name.
+        command
+            .args(["-f", "dshow", "-audio_buffer_size", "20", "-i"])
+            .arg(format!("audio={}", selection.name));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut pactl = tokio::process::Command::from(crate::process::command("pactl"));
+        let result = pactl
+            .args(["-f", "json", "list", "sources"])
+            .output()
+            .await
+            .map_err(|_| "Could not list microphone sources.")?;
+        let sources: serde_json::Value = serde_json::from_slice(&result.stdout)
+            .map_err(|_| "Could not list microphone sources.")?;
+        let source = sources
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|v| {
+                let physical = v["monitor_of_sink"].is_null()
+                    || v["monitor_of_sink"].as_str() == Some("n/a")
+                    || v["monitor_of_sink"].as_u64() == Some(u32::MAX as u64);
+                physical
+                    && (v["name"].as_str() == Some(&selection.id)
+                        || v["description"].as_str() == Some(&selection.name))
+            })
+            .and_then(|v| v["name"].as_str())
+            .ok_or("Selected microphone unavailable. Refresh devices.")?;
+        command.args([
+            "-f",
+            "pulse",
+            "-sample_rate",
+            "48000",
+            "-channels",
+            "1",
+            "-fragment_size",
+            "960",
+            "-i",
+            source,
+        ]);
+    }
+    command
+        .args([
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-f",
+            "s16le",
+            "-flush_packets",
+            "1",
+            "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    Ok(command)
+}
+impl Microphone {
+    pub fn volume(&self, value: f32) {
+        self.gain
+            .store(input_gain(value).to_bits(), Ordering::Release);
+    }
+    pub fn muted(&self, muted: bool) {
+        self.selection.send_modify(|s| s.muted = muted);
+    }
+    pub fn select(&self, id: &str, name: &str) {
+        self.selection.send_modify(|s| {
+            s.id = id.into();
+            s.name = name.into();
+        });
+    }
+    pub fn status(&self) -> String {
+        self.status.lock().unwrap().clone()
+    }
+    pub async fn start(
+        id: &str,
+        name: &str,
+        source: NativeAudioSource,
+        initial_volume: f32,
+        stop: CancellationToken,
+    ) -> Result<Self, String> {
+        let (selection, mut settings) = watch::channel(Selection {
+            id: id.into(),
+            name: name.into(),
+            muted: false,
+        });
+        let gain = Arc::new(AtomicU32::new(input_gain(initial_volume).to_bits()));
+        let status = Arc::new(Mutex::new(String::new()));
+        let worker_gain = gain.clone();
+        let worker_status = status.clone();
+        let worker_stop = stop.clone();
+        let (ready, started) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let mut ready = Some(ready);
+            loop {
+                let current = settings.borrow_and_update().clone();
+                if current.muted {
+                    tokio::select! {biased;_=worker_stop.cancelled()=>break,r=settings.changed()=>if r.is_err(){break}}
+                    continue;
+                }
+                let result=async {
+                    let mut child=command(&current).await?.spawn().map_err(|_|"Could not open the selected microphone.")?;
+                    let mut stdout=child.stdout.take().ok_or("Microphone output unavailable.")?;
+                    let mut bytes=vec![0;960];
+                    loop{
+                        let read=tokio::select!{biased;
+                            _=worker_stop.cancelled()=>break,
+                            _=settings.changed()=>break,
+                            r=tokio::time::timeout(std::time::Duration::from_secs(3),stdout.read_exact(&mut bytes))=>r,
+                        };
+                        if !matches!(read,Ok(Ok(_))){let _=child.kill().await;let _=child.wait().await;return Err("Microphone capture stopped. Check the selected device and permissions.".to_string());}
+                        worker_status.lock().unwrap().clear();
+                        if let Some(ready)=ready.take(){let _=ready.send(Ok(()));}
+                        let mut pcm:Vec<_>=bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
+                        scale(&mut pcm,f32::from_bits(worker_gain.load(Ordering::Acquire)));
+                        let frame=AudioFrame{data:Cow::Owned(pcm),sample_rate:48000,num_channels:1,samples_per_channel:480};
+                        if tokio::select!{biased;_=worker_stop.cancelled()=>true,_=settings.changed()=>true,r=source.capture_frame(&frame)=>r.is_err()}{break;}
+                    }
+                    let _=child.kill().await;let _=child.wait().await;source.clear_buffer();Ok(())
+                }.await;
+                if let Err(error) = result {
+                    *worker_status.lock().unwrap() = error.clone();
+                    if let Some(ready) = ready.take() {
+                        let _ = ready.send(Err(error));
+                        break;
+                    }
+                    tokio::select! {biased;_=worker_stop.cancelled()=>break,r=settings.changed()=>if r.is_err(){break}}
+                } else {
+                    worker_status.lock().unwrap().clear();
+                }
+                if worker_stop.is_cancelled() {
+                    break;
+                }
+            }
+        });
+        let result = tokio::select! {biased;_=stop.cancelled()=>Err("Call was cancelled.".into()),r=started=>r.unwrap_or_else(|_|Err("Microphone capture failed.".into()))};
+        if let Err(error) = result {
+            stop.cancel();
+            return Err(error);
+        }
+        Ok(Self {
+            selection,
+            gain,
+            status,
+            stop,
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn gain_preserves_full_band_pcm_without_auto_amplification() {
+        let mut pcm = [i16::MIN, -1000, 0, 1000, i16::MAX];
+        let original = pcm;
+        scale(&mut pcm, 1.0);
+        assert_eq!(pcm, original);
+        scale(&mut pcm, 0.5);
+        assert_eq!(pcm, [-16384, -500, 0, 500, 16384]);
+        scale(&mut pcm, f32::NAN);
+        assert_eq!(pcm, [0; 5]);
+    }
+    #[tokio::test]
+    #[ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"]
+    async fn synthetic_capture_applies_live_gain_and_mute() {
+        use futures_util::StreamExt;
+        use libwebrtc::audio_source::RtcAudioSource;
+        use libwebrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
+        let source = source();
+        let track = livekit::track::LocalAudioTrack::create_audio_track(
+            "owned-microphone",
+            RtcAudioSource::Native(source.clone()),
+        );
+        let mut stream = NativeAudioStream::with_options(
+            track.rtc_track(),
+            48000,
+            1,
+            NativeAudioStreamOptions {
+                queue_size_frames: Some(4),
+            },
+        );
+        let stop = CancellationToken::new();
+        let microphone =
+            Microphone::start("owned-synthetic-sine", "owned", source, 100.0, stop.clone())
+                .await
+                .unwrap();
+        let mut peak = 0i16;
+        for _ in 0..20 {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(frame.sample_rate, 48000);
+            assert_eq!(frame.num_channels, 1);
+            peak = peak.max(frame.data.iter().copied().max().unwrap_or(0));
+        }
+        assert!(
+            peak > 1000,
+            "Nonzero synthetic capture must reach the track"
+        );
+        microphone.volume(0.0);
+        for _ in 0..8 {
+            tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
+                .await
+                .unwrap();
+        }
+        for _ in 0..5 {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(frame.data.iter().all(|v| *v == 0));
+        }
+        microphone.muted(true);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        microphone.volume(100.0);
+        microphone.muted(false);
+        let mut resumed = false;
+        for _ in 0..20 {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
+                .await
+                .unwrap()
+                .unwrap();
+            resumed |= frame.data.iter().any(|v| v.abs() > 1000);
+        }
+        assert!(resumed, "Capture must resume after unmute");
+        microphone.select("owned-synthetic-unavailable", "owned");
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while microphone.status().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        microphone.select("owned-synthetic-sine", "owned");
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !microphone.status().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("A recovered input must clear its stale capture error");
+        stop.cancel();
+    }
+    #[tokio::test]
+    #[ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"]
+    async fn saved_gain_applies_to_the_first_captured_samples() {
+        use futures_util::StreamExt;
+        use libwebrtc::{
+            audio_source::RtcAudioSource,
+            audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions},
+        };
+        for volume in [0.0, 35.0] {
+            let source = source();
+            let track = livekit::track::LocalAudioTrack::create_audio_track(
+                "owned-initial-gain",
+                RtcAudioSource::Native(source.clone()),
+            );
+            let mut stream = NativeAudioStream::with_options(
+                track.rtc_track(),
+                48000,
+                1,
+                NativeAudioStreamOptions {
+                    queue_size_frames: Some(4),
+                },
+            );
+            let stop = CancellationToken::new();
+            let microphone = Microphone::start(
+                "owned-synthetic-sine",
+                "owned",
+                source,
+                volume,
+                stop.clone(),
+            )
+            .await
+            .unwrap();
+            let mut peak = 0;
+            for _ in 0..20 {
+                let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                for value in frame.data.iter() {
+                    peak = peak.max((*value as i32).abs());
+                }
+            }
+            assert!(
+                peak <= (4096.0 * volume / 100.0).ceil() as i32,
+                "Initial{volume}% leaked full-volume PCM: peak{peak}"
+            );
+            if volume > 0.0 {
+                assert!(peak > 500, "Owned tone must remain present at35%");
+            }
+            stop.cancel();
+            drop(microphone);
+        }
+    }
+}

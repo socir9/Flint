@@ -28,6 +28,71 @@ pub fn selection<'a>(
         .map(|d| (d, false))
         .or_else(|| available.first().map(|d| (d, !wanted.is_empty())))
 }
+/// Resolve the UI's "system default" through the OS, never the first device
+/// returned by the SDK (which can be a low-bandwidth headset input).
+pub fn requested_input(wanted: &str, available: &[InputDevice]) -> Result<String, String> {
+    if !wanted.is_empty() {
+        return Ok(wanted.into());
+    }
+    #[cfg(windows)]
+    let id = {
+        use windows::Win32::{Media::Audio::*, System::Com::*};
+        unsafe {
+            let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            struct Apartment(bool);
+            impl Drop for Apartment {
+                fn drop(&mut self) {
+                    if self.0 {
+                        unsafe {
+                            CoUninitialize();
+                        }
+                    }
+                }
+            }
+            let _apartment = Apartment(initialized);
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|_| "Could not inspect the default microphone.")?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+                .map_err(|_| "No default microphone is available.")?;
+            let id = device
+                .GetId()
+                .map_err(|_| "Could not read the default microphone identity.")?;
+            let result = id.to_string().map_err(|_| "Invalid microphone identity.");
+            CoTaskMemFree(Some(id.as_ptr().cast()));
+            result?
+        }
+    };
+    #[cfg(target_os = "linux")]
+    let id = {
+        let result = crate::process::command("pactl")
+            .arg("get-default-source")
+            .output()
+            .map_err(|_| "Could not inspect the default microphone.")?;
+        if !result.status.success() {
+            return Err("No default microphone is available.".into());
+        }
+        String::from_utf8(result.stdout)
+            .map_err(|_| "Invalid default microphone identity.")?
+            .trim()
+            .to_owned()
+    };
+    available
+        .iter()
+        .find(|input| {
+            if cfg!(windows) {
+                input.id.eq_ignore_ascii_case(&id)
+            } else {
+                input.id == id
+            }
+        })
+        .map(|input| input.id.clone())
+        .ok_or_else(|| {
+            "Default microphone is not available to the call. Select a microphone explicitly."
+                .into()
+        })
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -139,7 +139,7 @@ impl MediaStats {
         let fps = |n: Option<f32>| n.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
         format!("{} · {} · {}\nTarget: {} bps · Actual: {} bps · Local capture/encode/decode FPS: {}/{}/{}\nRTT: {} ms · Loss: {} packets · Jitter: {} ms · Dropped frames: {}\n{} · {}{}",
             self.codec.as_deref().unwrap_or("Codec unconfirmed"),self.encoder.as_deref().or(self.decoder.as_deref()).unwrap_or("Encoder/decoder unknown"),self.resolution.map(|(w,h)|format!("{w}×{h}")).unwrap_or_else(||"Resolution unknown".into()),num(self.target_bitrate_bps),num(self.bitrate_bps),fps(self.capture_fps),fps(self.encoded_fps),fps(self.receive_fps),num(self.rtt_ms),num(self.packets_lost),self.jitter_ms.map(|v|format!("{v:.2}")).unwrap_or_else(||"—".into()),self.dropped,
-            if self.encoder.as_deref().is_some_and(|name| name == "OpenH264" || name == "libaom") {"Software encoder (CPU)"}else if self.efficient_encoder==Some(true){"Power-efficient media implementation reported by WebRTC"}else{"Hardware acceleration unconfirmed"},self.status,self.fallback.as_ref().map(|s|format!(" · {s}")).unwrap_or_default())
+            if self.encoder.as_deref().is_some_and(|name| name.starts_with("FFmpeg ") && name.ends_with(" (GPU)")) {"Hardware encoder (GPU)"}else if self.encoder.as_deref().is_some_and(|name| name == "OpenH264" || name == "libaom") {"Software encoder (CPU)"}else if self.efficient_encoder==Some(true){"Power-efficient media implementation reported by WebRTC"}else{"Hardware acceleration unconfirmed"},self.status,self.fallback.as_ref().map(|s|format!(" · {s}")).unwrap_or_default())
     }
 }
 #[cfg(test)]

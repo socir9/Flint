@@ -1,6 +1,5 @@
 //! Native LiveKit transport. Platform capture starts only after an accepted call.
 use futures_util::StreamExt;
-#[cfg(target_os = "linux")]
 use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 #[path = "rtc_audio_metrics.rs"]
 mod audio_metrics;
@@ -100,6 +99,7 @@ pub struct Rtc {
     audio_metrics: Mutex<std::collections::HashMap<&'static str, audio_metrics::Snapshot>>,
     room: Arc<Room>,
     audio: Mutex<Option<PlatformAudio>>,
+    raw_microphone: Mutex<Option<crate::microphone::Microphone>>,
     mic: Mutex<Option<LocalAudioTrack>>,
     remote_audio: Mutex<Vec<(RemoteAudioTrack, TrackSource, RemoteTrackPublication)>>,
     receive_gains: Mutex<(f32, f32)>,
@@ -160,6 +160,12 @@ async fn capture_publication<T>(
         }
     }
 }
+fn preferred_media_error(current:&str,microphone:Option<&str>)->String{
+    if !current.is_empty(){current.to_owned()}else{microphone.unwrap_or_default().to_owned()}
+}
+fn microphone_selection_pending(wanted:&str,selected:&str,capture_failed:bool)->bool{
+    capture_failed||(!wanted.is_empty()&&wanted!=selected)
+}
 impl Rtc {
     pub async fn connect(
         url: &str,
@@ -177,7 +183,12 @@ impl Rtc {
         bitrate: u64,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
-        Self::connect_internal(url, token, microphone, device, bitrate, cancel, false).await
+        Self::connect_with_microphone_volume(url,token,microphone,device,bitrate,100.0,cancel).await
+    }
+    pub async fn connect_with_microphone_volume(
+        url:&str,token:&str,microphone:bool,device:&str,bitrate:u64,input_volume:f32,cancel:CancellationToken,
+    )->Result<Arc<Self>,String>{
+        Self::connect_internal(url, token, microphone, device, bitrate, input_volume, cancel, false).await
     }
     async fn connect_internal(
         url: &str,
@@ -185,6 +196,7 @@ impl Rtc {
         microphone: bool,
         device: &str,
         bitrate: u64,
+        input_volume:f32,
         cancel: CancellationToken,
         _synthetic: bool,
     ) -> Result<Arc<Self>, String> {
@@ -254,6 +266,7 @@ impl Rtc {
             audio_metrics: Mutex::new(std::collections::HashMap::new()),
             room: Arc::new(room),
             audio: Mutex::new(None),
+            raw_microphone: Mutex::new(None),
             mic: Mutex::new(None),
             remote_audio: Mutex::new(Vec::new()),
             receive_gains: Mutex::new((1.0, 1.0)),
@@ -283,24 +296,36 @@ impl Rtc {
                 // null-to-platform ADM switch can leave Windows playout silent.
                 *rtc.audio.lock().unwrap() = Some(audio);
             } else {
-            if !device.is_empty() {
+            if !device.is_empty() || !_synthetic {
                 let devices: Vec<_> = audio.recording_devices().collect();
+                let requested=if _synthetic{device.to_owned()}else{
+                    crate::audio_devices::requested_input(device,&devices.iter().map(|d|crate::audio_devices::InputDevice{id:d.id.as_str().into(),name:d.name.clone()}).collect::<Vec<_>>())?
+                };
                 let selected = devices
                     .iter()
-                    .find(|d| d.id.as_str() == device)
+                    .find(|d| d.id.as_str() == requested)
                     .or_else(|| devices.first())
                     .ok_or("No microphone available.")?;
-                audio
-                    .set_recording_device(&selected.id)
-                    .map_err(|_| "Could not select microphone before publication.")?;
                 *rtc.input_device.lock().unwrap() = selected.id.as_str().into();
-                if selected.id.as_str() != device {
+                if !device.is_empty() && selected.id.as_str() != device {
                     *rtc.audio_status.lock().unwrap() =
                         "Selected microphone unavailable; using the first SDK input.".into();
                 }
             }
-            let track =
-                LocalAudioTrack::create_audio_track("ScreenShare microphone", audio.rtc_source());
+            let microphone_source=if !_synthetic {
+                // Device tracks hard-code AGC and NS in this SDK. Capture PCM
+                // separately to retain microphone detail and honor input gain.
+                livekit::rtc_engine::lk_runtime::LkRuntime::instance().pc_factory().set_adm_recording_enabled(false);
+                let devices:Vec<_>=audio.recording_devices().collect();
+                let id=rtc.input_device.lock().unwrap().clone();
+                let selected=devices.iter().find(|d|d.id.as_str()==id).ok_or("Selected microphone unavailable.")?;
+                if devices.iter().filter(|d|d.name==selected.name).count()>1{return Err("Multiple microphones have the same name. Rename the desired input in system sound settings.".into());}
+                let source=crate::microphone::source();
+                let capture=crate::microphone::Microphone::start(selected.id.as_str(),&selected.name,source.clone(),input_volume,rtc.cancel.child_token()).await?;
+                *rtc.raw_microphone.lock().unwrap()=Some(capture);
+                libwebrtc::audio_source::RtcAudioSource::Native(source)
+            }else{audio.rtc_source()};
+            let track=LocalAudioTrack::create_audio_track("ScreenShare microphone",microphone_source);
             let publication = match publication_while_consented(
                 &rtc.cancel,
                 rtc.room.local_participant().publish_track(
@@ -547,6 +572,16 @@ impl Rtc {
             }
         }
     }
+    pub fn set_input_volume(&self,volume:f32){
+        if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){input.volume(volume);}
+    }
+    pub fn media_error(&self)->String{
+        preferred_media_error(&self.error.lock().unwrap(),self.raw_microphone.lock().unwrap().as_ref().map(|input|input.status()).as_deref())
+    }
+    pub fn microphone_needs_selection(&self,wanted:&str)->bool{
+        let failed=self.raw_microphone.lock().unwrap().as_ref().is_some_and(|input|!input.status().is_empty());
+        microphone_selection_pending(wanted,&self.input_device.lock().unwrap(),failed)
+    }
     fn synthetic_mode(&self) -> bool {
         #[cfg(feature = "synthetic-media-tests")]
         {
@@ -578,6 +613,10 @@ impl Rtc {
         // Slint callbacks run outside Tokio; LiveKit mute callbacks spawn
         // signaling work and must enter the runtime that owns this connection.
         let _entered = self.runtime.enter();
+        if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){
+            if let Some(track)=self.mic.lock().unwrap().as_ref(){if muted{track.mute();}else{track.unmute();}}
+            input.muted(muted);self.muted.store(muted,Ordering::Release);return Ok(());
+        }
         if self.mic.lock().unwrap().is_none() {
             return Err("This call has no microphone publication.".into());
         }
@@ -638,12 +677,18 @@ impl Rtc {
                 name: d.name,
             })
             .collect();
-        let Some((selected, fallback)) = crate::audio_devices::selection(wanted, &devices) else {
+        let requested=crate::audio_devices::requested_input(wanted,&devices)?;
+        let Some((selected, fallback)) = crate::audio_devices::selection(&requested, &devices) else {
             return Err("No microphone available. Reconnect a device.".into());
         };
         let mut current = self.input_device.lock().unwrap();
         if *current == selected.id {
+            if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){if !input.status().is_empty(){input.select(&selected.id,&selected.name);}}
             return Ok(());
+        }
+        if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){
+            if devices.iter().filter(|d|d.name==selected.name).count()>1{return Err("Multiple microphones have the same name. Rename the desired input in system sound settings.".into());}
+            input.select(&selected.id,&selected.name);*current=selected.id.clone();return Ok(());
         }
         let id = livekit::RecordingDeviceId::from_unchecked_guid(&selected.id);
         let result = audio.switch_recording_device(&id);
@@ -903,7 +948,14 @@ impl Rtc {
             let _ = child.wait().await;
             return Err(error);
         }
-        let source = NativeVideoSource::new(VideoResolution { width, height }, !settings.camera);
+        let hardware = crate::gpu_encoder::Encoder::start(
+            codec, width, height, fps,
+            crate::video_policy::bitrate_limit(width,height,fps,settings.bitrate_bps,codec,settings.camera),
+            &first_frame, &settings.request_cancel,
+        ).await;
+        let encoder_name = hardware.as_ref().map(|encoder|format!("FFmpeg {} (GPU)",encoder.name));
+        let source = hardware.as_ref().map(|encoder|encoder.source.clone())
+            .unwrap_or_else(||NativeVideoSource::new(VideoResolution { width, height }, !settings.camera));
         let track = LocalVideoTrack::create_video_track(
             if settings.camera { "camera" } else { "screen" },
             RtcVideoSource::Native(source.clone()),
@@ -913,14 +965,18 @@ impl Rtc {
             &mut child,
             self.room.local_participant().publish_track(
                 LocalTrack::Video(track.clone()),
-                crate::video_policy::publish_options(
+                {
+                let mut options=crate::video_policy::publish_options(
                     codec,
                     width,
                     height,
                     fps,
                     settings.bitrate_bps,
                     settings.camera,
-                ),
+                );
+                if hardware.is_some(){options.video_encoder=livekit::options::VideoEncoderBackend::PreEncoded;}
+                options
+                },
             ),
         )
         .await?
@@ -933,6 +989,7 @@ impl Rtc {
             }
         };
         let stop = settings.request_cancel.clone();
+        if let Some(encoder)=hardware.as_ref(){encoder.activate();}
         let audio_sid = if settings.capture_audio && !settings.camera {
             match self.start_screen_audio(stop.clone(), settings.audio_bitrate_bps).await {
                 Ok(sid) => Some(sid),
@@ -1022,6 +1079,9 @@ impl Rtc {
                 let reports = tokio::select! {_=stats_stop.cancelled()=>break,r=tokio::time::timeout(Duration::from_secs(2),track.get_stats())=>r};
                 if let Ok(Ok(reports)) = reports {
                     let mut sample = sampler.sample(&reports);
+                    if sample.frames_encoded>0 {
+                        if let Some(name)=encoder_name.as_ref(){sample.encoder=Some(name.clone());}
+                    }
                     let now = std::time::Instant::now();
                     let sent = rtc.frames_captured.load(Ordering::Relaxed);
                     let received = rtc.frames_received.load(Ordering::Relaxed);
@@ -1127,6 +1187,11 @@ impl Rtc {
                     let preview = buffer.scale(preview_width as i32, preview_height as i32);
                     *rtc.local.lock().unwrap() = Some(rgba_frame(&preview, preview_width, preview_height));
                 }
+                if let Some(encoder)=hardware.as_ref(){
+                    if encoder.input.try_send(bytes.clone()).is_err(){rtc.frames_dropped.fetch_add(1,Ordering::Relaxed);}
+                    else{rtc.frames_sent.fetch_add(1,Ordering::Relaxed);}
+                    continue;
+                }
                 let mut frame = VideoFrame::new(VideoRotation::VideoRotation0, buffer);
                 frame.timestamp_us = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -1226,6 +1291,26 @@ impl Rtc {
         let _ = self.room.close().await;
         *self.audio.lock().unwrap() = None;
         *self.mic.lock().unwrap() = None;
+    }
+}
+#[cfg(test)]
+mod review_error_tests{
+    use super::*;
+    #[test]
+    fn newer_rtc_failures_are_not_masked_by_a_stale_microphone_error(){
+        for current in ["Media connection closed","Codec mismatch","Display disconnected","System audio stopped"]{
+            assert_eq!(preferred_media_error(current,Some("Old microphone failure")),current);
+        }
+        assert_eq!(preferred_media_error("",Some("Microphone stopped")),"Microphone stopped");
+        assert_eq!(preferred_media_error("",None),"");
+    }
+    #[test]
+    fn fallback_or_failed_microphones_still_need_selection(){
+        assert!(microphone_selection_pending("owned-yeti","owned-fallback",false));
+        assert!(microphone_selection_pending("owned-yeti","owned-yeti",true));
+        assert!(!microphone_selection_pending("owned-yeti","owned-yeti",false));
+        assert!(!microphone_selection_pending("","owned-default",false));
+        assert!(microphone_selection_pending("","owned-default",true));
     }
 }
 #[cfg(test)]

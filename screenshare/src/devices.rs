@@ -396,6 +396,7 @@ pub fn setup(app: &AppWindow) {
                 Ok(()) => app.set_device_status("Default device saved.".into()),
                 Err(_) => app.set_device_status("Could not save the device preference.".into()),
             }
+            if microphone && app.get_call_active(){app.invoke_audio_settings_changed();}
         };
         if microphone {
             app.on_microphone_selected(callback);
