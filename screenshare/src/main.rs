@@ -14,6 +14,8 @@ pub mod process;
 pub mod profile;
 mod profile_lock;
 mod startup;
+#[cfg(windows)]
+mod windows_file_drop;
 mod theme_maker;
 mod appearance;
 mod sidebar_image;
@@ -142,6 +144,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     devices::setup(&app);
     capture::setup(&app);
     let _chat = chat::setup_with_backend(&app, Box::new(backend::ChatAdapter::new(hub.clone())));
+    #[cfg(windows)]
+    windows_file_drop::setup(&app);
     let weak = app.as_weak();
     let download_hub = hub.clone();
     app.on_chat_fetch_attachment(move |id| {
