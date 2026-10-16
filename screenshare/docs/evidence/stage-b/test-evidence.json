@@ -436,6 +436,54 @@
       "source": "self-reported",
       "artifact": "none",
       "reason": "Shared Rust headless i atrapy JNI na Linux nie są natywną akceptacją APK/Keystore/UI Androida."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / Headless windows-2022",
+      "environment": "GitHub Actions, code commit fab1bc8; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/ci-github.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38977438942/job/117230162253",
+      "reason": "GitHub pokazuje FAILURE, lecz adnotacja potwierdza: The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / Headless ubuntu-24.04",
+      "environment": "GitHub Actions, code commit fab1bc8; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/ci-github.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38977438942/job/117230162777",
+      "reason": "GitHub pokazuje FAILURE, lecz adnotacja potwierdza: The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "GitHub Actions / compose-validation",
+      "environment": "GitHub Actions, code commit fab1bc8; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/ci-github.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38977438974/job/117230162823",
+      "reason": "GitHub pokazuje FAILURE, lecz adnotacja potwierdza: The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / evidence-format",
+      "environment": "GitHub Actions, code commit fab1bc8; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/ci-github.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/38977439053/job/117230162515",
+      "reason": "GitHub pokazuje FAILURE, lecz adnotacja potwierdza: The job was not started because an Actions budget is preventing further use."
     }
   ],
   "limitations": [
@@ -448,6 +496,7 @@
     "PR #219 nadal otwarty; brak jego kodu i regresji OC-04/07. Etapy C–F NOT STARTED.",
     "Budget reconciliation: 3 próby na dirty intent; nowy event/reconnect może wznowić budżet. Nieukończony stan zatrzymuje ACK; 512 uncommitted envelopes powoduje jawne backpressure.",
     "Przebiegi setup/format oraz błędy pośrednie zachowano; nie są dodatkowymi testami produktu. Jeden błędny exact filter uruchomił 0 testów i ma NOT RUN w raporcie.",
-    "Czasy task-report obejmują lokalne okno do wygenerowania raportu; nie są benchmarkiem i nie obejmują późniejszej publikacji PR."
+    "Czasy task-report obejmują lokalne okno do wygenerowania raportu; nie są benchmarkiem i nie obejmują późniejszej publikacji PR.",
+    "Sprawdzono cztery zadania GitHub Actions dla fab1bc8: wszystkie NOT RUN z powodu budżetu; FAILURE nie jest wykonanym testem produktu."
   ]
 }
