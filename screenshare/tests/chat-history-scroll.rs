@@ -60,6 +60,22 @@ fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
     );
     app.set_chat_scroll_position(-200.0);
     draw(&window);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(800.0, 400.0),
+            delta_x: 0.0,
+            delta_y: -10.0,
+        });
+    assert_eq!(app.get_chat_scroll_position(), -300.0, "chat wheel speed");
+    app.set_chat_scroll_position(-200.0);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(800.0, 400.0),
+            delta_x: 0.0,
+            delta_y: -120.0,
+        });
+    assert_eq!(app.get_chat_scroll_position(), -320.0, "wheel notch must stay bounded");
+    app.set_chat_scroll_position(-200.0);
     app.set_chat_messages(ModelRc::new(VecModel::from(
         (10..42).map(message).collect::<Vec<_>>(),
     )));

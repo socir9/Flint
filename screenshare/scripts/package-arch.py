@@ -72,7 +72,9 @@ def main():
                     os.link(stage / name, variant / name)
             if legacy:
                 desktop = variant / 'screenshare.desktop'
-                desktop.write_text(desktop.read_text().replace("Exec=/usr/bin/flint", "Exec=/usr/bin/orbitchat-rust").replace("Exec=flint", "Exec=orbitchat-rust").replace("TryExec=flint", "TryExec=orbitchat-rust"))
+                # Old signed helpers reject hicolor paths. Keep the bridge on a
+                # system icon until it migrates to the regular Flint package.
+                desktop.write_text(desktop.read_text().replace("Exec=/usr/bin/flint", "Exec=/usr/bin/orbitchat-rust").replace("Exec=flint", "Exec=orbitchat-rust").replace("TryExec=flint", "TryExec=orbitchat-rust").replace("Icon=flint", "Icon=applications-internet"))
             template_name = "PKGBUILD.updater-bridge" if legacy else "PKGBUILD"
             template = (ROOT / "packaging" / template_name).read_text()
             template = re.sub(r"(?m)^pkgver=.*$", "pkgver=" + version, template)
