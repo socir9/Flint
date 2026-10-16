@@ -100,6 +100,7 @@ async fn command(selection: &Selection) -> Result<tokio::process::Command, Strin
         let mut pactl = tokio::process::Command::from(crate::process::command("pactl"));
         let result = pactl
             .args(["-f", "json", "list", "sources"])
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|_| "Could not list microphone sources.")?;
@@ -150,6 +151,20 @@ async fn command(selection: &Selection) -> Result<tokio::process::Command, Strin
         .kill_on_drop(true);
     Ok(command)
 }
+
+async fn while_current<T>(
+    settings: &mut watch::Receiver<Selection>,
+    stop: &CancellationToken,
+    operation: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => None,
+        _ = settings.changed() => None,
+        result = operation => Some(result),
+    }
+}
+
 impl Microphone {
     pub fn volume(&self, value: f32) {
         self.gain
@@ -167,6 +182,8 @@ impl Microphone {
     pub fn status(&self) -> String {
         self.status.lock().unwrap().clone()
     }
+    /// Prepare a paused input. The owner must explicitly apply unmute only after
+    /// its publication and the latest UI intent are ready.
     pub async fn start(
         id: &str,
         name: &str,
@@ -177,7 +194,7 @@ impl Microphone {
         let (selection, mut settings) = watch::channel(Selection {
             id: id.into(),
             name: name.into(),
-            muted: false,
+            muted: true,
         });
         let gain = Arc::new(AtomicU32::new(input_gain(initial_volume).to_bits()));
         let status = Arc::new(Mutex::new(String::new()));
@@ -190,11 +207,17 @@ impl Microphone {
             loop {
                 let current = settings.borrow_and_update().clone();
                 if current.muted {
+                    if let Some(ready) = ready.take() {
+                        let _ = ready.send(Ok(()));
+                    }
                     tokio::select! {biased;_=worker_stop.cancelled()=>break,r=settings.changed()=>if r.is_err(){break}}
                     continue;
                 }
                 let result=async {
-                    let mut child=command(&current).await?.spawn().map_err(|_|"Could not open the selected microphone.")?;
+                    let Some(command) = while_current(&mut settings, &worker_stop, command(&current)).await else {
+                        return Ok(());
+                    };
+                    let mut child=command?.spawn().map_err(|_|"Could not open the selected microphone.")?;
                     let mut stdout=child.stdout.take().ok_or("Microphone output unavailable.")?;
                     let mut bytes=vec![0;960];
                     loop{
@@ -244,6 +267,73 @@ impl Microphone {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn pending_input_discovery_is_abandoned_on_mute_and_cancel() {
+        for cancel in [false, true] {
+            let (intent, mut settings) = watch::channel(Selection {
+                id: "owned".into(),
+                name: "owned".into(),
+                muted: false,
+            });
+            let stop = CancellationToken::new();
+            let (release, discovery) = tokio::sync::oneshot::channel::<()>();
+            let mut pending = Box::pin(while_current(&mut settings, &stop, discovery));
+            assert!(futures_util::poll!(pending.as_mut()).is_pending());
+            if cancel {
+                stop.cancel();
+            } else {
+                intent.send_modify(|s| s.muted = true);
+            }
+            // Both discovery and cancellation become ready. Current intent must
+            // win before any caller can spawn a capture process from its result.
+            release.send(()).unwrap();
+            assert!(pending.await.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn microphone_initialization_waits_for_explicit_unmute_before_opening_input() {
+        // The owned unavailable input fails immediately if capture is attempted.
+        // Initialization must return a paused source before the call/UI applies
+        // its latest intent; no physical microphone or timing-based silence test.
+        let stop = CancellationToken::new();
+        let microphone = Microphone::start(
+            "owned-synthetic-unavailable",
+            "owned",
+            source(),
+            100.0,
+            stop.clone(),
+        )
+        .await
+        .expect("microphone initialization must not open input before explicit unmute");
+        assert!(microphone.status().is_empty());
+        microphone.muted(false);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while microphone.status().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(microphone.status(), "Owned synthetic input unavailable");
+        stop.cancel();
+    }
+
+    #[tokio::test]
+    async fn cancelled_initialization_cannot_activate_the_microphone() {
+        let stop = CancellationToken::new();
+        stop.cancel();
+        let result = Microphone::start(
+            "owned-synthetic-unavailable",
+            "owned",
+            source(),
+            100.0,
+            stop,
+        )
+        .await;
+        assert!(matches!(result, Err(error) if error == "Call was cancelled."));
+    }
+
     #[test]
     fn gain_preserves_full_band_pcm_without_auto_amplification() {
         let mut pcm = [i16::MIN, -1000, 0, 1000, i16::MAX];
@@ -279,6 +369,7 @@ mod tests {
             Microphone::start("owned-synthetic-sine", "owned", source, 100.0, stop.clone())
                 .await
                 .unwrap();
+        microphone.muted(false);
         let mut peak = 0i16;
         for _ in 0..20 {
             let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
@@ -369,6 +460,7 @@ mod tests {
             )
             .await
             .unwrap();
+            microphone.muted(false);
             let mut peak = 0;
             for _ in 0..20 {
                 let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())

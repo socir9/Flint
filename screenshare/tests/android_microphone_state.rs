@@ -37,6 +37,9 @@ mod native {
     pub fn frame(_: &str, _: u64, _: u32, _: u32) -> Result<slint::Image, String> {
         Err("No video fixture".into())
     }
+    pub fn frame_pixels(_: &str, _: i64, _: u32, _: u32) -> Result<Vec<u8>, String> {
+        Err("No video fixture".into())
+    }
 }
 
 async fn connect() -> std::sync::Arc<android_rtc::Rtc> {

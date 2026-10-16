@@ -327,6 +327,44 @@ pub struct ApiClient {
     pub persistence_error: Arc<Mutex<Option<String>>>,
     bound_epoch: Option<u64>,
 }
+
+/// Captured old-account credentials used only for best-effort server revocation.
+/// Local memory is invalidated before this value is returned. The UI adapter
+/// must check local_error() before reporting protected-storage sign-out success.
+pub struct PendingLogout {
+    api: ApiClient,
+    all: bool,
+    local_error: Option<ApiError>,
+}
+impl PendingLogout {
+    pub fn local_error(&self) -> Option<&ApiError> {
+        self.local_error.as_ref()
+    }
+
+    pub async fn revoke(self) -> Result<(), ApiError> {
+        let remote = self.api.revoke_captured_session(self.all).await;
+        match self.local_error {
+            Some(error) => Err(error),
+            None => remote,
+        }
+    }
+}
+
+// A detached refresh may rotate the old server cookie, but must never restore it
+// to the signed-out profile or touch a replacement account's credential store.
+struct RevocationVault;
+impl SecretStore for RevocationVault {
+    fn read(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn write(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn clear(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 impl ApiClient {
     pub fn new(endpoints: Endpoints, vault: Arc<dyn SecretStore>) -> Result<Self, ApiError> {
         let http = Client::builder()
@@ -626,10 +664,73 @@ impl ApiClient {
         };
         self.accept_auth(response, epoch).await
     }
+    /// Cancel the live session and make restart restoration impossible, without
+    /// waiting for refresh/revocation HTTP. Only local persistence is awaited.
+    pub async fn begin_logout(&self, all: bool) -> Result<PendingLogout, ApiError> {
+        let expected = self.operation_epoch()?;
+        let (mut captured, epoch) = {
+            let mut state = self.state.lock().await;
+            if expected != self.epoch() {
+                return Err(ApiError::cancelled());
+            }
+            state.cancel.cancel();
+            let captured = std::mem::take(&mut *state);
+            let epoch = self.epoch.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            (captured, epoch)
+        };
+        captured.cancel = CancellationToken::new();
+        let mut detached = self.clone();
+        detached.state = Arc::new(Mutex::new(captured));
+        detached.epoch = Arc::new(AtomicU64::new(0));
+        detached.bound_epoch = None;
+        detached.refresh_gate = Arc::new(Mutex::new(()));
+        detached.persist_gate = Arc::new(Mutex::new(()));
+        detached.persistence_error = Arc::new(Mutex::new(None));
+        detached.vault = Arc::new(RevocationVault);
+
+        // A persistence write already in progress must finish before clearing.
+        // A newer login owns its own clearing; an old logout must not erase it.
+        let _serial = self.persist_gate.lock().await;
+        let local_error = if self.epoch() == epoch {
+            let vault = self.vault.clone();
+            let cleared = tokio::task::spawn_blocking(move || {
+                let deletion = vault.clear();
+                // ProfileVault can durably tombstone a locked provider. Verify
+                // that protection, and also detect a provider's silent no-op.
+                match vault.read() {
+                    Ok(None) => Ok(()),
+                    _ => Err(deletion
+                        .err()
+                        .unwrap_or_else(|| "Saved sign-in is still available".into())),
+                }
+            })
+            .await;
+            if matches!(cleared, Ok(Ok(()))) {
+                None
+            } else {
+                Some(ApiError::local("storage", "Signed out of this session, but saved sign-in could not be cleared. Turn off Remember me and retry signing out."))
+            }
+        } else {
+            None
+        };
+        if self.epoch() == epoch {
+            *self.persistence_error.lock().await = local_error.as_ref().map(ToString::to_string);
+        }
+        Ok(PendingLogout {
+            api: detached,
+            all,
+            local_error,
+        })
+    }
+
     pub async fn logout(&self, all: bool) -> Result<(), ApiError> {
+        self.begin_logout(all).await?.revoke().await
+    }
+
+    async fn revoke_captured_session(&self, all: bool) -> Result<(), ApiError> {
         let epoch = self.operation_epoch()?;
-        // Logout also requires a valid access token. Refresh before capturing
-        // credentials, then erase local secrets even if revocation is unavailable.
+        // This API owns only captured old credentials and a non-persistent vault.
+        // Expired access can still be renewed to revoke that server session.
         if let Err(error) = self.scoped(epoch).realtime_token(false).await {
             if error.code == "cancelled" {
                 return Err(error);
@@ -1390,6 +1491,201 @@ mod session_boundary_tests {
         assert_eq!(api.mutate::<Value>(Method::POST, "mutation", None).await.unwrap_err().status, 503);
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn logout_cancels_and_forgets_the_session_before_remote_refresh_completes() {
+        use axum::{routing::post, Router};
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let request_entered = entered.clone();
+        let request_release = release.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route(
+                "/api/v1/auth/refresh",
+                post(move || {
+                    let entered = request_entered.clone();
+                    let release = request_release.clone();
+                    async move {
+                        entered.notify_one();
+                        release.notified().await;
+                        axum::Json(
+                            json!({"access_token":"owned-revocation-token", "expires_in":900,
+                        "session":{"expires_at":"2099-01-01T00:00:00Z"}}),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/auth/logout",
+                post(|| async { StatusCode::NO_CONTENT }),
+            );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let vault = Arc::new(MemoryVault::default());
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            vault.clone(),
+        )
+        .unwrap();
+        replace_session(&api, "owned-expired-access").await;
+        vault.write("owned-persistent-refresh").unwrap();
+        {
+            let mut state = api.state.lock().await;
+            state.access_expires = chrono::DateTime::from_timestamp(0, 0);
+            state.cookies.insert(
+                "orbitchat_refresh".into(),
+                "orbitchat_refresh=owned-old-cookie; Path=/api/v1/auth".into(),
+            );
+            state.jar.add_cookie_str(
+                "orbitchat_refresh=owned-old-cookie; Path=/api/v1/auth",
+                &api.endpoints.api.join("auth/refresh").unwrap(),
+            );
+        }
+        let old = api.scoped(api.epoch());
+        let old_cancel = old.cancel_token().await;
+        let logout = tokio::spawn(async move { old.logout(false).await });
+        tokio::time::timeout(Duration::from_secs(2), entered.notified())
+            .await
+            .unwrap();
+
+        // Remote renewal is deliberately blocked. Local sign-out must already
+        // prevent both restart restoration and old-account continuations.
+        assert!(
+            vault.read().unwrap().is_none(),
+            "logout must forget saved credentials before waiting for refresh"
+        );
+        assert!(old_cancel.is_cancelled());
+        assert_eq!(
+            api.access_token().await.unwrap_err().code,
+            "unauthenticated"
+        );
+        assert!(
+            !logout.is_finished(),
+            "the fixture must still hold remote revocation"
+        );
+        let restarted = ApiClient::new(api.endpoints.clone(), vault.clone()).unwrap();
+        assert!(restarted.restore().await.unwrap().is_none());
+        // An old refresh finishing after a new login cannot save its cookies or
+        // invalidate the replacement account, even when that response is durable.
+        replace_session(&api, "owned-replacement-access").await;
+        vault.write("owned-replacement-refresh").unwrap();
+        release.notify_one();
+        logout.await.unwrap().unwrap();
+        assert_eq!(
+            api.access_token().await.unwrap(),
+            "owned-replacement-access"
+        );
+        assert_eq!(
+            vault.read().unwrap().as_deref(),
+            Some("owned-replacement-refresh")
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn local_logout_reports_a_provider_that_silently_keeps_saved_credentials() {
+        struct RetainingVault;
+        impl SecretStore for RetainingVault {
+            fn read(&self) -> Result<Option<String>, String> {
+                Ok(Some("owned-saved-session".into()))
+            }
+            fn write(&self, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn clear(&self) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let api = ApiClient::new(
+            Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+            Arc::new(RetainingVault),
+        )
+        .unwrap();
+        let old_cancel = api.cancel_token().await;
+        let pending = api.begin_logout(false).await.unwrap();
+        assert_eq!(pending.local_error().unwrap().code, "storage");
+        assert!(old_cancel.is_cancelled());
+        assert_eq!(
+            api.access_token().await.unwrap_err().code,
+            "unauthenticated"
+        );
+    }
+
+    #[tokio::test]
+    async fn local_logout_clears_after_an_inflight_persistence_write() {
+        struct GatedVault {
+            value: std::sync::Mutex<Option<String>>,
+            entered: tokio::sync::Notify,
+            release: (std::sync::Mutex<bool>, std::sync::Condvar),
+        }
+        impl SecretStore for GatedVault {
+            fn read(&self) -> Result<Option<String>, String> {
+                Ok(self.value.lock().unwrap().clone())
+            }
+            fn write(&self, value: &str) -> Result<(), String> {
+                self.entered.notify_one();
+                let (released, changed) = &self.release;
+                let mut ready = released.lock().unwrap();
+                while !*ready {
+                    let result = changed.wait_timeout(ready, Duration::from_secs(5)).unwrap();
+                    ready = result.0;
+                    if result.1.timed_out() {
+                        return Err("Owned persistence fixture was not released".into());
+                    }
+                }
+                *self.value.lock().unwrap() = Some(value.into());
+                Ok(())
+            }
+            fn clear(&self) -> Result<(), String> {
+                *self.value.lock().unwrap() = None;
+                Ok(())
+            }
+        }
+        let vault = Arc::new(GatedVault {
+            value: std::sync::Mutex::new(Some("owned-previous-cookie".into())),
+            entered: tokio::sync::Notify::new(),
+            release: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+        });
+        let api = ApiClient::new(
+            Endpoints::new("http://127.0.0.1:9/api/v1/", true).unwrap(),
+            vault.clone(),
+        )
+        .unwrap();
+        {
+            let mut state = api.state.lock().await;
+            state.token = Some(SecretString::from("owned-access"));
+            state.expires = Some("2099-01-01T00:00:00Z".parse().unwrap());
+            state
+                .cookies
+                .insert("orbitchat_refresh".into(), "owned-cookie".into());
+        }
+        let saving_api = api.clone();
+        let saving = tokio::spawn(async move { saving_api.retry_protected_storage().await });
+        tokio::time::timeout(Duration::from_secs(2), vault.entered.notified())
+            .await
+            .unwrap();
+        let cancel = api.cancel_token().await;
+        let signing_out = api.clone();
+        let logout = tokio::spawn(async move { signing_out.begin_logout(false).await });
+        tokio::time::timeout(Duration::from_secs(2), cancel.cancelled())
+            .await
+            .unwrap();
+        assert_eq!(
+            api.access_token().await.unwrap_err().code,
+            "unauthenticated"
+        );
+        *vault.release.0.lock().unwrap() = true;
+        vault.release.1.notify_one();
+        assert_eq!(saving.await.unwrap().unwrap_err().code, "cancelled");
+        assert!(logout.await.unwrap().unwrap().local_error().is_none());
+        assert!(
+            vault.read().unwrap().is_none(),
+            "a delayed save must not resurrect the session"
+        );
     }
 
     #[tokio::test]
