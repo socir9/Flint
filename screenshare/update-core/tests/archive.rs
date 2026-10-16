@@ -138,3 +138,81 @@ fn pacman_archive_rejects_hooks_other_packages_and_links() {
         );
     }
 }
+
+#[test]
+fn pacman_archive_accepts_only_bundled_flint_icons() {
+    let mut package = tar::Builder::new(Vec::new());
+    let mut add = |path: &str, directory: bool| {
+        let mut header = tar::Header::new_gnu();
+        header.set_path(path).unwrap();
+        header.set_mode(if directory { 0o755 } else { 0o644 });
+        header.set_entry_type(if directory {
+            tar::EntryType::Directory
+        } else {
+            tar::EntryType::Regular
+        });
+        header.set_size(if directory { 0 } else { 3 });
+        header.set_cksum();
+        package
+            .append(&header, if directory { &b""[..] } else { &b"bin"[..] })
+            .unwrap();
+    };
+    add("usr/bin/flint", false);
+    for path in [
+        "usr",
+        "usr/share",
+        "usr/share/icons",
+        "usr/share/icons/hicolor",
+    ] {
+        add(path, true);
+    }
+    for size in [
+        "16x16", "32x32", "48x48", "64x64", "128x128", "256x256", "512x512", "scalable",
+    ] {
+        let directory = format!("usr/share/icons/hicolor/{size}");
+        add(&directory, true);
+        add(&format!("{directory}/apps"), true);
+        add(
+            &format!(
+                "{directory}/apps/flint.{}",
+                if size == "scalable" { "svg" } else { "png" }
+            ),
+            false,
+        );
+    }
+    let bytes = zstd::stream::encode_all(Cursor::new(package.into_inner().unwrap()), 1).unwrap();
+    let inventory = archive::inspect(Cursor::new(bytes), Distribution::LinuxPacman).unwrap();
+    assert_eq!(inventory.files.len(), 9);
+    for path in [
+        "usr/share/icons/hicolor/index.theme",
+        "usr/share/icons/hicolor/48x48/apps/other.png",
+        "usr/share/icons/hicolor/48x48/apps/flint.svg",
+        "usr/share/icons/hicolor/scalable/apps/flint.png",
+        "usr/share/icons/hicolor/9999x9999/apps/flint.png",
+        "usr/share/icons/hicolor/48x48/status/flint.png",
+        "usr/share/icons/hicolor/48x48/apps/flint.png/child",
+    ] {
+        assert!(
+            archive::inspect(
+                Cursor::new(tar_entry(path, tar::EntryType::Regular)),
+                Distribution::LinuxPacman
+            )
+            .is_err(),
+            "{path}"
+        );
+    }
+    for kind in [
+        tar::EntryType::Link,
+        tar::EntryType::Symlink,
+        tar::EntryType::Directory,
+    ] {
+        assert!(archive::inspect(
+            Cursor::new(tar_entry(
+                "usr/share/icons/hicolor/48x48/apps/flint.png",
+                kind
+            )),
+            Distribution::LinuxPacman
+        )
+        .is_err());
+    }
+}

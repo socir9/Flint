@@ -259,7 +259,7 @@ class UserService:
             .where(
                 User.id != requester_id,
                 User.state == AccountState.ACTIVE,
-                User.normalized_username.startswith(normalized),
+                User.normalized_username.startswith(normalized, autoescape=True),
                 ~blocked,
                 or_(
                     User.normalized_username > after_username,
