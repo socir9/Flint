@@ -3,15 +3,17 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.core.errors import ApiError
 from orbitchat.db.models import (
+    AccountState,
     Channel,
     DirectConversationParticipant,
     Message,
     Permission,
+    User,
     UserBlock,
 )
 from orbitchat.permissions.service import evaluate_permissions
@@ -42,6 +44,23 @@ async def project_event(
 
 async def event_allowed(session: AsyncSession, user_id: UUID, event: RealtimeEvent) -> bool:
     data = event.data
+    if event.type == "user.profile_updated":
+        profile = data.get("user")
+        target_id = identifier(profile.get("id")) if isinstance(profile, dict) else None
+        if target_id is None:
+            return False
+        # A queued/replayed update can outlive the relationship which allowed
+        # fanout. Apply the public-profile boundary at delivery time as well.
+        blocked = exists().where(
+            or_(
+                and_(UserBlock.blocker_id == user_id, UserBlock.blocked_id == target_id),
+                and_(UserBlock.blocker_id == target_id, UserBlock.blocked_id == user_id),
+            )
+        )
+        visible = await session.scalar(
+            select(User.id).where(User.id == target_id, User.state == AccountState.ACTIVE, ~blocked)
+        )
+        return visible is not None
     if event.type == "channel.deleted":
         # This is an invalidation, including after hard deletion; never forward
         # arbitrary additional channel metadata to a former viewer.

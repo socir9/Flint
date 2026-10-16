@@ -6,11 +6,11 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from orbitchat.api.dependencies import authenticate_access_token
 from orbitchat.config import Settings
-from orbitchat.db.models import OutboxEvent
+from orbitchat.db.models import AccountState, OutboxEvent, User
 from orbitchat.db.session import Database
 from orbitchat.maintenance.service import RetentionService
 from orbitchat.messages.schemas import MessageCreate
@@ -24,6 +24,64 @@ from tests.helpers import authorization
 from tests.integration.test_realtime import _account, _community
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("blocking_owner", [False, True])
+async def test_queued_profile_update_is_redacted_after_either_direction_of_block(
+    api_client: TestClient, integration_settings: Settings, blocking_owner: bool
+) -> None:
+    owner_token, owner_id = _account(api_client, "profile_owner")
+    viewer_token, viewer_id = _account(api_client, "profile_viewer")
+    _community(api_client, owner_token, viewer_token)
+    updated = api_client.patch(
+        "/api/v1/users/me",
+        headers=authorization(owner_token),
+        json={"display_name": "Queued profile details"},
+    )
+    assert updated.status_code == 200
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            row = await session.scalar(
+                select(OutboxEvent).where(
+                    OutboxEvent.recipient_user_id == UUID(viewer_id),
+                    OutboxEvent.event_type == "user.profile_updated",
+                )
+            )
+            assert row is not None
+            queued = outbox_event_envelope(row)
+            assert (await project_event(session, UUID(viewer_id), queued)).data == queued.data
+            blocker_token, target = (
+                (owner_token, viewer_id) if blocking_owner else (viewer_token, owner_id)
+            )
+            block_url = f"/api/v1/blocks/{target}"
+            assert (
+                api_client.post(block_url, headers=authorization(blocker_token)).status_code == 204
+            )
+            assert (
+                api_client.get(
+                    f"/api/v1/users/{owner_id}/profile", headers=authorization(viewer_token)
+                ).status_code
+                == 404
+            )
+            denied = await project_event(session, UUID(viewer_id), queued)
+            assert denied.type == "connection.heartbeat"
+            assert denied.data == {}
+            assert (denied.sequence, denied.event_id) == (queued.sequence, queued.event_id)
+            assert (await project_event(session, UUID(owner_id), queued)).data == queued.data
+            assert (
+                api_client.delete(block_url, headers=authorization(blocker_token)).status_code
+                == 204
+            )
+            assert (await project_event(session, UUID(viewer_id), queued)).data == queued.data
+            await session.execute(
+                update(User).where(User.id == UUID(owner_id)).values(state=AccountState.DISABLED)
+            )
+            await session.commit()
+            disabled = await project_event(session, UUID(viewer_id), queued)
+            assert disabled.type == "connection.heartbeat" and disabled.data == {}
+    finally:
+        await database.close()
 
 
 async def test_stale_recipient_snapshot_rechecks_existing_override_and_replay(

@@ -215,10 +215,28 @@ class AuthService:
         await self._rate_limit("login", normalized)
 
         user = await self.session.scalar(select(User).where(User.normalized_username == normalized))
-        password_matches = await self.passwords.verify(
-            user.password_hash if user is not None else None, password
-        )
+        verified_hash = user.password_hash if user is not None else None
+        password_matches = await self.passwords.verify(verified_hash, password)
         if user is None or not password_matches or user.state is not AccountState.ACTIVE:
+            raise ApiError(401, "invalid_credentials", "Invalid username or password")
+
+        # Password verification runs outside the row lock. Refresh the ORM
+        # identity before minting a session or rehashing credentials so a
+        # concurrent password change/account disable cannot be overwritten.
+        user = await self.session.scalar(
+            select(User)
+            .where(User.id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            user is None
+            or user.state is not AccountState.ACTIVE
+            or (
+                user.password_hash != verified_hash
+                and not await self.passwords.verify(user.password_hash, password)
+            )
+        ):
             raise ApiError(401, "invalid_credentials", "Invalid username or password")
 
         now = datetime.now(UTC)
@@ -245,7 +263,10 @@ class AuthService:
         )
 
     async def refresh(self, refresh_token: str, *, ip_address: str, request_id: str) -> AuthResult:
-        token_hash = hash_refresh_token(refresh_token)
+        try:
+            token_hash = hash_refresh_token(refresh_token)
+        except UnicodeEncodeError as exc:
+            raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid") from exc
         await self._rate_limit(
             "refresh_ip", ip_address, limit=self.settings.auth_ip_rate_limit_attempts
         )
@@ -443,7 +464,8 @@ class AuthService:
         new_password: str,
         request_id: str,
     ) -> None:
-        if not await self.passwords.verify(context.user.password_hash, current_password):
+        verified_hash = context.user.password_hash
+        if not await self.passwords.verify(verified_hash, current_password):
             raise ApiError(401, "invalid_credentials", "Current password is invalid")
         try:
             self.passwords.validate_password(new_password, context.user.normalized_username)
@@ -454,12 +476,19 @@ class AuthService:
                 "Password does not meet the security policy",
                 {"reason": str(exc)},
             ) from exc
-        now = datetime.now(UTC)
         user = await self.session.scalar(
-            select(User).where(User.id == context.user.id).with_for_update()
+            select(User)
+            .where(User.id == context.user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if user is None:
+        if user is None or user.state is not AccountState.ACTIVE:
             raise ApiError(401, "invalid_access_token", "Authentication is required")
+        if user.password_hash != verified_hash and not await self.passwords.verify(
+            user.password_hash, current_password
+        ):
+            raise ApiError(401, "invalid_credentials", "Current password is invalid")
+        now = datetime.now(UTC)
         user.password_hash = await self.passwords.hash(new_password)
         await schedule_user_media_evictions(
             self.session, user_id=user.id, exclude_session_id=context.session.id, now=now
