@@ -165,26 +165,52 @@ pub fn capture(
     let mut inputs: HashMap<u32, Input> = HashMap::new();
     let mut refresh = Instant::now();
     let _ = ready.send(Ok(()));
-    while !stop.is_cancelled() && !tx.is_closed() {
-        let tick = Instant::now();
-        let refresh_inputs = tick >= refresh;
-        if refresh_inputs {
-            next = streams().unwrap_or_default();
-            refresh = tick + Duration::from_millis(200);
-        }
-        inputs.retain(|id, input| {
-            next.get(id) == Some(&input.identity)
-                && input.child.try_wait().is_ok_and(|v| v.is_none())
-        });
-        if refresh_inputs {
-            for (&index, &identity) in &next {
-                if let std::collections::hash_map::Entry::Vacant(e) = inputs.entry(index) {
-                    if let Ok(input) = Input::new(index, identity) {
-                        e.insert(input);
+
+    let (update_tx, update_rx) = std::sync::mpsc::channel();
+    let (gone_tx, gone_rx) = std::sync::mpsc::channel();
+    {
+        let worker_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut known = std::collections::HashMap::new();
+            while !worker_stop.is_cancelled() {
+                let started = Instant::now();
+                while let Ok(id) = gone_rx.try_recv() {
+                    known.remove(&id);
+                }
+                let current = streams().unwrap_or_default();
+                known.retain(|id, identity| current.get(id) == Some(identity));
+                let mut added = Vec::new();
+                for (&index, &identity) in &current {
+                    if !known.contains_key(&index) {
+                        if let Ok(input) = Input::new(index, identity) {
+                            known.insert(index, identity);
+                            added.push((index, input));
+                        }
                     }
                 }
+                if update_tx.send((current, added)).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200).saturating_sub(started.elapsed()));
+            }
+        });
+    }
+    while !stop.is_cancelled() && !tx.is_closed() {
+        let tick = Instant::now();
+        while let Ok((current, added)) = update_rx.try_recv() {
+            next = current;
+            for (index, input) in added {
+                inputs.insert(index, input);
             }
         }
+        inputs.retain(|id, input| {
+            let keep = next.get(id) == Some(&input.identity)
+                && input.child.try_wait().is_ok_and(|v| v.is_none());
+            if !keep {
+                let _ = gone_tx.send(*id);
+            }
+            keep
+        });
         for input in inputs.values_mut() {
             while let Ok(pcm) = input.receiver.try_recv() {
                 input.pending.extend(pcm);
@@ -193,4 +219,5 @@ pub fn capture(
         let _ = tx.try_send(mix(inputs.values_mut().map(|i| &mut i.pending)));
         std::thread::sleep(Duration::from_millis(10).saturating_sub(tick.elapsed()));
     }
+
 }
