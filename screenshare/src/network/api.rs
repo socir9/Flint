@@ -408,6 +408,14 @@ impl ApiClient {
         scoped.bound_epoch = Some(self.bound_epoch.unwrap_or(epoch));
         scoped
     }
+    /// Share authentication/epoch/cancellation, reserve a bounded HTTP pool for
+    /// a client work class. Create once per class, not once per request.
+    pub fn with_request_limit(&self, limit: usize) -> Self {
+        assert!(limit > 0);
+        let mut client = self.clone();
+        client.requests = Arc::new(Semaphore::new(limit));
+        client
+    }
     fn operation_epoch(&self) -> Result<u64, ApiError> {
         let epoch = self.bound_epoch.unwrap_or_else(|| self.epoch());
         if epoch != self.epoch() {

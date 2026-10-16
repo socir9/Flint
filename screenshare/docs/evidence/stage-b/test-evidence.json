@@ -1,0 +1,453 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_measure_controlled_latency\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b1-benchmark.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_measure\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b1-final-fixed-fixture.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_measure\", \"--timings\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b1-final-measurements.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_blocked\", \"--timings\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b1-red-online.json",
+      "reason": "Oczekiwany RED na integration: OC-03 i OC-12, 2 FAIL."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_blocked\", \"--timings\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b1-red.json",
+      "reason": "Brak md-5 w cache offline; testy nie wystartowały. Powtórzono online."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-complete-third.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_blocked\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-expanded-compile.json",
+      "reason": "Fixture WS zwracał Response zamiast Future; poprawiono sygnaturę handlera."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-expanded-first.json",
+      "reason": "Fixture przepisywał wybrany plik podczas transferu; poprawiono. Log zachowuje też panic Drop runtime, usunięty przez WorkerRuntime."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-expanded-second.json",
+      "reason": "Fixture nie konsumował części body/keep-alive, powodując losowe błędy HTTP; poprawiono. Asercję błędu dostosowano do istniejącej sanitizacji 503."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_blocked\", \"--timings\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-focused-first.json",
+      "reason": "Przebudowa API kolejki: pozostały wywołania capacity/max_capacity/reserve_many. Poprawiono."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_blocked\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-focused-second.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_bounded_overload\", \"--\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b3-overload-diagnostic.json",
+      "reason": "Potwierdzono losowe błędy keep-alive w fixture pod obciążeniem. Dodano pełne konsumowanie body bez zmiany produktu."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"--\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-app-regressions-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_measure_controlled_latency\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-benchmark-after-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_measure\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-benchmark-before-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_measure\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-benchmark-before.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--features\", \"synthetic-media-tests\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-clippy-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--features\", \"synthetic-media-tests\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-clippy-first.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--features\", \"synthetic-media-tests\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-clippy-post-lock-review.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/stage-b-environment.py\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-environment.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend/command_lanes.rs\", \"screenshare/src/backend/reconciliation.rs\", \"screenshare/src/backend/stage_b_tests.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-final-fmt-new.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"work/stage-b-format/base/backend.rs\", \"work/stage-b-format/base/api.rs\", \"work/stage-b-format/base/realtime.rs\", \"work/stage-b-format/base/backend-live.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-fmt-base.json",
+      "reason": "Różnice rustfmt w niezmienionych plikach integration 36c8fce, wyeksportowanych przez git show."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend/stage_b_tests.rs\", \"screenshare/src/backend/reconciliation.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-fmt-final-test.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend/command_lanes.rs\", \"screenshare/src/backend/reconciliation.rs\", \"screenshare/src/backend/stage_b_tests.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-fmt-new.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"fmt\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--all\", \"--\", \"--check\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-fmt-workspace.json",
+      "reason": "Istniejące różnice rustfmt także na czystej bazie. Nowe pliki i residual scan sprawdzono osobno."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_\", \"--\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-focused-all.json",
+      "reason": "Selektywne formatowanie przeniosło import ComponentHandle niekompletnie; import przywrócono."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/format-stage-b.py\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-changed-hunks.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend/stage_b_tests.rs\", \"screenshare/src/backend/reconciliation.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-epoch.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/format-stage-b.py\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/format-stage-b.py\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-frozen.json",
+      "reason": "Niekompletna para zmian formatowania closure Video; składnię poprawiono ręcznie i zaprzestano mutowania częściowych hunks."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend/command_lanes.rs\", \"screenshare/src/backend/reconciliation.rs\", \"screenshare/src/backend/stage_b_tests.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-new-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/scan-format-stage-b.py\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-residual-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/scan-format-stage-b.py\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-format-residual-scan.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend/stage_b_tests.rs\", \"screenshare/src/backend/reconciliation.rs\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-last-format.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--features\", \"synthetic-media-tests\", \"microphone::tests\", \"--\", \"--ignored\", \"--nocapture\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-microphone-pcm.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"backend::stage_b_tests::stage_b_bounded_overload_preserves_control_and_drains_without_starvation\", \"--\", \"--exact\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-overload-after-exact.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"stage_b_bounded_overload_preserves_control_and_drains_without_starvation\", \"--\", \"--exact\", \"--nocapture\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-overload-after-final.json",
+      "reason": "Proces exit 0, ale 0 testów: --exact wymagało pełnej nazwy. Nie stanowi dowodu. Poprawne b4-overload-after-exact wykonało 1 test PASS."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--features\", \"synthetic-media-tests\", \"--timings\", \"--\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-rust-workspace-final.json",
+      "reason": "Ta sama niesparowana zmiana formatowania closure Video; poprawiono przed final2."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--features\", \"synthetic-media-tests\", \"--timings\", \"--\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-rust-workspace-final2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--features\", \"synthetic-media-tests\", \"--\", \"--test-threads=1\"]",
+      "environment": "Docker Debian 13 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1; wyłącznie headless/loopback i własne dane. Obraz z UID 1000 od final2.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-b/raw-check-artifacts.zip — b4-rust-workspace-first.json",
+      "reason": "Dwa FAIL: brak getent UID 1000 w obrazie oraz stary test oczekujący synchronicznego compact GET. Dodano konto w obrazie; test oczekuje canonical wyniku z zachowaniem asercji."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --manifest-path screenshare/Cargo.toml --workspace --lib --bins --tests --features synthetic-media-tests -- --test-threads=1",
+      "environment": "Brak natywnego runnera Windows",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "Nie wykonano kompilacji ani uruchomienia na Windows."
+    },
+    {
+      "platform": "Other",
+      "kind": "manual",
+      "area": "integration",
+      "command": "bash screenshare/android/scripts/build-apk.sh; testy upload/verifying/call, logout/account switch i REST/WS na urządzeniu opisane w raporcie",
+      "environment": "Android: brak SDK/NDK oraz urządzenia/emulatora",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "Shared Rust headless i atrapy JNI na Linux nie są natywną akceptacją APK/Keystore/UI Androida."
+    }
+  ],
+  "limitations": [
+    "Wyniki lokalne SELF-REPORTED, receipts pochodzą z exit procesu; nie ustanawiają autorytetu GitHub CI.",
+    "Windows oraz Android APK/NDK/JNI/urządzenie NOT RUN. Nie używano produkcji ani urządzeń/GUI hosta.",
+    "Pełny Rust workspace: 322 PASS, 17 domyślnie ignored; po końcowej korekcie zakresu identities przed session admission powtórzono 104 testy aplikacji i Clippy. Późniejsze zmiany Rust są wyłącznie formatowaniem tego wyrażenia.",
+    "Osobne syntetyczne PCM: 2 PASS. Inne ignored fixture usług/GPU/instalatorów nie były uruchamiane.",
+    "Globalny rustfmt FAIL także na bazie. Nowe 3 pliki PASS; residual scan: 0 nowych hunks, pozostają niezmienione bazowe różnice.",
+    "Benchmarki mierzą harness z 80 ms blokadą, nie natywną aplikację. Mediana dla parzystego N jest górną próbką środkową; p95 nearest-rank.",
+    "PR #219 nadal otwarty; brak jego kodu i regresji OC-04/07. Etapy C–F NOT STARTED.",
+    "Budget reconciliation: 3 próby na dirty intent; nowy event/reconnect może wznowić budżet. Nieukończony stan zatrzymuje ACK; 512 uncommitted envelopes powoduje jawne backpressure.",
+    "Przebiegi setup/format oraz błędy pośrednie zachowano; nie są dodatkowymi testami produktu. Jeden błędny exact filter uruchomił 0 testów i ma NOT RUN w raporcie.",
+    "Czasy task-report obejmują lokalne okno do wygenerowania raportu; nie są benchmarkiem i nie obejmują późniejszej publikacji PR."
+  ]
+}

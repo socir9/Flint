@@ -290,3 +290,23 @@ User authorized merge to `integration` and requested no GitHub CI. Follow-up fix
 2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.
 
 2026-10-15: Linux Niri/Hyprland Settings now lists active monitors and Both; direct output capture starts without a portal picker. Separate call voice and screen audio players apply live percentage faders. No server/signaling contract change. Headless branch-compatibility and packaging evidence: screenshare/docs/FLINT_DIRECT_CAPTURE_PUSH_EVIDENCE.md. Live capture and playback remain unverified.
+
+## 2026-10-16 — etap B: OC-03 i OC-12
+
+Baza `integration` 36c8fce; PR #219 nadal otwarty, bez jego zmian. Shared Hub
+Windows/Linux/Android ma bounded control/interactive/transfer/snapshot lanes,
+serializację kluczy, rezerwowane pule HTTP, session cancellation i descriptor epoch.
+Reconciliation scala unread/compact/peer-read z freshness tickets (4 workery,
+512 intents). Transport ACK używa applied cursor i zależności canonical,
+z barierą snapshot/nowszy unread oraz replay od bezpiecznego kursora. Nonce,
+weryfikacja plików i jedna nierozstrzygnięta wysyłka na rozmowę zachowane.
+Zmiana wewnętrznej sygnatury realtime::run: dodatkowy watch applied cursor;
+HTTP/realtime schema bez zmian. Backend, wersja i C–F nietknięte.
+
+Linux Docker: 322 testy workspace PASS, 17 domyślnie ignored; po lock review
+104 testy aplikacji ponownie PASS, osobno 2 PCM PASS, Clippy exit 0 z istniejącymi
+ostrzeżeniami. Nowe pliki fmt PASS; globalny fmt FAIL również na bazie, residual
+scan nie wykazuje nowych hunks. Windows i natywny Android NOT RUN. Harness 20 prób:
+accept call mediana 84,911 → 0,793 ms, tekst 84,172 → 0,677 ms; 128 wiadomości
+128 → 1 GET read-state. To nie pomiary natywnej aplikacji.
+[Raport, pełne Test Evidence, benchmarki i instrukcje natywne](../../screenshare/docs/COMMAND_CONCURRENCY_STAGE_B.md).
