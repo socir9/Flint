@@ -58,6 +58,8 @@ windows = { version = "=0.62.2", features = ["Win32_Media_Audio", "Win32_System_
 keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Winit 1.18 does not forward native file drops; Qt does on Wayland and X11.
+slint = { version = "=1.18.1", default-features = false, features = ["backend-qt"] }
 libc = "0.2"
 ring = "=0.17.14"
 

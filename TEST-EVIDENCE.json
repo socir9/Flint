@@ -1,67 +1,124 @@
 {
-  "started": "2026-10-15T20:21:38.754186+00:00",
-  "finished": "2026-10-15T20:44:21.597303+00:00",
-  "boundary_basis": "explicit task boundaries",
-  "wall_seconds": 1362.843117,
-  "command_seconds_sum": 676.710682,
-  "measured_wall_seconds": 676.710682,
-  "unmeasured_wall_seconds": 686.132435,
-  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
-  "slowest": [
+  "version": 1,
+  "tests": [
     {
-      "name": "release",
-      "seconds": 324.259248,
-      "result": "PASS"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "QT_QPA_PLATFORM=offscreen cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --test native_file_drop -- --ignored --nocapture",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/native-drop.json"
     },
     {
-      "name": "ui-session",
-      "seconds": 82.179775,
-      "result": "FAIL"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --lib -- --skip network::api",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/desktop-unit.json"
     },
     {
-      "name": "regression",
-      "seconds": 81.008762,
-      "result": "FAIL"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --test remember_me --test settings_scroll --test ui_layout",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/ui-session.json"
     },
     {
-      "name": "final-ui",
-      "seconds": 53.122023,
-      "result": "FAIL"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --lib saved_secure_cookie_is_reloaded_without_login_preferences",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/cookie-restore.json"
     },
     {
-      "name": "final-ui-corrected",
-      "seconds": 41.305103,
-      "result": "PASS"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare --lib wayland_direct::tests::",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/capture-pipeline.json"
     },
     {
-      "name": "drop-callbacks",
-      "seconds": 34.483352,
-      "result": "PASS"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo build --locked --offline --release --manifest-path screenshare/Cargo.toml -p screenshare -p orbitchat-update",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/release.json"
     },
     {
-      "name": "final-drop",
-      "seconds": 33.473267,
-      "result": "PASS"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python3 screenshare/scripts/package-runtime.py stage-arch --binary /home/blender/Downloads/screenshare/integration-work/OrbitChat-integration/screenshare/target/release/screenshare --helper /home/blender/Downloads/screenshare/integration-work/OrbitChat-integration/screenshare/target/release/orbitchat-update --output /home/blender/Downloads/screenshare/integration-work/fix-native-runtime/runtime",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/stage.json"
     },
     {
-      "name": "check",
-      "seconds": 17.550258,
-      "result": "FAIL"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python3 screenshare/scripts/package-arch.py --input /home/blender/Downloads/screenshare/integration-work/fix-native-runtime/runtime --output /home/blender/Downloads/screenshare/integration-work/fix-native-runtime/package",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/package.json"
     },
     {
-      "name": "package",
-      "seconds": 7.398106,
-      "result": "PASS"
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "python3 /tmp/flint17-verify-package.py",
+      "environment": "Arch Linux; isolated workspace; DISABLE_TELEMETRY=1; cached native WebRTC SDK",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/native-runtime-evidence/verify-package.json"
     },
     {
-      "name": "stage",
-      "seconds": 1.365884,
-      "result": "PASS"
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN \u2014 cargo test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "No Windows runner in this task",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none \u2014 not run",
+      "reason": "User requested the main Arch package only."
     },
     {
-      "name": "verify-package",
-      "seconds": 0.564904,
-      "result": "PASS"
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "integration",
+      "command": "NOT RUN \u2014 restart the installed app against production, then make a two-person screen share",
+      "environment": "Deployed server and physical desktop",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none \u2014 not run",
+      "reason": "Workspace cannot access the service or host capture; even local fixture socket binds are denied."
     }
+  ],
+  "limitations": [
+    "Native drop was tested using offscreen Qt events; no host file-manager interaction was performed.",
+    "Encrypted session loading, cookie reconstruction, UI restoration and logout were checked; live server refresh acceptance is unverified.",
+    "Screen capture tests use synthetic FFmpeg frames, including dimensions different from monitor metadata; no physical monitor or peer call was accessed.",
+    "Windows and Android builds were not run. Existing server and Android-specific source files were not modified.",
+    "No signed updater release or server deployment was performed."
   ]
 }

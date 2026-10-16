@@ -37,6 +37,20 @@ use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 // Portrait 4K is the same allocation budget as landscape 4K.
+async fn initial_capture_frame<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R, frame: &mut [u8], cancel: &tokio_util::sync::CancellationToken,
+) -> Result<(), String> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err("Capture request was cancelled.".into()),
+        result = tokio::time::timeout(Duration::from_secs(8), reader.read_exact(frame)) => match result {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) => Err("Screen/camera capture could not produce a frame. Check the selected monitor and capture support.".into()),
+            Err(_) => Err("Screen/camera capture did not start within 8 seconds. Check the selected device and permissions.".into()),
+        },
+    }
+}
+
 fn supported_video_frame_size(width: u32, height: u32) -> bool {
     width > 0 && height > 0 && width <= 4096 && height <= 4096
         && u64::from(width) * u64::from(height) <= 4096 * 2160
@@ -882,6 +896,13 @@ impl Rtc {
             .spawn()
             .map_err(|_| "Could not start bundled screen/camera capture.")?;
         let mut output = child.stdout.take().ok_or("Capture output unavailable.")?;
+        // Do not advertise a live share until capture has produced a complete frame.
+        let mut first_frame = vec![0; width as usize * height as usize * 3 / 2];
+        if let Err(error) = initial_capture_frame(&mut output, &mut first_frame, &settings.request_cancel).await {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(error);
+        }
         let source = NativeVideoSource::new(VideoResolution { width, height }, !settings.camera);
         let track = LocalVideoTrack::create_video_track(
             if settings.camera { "camera" } else { "screen" },
@@ -1064,11 +1085,16 @@ impl Rtc {
         tokio::spawn(async move {
             #[cfg(target_os = "linux")]
             let _recorders = recorder_guard;
-            let frame_bytes = (width as usize) * (height as usize) * 3 / 2;
-            let mut bytes = vec![0; frame_bytes];
+            let mut bytes = first_frame;
+            let mut first = true;
             let mut preview_due = std::time::Instant::now();
             loop {
-                let read = tokio::select! {biased;_=stop.cancelled()=>break,result=output.read_exact(&mut bytes)=>result};
+                let read = if first {
+                    first = false;
+                    Ok(bytes.len())
+                } else {
+                    tokio::select! {biased;_=stop.cancelled()=>break,result=output.read_exact(&mut bytes)=>result}
+                };
                 if read.is_err() {
                     if let Some(rtc) = weak.upgrade() {
                         if rtc.capture_generation.load(Ordering::Acquire) == request_id {
@@ -1318,5 +1344,23 @@ mod color_frame_tests {
                 for i in 0..3 {assert!((pixel[i] as i16-expected[i] as i16).abs()<=2,"{pixel:?} != {expected:?}");}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod capture_start_tests {
+    use super::*;
+    #[tokio::test]
+    async fn capture_requires_a_complete_frame_and_honors_cancellation() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let mut frame = [0; 6];
+        let mut data: &[u8] = &[1,2,3,4,5,6,7];
+        initial_capture_frame(&mut data, &mut frame, &cancel).await.unwrap();
+        assert_eq!(frame, [1,2,3,4,5,6]);
+        assert_eq!(data, &[7]);
+        assert!(initial_capture_frame(&mut data, &mut frame, &cancel).await.is_err());
+        cancel.cancel();
+        let mut data: &[u8] = &[1,2,3,4,5,6];
+        assert!(initial_capture_frame(&mut data, &mut frame, &cancel).await.unwrap_err().contains("cancelled"));
     }
 }

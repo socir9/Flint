@@ -1,4 +1,4 @@
-# Flint desktop update: 0.2.25-16
+# Flint desktop update: 0.2.25-17
 
 Based on `socir9/OrbitChat` integration commit
 `04217035cf6418a23f8af6999e6ab2d2c6232f84`. All tracked upstream files were
@@ -11,12 +11,33 @@ compatibility changes, are included. No Android-specific files or server files w
 Install the accompanying package with:
 
 ```sh
-sudo pacman -U ./flint-chat-0.2.25-16-x86_64.pkg.tar.zst
+sudo pacman -U ./flint-chat-0.2.25-17-x86_64.pkg.tar.zst
 ```
 
 Close Flint before installing. Existing profiles and backend endpoints are kept.
 Sign in once with Remember me checked after upgrading from keyring storage.
 Subsequent starts use the saved server session without requiring a desktop wallet.
+
+## Fixes in package revision 17
+
+- Linux now selects Slint's Qt backend, which forwards native Wayland/X11 file
+  drop events. The previous Winit build did not forward those events to DropArea.
+  Qt6 base and Wayland runtime dependencies are declared in the Arch package.
+- Startup checks the encrypted server session directly, even if the nonsecret
+  login preference marker is absent. Temporary connection/server failures are
+  retried twice. Logout and unchecked Remember me still prevent restoration;
+  the server must validate every resumed session. No passwords are stored.
+- Wayland capture uses a NUT stream with recorded frame dimensions, rather than
+  assuming monitor mode dimensions for raw frames. This handles rotated/scaled
+  output sizes. Capture must produce a full frame before a share is published;
+  early failures and stalls are reported, and child recorders are cleaned up.
+- Regression tests include offscreen native Qt drag/drop, missing preference
+  marker restoration, secure cookie replay, and two synthetic capture streams.
+
+Fully exit the old Flint process after upgrading, then launch Flint again.
+The existing encrypted session is retained. If the server rejects it, sign in
+once with Remember me checked. Live server login and a two-person screen share
+still require verification on the deployed service.
 
 ## Changes and implementation
 
@@ -42,7 +63,7 @@ Subsequent starts use the saved server session without requiring a desktop walle
 - `screenshare/Cargo.toml` and lockfile: use the already-pinned Ring implementation
   for Linux encryption and remove Linux Secret Service dependencies.
 - `screenshare/packaging/PKGBUILD*`: remove the GNOME Keyring optional dependency;
-  keep package and updater identity compatibility. Package revision is 16.
+  keep package and updater identity compatibility. Package revision is 17.
 - Focused tests cover encrypted session reopening/rotation/deletion/corruption,
   actual login UI restart/logout/unchecked behavior, and multiple-file staging.
 

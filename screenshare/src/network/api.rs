@@ -470,7 +470,22 @@ impl ApiClient {
         }
         Ok(())
     }
-    pub async fn restore(&self) -> Result<Option<User>, ApiError> {
+    /// A desktop may start before networking is ready. Preserve the saved
+    /// refresh session and retry transient errors; never retry rejected sessions.
+    pub async fn restore_with_retry(&self) -> Result<Option<User>, ApiError> {
+        let epoch = self.operation_epoch()?;
+        for attempt in 0..3 {
+            let result = self.restore().await;
+            let retry = result.as_ref().err().is_some_and(|error|
+                error.code == "network" || error.status == 429 || error.status >= 500);
+            if !retry || attempt == 2 { return result; }
+            if self.epoch() != epoch { return Err(ApiError::cancelled()); }
+            tokio::time::sleep(Duration::from_secs(1 + attempt * 2)).await;
+            if self.epoch() != epoch { return Err(ApiError::cancelled()); }
+        }
+        unreachable!()
+    }
+    async fn load_saved_session(&self) -> Result<bool, ApiError> {
         let epoch = self.operation_epoch()?;
         let vault = self.vault.clone();
         let read = tokio::task::spawn_blocking(move || vault.read()).await;
@@ -484,11 +499,11 @@ impl ApiClient {
                     Ok(Err(reason)) => reason,
                     _ => "Protected storage worker failed; sign in for this session".into(),
                 });
-                return Ok(None);
+                return Ok(false);
             }
         };
         let Some(encoded) = encoded else {
-            return Ok(None);
+            return Ok(false);
         };
         let saved: SavedSession = match serde_json::from_str(&encoded) {
             Ok(saved) => saved,
@@ -501,12 +516,12 @@ impl ApiClient {
                     "The saved protected session was invalid and has been cleared. Sign in again."
                         .into(),
                 );
-                return Ok(None);
+                return Ok(false);
             }
         };
         if saved.expires <= chrono::Utc::now() {
             self.invalidate_epoch(Some(epoch)).await?;
-            return Ok(None);
+            return Ok(false);
         }
         if epoch != self.epoch() {
             return Err(ApiError::cancelled());
@@ -528,6 +543,11 @@ impl ApiClient {
         state.cookies = saved.cookies;
         state.expires = Some(saved.expires);
         drop(state);
+        Ok(true)
+    }
+    pub async fn restore(&self) -> Result<Option<User>, ApiError> {
+        let epoch = self.operation_epoch()?;
+        if !self.load_saved_session().await? { return Ok(None); }
         match self.refresh(epoch, None).await {
             Ok(()) => self.scoped(epoch).get("users/me").await.map(Some),
             Err(error) if error.status == 401 => Ok(None),
@@ -1701,6 +1721,32 @@ mod restoration_tests {
         routing::{get, post},
         Router,
     };
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn saved_secure_cookie_is_reloaded_without_login_preferences() {
+        let profile = tempfile::tempdir().unwrap();
+        let endpoint = "https://owned.invalid/api/v1/";
+        let vault = crate::network::vault::SystemVault::for_profile(endpoint.into(), profile.path().into());
+        let saved = SavedSession {
+            cookies: HashMap::from([("__Host-orbitchat_refresh".into(),
+                "__Host-orbitchat_refresh=owned-fixture; HttpOnly; Max-Age=2592000; Path=/; SameSite=none; Secure".into())]),
+            expires: chrono::Utc::now() + chrono::Duration::days(30),
+        };
+        vault.write(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert!(!profile.path().join("login.json").exists());
+        let api = ApiClient::new(Endpoints::new(endpoint, false).unwrap(), vault.clone()).unwrap();
+        assert!(api.load_saved_session().await.unwrap());
+        let state = api.state.lock().await;
+        assert_eq!(state.jar.cookies(&Url::parse("https://owned.invalid/api/v1/auth/refresh").unwrap()).unwrap(),
+            "__Host-orbitchat_refresh=owned-fixture");
+        assert!(state.jar.cookies(&Url::parse("http://owned.invalid/api/v1/auth/refresh").unwrap()).is_none());
+        assert!(state.token.is_none(), "restoration still requires server authentication");
+        drop(state);
+        vault.clear().unwrap();
+        let restarted = ApiClient::new(Endpoints::new(endpoint, false).unwrap(), vault).unwrap();
+        assert!(!restarted.load_saved_session().await.unwrap());
+    }
 
     #[tokio::test]
     async fn remembered_session_refreshes_and_revocation_and_expiry_clear_the_vault() {

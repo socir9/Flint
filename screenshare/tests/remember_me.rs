@@ -29,6 +29,10 @@ impl login::LoginBackend for Account {
         assert_eq!(session, "flint-session-v1");
         if self.store.read()?.as_deref() == Some("owned-refresh-session") { Ok(()) } else { Err("Expired".into()) }
     }
+    fn restore_without_marker(&self) -> bool { true }
+    fn restore_on_startup(&self, _: &str, _: Option<&str>) -> Result<bool, String> {
+        Ok(self.store.read()?.as_deref() == Some("owned-refresh-session"))
+    }
     fn set_remember(&self, remember: bool) { self.remember.store(remember, Ordering::Release); }
     fn logout(&self) { self.store.clear().unwrap(); }
 }
@@ -51,6 +55,7 @@ fn remember_me_reopens_the_app_and_logout_or_unchecking_prevents_restoration() {
     });
     let app = AppWindow::new().unwrap();
     let runtime = login::setup_with_backend(&app, path.clone(), account());
+    wait(&app);
     app.set_login_identifier("fixture".into());
     app.set_login_password("owned-password".into());
     app.set_login_remember(true);
@@ -61,6 +66,10 @@ fn remember_me_reopens_the_app_and_logout_or_unchecking_prevents_restoration() {
     assert!(!prefs.contains("owned-password"));
     assert!(!prefs.contains("owned-refresh-session"));
     drop(runtime);
+    // The UI marker is expendable; the server session store is authoritative.
+    let mut preference: serde_json::Value = serde_json::from_str(&prefs).unwrap();
+    preference["session"] = serde_json::Value::Null;
+    std::fs::write(&path, serde_json::to_vec(&preference).unwrap()).unwrap();
     drop(app);
     let app = AppWindow::new().unwrap();
     let runtime = login::setup_with_backend(&app, path.clone(), account());
@@ -71,8 +80,9 @@ fn remember_me_reopens_the_app_and_logout_or_unchecking_prevents_restoration() {
     assert!(account().store.read().unwrap().is_none());
     drop(runtime);
     let runtime = login::setup_with_backend(&app, path.clone(), account());
-    assert!(!app.get_login_busy());
+    wait(&app);
     assert!(app.get_login_visible());
+    wait(&app);
     app.set_login_identifier("fixture".into());
     app.set_login_password("owned-password".into());
     app.set_login_remember(false);
