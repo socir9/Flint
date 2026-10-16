@@ -11,8 +11,8 @@ android {
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
         minSdk 28
         targetSdk 35
-        versionCode 20226
-        versionName '0.2.26'
+        versionCode 20227
+        versionName '0.2.27'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildTypes {
