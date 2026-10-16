@@ -33,8 +33,12 @@ impl login::LoginBackend for Account {
     fn restore_on_startup(&self, _: &str, _: Option<&str>) -> Result<bool, String> {
         Ok(self.store.read()?.as_deref() == Some("owned-refresh-session"))
     }
-    fn set_remember(&self, remember: bool) { self.remember.store(remember, Ordering::Release); }
-    fn logout(&self) { self.store.clear().unwrap(); }
+    fn set_remember(&self, remember: bool) {
+        self.remember.store(remember, Ordering::Release);
+    }
+    fn logout(&self) -> Result<(), String> {
+        self.store.clear()
+    }
 }
 fn wait(app: &AppWindow) {
     let until = Instant::now() + Duration::from_secs(3);
@@ -94,4 +98,25 @@ fn remember_me_reopens_the_app_and_logout_or_unchecking_prevents_restoration() {
     assert!(app.get_login_visible());
     assert!(!app.get_login_remember());
     assert!(account().store.read().unwrap().is_none());
+
+    struct FailedLogout;
+    impl login::LoginBackend for FailedLogout {
+        fn login(&self, _: &str, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn logout(&self) -> Result<(), String> {
+            Err("Owned protected storage failure".into())
+        }
+    }
+    let fallback = directory.path().join("failed-logout.json");
+    let _failed = login::setup_with_backend(&app, fallback.clone(), Arc::new(FailedLogout));
+    app.set_login_visible(false);
+    app.set_login_remember(true);
+    app.invoke_login_signed_out();
+    assert!(app.get_login_visible());
+    assert!(!app.get_login_remember());
+    assert_eq!(app.get_login_status(), "Owned protected storage failure");
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fallback).unwrap()).unwrap();
+    assert_eq!(saved["remember"], false);
 }

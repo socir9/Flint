@@ -24,6 +24,7 @@ impl Rtc {
             100.0,
             CancellationToken::new(),
             true,
+            false,
         )
         .await
     }
@@ -37,7 +38,7 @@ impl Rtc {
         let bytes=base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(token.split('.').nth(1).ok_or("Invalid fixture grant")?).map_err(|_|"Invalid fixture grant")?;
         let claims:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid fixture claims")?;
         if !claims["video"]["room"].as_str().is_some_and(|s|s.starts_with("flint-device-")) || !claims["sub"].as_str().is_some_and(|s|s.starts_with("flint-device-")){return Err("Only owned disposable participants are allowed.".into());}
-        Self::connect_internal(url,token,false,"",128_000,100.0,CancellationToken::new(),std::env::var("SCREENSHARE_TEST_REAL_PLAYOUT").as_deref()!=Ok("1")).await
+        Self::connect_internal(url,token,false,"",128_000,100.0,CancellationToken::new(),std::env::var("SCREENSHARE_TEST_REAL_PLAYOUT").as_deref()!=Ok("1"),false).await
     }
 
     pub async fn publish_device_loopback_audio(self: &Arc<Self>) -> Result<(), String> {

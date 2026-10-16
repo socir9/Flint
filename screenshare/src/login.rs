@@ -29,7 +29,11 @@ pub trait LoginBackend: Send + Sync {
         Err("Registration is not connected to an account service yet.".into())
     }
     fn set_remember(&self, _remember: bool) {}
-    fn logout(&self) {}
+    /// Return only after local cancellation and protected-storage sign-out.
+    /// Server revocation must not delay this boundary.
+    fn logout(&self) -> Result<(), String> {
+        Ok(())
+    }
     fn poll_feedback(&self) -> Option<String> {
         None
     }
@@ -204,7 +208,12 @@ pub fn setup_with_backend(
         if app.get_login_busy() {
             return;
         }
-        logout_backend.logout();
+        let logout_result = logout_backend.logout();
+        if logout_result.is_err() {
+            // A failed provider must not silently auto-restore on next startup.
+            // Preserve the warning even if the nonsecret preference write works.
+            app.set_login_remember(false);
+        }
         app.invoke_session_cleared();
         app.invoke_call_ended();
         app.invoke_media_dismissed();
@@ -236,6 +245,9 @@ pub fn setup_with_backend(
                     format!("Signed out, but could not clear saved sign-in: {error}").into()
                 });
             }
+        }
+        if let Err(error) = logout_result {
+            app.set_login_status(error.into());
         }
     });
     let login_sender = sender.clone();

@@ -900,7 +900,9 @@ impl Hub {
         self.peers.lock().unwrap().clear();
         self.usernames.lock().unwrap().clear();
         self.refresh_pending.store(false, Ordering::Release);
-        self.pending.lock().unwrap().clear();
+        for (_, pending) in self.pending.lock().unwrap().drain() {
+            pending.cancel.cancel();
+        }
         for (_, cancel) in self.downloads.lock().unwrap().drain() {
             cancel.cancel();
         }
@@ -1733,10 +1735,14 @@ impl Hub {
                         )],
                     );
                     let audio = hub.audio_settings.lock().unwrap().clone();
-                    #[cfg(not(target_os="android"))]
-                    let connect=screenshare::rtc::Rtc::connect_with_microphone_volume(
-                        &grant.server_url,&grant.participant_token,true,&audio.microphone,
-                        audio.bitrate_bps,audio.input_volume,stop.clone(),
+                    #[cfg(not(target_os = "android"))]
+                    let connect = screenshare::rtc::Rtc::connect_with_muted_microphone(
+                        &grant.server_url,
+                        &grant.participant_token,
+                        &audio.microphone,
+                        audio.bitrate_bps,
+                        audio.input_volume,
+                        stop.clone(),
                     );
                     #[cfg(target_os="android")]
                     let connect=
@@ -2196,9 +2202,18 @@ impl LoginBackend for AuthAdapter {
     fn set_remember(&self, remember: bool) {
         self.0.remember.store(remember, Ordering::Release);
     }
-    fn logout(&self) {
+    fn logout(&self) -> Result<(), String> {
         let api = self.0.api.scoped(self.0.api.epoch());
         self.0.clear_local();
+        let pending = self
+            .0
+            .runtime
+            .block_on(api.begin_logout(false))
+            .map_err(|e| e.to_string())?;
+        let local_result = pending
+            .local_error()
+            .map(|e| Err(e.to_string()))
+            .unwrap_or(Ok(()));
         let hub = self.0.clone();
         let generation = hub.generation.load(Ordering::Acquire);
         hub.work.fetch_add(1, Ordering::AcqRel);
@@ -2210,7 +2225,7 @@ impl LoginBackend for AuthAdapter {
                 }
             }
             let _busy = Busy(hub.clone());
-            if let Err(error) = api.logout(false).await {
+            if let Err(error) = pending.revoke().await {
                 if error.code != "cancelled"
                     && hub.generation.load(Ordering::Acquire) == generation
                     && hub.current_user().is_none()
@@ -2219,6 +2234,7 @@ impl LoginBackend for AuthAdapter {
                 }
             }
         });
+        local_result
     }
     fn poll_feedback(&self) -> Option<String> {
         self.0.logout_feedback.lock().unwrap().take()
@@ -3735,11 +3751,97 @@ mod tests {
     }
 
     #[test]
+    fn logout_adapter_returns_after_local_signout_while_remote_refresh_is_blocked() {
+        use axum::{
+            routing::{get, post},
+            Router,
+        };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let vault = Arc::new(screenshare::network::vault::MemoryVault::default());
+        let hub = Hub::with_vault(
+            directory.path().into(),
+            Endpoints::new(&format!("http://{address}/api/v1/"), true).unwrap(),
+            Some(vault.clone()),
+        )
+        .unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let request_entered = entered.clone();
+        let request_release = release.clone();
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(|| async {
+                ([("set-cookie", "orbitchat_refresh=owned-refresh; Path=/api/v1/auth; Max-Age=3600")],
+                 axum::Json(json!({"access_token":"owned-access", "expires_in":1,
+                    "session":{"expires_at":"2099-01-01T00:00:00Z"}})))
+            }))
+            .route("/api/v1/users/me", get(|| async { axum::Json(models::User {
+                id: Uuid::nil(), username: "owned".into(), display_name: "Owned".into(), ..Default::default()
+            }) }))
+            .route("/api/v1/auth/refresh", post(move || {
+                let entered = request_entered.clone();
+                let release = request_release.clone();
+                async move {
+                    entered.notify_one(); release.notified().await;
+                    axum::Json(json!({"access_token":"owned-revocation", "expires_in":900, "session":{}}))
+                }
+            }))
+            .route("/api/v1/auth/logout", post(|| async { axum::http::StatusCode::NO_CONTENT }));
+        let server = hub.runtime.spawn(async move {
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), app)
+                .await
+                .unwrap();
+        });
+        let user = hub
+            .runtime
+            .block_on(hub.api.authenticate("owned", "owned-password", None))
+            .unwrap();
+        *hub.user.lock().unwrap() = Some(user);
+        let old = hub.api.scoped(hub.api.epoch());
+        let cancel = hub.runtime.block_on(old.cancel_token());
+        let send = reserve_send(
+            &mut hub.pending.lock().unwrap(),
+            hub.api.epoch(),
+            Uuid::new_v4(),
+            "owned",
+            None,
+        )
+        .unwrap();
+        assert!(vault.read().unwrap().is_some());
+
+        AuthAdapter(hub.clone()).logout().unwrap();
+        assert!(hub.current_user().is_none());
+        assert!(cancel.is_cancelled());
+        assert!(send.cancel.is_cancelled());
+        assert!(vault.read().unwrap().is_none());
+        assert_eq!(
+            hub.runtime.block_on(old.access_token()).unwrap_err().code,
+            "cancelled"
+        );
+        hub.runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(2), entered.notified())
+                .await
+                .unwrap();
+            release.notify_one();
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while hub.pending_work() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        });
+        server.abort();
+    }
+
+    #[test]
     fn auth_adapter_reports_unconfirmed_logout_after_clearing_the_ui_account() {
         let directory = tempfile::tempdir().unwrap();
         let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:9/api/v1/");
         let adapter = AuthAdapter(hub.clone());
-        adapter.logout();
+        adapter.logout().unwrap();
         assert!(hub.current_user().is_none());
         hub.runtime.block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(3), async {

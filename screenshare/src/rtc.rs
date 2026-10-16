@@ -166,6 +166,12 @@ fn preferred_media_error(current:&str,microphone:Option<&str>)->String{
 fn microphone_selection_pending(wanted:&str,selected:&str,capture_failed:bool)->bool{
     capture_failed||(!wanted.is_empty()&&wanted!=selected)
 }
+fn paused_microphone_track(source: libwebrtc::audio_source::RtcAudioSource) -> LocalAudioTrack {
+    let track = LocalAudioTrack::create_audio_track("ScreenShare microphone", source);
+    track.mute();
+    track
+}
+
 impl Rtc {
     pub async fn connect(
         url: &str,
@@ -186,9 +192,50 @@ impl Rtc {
         Self::connect_with_microphone_volume(url,token,microphone,device,bitrate,100.0,cancel).await
     }
     pub async fn connect_with_microphone_volume(
-        url:&str,token:&str,microphone:bool,device:&str,bitrate:u64,input_volume:f32,cancel:CancellationToken,
-    )->Result<Arc<Self>,String>{
-        Self::connect_internal(url, token, microphone, device, bitrate, input_volume, cancel, false).await
+        url: &str,
+        token: &str,
+        microphone: bool,
+        device: &str,
+        bitrate: u64,
+        input_volume: f32,
+        cancel: CancellationToken,
+    ) -> Result<Arc<Self>, String> {
+        Self::connect_internal(
+            url,
+            token,
+            microphone,
+            device,
+            bitrate,
+            input_volume,
+            cancel,
+            false,
+            false,
+        )
+        .await
+    }
+    /// UI calls publish a muted track and keep capture paused until the first
+    /// current mute intent is applied to the installed RTC handle. This differs
+    /// from a receive-only connection: a later unmute has a real publication.
+    pub async fn connect_with_muted_microphone(
+        url: &str,
+        token: &str,
+        device: &str,
+        bitrate: u64,
+        input_volume: f32,
+        cancel: CancellationToken,
+    ) -> Result<Arc<Self>, String> {
+        Self::connect_internal(
+            url,
+            token,
+            true,
+            device,
+            bitrate,
+            input_volume,
+            cancel,
+            false,
+            true,
+        )
+        .await
     }
     async fn connect_internal(
         url: &str,
@@ -199,6 +246,7 @@ impl Rtc {
         input_volume:f32,
         cancel: CancellationToken,
         _synthetic: bool,
+        start_muted: bool,
     ) -> Result<Arc<Self>, String> {
         let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
         record(
@@ -284,7 +332,7 @@ impl Rtc {
             frames_dropped: AtomicU64::new(0),
             frames_received: AtomicU64::new(0),
             error: Mutex::new(String::new()),
-            muted: AtomicBool::new(!microphone),
+            muted: AtomicBool::new(true),
             input_device: Mutex::new(String::new()),
             audio_status: Mutex::new(String::new()),
             stats: Mutex::new(Default::default()),
@@ -325,7 +373,7 @@ impl Rtc {
                 *rtc.raw_microphone.lock().unwrap()=Some(capture);
                 libwebrtc::audio_source::RtcAudioSource::Native(source)
             }else{audio.rtc_source()};
-            let track=LocalAudioTrack::create_audio_track("ScreenShare microphone",microphone_source);
+            let track = paused_microphone_track(microphone_source);
             let publication = match publication_while_consented(
                 &rtc.cancel,
                 rtc.room.local_participant().publish_track(
@@ -360,6 +408,9 @@ impl Rtc {
             }
             *rtc.audio.lock().unwrap() = Some(audio);
             *rtc.mic.lock().unwrap() = Some(track);
+            if !start_muted {
+                rtc.set_muted(false)?;
+            }
             }
         }
         let weak = Arc::downgrade(&rtc);
@@ -596,6 +647,9 @@ impl Rtc {
         self.muted.load(Ordering::Acquire)
     }
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
+        if self.cancel.is_cancelled() {
+            return Err("Call was cancelled.".into());
+        }
         if self.is_muted() == muted {
             return Ok(());
         }
@@ -613,9 +667,21 @@ impl Rtc {
         // Slint callbacks run outside Tokio; LiveKit mute callbacks spawn
         // signaling work and must enter the runtime that owns this connection.
         let _entered = self.runtime.enter();
-        if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){
-            if let Some(track)=self.mic.lock().unwrap().as_ref(){if muted{track.mute();}else{track.unmute();}}
-            input.muted(muted);self.muted.store(muted,Ordering::Release);return Ok(());
+        if let Some(input) = self.raw_microphone.lock().unwrap().as_ref() {
+            let publication = self.mic.lock().unwrap();
+            if self.cancel.is_cancelled() {
+                return Err("Call was cancelled.".into());
+            }
+            if let Some(track) = publication.as_ref() {
+                if muted {
+                    track.mute();
+                } else {
+                    track.unmute();
+                }
+            }
+            input.muted(muted);
+            self.muted.store(muted, Ordering::Release);
+            return Ok(());
         }
         if self.mic.lock().unwrap().is_none() {
             return Err("This call has no microphone publication.".into());
@@ -1274,13 +1340,19 @@ impl Rtc {
                 &[("connection", Diagnostic::Count(self.connection))],
             );
         }
-        self.cancel.cancel();
+        {
+            let mut publication = self.mic.lock().unwrap();
+            self.cancel.cancel();
+            if let Some(track) = publication.take() {
+                track.mute();
+            }
+            self.muted.store(true, Ordering::Release);
+        }
         self.cancel_capture();
         self.connected.store(false, Ordering::Release);
         if let Some(audio) = self.audio.lock().unwrap().take() {
             let _ = audio.stop_recording();
         }
-        self.mic.lock().unwrap().take();
         for (track, _, _) in self.remote_audio.lock().unwrap().drain(..) {
             track.disable();
         }
@@ -1316,6 +1388,24 @@ mod review_error_tests{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn microphone_track_is_muted_before_publication_and_supports_later_unmute() {
+        let track = paused_microphone_track(libwebrtc::audio_source::RtcAudioSource::Native(
+            crate::microphone::source(),
+        ));
+        assert!(
+            track.is_muted(),
+            "the track passed to publish_track must start muted"
+        );
+        track.unmute();
+        assert!(
+            !track.is_muted(),
+            "safe startup must retain a usable microphone publication"
+        );
+        track.mute();
+        assert!(track.is_muted());
+    }
+
     #[tokio::test]
     async fn cancelled_publication_drops_pending_rpc_without_waiting() {
         struct Guard(Arc<AtomicBool>);
