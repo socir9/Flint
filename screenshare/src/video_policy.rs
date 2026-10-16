@@ -91,7 +91,7 @@ pub fn publish_options(
             livekit::track::TrackSource::Screenshare
         },
         video_codec: codec.sdk(),
-        video_encoder: VideoEncoderBackend::Auto,
+        video_encoder: VideoEncoderBackend::Hardware,
         video_encoding: Some(VideoEncoding {
             max_bitrate: bitrate_limit(width, height, fps, bitrate, codec, camera),
             max_framerate: fps.clamp(1, 120) as f64,

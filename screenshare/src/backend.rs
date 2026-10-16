@@ -1751,6 +1751,8 @@ impl Hub {
                         {
                             let gains = *hub.receive_gains.lock().unwrap();
                             rtc.set_receive_volumes(gains.0, gains.1);
+                            #[cfg(not(target_os="android"))]
+                            rtc.set_input_volume(hub.audio_settings.lock().unwrap().input_volume);
                         }
                         *hub.rtc.lock().unwrap() = Some(rtc);
                     }
@@ -2559,7 +2561,17 @@ impl ChatBackend for ChatAdapter {
         _contact: &str,
         settings: crate::chat::AudioSettings,
     ) -> Result<(), String> {
-        *self.hub.audio_settings.lock().unwrap() = settings;
+        #[cfg(not(target_os="android"))]
+        let previous=self.hub.audio_settings.lock().unwrap().clone();
+        *self.hub.audio_settings.lock().unwrap() = settings.clone();
+        #[cfg(not(target_os="android"))]
+        if let Some(rtc)=self.hub.rtc(){
+            rtc.set_input_volume(settings.input_volume);
+            if previous.microphone!=settings.microphone{rtc.select_microphone(&settings.microphone)?;}
+            if previous.bitrate_bps!=settings.bitrate_bps{return Err("Audio bitrate applies to the next call. Microphone and volume changes apply now.".into());}
+            return Ok(());
+        }
+        #[cfg(target_os="android")]
         if self.hub.rtc().is_some() {
             return Err("Audio bitrate applies to the next call. Microphone changes apply during this call.".into());
         }
@@ -3009,7 +3021,12 @@ impl ChatBackend for ChatAdapter {
                     .is_some_and(|rtc| rtc.remote_sharing.load(Ordering::Acquire)),
                 screen_error: rtc
                     .as_ref()
-                    .map(|rtc| rtc.error.lock().unwrap().clone())
+                    .map(|rtc| {
+                        #[cfg(not(target_os="android"))]
+                        {rtc.media_error()}
+                        #[cfg(target_os="android")]
+                        {rtc.error.lock().unwrap().clone()}
+                    })
                     .unwrap_or_default(),
             })
     }
