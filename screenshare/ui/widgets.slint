@@ -1,5 +1,14 @@
 import { CustomTheme } from "theme-data.slint";
 
+export global ScrollPolicy {
+    public pure function step(delta: length) -> length {
+        // Accelerate small touchpad movements without a discontinuity, while
+        // preserving full wheel notches and larger native deltas.
+        return delta >= 0px ? max(delta, min(delta * 10, 120px))
+                           : min(delta, max(delta * 10, -120px));
+    }
+}
+
 export global Theme {
     in-out property <bool> light: false;
     in-out property <bool> matugen: false;
@@ -64,7 +73,7 @@ export component Action inherits Rectangle {
         scroll-event(event) => {
             if (root.accelerate-scroll && event.delta-y != 0) {
                 root.scroll-position = max(-root.scroll-range,
-                    min(0px, root.scroll-position + event.delta-y * 2.5));
+                    min(0px, root.scroll-position + ScrollPolicy.step(event.delta-y)));
                 return accept;
             }
             EventResult.reject
@@ -137,7 +146,7 @@ export component ThemedScroll inherits Rectangle {
                 scroll-event(event) => {
                     if (event.delta-y != 0) {
                         root.content-y = max(-root.max-scroll,
-                            min(0px, root.content-y + event.delta-y * 2.5));
+                            min(0px, root.content-y + ScrollPolicy.step(event.delta-y)));
                         return accept;
                     }
                     EventResult.reject

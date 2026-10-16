@@ -2,7 +2,7 @@
 # The current helper can subsequently migrate to the regular flint-chat package.
 pkgname=orbitchat-rust
 pkgver=0.2.25
-pkgrel=17
+pkgrel=19
 conflicts=('flint-chat')
 replaces=('flint-chat')
 pkgdesc='Flint native desktop chat client (updater transition)'

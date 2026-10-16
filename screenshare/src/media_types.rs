@@ -49,15 +49,34 @@ mod tests {
 
 /// Decode the authorized original, retaining dimensions and EXIF orientation.
 pub fn original_image(path: &Path) -> Result<image::RgbaImage, String> {
+    let reader = image::ImageReader::open(path).map_err(|e| e.to_string())?
+        .with_guessed_format().map_err(|e| e.to_string())?;
+    decode_original(reader)
+}
+
+/// Apply the same allocation policy to files and FFmpeg's encoded frames.
+pub fn decode_original<R: std::io::BufRead + std::io::Seek>(
+    mut reader: image::ImageReader<R>,
+) -> Result<image::RgbaImage, String> {
     use image::ImageDecoder;
-    let mut reader = image::ImageReader::open(path).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
     let mut limits = image::Limits::default();
-    limits.max_image_width=Some(16384); limits.max_image_height=Some(16384); limits.max_alloc=Some(256*1024*1024); reader.limits(limits);
+    limits.max_image_width=Some(16384); limits.max_image_height=Some(16384); limits.max_alloc=Some(256*1024*1024); reader.limits(limits.clone());
     let mut decoder=reader.into_decoder().map_err(|e|e.to_string())?;
+    reserve_image_buffers(&mut limits, &decoder)?;
+    decoder.set_limits(limits).map_err(|e| e.to_string())?;
     let orientation=decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut image=image::DynamicImage::from_decoder(decoder).map_err(|e|e.to_string())?;
     image.apply_orientation(orientation);
     Ok(image.into_rgba8())
+}
+
+fn reserve_image_buffers(limits: &mut image::Limits, decoder: &impl image::ImageDecoder) -> Result<(), String> {
+    let (width, height) = decoder.dimensions();
+    // from_decoder does not reserve its output against max_alloc. A grayscale
+    // or 16-bit image can also expand substantially when converted to RGBA8.
+    let rgba_bytes = u64::from(width).checked_mul(u64::from(height))
+        .and_then(|pixels| pixels.checked_mul(4)).ok_or("Image dimensions overflow the memory budget")?;
+    limits.reserve(decoder.total_bytes().max(rgba_bytes)).map_err(|e| e.to_string())
 }
 
 /// Keep chat previews sharp on displays with high pixel density without
@@ -74,6 +93,40 @@ pub fn chat_image_preview(pixels: image::RgbaImage) -> image::RgbaImage {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    #[test]
+    fn oversized_bmp_is_rejected_from_its_header() {
+        // No pixel payload: rejection must happen before a 768MiB RGB allocation.
+        let mut header = [0u8; 54];
+        header[..2].copy_from_slice(b"BM");
+        header[10..14].copy_from_slice(&54u32.to_le_bytes());
+        header[14..18].copy_from_slice(&40u32.to_le_bytes());
+        header[18..22].copy_from_slice(&16384u32.to_le_bytes());
+        header[22..26].copy_from_slice(&16384u32.to_le_bytes());
+        header[26..28].copy_from_slice(&1u16.to_le_bytes());
+        header[28..30].copy_from_slice(&24u16.to_le_bytes());
+        let reader = image::ImageReader::with_format(std::io::Cursor::new(header), image::ImageFormat::Bmp);
+        assert_eq!(decode_original(reader).unwrap_err(), "Memory limit exceeded");
+    }
+
+    #[test]
+    fn oversized_pixel_buffers_are_rejected_before_decoding() {
+        struct Header(image::ColorType, u32);
+        impl image::ImageDecoder for Header {
+            fn dimensions(&self) -> (u32, u32) { (self.1, self.1) }
+            fn color_type(&self) -> image::ColorType { self.0 }
+            fn read_image(self, _: &mut [u8]) -> image::ImageResult<()> { panic!("oversized pixels must never be read") }
+            fn read_image_boxed(self: Box<Self>, bytes: &mut [u8]) -> image::ImageResult<()> { (*self).read_image(bytes) }
+        }
+        for header in [Header(image::ColorType::L8, 16384), Header(image::ColorType::Rgba16, 8192)] {
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(256 * 1024 * 1024);
+            assert!(reserve_image_buffers(&mut limits, &header).is_err());
+        }
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        assert!(reserve_image_buffers(&mut limits, &Header(image::ColorType::Rgba8, 4096)).is_ok());
+    }
 
     #[test]
     fn chat_preview_preserves_small_original_pixels_and_large_aspect_ratio() {

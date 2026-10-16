@@ -21,6 +21,13 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
     app.set_page(2);
     window.set_size(slint::LogicalSize::new(1000.0, 740.0));
     app.show()?;
+    app.set_settings_scroll_position(-200.0);
+    app.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(950.0, 400.0),
+        delta_x: 0.0,
+        delta_y: -120.0,
+    });
+    assert_eq!(app.get_settings_scroll_position(), -320.0, "wheel notch must stay bounded");
     let mut wheel_step = None;
     for (name, offset, x, y) in [
         ("Appearance blank", 0.0, 950.0, 400.0),
@@ -32,9 +39,9 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         ("Capture audio toggle", -1000.0, 845.0, 650.0),
         ("Developer toggle", -1700.0, 845.0, 400.0),
         ("Audio bitrate dropdown", -2000.0, 500.0, 450.0),
-        ("Input volume slider", -2200.0, 500.0, 410.0),
-        ("Output volume slider", -2400.0, 500.0, 410.0),
-        ("App volume slider", -2468.0, 500.0, 432.0),
+        ("Input volume slider", -3350.0, 500.0, 410.0),
+        ("Output volume slider", -3494.0, 500.0, 410.0),
+        ("App volume slider", -3638.0, 500.0, 410.0),
         ("Microphone check button", -2644.0, 815.0, 410.0),
         ("Camera dropdown", -2794.0, 500.0, 540.0),
         ("Notification sound button", -3604.0, 380.0, 468.0),
@@ -52,7 +59,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         let step = actual - offset;
         let expected_step = *wheel_step.get_or_insert(step);
         assert_eq!(
-            step, -25.0,
+            step, -100.0,
             "Settings wheel movement must match the current shared speed"
         );
         assert!(
@@ -61,6 +68,50 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
             app.get_settings_scroll_range()
         );
         assert_eq!(step, expected_step, "{name}: inconsistent wheel movement");
+    }
+    // Exercise both directions around the old 60px discontinuity. Larger
+    // input must never move less, and native wheel notches remain bounded.
+    for sign in [-1.0, 1.0] {
+        let mut previous = 0.0;
+        for (delta, expected) in [(0.0, 0.0), (1.0, 10.0), (10.0, 100.0),
+            (12.0, 120.0), (59.0, 120.0), (60.0, 120.0), (61.0, 120.0),
+            (120.0, 120.0), (121.0, 121.0)] {
+            app.set_settings_scroll_position(-1000.0);
+            app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(950.0, 400.0),
+                delta_x: 0.0, delta_y: sign * delta,
+            });
+            let movement = (app.get_settings_scroll_position() + 1000.0) * sign;
+            assert_eq!(movement, expected, "delta={delta}, sign={sign}");
+            assert!(movement >= previous);
+            previous = movement;
+        }
+    }
+    // Hit-test the current audio sliders after the animated viewport settles.
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+    for (index, offset) in [-3350.0, -3494.0, -3638.0].into_iter().enumerate() {
+        app.set_settings_scroll_position(offset);
+        window.window().request_redraw();
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+        std::thread::sleep(std::time::Duration::from_millis(110));
+        slint::platform::update_timers_and_animations();
+        window.window().request_redraw();
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+        let position = slint::LogicalPosition::new(500.0, 410.0);
+        for event in [WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button: PointerEventButton::Left },
+            WindowEvent::PointerReleased { position, button: PointerEventButton::Left }] {
+            app.window().dispatch_event(event);
+        }
+        let values = [app.get_audio_input_volume(), app.get_audio_output_volume(), app.get_app_volume()];
+        assert!(values[index] < 100.0, "pointer must hit slider {index}");
+        let volumes = (app.get_audio_input_volume(), app.get_audio_output_volume(), app.get_app_volume());
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0, delta_y: -10.0,
+        });
+        assert_eq!(app.get_settings_scroll_position(), offset - 100.0, "slider at {offset}");
+        assert_eq!((app.get_audio_input_volume(), app.get_audio_output_volume(), app.get_app_volume()), volumes);
     }
     // Repeat with a stationary pointer as content moves under it.
     app.set_settings_scroll_position(0.0);
@@ -103,7 +154,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         app.window().dispatch_event(WindowEvent::PointerScrolled {
             position, delta_x: 0.0, delta_y: -10.0,
         });
-        assert_eq!(app.get_settings_scroll_position(), -225.0, "{name}");
+        assert_eq!(app.get_settings_scroll_position(), -300.0, "{name}");
     }
     app.set_settings_scroll_position(-400.0);
     // Resolve animated layout before advancing time, then hit-test settled controls.
@@ -128,7 +179,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         app.window().dispatch_event(WindowEvent::PointerScrolled {
             position, delta_x: 0.0, delta_y: -10.0,
         });
-        assert_eq!(app.get_settings_scroll_position(), -425.0);
+        assert_eq!(app.get_settings_scroll_position(), -500.0);
     }
     Ok(())
 }

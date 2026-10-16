@@ -159,7 +159,7 @@ export component MessageRow inherits Rectangle {
         Text { horizontal-stretch: 0; text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
     }
     row-menu := IconButton {
-        x: parent.width - 28px; y: bubble.y + 2px; width: 28px; height: 24px;
+        x: parent.width - 34px; y: root.compact-grouped ? bubble.y + 2px : 0px; width: 28px; height: 24px;
         label: "Message options"; icon: @image-url("icons/more.svg");
         opacity: root.row-active ? 1 : 0;
         clicked => { options.show(); }
@@ -218,7 +218,7 @@ export component MessageRow inherits Rectangle {
     }
     options := PopupWindow {
         x: max(0px, root.width - self.width);
-        y: row-menu.y + row-menu.height + 4px; width: 212px;
+        y: row-menu.y + row-menu.height - 1px; width: 212px;
         height: (root.message.outgoing ? 190px : 144px) + (root.message.attachment != "" ? 44px : 0px) + 8px;
         close-policy: close-on-click-outside;
         Rectangle {
@@ -269,7 +269,9 @@ export component MessageRow inherits Rectangle {
             }
         }
         Path {
-            x: root.align-right ? parent.width - 36px : 20px; y: 0px; width: 16px; height: 9px;
+            // The menu sits at the right edge for every message alignment.
+            // Its pointer must stay centered under the row's options button.
+            x: parent.width - 28px; y: 0px; width: 16px; height: 9px;
             viewbox-width: 16; viewbox-height: 9; fill: Theme.surface; stroke: Theme.line; stroke-width: 1px;
             MoveTo { x: 0; y: 9; }
             LineTo { x: 8; y: 1; }

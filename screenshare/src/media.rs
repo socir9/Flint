@@ -21,7 +21,7 @@ const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * 4;
 pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
 
 fn decoder(path: &Path, position: f32) -> Command {
-    let mut cmd = crate::process::command("ffmpeg");
+    let mut cmd = crate::process::local_media_command("ffmpeg");
     cmd.args([
         "-v",
         "error",
@@ -70,7 +70,7 @@ fn probe(path: &Path) -> Result<Info, String> {
     if !path.is_file() {
         return Err("This file is no longer available.".into());
     }
-    let output = crate::process::command("ffprobe")
+    let output = crate::process::local_media_command("ffprobe")
         .args([
             "-v",
             "error",
@@ -130,18 +130,26 @@ fn still_preview(path: &Path) -> Result<StillFrame, String> {
     Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
 }
 fn original_decoder(path:&Path, position:f32) -> Command {
-    let mut cmd=crate::process::command("ffmpeg");
+    let mut cmd=crate::process::local_media_command("ffmpeg");
     cmd.args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()]).arg("-i").arg(path)
         .args(["-an","-pix_fmt","rgba","-threads","2","-f","rawvideo"]);
     cmd.stdin(Stdio::null()).stderr(Stdio::null()); cmd
 }
 fn original_frame(path:&Path, position:f32) -> Result<StillFrame,String> {
-    let output=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()])
-        .arg("-i").arg(path).args(["-frames:v","1","-f","image2pipe","-vcodec","png","pipe:1"]).output().map_err(|e|e.to_string())?;
-    if !output.status.success() {return Err("Original media could not be decoded.".into());}
-    let mut reader=image::ImageReader::new(std::io::Cursor::new(output.stdout)).with_guessed_format().map_err(|e|e.to_string())?;
-    let mut limits=image::Limits::default(); limits.max_alloc=Some(256*1024*1024); reader.limits(limits);
-    let pixels=reader.decode().map_err(|e|e.to_string())?.into_rgba8();
+    const ENCODED_LIMIT: u64 = 256 * 1024 * 1024;
+    let mut child=crate::process::local_media_command("ffmpeg").args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()])
+        .arg("-i").arg(path).args(["-frames:v","1","-f","image2pipe","-vcodec","png","pipe:1"])
+        .stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
+    let mut bytes = Vec::new();
+    let read = child.stdout.take().unwrap().take(ENCODED_LIMIT + 1).read_to_end(&mut bytes);
+    if read.is_err() || bytes.len() as u64 > ENCODED_LIMIT {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Original media exceeds the preview memory budget.".into());
+    }
+    if !child.wait().map_err(|e| e.to_string())?.success() {return Err("Original media could not be decoded.".into());}
+    let reader=image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e|e.to_string())?;
+    let pixels=screenshare::media_types::decode_original(reader)?;
     Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
 }
 
@@ -193,9 +201,9 @@ impl Player {
         }
         self.gain.store(volume.clamp(0.0,100.0) as u32,Ordering::Release);
         if self.has_audio {
-            let mut output=crate::process::command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-f","s16le","-ar","48000","-ch_layout","stereo","-i","pipe:0"])
+            let mut output=crate::process::local_media_command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-f","s16le","-ar","48000","-ch_layout","stereo","-i","pipe:0"])
                 .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"Audio playback requires FFplay.")?;
-            let source=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
+            let source=crate::process::local_media_command("ffmpeg").args(["-v","error","-nostdin","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
                 .args(["-vn","-f","s16le","-ar","48000","-ac","2","pipe:1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
             let mut source=match source {Ok(source)=>source,Err(_)=>{let _=output.kill();let _=output.wait();return Err("Audio decoding requires FFmpeg.".into());}};
             let mut input=source.stdout.take().unwrap();let mut sink=output.stdin.take().unwrap();let gain=self.gain.clone();
