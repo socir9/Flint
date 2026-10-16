@@ -223,7 +223,7 @@ class InviteService:
         server = await self.session.get(CommunityServer, invite.server_id)
         if server is None or await self._blocked_from_owner(context.user.id, server.owner_id):
             raise ApiError(404, "invite_not_found", "Invite not found")
-        member = await self.session.scalar(
+        member_query = (
             select(ServerMember)
             .where(
                 ServerMember.server_id == server.id,
@@ -231,27 +231,43 @@ class InviteService:
             )
             .with_for_update()
         )
-        if (member is not None and member.state is MembershipState.BANNED) or (
+        member = await self.session.scalar(member_query)
+        created = False
+        if member is None:
+            # Different invite rows do not serialize the first membership insert.
+            # The unique server/user pair arbitrates concurrent joins, while a
+            # losing request reads the winner's committed state under a row lock.
+            member = await self.session.scalar(
+                insert(ServerMember)
+                .values(
+                    server_id=server.id,
+                    user_id=context.user.id,
+                    nickname=None,
+                    joined_at=now,
+                    state=MembershipState.ACTIVE,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[ServerMember.server_id, ServerMember.user_id]
+                )
+                .returning(ServerMember)
+            )
+            created = member is not None
+            if member is None:
+                member = await self.session.scalar(
+                    member_query.execution_options(populate_existing=True)
+                )
+            if member is None:  # pragma: no cover - unique insert/foreign-key invariant
+                raise RuntimeError("Membership insert did not produce a row")
+        if member.state is MembershipState.BANNED or (
             await active_ban(self.session, server.id, context.user.id) is not None
         ):
             raise ApiError(403, "server_join_denied", "You cannot join this server")
-        if member is not None and member.state is MembershipState.ACTIVE:
+        if member.state is MembershipState.ACTIVE and not created:
             return InviteJoinResponse(
                 server=server_response(server), member=await member_response(self.session, member)
             )
-        if member is None:
-            member = ServerMember(
-                server_id=server.id,
-                user_id=context.user.id,
-                nickname=None,
-                joined_at=now,
-                state=MembershipState.ACTIVE,
-            )
-            self.session.add(member)
-            await self.session.flush()
-        else:
-            member.state = MembershipState.ACTIVE
-            member.joined_at = now
+        member.state = MembershipState.ACTIVE
+        member.joined_at = now
         everyone_role = await self.session.scalar(
             select(ServerRole).where(
                 ServerRole.server_id == server.id,

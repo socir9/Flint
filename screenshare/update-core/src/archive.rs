@@ -1,4 +1,4 @@
-use crate::{Error, Result, download::Staged, fs, manifest::Distribution};
+use crate::{download::Staged, fs, manifest::Distribution, Error, Result};
 use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,28 @@ use std::{
 const MAX_FILES: usize = 20_000;
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 8 * 1024 * 1024 * 1024;
+
+fn flint_icon_entry(path: &str, directory: bool) -> bool {
+    const RASTER_SIZES: &[&str] = &[
+        "16x16", "32x32", "48x48", "64x64", "128x128", "256x256", "512x512",
+    ];
+    if directory && matches!(path, "usr/share/icons" | "usr/share/icons/hicolor") {
+        return true;
+    }
+    let Some(relative) = path.strip_prefix("usr/share/icons/hicolor/") else {
+        return false;
+    };
+    if directory {
+        let size = relative.strip_suffix("/apps").unwrap_or(relative);
+        return size == "scalable" || RASTER_SIZES.contains(&size);
+    }
+    let Some((size, file)) = relative.split_once('/') else {
+        return false;
+    };
+    (size == "scalable" && file == "apps/flint.svg")
+        || (RASTER_SIZES.contains(&size) && file == "apps/flint.png")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
@@ -255,7 +277,8 @@ pub(crate) fn scan<R: Read + Seek>(
                         | "usr/share/orbitchat-rust/build-identity.json"
                         | "usr/share/flint-chat/build-identity.json"
                 ) || path.starts_with("usr/share/licenses/orbitchat-rust/")
-                    || path.starts_with("usr/share/licenses/flint-chat/");
+                    || path.starts_with("usr/share/licenses/flint-chat/")
+                    || flint_icon_entry(path, kind.is_dir());
                 if !allowed {
                     return Err(archive_error(
                         "Pacman package writes outside OrbitChat's owned paths",

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.app import create_app
 from orbitchat.config import Settings
@@ -37,6 +40,55 @@ def _server(client: TestClient, token: str, name: str = "Orbital Station") -> di
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_concurrent_different_invites_create_one_membership(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner_token, _ = _account(api_client, "invite_owner")
+    member_token, _ = _account(api_client, "invite_member")
+    owner_headers = authorization(owner_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    invites = [
+        api_client.post(
+            f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+        ).json()
+        for _ in range(2)
+    ]
+    original_scalar = AsyncSession.scalar
+    both_missing = asyncio.Event()
+    missing_reads = 0
+
+    async def synchronized_scalar(
+        session: AsyncSession, statement: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        nonlocal missing_reads
+        result = await original_scalar(session, statement, *args, **kwargs)
+        columns = getattr(statement, "column_descriptions", [])
+        if result is None and columns and columns[0].get("entity") is ServerMember:
+            missing_reads += 1
+            if missing_reads == 2:
+                both_missing.set()
+            await asyncio.wait_for(both_missing.wait(), timeout=5)
+        return result
+
+    monkeypatch.setattr(AsyncSession, "scalar", synchronized_scalar)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(
+            executor.map(
+                lambda invite: api_client.post(
+                    f"/api/v1/invites/{invite['code']}/join", headers=authorization(member_token)
+                ),
+                invites,
+            )
+        )
+    assert missing_reads == 2, "both requests must observe the missing membership"
+    assert [response.status_code for response in results] == [200, 200]
+    assert results[0].json()["member"]["id"] == results[1].json()["member"]["id"]
+    listed = api_client.get(f"/api/v1/servers/{server_id}/invites", headers=owner_headers)
+    assert sorted(invite["uses"] for invite in listed.json()["items"]) == [0, 1]
+    members = api_client.get(f"/api/v1/servers/{server_id}/members", headers=owner_headers)
+    assert len(members.json()["items"]) == 2
 
 
 def test_server_membership_invite_and_owner_boundaries(api_client: TestClient) -> None:

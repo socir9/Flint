@@ -87,6 +87,29 @@ def test_get_user_and_cursor_search(api_client: TestClient) -> None:
     assert bad_cursor.json()["error"]["code"] == "invalid_cursor"
 
 
+def test_search_treats_username_prefix_as_literal_text(api_client: TestClient) -> None:
+    token, _, _ = register(api_client, "searcher")
+    for username in ("orbit_one", "orbit_two", "orbitxthree", "unrelated"):
+        register(api_client, username)
+    headers = authorization(token)
+    first = api_client.get(
+        "/api/v1/users/search", headers=headers, params={"q": "ORBIT_", "limit": 1}
+    )
+    assert first.status_code == 200
+    assert [item["username"] for item in first.json()["items"]] == ["orbit_one"]
+    second = api_client.get(
+        "/api/v1/users/search",
+        headers=headers,
+        params={"q": "orbit_", "limit": 1, "cursor": first.json()["next_cursor"]},
+    )
+    assert second.status_code == 200
+    assert [item["username"] for item in second.json()["items"]] == ["orbit_two"]
+    assert second.json()["next_cursor"] is None
+    wildcard = api_client.get("/api/v1/users/search", headers=headers, params={"q": "or%"})
+    assert wildcard.status_code == 200
+    assert wildcard.json()["items"] == []
+
+
 def test_search_rejects_short_query_and_malformed_signed_cursor(
     api_client: TestClient, integration_settings: Settings
 ) -> None:
