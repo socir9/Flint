@@ -18,7 +18,7 @@ fn native_image(path: &str, preview: bool) -> Result<slint::Image, String> {
     let height = info["height"].as_u64().filter(|value| (1..=16384).contains(value))
         .ok_or("Original image height unavailable.")?;
     if width * height > 64 * 1024 * 1024 { return Err("Image exceeds the supported decoding budget.".into()); }
-    let scale = if preview { (2048.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
+    let scale = if preview { (720.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
     native::frame(path, 0, (width as f64 * scale).round().max(1.0) as u32,
         (height as f64 * scale).round().max(1.0) as u32)
 }
@@ -81,15 +81,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 Ok(Command::Thumbnail(path)) => {
                     if kind(Path::new(&path)) == "image" {
                         if let Ok(original) = screenshare::media_types::original_image(Path::new(&path)) {
-                            let preview = screenshare::media_types::chat_image_preview(original);
+                            let preview = image::DynamicImage::ImageRgba8(original)
+                                .resize(720, 720, image::imageops::FilterType::Triangle)
+                                .into_rgba8();
                             let _ = events.send(Event::Thumbnail(path, preview.width(), preview.height(), preview.into_raw()));
                         } else if let Ok(frame) = native_image(&path, true) {
                             // Native AVIF/HEIF decoding retains orientation and aspect ratio.
                             let size = frame.size();
                             let _ = events.send(Event::Thumbnail(path, size.width, size.height, pixels(frame)));
                         }
-                    } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
-                        let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));
+                    } else if let Ok(frame) = native::frame(&path, 0, 480, 270) {
+                        let _ = events.send(Event::Thumbnail(path, 480, 270, pixels(frame)));
                     }
                 }
                 Ok(Command::Stop) => {
@@ -275,7 +277,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(50),
+        Duration::from_millis(160),
         move || {
             let Some(app) = weak.upgrade() else { return };
             let visible: HashSet<String> = app

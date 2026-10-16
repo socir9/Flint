@@ -1518,9 +1518,12 @@ impl ChatController {
 }
 
 /// All native file selection runs off the UI thread. No file is read/uploaded.
-fn choose_attachment() -> Result<Option<Attachment>, String> {
+fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
     #[cfg(target_os = "android")]
-    return crate::native::pick("*/*").and_then(|p| p.map(Attachment::from_path).transpose());
+    return crate::native::pick(if media_only { "image/video" } else { "*/*" })
+        .and_then(|p| p.map(Attachment::from_path).transpose());
+    #[cfg(not(target_os = "android"))]
+    let _ = media_only;
     #[cfg(windows)]
     {
         return rfd::FileDialog::new()
@@ -2183,16 +2186,18 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             true
         });
     }
+    let media_modes: &[bool] = if cfg!(target_os = "android") { &[false, true] } else { &[false] };
+    for &media_only in media_modes {
     let weak = app.as_weak();
     let shared = state.clone();
-    app.on_chat_pick_attachment(move || {
+    let handler = move || {
         let Some(app) = weak.upgrade() else { return };
         let mut s = shared.borrow_mut();
         if s.picker_busy || s.draft().editing.is_some() {
             return;
         }
         s.picker_busy = true;
-        s.status = "Choose a file…".into();
+        s.status = if media_only { "Choose a photo or video…" } else { "Choose a file…" }.into();
         let conversation = s.active.clone();
         s.publish(&app);
         drop(s);
@@ -2201,8 +2206,15 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         // Keep Rc on the UI thread; only the picker result and conversation ID cross threads.
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send((conversation, choose_attachment()));
-        });
+            let _ = sender.send((conversation, choose_attachment(media_only)));
+        };
+    if media_only {
+        #[cfg(target_os = "android")]
+        app.on_chat_pick_media(handler);
+    } else {
+        app.on_chat_pick_attachment(handler);
+    }
+    }
         let state_weak = Rc::downgrade(&shared);
         shared.borrow().picker_timer.start(
             slint::TimerMode::Repeated,
@@ -2312,7 +2324,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let incoming_timer = slint::Timer::default();
     incoming_timer.start(
         slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(50),
+        std::time::Duration::from_millis(if cfg!(target_os = "android") { 120 } else { 50 }),
         move || {
             let Some(app) = weak.upgrade() else { return };
             if invitation_deadline.is_some_and(|deadline| deadline <= chrono::Utc::now()) {
@@ -2498,7 +2510,9 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     {
                         if file.path.as_os_str().is_empty()
                             && file.preview_kind() != "file"
-                            && file.bytes <= if file.preview_kind() == "image" { 32 * 1024 * 1024 } else { 8 * 1024 * 1024 }
+                            && file.bytes <= if file.preview_kind() == "image" { 32 * 1024 * 1024 }
+                                else if cfg!(target_os = "android") && file.preview_kind() == "video" { 32 * 1024 * 1024 }
+                                else { 8 * 1024 * 1024 }
                             && auto_previews.insert((state.active.clone(), message.id, index))
                         {
                             preview_requests

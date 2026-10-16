@@ -97,8 +97,8 @@ export component InlineVideo inherits Rectangle {
     in property <string> path;
     in property <image> preview;
     private property <bool> active: ChatAudio.path == root.path;
-    height: 226px; border-radius: 8px; background: Theme.background;
-    Rectangle { x: 0px; y: 0px; width: parent.width; height: 158px; border-radius: 8px; clip: true;
+    height: 198px; border-radius: 8px; background: Theme.background;
+    Rectangle { x: 0px; y: 0px; width: parent.width; height: 130px; border-radius: 8px; clip: true;
         Image { width: parent.width; height: parent.height; source: root.active ? ChatAudio.frame : root.preview; image-fit: contain; }
         Action { width: parent.width; height: parent.height; label: root.active && ChatAudio.playing ? "Pause video" : "Play video";
             enabled: !root.active || !ChatAudio.loading;
@@ -111,20 +111,20 @@ export component InlineVideo inherits Rectangle {
             Text { x: 12px; width: parent.width - 24px; height: parent.height; text: ChatAudio.loading ? "Loading…" : ChatAudio.error; color: Theme.muted; font-size: 11px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
     }
-    MediaSlider { x: 4px; y: 158px; width: parent.width - 8px; label: "Video position";
+    MediaSlider { x: 4px; y: 130px; width: parent.width - 8px; label: "Video position";
         value: root.active ? ChatAudio.position : 0; maximum: root.active ? max(1, ChatAudio.duration) : 1;
         enabled: root.active && !ChatAudio.loading && ChatAudio.error == "" && ChatAudio.duration > 0;
         edited(value) => { ChatAudio.seek(value); }
     }
-    Action { x: 6px; y: 189px; width: 30px; height: 30px; border-radius: 15px; background: Theme.accent;
+    Action { x: 6px; y: 161px; width: 30px; height: 30px; border-radius: 15px; background: Theme.accent;
         label: root.active && ChatAudio.playing ? "Pause video" : "Play video"; enabled: !root.active || !ChatAudio.loading;
         Image { x: 7px; y: 7px; width: 16px; height: 16px; source: root.active && ChatAudio.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); colorize: Theme.on-accent; }
         clicked => { if root.active && ChatAudio.error == "" { ChatAudio.toggle(); } else { ChatAudio.open(root.path); } }
     }
-    Text { x: 43px; y: 189px; width: max(30px, parent.width - 174px); height: 30px; text: root.active ? ChatAudio.time : "Play video"; color: Theme.muted; font-size: 10px; vertical-alignment: center; overflow: elide; }
-    Image { x: parent.width - 124px; y: 196px; width: 16px; height: 16px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
-    MediaSlider { x: parent.width - 105px; y: 190px; width: 68px; live-update: true; label: "Video volume"; value <=> ChatAudio.volume; edited(value) => { ChatAudio.volume-edited(); } }
-    Action { x: parent.width - 34px; y: 187px; width: 32px; height: 32px; border-radius: 8px; label: "Fullscreen video"; background: self.hovered ? Theme.selected : transparent;
+    Text { x: 43px; y: 161px; width: max(30px, parent.width - 174px); height: 30px; text: root.active ? ChatAudio.time : "Play video"; color: Theme.muted; font-size: 10px; vertical-alignment: center; overflow: elide; }
+    Image { x: parent.width - 124px; y: 168px; width: 16px; height: 16px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
+    MediaSlider { x: parent.width - 105px; y: 162px; width: 68px; live-update: true; label: "Video volume"; value <=> ChatAudio.volume; edited(value) => { ChatAudio.volume-edited(); } }
+    Action { x: parent.width - 34px; y: 159px; width: 32px; height: 32px; border-radius: 8px; label: "Fullscreen video"; background: self.hovered ? Theme.selected : transparent;
         Image { x: 7px; y: 7px; width: 18px; height: 18px; source: @image-url("icons/expand.svg"); colorize: Theme.text; }
         clicked => { ChatAudio.fullscreen-toggled(root.path); }
     }

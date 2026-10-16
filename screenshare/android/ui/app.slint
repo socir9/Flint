@@ -261,6 +261,7 @@ export component AppWindow inherits Window {
     in property <string> chat-reply-label;
     in property <string> chat-typing-name;
     callback chat-pick-attachment();
+    callback chat-pick-media();
     callback chat-remove-attachment();
     in-out property <string> profile-name: "alex";
     in property <string> profile-preview-name: "alex";
@@ -406,6 +407,7 @@ export component AppWindow inherits Window {
             download-attachment(id) => { root.chat-download-attachment(id); }
             cancel-edit => { root.chat-cancel-edit(); }
             pick-attachment => { root.chat-pick-attachment(); }
+            pick-media => { root.chat-pick-media(); }
             remove-attachment => { root.chat-remove-attachment(); }
         }
         if root.page == 3: ProfilePage {
@@ -634,9 +636,23 @@ export component AppWindow inherits Window {
         }
         Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.line; }
     }
+    if !root.mobile-drawer-open && !root.login-visible && !root.call-fullscreen && !root.media-fullscreen: TouchArea {
+        x: 0px; y: 56px; width: 24px; height: parent.height - 56px;
+        private property <length> start-x;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { self.start-x = self.mouse-x; }
+            EventResult.accept
+        }
+        moved => { if self.pressed && self.mouse-x - self.start-x > 54px { root.mobile-drawer-open = true; } }
+    }
     if root.mobile-drawer-open && !root.login-visible: Rectangle {
         y: 56px; width: parent.width; height: parent.height - 56px; background: #00000080;
-        TouchArea { clicked => { root.mobile-drawer-open = false; } }
+        TouchArea {
+            private property <length> start-x;
+            pointer-event(event) => { if event.kind == PointerEventKind.down { self.start-x = self.mouse-x; } EventResult.accept }
+            moved => { if self.pressed && self.start-x - self.mouse-x > 54px { root.mobile-drawer-open = false; } }
+            clicked => { root.mobile-drawer-open = false; }
+        }
     }
     sidebar := Rectangle {
         x: 0px; y: 56px;
@@ -670,6 +686,12 @@ export component AppWindow inherits Window {
             name: root.profile-preview-name; status: root.profile-status; style: root.profile-style;
             primary: root.profile-primary; secondary: root.profile-secondary; background-picture: root.profile-background-picture;
             clicked => { root.mobile-drawer-open = false; root.page = 3; }
+        }
+        TouchArea {
+            x: parent.width - 22px; width: 22px; height: parent.height;
+            private property <length> start-x;
+            pointer-event(event) => { if event.kind == PointerEventKind.down { self.start-x = self.mouse-x; } EventResult.accept }
+            moved => { if self.pressed && self.start-x - self.mouse-x > 54px { root.mobile-drawer-open = false; } }
         }
     }
     if root.call-open: StartCallDialog {
