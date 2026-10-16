@@ -1733,6 +1733,13 @@ impl Hub {
                         )],
                     );
                     let audio = hub.audio_settings.lock().unwrap().clone();
+                    #[cfg(not(target_os="android"))]
+                    let connect=screenshare::rtc::Rtc::connect_with_microphone_volume(
+                        &grant.server_url,&grant.participant_token,true,&audio.microphone,
+                        audio.bitrate_bps,audio.input_volume,stop.clone(),
+                    );
+                    #[cfg(target_os="android")]
+                    let connect=
                     screenshare::rtc::Rtc::connect_with_microphone(
                         &grant.server_url,
                         &grant.participant_token,
@@ -1742,8 +1749,8 @@ impl Hub {
                         &audio.microphone,
                         audio.bitrate_bps,
                         stop.clone(),
-                    )
-                    .await
+                    );
+                    connect.await
                 }
                 .await;
                 match result {
@@ -2562,20 +2569,32 @@ impl ChatBackend for ChatAdapter {
         settings: crate::chat::AudioSettings,
     ) -> Result<(), String> {
         #[cfg(not(target_os="android"))]
-        let previous=self.hub.audio_settings.lock().unwrap().clone();
-        *self.hub.audio_settings.lock().unwrap() = settings.clone();
-        #[cfg(not(target_os="android"))]
-        if let Some(rtc)=self.hub.rtc(){
-            rtc.set_input_volume(settings.input_volume);
-            if previous.microphone!=settings.microphone{rtc.select_microphone(&settings.microphone)?;}
-            if previous.bitrate_bps!=settings.bitrate_bps{return Err("Audio bitrate applies to the next call. Microphone and volume changes apply now.".into());}
+        {
+            let previous=self.hub.audio_settings.lock().unwrap().clone();
+            let mut applied=previous.clone();
+            let rtc=self.hub.rtc();
+            commit_audio_settings(&mut applied,settings,|previous,requested|{
+                if let Some(rtc)=rtc.as_ref(){
+                    rtc.set_input_volume(requested.input_volume);
+                    if previous.microphone!=requested.microphone||rtc.microphone_needs_selection(&requested.microphone){
+                        rtc.select_microphone(&requested.microphone)?;
+                    }
+                }
+                Ok(())
+            })?;
+            let bitrate_changed=previous.bitrate_bps!=applied.bitrate_bps;
+            *self.hub.audio_settings.lock().unwrap()=applied;
+            if rtc.is_some()&&bitrate_changed{return Err("Audio bitrate applies to the next call. Microphone and volume changes apply now.".into());}
             return Ok(());
         }
         #[cfg(target_os="android")]
-        if self.hub.rtc().is_some() {
-            return Err("Audio bitrate applies to the next call. Microphone changes apply during this call.".into());
+        {
+            *self.hub.audio_settings.lock().unwrap() = settings;
+            if self.hub.rtc().is_some() {
+                return Err("Audio bitrate applies to the next call. Microphone changes apply during this call.".into());
+            }
+            Ok(())
         }
-        Ok(())
     }
     fn has_older(&self, conversation: &str) -> bool {
         Uuid::parse_str(conversation).ok().is_some_and(|id| {
@@ -3164,10 +3183,35 @@ pub fn frame_image(frame: screenshare::rtc::Frame) -> slint::Image {
     )
 }
 
+#[cfg(not(target_os="android"))]
+fn commit_audio_settings(
+    current:&mut crate::chat::AudioSettings,
+    requested:crate::chat::AudioSettings,
+    apply:impl FnOnce(&crate::chat::AudioSettings,&crate::chat::AudioSettings)->Result<(),String>,
+)->Result<(),String>{
+    apply(current,&requested)?;
+    *current=requested;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use slint::Model;
+    #[test]
+    fn failed_microphone_switch_does_not_commit_and_same_preference_retries(){
+        let mut active=crate::chat::AudioSettings{microphone:"owned-old".into(),..Default::default()};
+        let requested=crate::chat::AudioSettings{microphone:"owned-yeti".into(),..Default::default()};
+        let mut attempts=0;
+        let failed=commit_audio_settings(&mut active,requested.clone(),|previous,next|{
+            assert_ne!(previous.microphone,next.microphone);attempts+=1;
+            Err("Owned device disappeared".into())
+        });
+        assert!(failed.is_err());assert_eq!(active.microphone,"owned-old");
+        commit_audio_settings(&mut active,requested,|previous,next|{
+            assert_ne!(previous.microphone,next.microphone);attempts+=1;Ok(())
+        }).unwrap();
+        assert_eq!(attempts,2);assert_eq!(active.microphone,"owned-yeti");
+    }
     fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
         serde_json::from_value(json!({"id":server,"author_id":Uuid::nil(),"direct_conversation_id":scope,"channel_id":null,"content":content,"reply_to_id":null,"created_at":"2026-10-10T12:00:00Z"})).unwrap()
     }

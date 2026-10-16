@@ -19,6 +19,17 @@ In a disposable Linux environment with PulseAudio, libpulse and FFmpeg, use the 
 
 External complete receipts, retained failures and measured timings: `I:\OrbitChat-cache\reports\desktop-stream-media\TASK_REPORT.md`. The full workspace unit runs also passed (Windows/Linux), but the rows below describe the more specific relevant checks.
 
+## PR210 Codex follow-up
+
+Applied on top of `997bfff4e7e005b26e09e9860c708d80cc0b5a93`; the existing separate Linux discovery worker is preserved.
+
+- [Initial gain](https://github.com/socir9/OrbitChat/pull/210#discussion_r4294476536): the desktop connection passes the saved volume into microphone startup before the worker or publication exists. The older desktop convenience API still defaults explicitly to100%; Android's existing call remains unchanged.
+- [Selection retry](https://github.com/socir9/OrbitChat/pull/210#discussion_r4294476544): stage settings and commit only after selection succeeds. Also compare the requested input with the RTC's selected input/capture health, so an accepted fallback or asynchronous capture failure does not suppress a retry. A successful new PCM read clears stale capture status.
+- [Error priority](https://github.com/socir9/OrbitChat/pull/210#discussion_r4294476554): current RTC/transport/share errors take precedence over an older microphone error; microphone failure remains visible when no current RTC error exists.
+- [Enumeration failure](https://github.com/socir9/OrbitChat/pull/210#discussion_r4294476563): pause unverified audio immediately and end capture after three consecutive failed discovery polls; discovery-worker disconnect also ends capture. The existing RTC channel-closure path reports the stopped audio/share. There is no global-monitor fallback.
+
+The owned `pulse-failure` fixture waits until capture is running, then terminates only its private PulseAudio process. The failure and normal three-tone isolation tests both passed. Initial-gain, retry, error-priority and synthetic capture-recovery checks passed on Windows and Linux; the synthetic desktop API feature also compiles on Windows. All command receipts above are local/self-reported, not hosted CI.
+
 ## Test Evidence
 
 ```json
@@ -134,6 +145,116 @@ External complete receipts, retained failures and measured timings: `I:\OrbitCha
       "result": "PASS",
       "source": "self-reported",
       "artifact": "I:\\OrbitChat-cache\\reports\\desktop-stream-media\\linux-microphone-preferences.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"review_error_tests\"]",
+      "environment": "Windows; two pure RTC error-priority and selected-device state regressions",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\windows-review-errors.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"saved_gain_applies_to_the_first_captured_samples\", \"--\", \"--ignored\", \"--nocapture\"]",
+      "environment": "Windows; owned synthetic48kHz PCM; first samples at saved0% and35%; no host microphone",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\windows-initial-gain.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"failed_microphone_switch_does_not_commit_and_same_preference_retries\"]",
+      "environment": "Windows; desktop main/backend compiled; failed switch retains old preference and identical retry applies",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\windows-selection-retry.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"synthetic_capture_applies_live_gain_and_mute\", \"--\", \"--ignored\", \"--nocapture\"]",
+      "environment": "Windows; owned synthetic PCM; gain/mute/unmute and unavailable-input recovery; first new PCM clears error",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\windows-capture-recovery.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--features\", \"synthetic-media-tests\"]",
+      "environment": "Windows; compile-only synthetic-media feature API compatibility; no capture",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\windows-synthetic-api-check.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"review_error_tests\"]",
+      "environment": "Linux; isolated Qt6 builder; two RTC error/selection regressions",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\linux-review-errors.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"saved_gain_applies_to_the_first_captured_samples\", \"--\", \"--ignored\", \"--nocapture\"]",
+      "environment": "Linux; synthetic48kHz first samples respect saved0% and35%; no host microphone",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\linux-initial-gain.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--bin\", \"screenshare\", \"failed_microphone_switch_does_not_commit_and_same_preference_retries\"]",
+      "environment": "Linux; desktop main/backend compiled; failed switch and identical retry regression",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\linux-selection-retry.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"screen_audio_isolation\", \"persistent_enumeration_failure_closes_the_audio_stream\", \"--\", \"--ignored\", \"--nocapture\"]",
+      "environment": "Linux; owned PulseAudio null-sink service intentionally terminated; capture channel closes after bounded retries",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\linux-enumeration-failure.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"screen_audio_isolation\", \"private_call_tones_are_absent_from_application_capture\", \"--\", \"--ignored\", \"--nocapture\"]",
+      "environment": "Linux; owned null sink; game tone present, Flint and Element tones absent; separate discovery thread retained",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\linux-isolation-regression.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"synthetic_capture_applies_live_gain_and_mute\", \"--\", \"--ignored\", \"--nocapture\"]",
+      "environment": "Linux; updated capture worker; synthetic failed-input recovery clears stale status",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:\\OrbitChat-cache\\reports\\pr210-review-fixes\\linux-capture-recovery.json"
     }
   ],
   "limitations": [
@@ -143,7 +264,8 @@ External complete receipts, retained failures and measured timings: `I:\OrbitCha
     "No Android build, production deployment, updater publication or hosted CI execution in this source fix. Shared adapter additions are guarded away from Android.",
     "Initial private-SDK API compile failure, incomplete/duplicate-AUD AMF startup, wrong AMF profile alias, missing test trait import, loopback-ICE fixture timeout, and Linux monitor_source_name-only enumeration failure are retained in the external TASK_REPORT and receipts. Corrected tests passed.",
     "windows-microphone-wiring matched zero tests; it proves compilation only, not test coverage. windows-microphone-preferences and linux-microphone-preferences each ran the actual existing preference test.",
-    "The exclusion is for desktop Flint/Element applications and identifiable process trees. Element inside an otherwise permitted browser is not distinguishable as a separate desktop application. Unidentified/private playback is omitted, with no full-monitor fallback."
+    "The exclusion is for desktop Flint/Element applications and identifiable process trees. Element inside an otherwise permitted browser is not distinguishable as a separate desktop application. Unidentified/private playback is omitted, with no full-monitor fallback.",
+    "PR210 Codex follow-up uses owned synthetic input/null-sink failures only. No physical microphone, GUI, new GPU/performance run, Android build, release, or production publication; previous unchanged GPU evidence is reused. Full follow-up receipts/timings: I:/OrbitChat-cache/reports/pr210-review-fixes/TASK_REPORT.md."
   ]
 }
 ```

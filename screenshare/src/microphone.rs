@@ -52,9 +52,20 @@ fn scale(samples: &mut [i16], gain: f32) {
         *value = (*value as f32 * gain).round() as i16;
     }
 }
+fn input_gain(volume: f32) -> f32 {
+    if volume.is_finite() {
+        volume.clamp(0.0, 100.0) / 100.0
+    } else {
+        0.0
+    }
+}
 async fn command(selection: &Selection) -> Result<tokio::process::Command, String> {
     let mut command = tokio::process::Command::from(crate::process::command("ffmpeg"));
     command.args(["-nostdin", "-v", "error"]);
+    #[cfg(test)]
+    if selection.id == "owned-synthetic-unavailable" {
+        return Err("Owned synthetic input unavailable".into());
+    }
     #[cfg(test)]
     if selection.id == "owned-synthetic-sine" {
         command
@@ -141,15 +152,8 @@ async fn command(selection: &Selection) -> Result<tokio::process::Command, Strin
 }
 impl Microphone {
     pub fn volume(&self, value: f32) {
-        self.gain.store(
-            (if value.is_finite() {
-                value.clamp(0.0, 100.0) / 100.0
-            } else {
-                0.0
-            })
-            .to_bits(),
-            Ordering::Release,
-        );
+        self.gain
+            .store(input_gain(value).to_bits(), Ordering::Release);
     }
     pub fn muted(&self, muted: bool) {
         self.selection.send_modify(|s| s.muted = muted);
@@ -167,6 +171,7 @@ impl Microphone {
         id: &str,
         name: &str,
         source: NativeAudioSource,
+        initial_volume: f32,
         stop: CancellationToken,
     ) -> Result<Self, String> {
         let (selection, mut settings) = watch::channel(Selection {
@@ -174,7 +179,7 @@ impl Microphone {
             name: name.into(),
             muted: false,
         });
-        let gain = Arc::new(AtomicU32::new(1f32.to_bits()));
+        let gain = Arc::new(AtomicU32::new(input_gain(initial_volume).to_bits()));
         let status = Arc::new(Mutex::new(String::new()));
         let worker_gain = gain.clone();
         let worker_status = status.clone();
@@ -199,6 +204,7 @@ impl Microphone {
                             r=tokio::time::timeout(std::time::Duration::from_secs(3),stdout.read_exact(&mut bytes))=>r,
                         };
                         if !matches!(read,Ok(Ok(_))){let _=child.kill().await;let _=child.wait().await;return Err("Microphone capture stopped. Check the selected device and permissions.".to_string());}
+                        worker_status.lock().unwrap().clear();
                         if let Some(ready)=ready.take(){let _=ready.send(Ok(()));}
                         let mut pcm:Vec<_>=bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
                         scale(&mut pcm,f32::from_bits(worker_gain.load(Ordering::Acquire)));
@@ -269,9 +275,10 @@ mod tests {
             },
         );
         let stop = CancellationToken::new();
-        let microphone = Microphone::start("owned-synthetic-sine", "owned", source, stop.clone())
-            .await
-            .unwrap();
+        let microphone =
+            Microphone::start("owned-synthetic-sine", "owned", source, 100.0, stop.clone())
+                .await
+                .unwrap();
         let mut peak = 0i16;
         for _ in 0..20 {
             let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
@@ -312,6 +319,75 @@ mod tests {
             resumed |= frame.data.iter().any(|v| v.abs() > 1000);
         }
         assert!(resumed, "Capture must resume after unmute");
+        microphone.select("owned-synthetic-unavailable", "owned");
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while microphone.status().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        microphone.select("owned-synthetic-sine", "owned");
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !microphone.status().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("A recovered input must clear its stale capture error");
         stop.cancel();
+    }
+    #[tokio::test]
+    #[ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"]
+    async fn saved_gain_applies_to_the_first_captured_samples() {
+        use futures_util::StreamExt;
+        use libwebrtc::{
+            audio_source::RtcAudioSource,
+            audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions},
+        };
+        for volume in [0.0, 35.0] {
+            let source = source();
+            let track = livekit::track::LocalAudioTrack::create_audio_track(
+                "owned-initial-gain",
+                RtcAudioSource::Native(source.clone()),
+            );
+            let mut stream = NativeAudioStream::with_options(
+                track.rtc_track(),
+                48000,
+                1,
+                NativeAudioStreamOptions {
+                    queue_size_frames: Some(4),
+                },
+            );
+            let stop = CancellationToken::new();
+            let microphone = Microphone::start(
+                "owned-synthetic-sine",
+                "owned",
+                source,
+                volume,
+                stop.clone(),
+            )
+            .await
+            .unwrap();
+            let mut peak = 0;
+            for _ in 0..20 {
+                let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                for value in frame.data.iter() {
+                    peak = peak.max((*value as i32).abs());
+                }
+            }
+            assert!(
+                peak <= (4096.0 * volume / 100.0).ceil() as i32,
+                "Initial{volume}% leaked full-volume PCM: peak{peak}"
+            );
+            if volume > 0.0 {
+                assert!(peak > 500, "Owned tone must remain present at35%");
+            }
+            stop.cancel();
+            drop(microphone);
+        }
     }
 }

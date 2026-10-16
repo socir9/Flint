@@ -163,7 +163,6 @@ pub fn capture(
         }
     };
     let mut inputs: HashMap<u32, Input> = HashMap::new();
-    let mut refresh = Instant::now();
     let _ = ready.send(Ok(()));
 
     let (update_tx, update_rx) = std::sync::mpsc::channel();
@@ -172,12 +171,36 @@ pub fn capture(
         let worker_stop = stop.clone();
         std::thread::spawn(move || {
             let mut known = std::collections::HashMap::new();
+            let mut failures = 0;
             while !worker_stop.is_cancelled() {
                 let started = Instant::now();
                 while let Ok(id) = gone_rx.try_recv() {
                     known.remove(&id);
                 }
-                let current = streams().unwrap_or_default();
+                let current = match streams() {
+                    Ok(current) => {
+                        failures = 0;
+                        current
+                    }
+                    Err(error) => {
+                        failures += 1;
+                        known.clear();
+                        // Stop sharing after bounded retries. Empty updates
+                        // pause audio immediately; no stale/private inputs or
+                        // healthy-looking silent stream survive the failure.
+                        if failures >= 3 {
+                            let _ = update_tx.send(Err(error));
+                            break;
+                        }
+                        if update_tx.send(Ok((HashMap::new(), Vec::new()))).is_err() {
+                            break;
+                        }
+                        std::thread::sleep(
+                            Duration::from_millis(200).saturating_sub(started.elapsed()),
+                        );
+                        continue;
+                    }
+                };
                 known.retain(|id, identity| current.get(id) == Some(identity));
                 let mut added = Vec::new();
                 for (&index, &identity) in &current {
@@ -188,7 +211,7 @@ pub fn capture(
                         }
                     }
                 }
-                if update_tx.send((current, added)).is_err() {
+                if update_tx.send(Ok((current, added))).is_err() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(200).saturating_sub(started.elapsed()));
@@ -197,10 +220,16 @@ pub fn capture(
     }
     while !stop.is_cancelled() && !tx.is_closed() {
         let tick = Instant::now();
-        while let Ok((current, added)) = update_rx.try_recv() {
-            next = current;
-            for (index, input) in added {
-                inputs.insert(index, input);
+        loop {
+            match update_rx.try_recv() {
+                Ok(Ok((current, added))) => {
+                    next = current;
+                    for (index, input) in added {
+                        inputs.insert(index, input);
+                    }
+                }
+                Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
             }
         }
         inputs.retain(|id, input| {
@@ -219,5 +248,4 @@ pub fn capture(
         let _ = tx.try_send(mix(inputs.values_mut().map(|i| &mut i.pending)));
         std::thread::sleep(Duration::from_millis(10).saturating_sub(tick.elapsed()));
     }
-
 }

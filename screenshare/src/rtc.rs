@@ -160,6 +160,12 @@ async fn capture_publication<T>(
         }
     }
 }
+fn preferred_media_error(current:&str,microphone:Option<&str>)->String{
+    if !current.is_empty(){current.to_owned()}else{microphone.unwrap_or_default().to_owned()}
+}
+fn microphone_selection_pending(wanted:&str,selected:&str,capture_failed:bool)->bool{
+    capture_failed||(!wanted.is_empty()&&wanted!=selected)
+}
 impl Rtc {
     pub async fn connect(
         url: &str,
@@ -177,7 +183,12 @@ impl Rtc {
         bitrate: u64,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, String> {
-        Self::connect_internal(url, token, microphone, device, bitrate, cancel, false).await
+        Self::connect_with_microphone_volume(url,token,microphone,device,bitrate,100.0,cancel).await
+    }
+    pub async fn connect_with_microphone_volume(
+        url:&str,token:&str,microphone:bool,device:&str,bitrate:u64,input_volume:f32,cancel:CancellationToken,
+    )->Result<Arc<Self>,String>{
+        Self::connect_internal(url, token, microphone, device, bitrate, input_volume, cancel, false).await
     }
     async fn connect_internal(
         url: &str,
@@ -185,6 +196,7 @@ impl Rtc {
         microphone: bool,
         device: &str,
         bitrate: u64,
+        input_volume:f32,
         cancel: CancellationToken,
         _synthetic: bool,
     ) -> Result<Arc<Self>, String> {
@@ -309,7 +321,7 @@ impl Rtc {
                 let selected=devices.iter().find(|d|d.id.as_str()==id).ok_or("Selected microphone unavailable.")?;
                 if devices.iter().filter(|d|d.name==selected.name).count()>1{return Err("Multiple microphones have the same name. Rename the desired input in system sound settings.".into());}
                 let source=crate::microphone::source();
-                let capture=crate::microphone::Microphone::start(selected.id.as_str(),&selected.name,source.clone(),rtc.cancel.child_token()).await?;
+                let capture=crate::microphone::Microphone::start(selected.id.as_str(),&selected.name,source.clone(),input_volume,rtc.cancel.child_token()).await?;
                 *rtc.raw_microphone.lock().unwrap()=Some(capture);
                 libwebrtc::audio_source::RtcAudioSource::Native(source)
             }else{audio.rtc_source()};
@@ -564,8 +576,11 @@ impl Rtc {
         if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){input.volume(volume);}
     }
     pub fn media_error(&self)->String{
-        if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){let status=input.status();if !status.is_empty(){return status;}}
-        self.error.lock().unwrap().clone()
+        preferred_media_error(&self.error.lock().unwrap(),self.raw_microphone.lock().unwrap().as_ref().map(|input|input.status()).as_deref())
+    }
+    pub fn microphone_needs_selection(&self,wanted:&str)->bool{
+        let failed=self.raw_microphone.lock().unwrap().as_ref().is_some_and(|input|!input.status().is_empty());
+        microphone_selection_pending(wanted,&self.input_device.lock().unwrap(),failed)
     }
     fn synthetic_mode(&self) -> bool {
         #[cfg(feature = "synthetic-media-tests")]
@@ -1276,6 +1291,26 @@ impl Rtc {
         let _ = self.room.close().await;
         *self.audio.lock().unwrap() = None;
         *self.mic.lock().unwrap() = None;
+    }
+}
+#[cfg(test)]
+mod review_error_tests{
+    use super::*;
+    #[test]
+    fn newer_rtc_failures_are_not_masked_by_a_stale_microphone_error(){
+        for current in ["Media connection closed","Codec mismatch","Display disconnected","System audio stopped"]{
+            assert_eq!(preferred_media_error(current,Some("Old microphone failure")),current);
+        }
+        assert_eq!(preferred_media_error("",Some("Microphone stopped")),"Microphone stopped");
+        assert_eq!(preferred_media_error("",None),"");
+    }
+    #[test]
+    fn fallback_or_failed_microphones_still_need_selection(){
+        assert!(microphone_selection_pending("owned-yeti","owned-fallback",false));
+        assert!(microphone_selection_pending("owned-yeti","owned-yeti",true));
+        assert!(!microphone_selection_pending("owned-yeti","owned-yeti",false));
+        assert!(!microphone_selection_pending("","owned-default",false));
+        assert!(microphone_selection_pending("","owned-default",true));
     }
 }
 #[cfg(test)]

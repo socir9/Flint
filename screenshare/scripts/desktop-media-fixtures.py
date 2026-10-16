@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -28,7 +29,7 @@ def check(args, environment, selector, integration=False):
     command = [sys.executable, str(ROOT / "screenshare/scripts/headless-checks.py"),
                "--target-dir", str(args.target_dir), "--evidence-dir", str(args.evidence_dir),
                args.name, "--", "cargo", "test", "--locked", "--manifest-path", "screenshare/Cargo.toml",
-               "-p", "screenshare", *( ["--test", "screen_audio_isolation"] if integration else ["--lib", selector]),
+               "-p", "screenshare", *( ["--test", "screen_audio_isolation", selector] if integration else ["--lib", selector]),
                "--", "--ignored", "--nocapture"]
     subprocess.run(command, cwd=ROOT, env=environment, check=True, timeout=600)
 
@@ -78,6 +79,8 @@ def video(args):
 
 def pulse(args):
     children = []
+    watcher_stop=threading.Event()
+    watcher=None
     with tempfile.TemporaryDirectory(prefix="flint-owned-audio-", dir="/tmp") as directory:
         root = Path(directory)
         environment = os.environ.copy()
@@ -109,8 +112,21 @@ def pulse(args):
                     generator.stdout.close()
                     children.append(player)
                 time.sleep(1)
-                check(args, environment, "", integration=True)
+                selector="private_call_tones_are_absent_from_application_capture"
+                if args.mode=="pulse-failure":
+                    selector="persistent_enumeration_failure_closes_the_audio_stream"
+                    def stop_owned_daemon():
+                        while not watcher_stop.wait(.02):
+                            if (root / "stop-request").exists():
+                                daemon.terminate()
+                                return
+                    watcher=threading.Thread(target=stop_owned_daemon,daemon=True)
+                    watcher.start()
+                check(args, environment, selector, integration=True)
         finally:
+            watcher_stop.set()
+            if watcher is not None:
+                watcher.join(timeout=1)
             for child in reversed(children):
                 if child.poll() is None:
                     child.terminate()
@@ -124,7 +140,7 @@ def pulse(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["video", "pulse"])
+    parser.add_argument("mode", choices=["video", "pulse", "pulse-failure"])
     parser.add_argument("--target-dir", type=Path, required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
     parser.add_argument("--name", required=True)
