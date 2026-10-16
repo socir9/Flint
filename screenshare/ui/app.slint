@@ -65,6 +65,7 @@ export component AppWindow inherits Window {
     callback chat-load-latest();
     callback chat-download-attachment-at(int,int);
     callback chat-fetch-attachment-at(int,int);
+    callback chat-save-attachment-requested(int,int);
     callback chat-cancel-send();
     callback chat-toggle-reaction(int,string);
 

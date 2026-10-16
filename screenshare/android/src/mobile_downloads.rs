@@ -14,6 +14,8 @@ fn save(app: &AppWindow, id: i32, index: Option<i32>) {
         (message.attachment_path, message.attachment)
     };
     if path.is_empty() {
+        app.invoke_chat_save_attachment_requested(id, index.unwrap_or(0));
+        app.invoke_chat_fetch_attachment_at(id, index.unwrap_or(0));
         return;
     }
     let payload = serde_json::json!({"path":path.as_str(),"name":name.as_str()}).to_string();

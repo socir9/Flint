@@ -4,6 +4,12 @@ use std::{collections::HashMap, path::PathBuf};
 slint::include_modules!();
 
 mod backend;
+#[cfg(test)]
+#[path = "../android/src/mobile_downloads.rs"]
+mod android_downloads;
+#[cfg(test)]
+#[path = "../tests/support/android_save_boundary.rs"]
+mod native;
 pub mod call_sounds;
 mod capture;
 pub mod chat;

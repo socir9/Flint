@@ -68,6 +68,7 @@ export component AppWindow inherits Window {
     callback chat-load-latest();
     callback chat-download-attachment-at(int,int);
     callback chat-fetch-attachment-at(int,int);
+    callback chat-save-attachment-requested(int,int);
     callback chat-cancel-send();
     callback chat-toggle-reaction(int,string);
 
@@ -405,6 +406,8 @@ export component AppWindow inherits Window {
             open-media(path) => { root.chat-open-media(path); }
             preview-attachment(id) => { root.chat-preview-attachment(id); }
             download-attachment(id) => { root.chat-download-attachment(id); }
+            preview-attachment-at(id, index) => { root.chat-preview-attachment-at(id, index); }
+            download-attachment-at(id, index) => { root.chat-download-attachment-at(id, index); }
             cancel-edit => { root.chat-cancel-edit(); }
             pick-attachment => { root.chat-pick-attachment(); }
             pick-media => { root.chat-pick-media(); }
