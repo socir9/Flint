@@ -117,6 +117,41 @@ przechodzi także na bazie, a testów natywnych Windows/Android i fizycznego aud
 nie wykonano. Nie deklarujemy pełnego „naprawione i zweryfikowane” na wszystkich
 platformach.** Nie wykonano merge, wydania ani deploymentu.
 
+## P2 — osobny limit odwołań (review 4298012921)
+
+Potwierdzono na HEAD PR `ec8db03dd527142bf82cf227d1e56eca29b33ea2`:
+`begin_logout` klonowało `requests` razem z aktywnym klientem. Sześć zatrzymanych
+refreshy zajmowało wszystkie sześć slotów, mimo wylogowania. Końcowe POST
+`auth/logout` / `auth/logout-all` dodatkowo omijały limit.
+
+Zmiana wyłącznie w `network/api.rs`: nowa współdzielona pula `revocation_requests`
+ma dwa sloty, zachowywane przez klony i kolejne cykle logout/login. Odłączony klient
+kieruje do niej `requests`; refresh korzysta z istniejącej obsługi transportu,
+a końcowy POST jawnie pobiera ten sam permit. Aktywna pula pozostaje przy sześciu
+slotach. Limit dwóch dotyczy łącznie równoczesnych żądań HTTP odwołań, nie każdego
+logout osobno; pozostałe odwołania oczekują poza pulą użytkownika. Nie zmieniono
+izolacji credentials, epoch, cancellation, persistence ani kodu mikrofonu.
+
+Dwa nowe deterministyczne testy uruchamiają po sześć odwołań i blokują odpowiedzi
+refresh albo logout/logout-all na lokalnym serwerze Axum. Bariery/pierwsze poll
+zapewniają osiągnięcie badanej granicy bez sleep. Przed zwolnieniem odpowiedzi nowe
+konto musi zalogować się i wykonać zwykłe API. Sprawdzane są: maksymalnie dwa
+równoczesne żądania tła, wspólna pula między cyklami, zwrot permitów oraz niezmienione
+token, epoch, cancellation i zapis nowej sesji po zakończeniu starych odwołań.
+
+Wyniki tej poprawki: RED 2 FAIL (exit 101), GREEN 2 PASS; końcowy workspace
+31 zestawów, **306 PASS, 17 ignored, exit 0**, obejmujący regresje OC-01/OC-02;
+osobno syntetyczne PCM **2 PASS, exit 0**; Clippy **exit 0 z ostrzeżeniami**
+(domyślna polityka, bez `-D warnings`). Rustfmt nowego bloku testów i
+`git diff --check`: PASS. Pełnego formatowania repozytorium nie ponawiano;
+wcześniejszy FAIL także na bazie pozostaje ograniczeniem PR.
+
+Ponowny niezależny przegląd diffu P2 nie wykazał konkretnego pozostałego obejścia
+ani regresji. Windows, natywnego Androida i sprzętowego audio nie uruchomiono;
+nowe testy używają lokalnego kontrolowanego HTTP. Rzeczywistego backendu FastAPI
+nie uruchamiano ponownie w tej iteracji (wcześniejszy wynik Phase 1 nie jest nowym
+PASS dla P2). Bez merge i deploymentu.
+
 ## Test Evidence
 
 ```json
@@ -217,13 +252,75 @@ platformach.** Nie wykonano merge, wydania ani deploymentu.
       "source": "self-reported",
       "artifact": "none — not run",
       "reason": "Brak urządzenia, SDK/NDK oraz akceptacji natywnych adapterów Androida; testy atrapy JNI wykonano na Linux."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker exec -e CARGO_BUILD_JOBS=4 orbitchat-phase1-checks cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --features synthetic-media-tests blocked_background_ -- --nocapture --test-threads=1",
+      "environment": "Docker Debian 12 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "local-process receipt: p2-red.json",
+      "reason": "Oczekiwany RED na ec8db03 przed zmianą produkcyjną: dwa nowe testy potwierdziły współdzielenie/obejście budżetu."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker exec -e CARGO_BUILD_JOBS=4 orbitchat-phase1-checks cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --features synthetic-media-tests blocked_background_ -- --nocapture --test-threads=1",
+      "environment": "Docker Debian 12 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local-process receipt: p2-green.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker exec -e CARGO_BUILD_JOBS=4 -e SDL_AUDIODRIVER=dummy -e SDL_VIDEODRIVER=dummy orbitchat-phase1-checks cargo test --offline --locked --manifest-path screenshare/Cargo.toml --workspace --lib --bins --tests --no-fail-fast --features synthetic-media-tests -- --test-threads=1",
+      "environment": "Docker Debian 12 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local-process receipt: p2-workspace.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker exec -e CARGO_BUILD_JOBS=4 orbitchat-phase1-checks cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --features synthetic-media-tests microphone::tests -- --ignored --nocapture --test-threads=1",
+      "environment": "Docker Debian 12 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local-process receipt: p2-pcm.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker exec -e CARGO_BUILD_JOBS=4 orbitchat-phase1-checks cargo clippy --offline --locked --manifest-path screenshare/Cargo.toml --workspace --lib --bins --tests --features synthetic-media-tests",
+      "environment": "Docker Debian 12 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local-process receipt: p2-clippy.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "docker exec orbitchat-phase1-checks rustfmt --edition 2021 --check /review/p2-budget-evidence/new-tests.rs",
+      "environment": "Docker Debian 12 x86_64, Rust 1.98.0, DISABLE_TELEMETRY=1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "local-process receipt: p2-test-format.json"
     }
   ],
   "limitations": [
     "Full cross-platform/device verification remains blocked; see platform limits above.",
     "rustfmt fails on candidate and unchanged integration base; Clippy ran with default warning policy.",
     "Preview example tests on final base and remaining explicitly gated GPU/device/service suites were not run.",
-    "Reports are self-reported; local-process receipts do not establish hosted CI authority."
+    "Reports are self-reported; local-process receipts do not establish hosted CI authority.",
+    "P2 follow-up: Linux tests and default-policy Clippy executed; native Windows/Android and physical audio not run; prior global rustfmt failure remains."
   ]
 }
 ```
