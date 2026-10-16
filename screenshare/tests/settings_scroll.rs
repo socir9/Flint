@@ -21,6 +21,13 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
     app.set_page(2);
     window.set_size(slint::LogicalSize::new(1000.0, 740.0));
     app.show()?;
+    app.set_settings_scroll_position(-200.0);
+    app.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(950.0, 400.0),
+        delta_x: 0.0,
+        delta_y: -120.0,
+    });
+    assert_eq!(app.get_settings_scroll_position(), -320.0, "wheel notch must stay bounded");
     let mut wheel_step = None;
     for (name, offset, x, y) in [
         ("Appearance blank", 0.0, 950.0, 400.0),
@@ -52,7 +59,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         let step = actual - offset;
         let expected_step = *wheel_step.get_or_insert(step);
         assert_eq!(
-            step, -25.0,
+            step, -100.0,
             "Settings wheel movement must match the current shared speed"
         );
         assert!(
@@ -103,7 +110,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         app.window().dispatch_event(WindowEvent::PointerScrolled {
             position, delta_x: 0.0, delta_y: -10.0,
         });
-        assert_eq!(app.get_settings_scroll_position(), -225.0, "{name}");
+        assert_eq!(app.get_settings_scroll_position(), -300.0, "{name}");
     }
     app.set_settings_scroll_position(-400.0);
     // Resolve animated layout before advancing time, then hit-test settled controls.
@@ -128,7 +135,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         app.window().dispatch_event(WindowEvent::PointerScrolled {
             position, delta_x: 0.0, delta_y: -10.0,
         });
-        assert_eq!(app.get_settings_scroll_position(), -425.0);
+        assert_eq!(app.get_settings_scroll_position(), -500.0);
     }
     Ok(())
 }

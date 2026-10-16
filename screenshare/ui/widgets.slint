@@ -64,7 +64,7 @@ export component Action inherits Rectangle {
         scroll-event(event) => {
             if (root.accelerate-scroll && event.delta-y != 0) {
                 root.scroll-position = max(-root.scroll-range,
-                    min(0px, root.scroll-position + event.delta-y * 2.5));
+                    min(0px, root.scroll-position + (event.delta-y > 60px || event.delta-y < -60px ? event.delta-y : event.delta-y * 10)));
                 return accept;
             }
             EventResult.reject
@@ -137,7 +137,7 @@ export component ThemedScroll inherits Rectangle {
                 scroll-event(event) => {
                     if (event.delta-y != 0) {
                         root.content-y = max(-root.max-scroll,
-                            min(0px, root.content-y + event.delta-y * 2.5));
+                            min(0px, root.content-y + (event.delta-y > 60px || event.delta-y < -60px ? event.delta-y : event.delta-y * 10)));
                         return accept;
                     }
                     EventResult.reject
