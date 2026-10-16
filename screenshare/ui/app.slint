@@ -8,7 +8,7 @@ import "fonts/TwemojiMozilla.ttf";
 import "fonts/FlintChatEmoji.ttf";
 import "fonts/FlintTextEmoji.ttf";
 import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard } from "widgets.slint";
-import { ChatPanel, ChatContact, ChatMessage, ChatAttachment, ChatReaction, ChatAttachment, AddFriendDialog, FriendRequestsDialog } from "chat.slint";
+import { ChatPanel, ChatContact, ChatMessage, ChatAttachment, ChatReaction, ChatAttachment, AddFriendDialog, FriendRequestsDialog, FileDropRegion } from "chat.slint";
 import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, ProfileRendering } from "profile.slint";
 import { CallingScreen } from "calling.slint";
 import { StartCallDialog } from "call.slint";
@@ -260,6 +260,7 @@ export component AppWindow inherits Window {
     callback chat-pick-attachment();
     pure callback chat-accepts-drop(data-transfer) -> bool;
     callback chat-drop-files(data-transfer) -> bool;
+    out property <FileDropRegion> chat-file-drop-region;
     callback chat-remove-attachment();
     in-out property <string> profile-name: "alex";
     in property <string> profile-preview-name: "alex";
@@ -398,6 +399,7 @@ export component AppWindow inherits Window {
             ended => { root.call-ended(); }
         }
         if root.page == 1: ChatPanel {
+            file-drop-region-changed(region) => { root.chat-file-drop-region = region; }
             width: parent.width; height: parent.height;
             contacts: root.chat-contacts; messages: root.chat-messages;
             active-id: root.chat-active-id; active-name: root.chat-active-name; active-avatar: root.chat-active-avatar; self-avatar: root.profile-small-picture; self-name: root.profile-preview-name;

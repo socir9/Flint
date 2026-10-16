@@ -280,7 +280,17 @@ export component MessageRow inherits Rectangle {
     }
 }
 
+export struct FileDropRegion { enabled: bool, x: length, y: length, width: length, height: length }
+
 export component ChatPanel inherits Rectangle {
+    callback file-drop-region-changed(FileDropRegion);
+    out property <FileDropRegion> file-drop-region: {
+        enabled: drop-target.enabled,
+        x: drop-target.absolute-position.x, y: drop-target.absolute-position.y,
+        width: drop-target.width, height: drop-target.height,
+    };
+    changed file-drop-region => { root.file-drop-region-changed(root.file-drop-region); }
+    init => { root.file-drop-region-changed(root.file-drop-region); }
     in property <[ChatContact]> contacts;
     in property <[ChatMessage]> messages;
     in property <string> active-id;
