@@ -2207,14 +2207,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send((conversation, choose_attachment(media_only)));
-        };
-    if media_only {
-        #[cfg(target_os = "android")]
-        app.on_chat_pick_media(handler);
-    } else {
-        app.on_chat_pick_attachment(handler);
-    }
-    }
+        });
         let state_weak = Rc::downgrade(&shared);
         shared.borrow().picker_timer.start(
             slint::TimerMode::Repeated,
@@ -2249,7 +2242,14 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 }
             },
         );
-    });
+    };
+    if media_only {
+        #[cfg(target_os = "android")]
+        app.on_chat_pick_media(handler);
+    } else {
+        app.on_chat_pick_attachment(handler);
+    }
+    }
     let cancel_state = state.clone();
     let cancel_app = app.as_weak();
     app.on_chat_cancel_send(move || {
