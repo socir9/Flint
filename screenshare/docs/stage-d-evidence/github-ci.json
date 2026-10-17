@@ -1,0 +1,62 @@
+[
+  {
+    "id": 117378700316,
+    "name": "Headless ubuntu-24.04",
+    "head_sha": "d05a559574c0c0add785a27c0c1ad90f6215b40a",
+    "status": "completed",
+    "conclusion": "failure",
+    "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39026602847/job/117378700316",
+    "annotations": [
+      {
+        "level": "failure",
+        "message": "The job was not started because an Actions budget is preventing further use."
+      }
+    ]
+  },
+  {
+    "id": 117378700036,
+    "name": "Headless windows-2022",
+    "head_sha": "d05a559574c0c0add785a27c0c1ad90f6215b40a",
+    "status": "completed",
+    "conclusion": "failure",
+    "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39026602847/job/117378700036",
+    "annotations": [
+      {
+        "level": "failure",
+        "message": "The job was not started because an Actions budget is preventing further use."
+      }
+    ]
+  },
+  {
+    "id": 117378691738,
+    "name": "compose-validation",
+    "head_sha": "d05a559574c0c0add785a27c0c1ad90f6215b40a",
+    "status": "completed",
+    "conclusion": "failure",
+    "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39026600433/job/117378691738",
+    "annotations": [
+      {
+        "level": "failure",
+        "message": "The job was not started because an Actions budget is preventing further use."
+      },
+      {
+        "level": "notice",
+        "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\""
+      }
+    ]
+  },
+  {
+    "id": 117378691395,
+    "name": "evidence-format",
+    "head_sha": "d05a559574c0c0add785a27c0c1ad90f6215b40a",
+    "status": "completed",
+    "conclusion": "failure",
+    "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39026600384/job/117378691395",
+    "annotations": [
+      {
+        "level": "failure",
+        "message": "The job was not started because an Actions budget is preventing further use."
+      }
+    ]
+  }
+]

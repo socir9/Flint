@@ -416,12 +416,49 @@
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "NOT RUN: GitHub Actions for Stage D",
-      "environment": "Publication pending at report generation",
+      "command": "GitHub Actions / Headless ubuntu-24.04",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none",
-      "reason": "Local receipts do not establish hosted CI success; check PR jobs separately."
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026602847/job/117378700316",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / Headless windows-2022",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026602847/job/117378700036",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions / compose-validation",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026600433/job/117378691738",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions / evidence-format",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026600384/job/117378691395",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
     }
   ],
   "limitations": [

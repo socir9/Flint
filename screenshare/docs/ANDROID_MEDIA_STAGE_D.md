@@ -91,9 +91,12 @@ Ryzyka do akceptacji: hardware AEC/NS i routing wejścia, współbieżna kamera 
 
 **OC-08/09/10: zaimplementowane i zweryfikowane syntetycznie oraz kompilacyjnie.** Etap E może korzystać z oddzielnych właścicieli i fencing; jego realizacja i akceptacja fizyczna nadal są przed nami. Etap F nie jest wykonany ani zaakceptowany; przed pełną akceptacją wymagane są scenariusze na Androidzie i integracja zmian z pozostającym otwartym #221. Bez merge, deploymentu i wydania.
 
+
+GitHub Actions: **4 NOT RUN — Actions budget**. Żaden krok nie wystartował; GitHub pokazuje FAILURE. Adnotacje i SHA: [github-ci.json](stage-d-evidence/github-ci.json). GitGuardian przeszedł dla commitu kodu `d05a559`. Nie zmieniano Actions.
+
 ## Test Evidence
 
-Poniżej najważniejsze kontrole, a wszystkie 40 wpisów i przyczyny FAIL/NOT RUN znajdują się w `stage-d-evidence/test-evidence.json`. Dane lokalne są SELF-REPORTED; receipts zawierają rzeczywiste exit code, lecz nie ustanawiają autorytetu hosted CI.
+Poniżej najważniejsze kontrole, a wszystkie 43 wpisy i przyczyny FAIL/NOT RUN znajdują się w `stage-d-evidence/test-evidence.json`. Dane lokalne są SELF-REPORTED; receipts zawierają rzeczywiste exit code, lecz nie ustanawiają autorytetu hosted CI.
 
 ```json
 {
@@ -260,12 +263,49 @@ Poniżej najważniejsze kontrole, a wszystkie 40 wpisów i przyczyny FAIL/NOT RU
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
-      "command": "NOT RUN: GitHub Actions for Stage D",
-      "environment": "Publication pending at report generation",
+      "command": "GitHub Actions / Headless ubuntu-24.04",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "none",
-      "reason": "Local receipts do not establish hosted CI success; check PR jobs separately."
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026602847/job/117378700316",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / Headless windows-2022",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026602847/job/117378700036",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions / compose-validation",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026600433/job/117378691738",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions / evidence-format",
+      "environment": "GitHub Actions; code commit d05a559; zero steps executed",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/stage-d-evidence/github-ci.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39026600384/job/117378691395",
+      "reason": "The job was not started because an Actions budget is preventing further use. GitHub conclusion FAILURE does not represent an executed test."
     }
   ],
   "limitations": [
@@ -279,7 +319,8 @@ Poniżej najważniejsze kontrole, a wszystkie 40 wpisów i przyczyny FAIL/NOT RU
     "Full shared-file rustfmt check remains FAIL on pre-existing style; focused files PASS and changed shared hunks have 0 formatting residuals.",
     "Clippy exits 0 under repository default warning policy; remaining Android/desktop warnings are recorded in logs.",
     "All setup failures, RED assertions and fixture failures remain in process receipts. No GitHub Actions edits, merge, deployment, release or version changes.",
-    "PR219 and PR220 merged; PR221 open at last check, integration unchanged at 14a5b5a46886976b5ee0e4697225d6ee0758ccfb."
+    "PR219 and PR220 merged; PR221 open at last check, integration unchanged at 14a5b5a46886976b5ee0e4697225d6ee0758ccfb.",
+    "Hosted CI: four jobs NOT RUN due to Actions budget; annotations and head SHAs retained in github-ci.json. GitGuardian SUCCESS for the code commit."
   ]
 }
 ```
