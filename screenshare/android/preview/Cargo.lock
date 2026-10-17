@@ -1189,8 +1189,11 @@ dependencies = [
 name = "flint-mobile-layout-check"
 version = "0.2.2"
 dependencies = [
+ "image",
+ "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,0 +1,212 @@
+{
+  "started": "2026-10-17T08:54:59.669587+00:00",
+  "finished": "2026-10-17T09:52:58.904854+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 3479.235267,
+  "command_seconds_sum": 3150.21617,
+  "measured_wall_seconds": 2861.789113,
+  "unmeasured_wall_seconds": 617.446154,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "c-final-workspace",
+      "seconds": 576.941036,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-regressions-first",
+      "seconds": 414.39974,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-clippy",
+      "seconds": 208.29943,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-mobile-preview",
+      "seconds": 203.682181,
+      "result": "PASS"
+    },
+    {
+      "name": "c-mobile-adapter",
+      "seconds": 183.69465,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-mobile-green",
+      "seconds": 178.59925,
+      "result": "PASS"
+    },
+    {
+      "name": "c-viewport-cards",
+      "seconds": 152.37207,
+      "result": "PASS"
+    },
+    {
+      "name": "c-clippy-final",
+      "seconds": 148.467792,
+      "result": "PASS"
+    },
+    {
+      "name": "c-viewport-idle-fix",
+      "seconds": 140.142851,
+      "result": "PASS"
+    },
+    {
+      "name": "c-red-online",
+      "seconds": 131.448001,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-viewport-second",
+      "seconds": 114.284822,
+      "result": "PASS"
+    },
+    {
+      "name": "c-observer-suites-green",
+      "seconds": 107.91217,
+      "result": "PASS"
+    },
+    {
+      "name": "c-clippy-media-final",
+      "seconds": 84.859964,
+      "result": "PASS"
+    },
+    {
+      "name": "c-benchmark-after",
+      "seconds": 59.989042,
+      "result": "PASS"
+    },
+    {
+      "name": "c-final-clippy",
+      "seconds": 51.231476,
+      "result": "PASS"
+    },
+    {
+      "name": "c-memory-red-baseline",
+      "seconds": 50.582547,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-viewport-geometry",
+      "seconds": 46.008734,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-final-mobile",
+      "seconds": 43.503237,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-lifecycle-observer",
+      "seconds": 41.901422,
+      "result": "PASS"
+    },
+    {
+      "name": "c-final-benchmark",
+      "seconds": 39.75592,
+      "result": "PASS"
+    },
+    {
+      "name": "c-benchmark-before",
+      "seconds": 35.590838,
+      "result": "PASS"
+    },
+    {
+      "name": "c-mobile-fallback-green2",
+      "seconds": 31.169185,
+      "result": "PASS"
+    },
+    {
+      "name": "c-app-first",
+      "seconds": 23.664962,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-viewport-first",
+      "seconds": 20.047285,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-final-memory",
+      "seconds": 17.384063,
+      "result": "PASS"
+    },
+    {
+      "name": "c-green-first",
+      "seconds": 15.169934,
+      "result": "PASS"
+    },
+    {
+      "name": "c-mobile-fallback-green",
+      "seconds": 13.863074,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-test-user-image",
+      "seconds": 7.145592,
+      "result": "PASS"
+    },
+    {
+      "name": "c-fmt-workspace",
+      "seconds": 3.499768,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-fmt-full-baseline",
+      "seconds": 2.077799,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-red",
+      "seconds": 1.21883,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-fmt-base",
+      "seconds": 0.309608,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-format-hunks-final",
+      "seconds": 0.217284,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-check-final",
+      "seconds": 0.2081,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-hunks-host",
+      "seconds": 0.164509,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-changed",
+      "seconds": 0.115764,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-confirmed",
+      "seconds": 0.114553,
+      "result": "PASS"
+    },
+    {
+      "name": "c-pr-structure",
+      "seconds": 0.114284,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-hunks",
+      "seconds": 0.032508,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-format-new-final",
+      "seconds": 0.031895,
+      "result": "PASS"
+    }
+  ]
+}

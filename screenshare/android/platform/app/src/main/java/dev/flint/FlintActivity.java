@@ -310,6 +310,18 @@ public class FlintActivity extends NativeActivity {
         });
     }
 
+    // Thumbnail-only decoders never enter the playback retriever cache.
+    public byte[] thumbnailImage(String path,long position,int width,int height){
+        Bitmap source=null;
+        try{source=decodeImage(path,width,height);return rgba(source,width,height);}
+        catch(Exception error){return null;}finally{if(source!=null)source.recycle();}
+    }
+    public byte[] thumbnailVideo(String path,long position,int width,int height){
+        Bitmap source=null;MediaMetadataRetriever decoder=new MediaMetadataRetriever();
+        try{decoder.setDataSource(path);source=decoder.getScaledFrameAtTime(position*1000,MediaMetadataRetriever.OPTION_CLOSEST,width,height);return source==null?null:rgba(source,width,height);}
+        catch(Exception error){return null;}finally{if(source!=null)source.recycle();try{decoder.release();}catch(Exception ignored){}}
+    }
+
     public byte[] frame(String path,long position,int width,int height){
         if(path.equals("rtc"))return rtc.frame();
         if(path.equals("rtcLocal"))return rtc.localFrame();

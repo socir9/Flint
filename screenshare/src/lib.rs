@@ -21,3 +21,5 @@ pub mod audio_playback;
 pub mod wayland_direct;
 
 pub mod playout_route;
+
+pub mod thumbnail;

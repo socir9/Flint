@@ -225,6 +225,7 @@ pub fn setup_with_backend(
         app.set_login_reveal(false);
         clear_registration_passwords(&app);
         app.set_register_visible(false);
+        app.set_chat_media_epoch(app.get_chat_media_epoch().wrapping_add(1));
         app.set_page(0);
         app.set_login_visible(true);
         #[cfg(not(target_os = "android"))]
@@ -412,6 +413,7 @@ pub fn setup_with_backend(
                             let _ = warning;
                             app.invoke_session_ready();
                             app.set_login_visible(false);
+                            app.set_chat_media_epoch(app.get_chat_media_epoch().wrapping_add(1));
                             app.set_page(0);
                             app.set_login_status("".into());
                         }
@@ -425,6 +427,7 @@ pub fn setup_with_backend(
                             }
                             app.invoke_session_ready();
                             app.set_login_visible(false);
+                            app.set_chat_media_epoch(app.get_chat_media_epoch().wrapping_add(1));
                             app.set_page(0);
                             app.set_login_status("".into());
                         }

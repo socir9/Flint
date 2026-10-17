@@ -290,3 +290,23 @@ User authorized merge to `integration` and requested no GitHub CI. Follow-up fix
 2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.
 
 2026-10-15: Linux Niri/Hyprland Settings now lists active monitors and Both; direct output capture starts without a portal picker. Separate call voice and screen audio players apply live percentage faders. No server/signaling contract change. Headless branch-compatibility and packaging evidence: screenshare/docs/FLINT_DIRECT_CAPTURE_PUSH_EVIDENCE.md. Live capture and playback remain unverified.
+
+## 2026-10-17 — Stage C: bounded thumbnails and media workers
+
+`fix/stage-c-bounded-media`, base `integration` 36c8fce. Client-only OC-05/OC-14:
+32 MiB desktop / 16 MiB Android byte-accounted thumbnail LRU, real Slint row/card
+viewport and half-screen prefetch, bounded replaceable decode work and explicit UI
+reference release. Shared internal viewport callbacks and media epoch/revision are
+added to both AppWindow declarations; authenticated download/hash/session contracts
+remain unchanged. Original/fullscreen pixels retain separate ownership and quality.
+Short FFmpeg/ffprobe work has cancellation, deadlines, bounded output and kill/reap;
+original loading has its own bounded lane. Native Android thumbnails keep native
+scaling plus a 96 MiB Rust fallback and per-job retriever cleanup.
+
+PR #219/#220 remain open and are excluded from this branch. Android extra cards
+from A need the corresponding per-card geometry callback when A is integrated;
+C does not claim to fix OC-07. No backend, external API, release or deployment.
+[Polish report and structured Test Evidence](../../screenshare/docs/BOUNDED_MEDIA_STAGE_C.md)
+separate 331 Rust cases (after rerunning two corrected observer suites), 13 Android
+headless cases, synthetic measurements, retained intermediate failures and native
+Windows/Android NOT RUN. Default ignored fixtures remain unchanged.
