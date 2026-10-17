@@ -22,17 +22,22 @@ impl Platform for Headless {
 }
 static DECODED: AtomicUsize = AtomicUsize::new(0);
 fn decode(
-    _: &std::path::Path,
+    path: &std::path::Path,
     cancel: &AtomicBool,
 ) -> Result<screenshare::thumbnail::Frame, String> {
     if cancel.load(Ordering::Acquire) {
         return Err("cancelled".into());
     }
     DECODED.fetch_add(1, Ordering::SeqCst);
+    let height = if path.to_string_lossy().contains("tall-") {
+        320
+    } else {
+        640
+    };
     Ok(screenshare::thumbnail::Frame {
         width: 640,
-        height: 640,
-        bytes: vec![20; 640 * 640 * 4],
+        height,
+        bytes: vec![20; 640 * height as usize * 4],
     })
 }
 fn draw(window: &MinimalSoftwareWindow) {
@@ -146,7 +151,8 @@ fn stage_c_real_viewport_500_rows_scroll_drafts_logout_and_ui_release() {
             .filter(|m| m.attachment_preview.size().width > 0)
             .all(|m| app.invoke_chat_media_priority(m.id) < 2));
     }
-    if TEST_BUDGET == screenshare::thumbnail::DESKTOP_BYTES {
+    {
+        // A+C integration: every platform must report all forty card geometries.
         let extras = (1..=40)
             .map(|index| ChatAttachment {
                 index,
@@ -178,6 +184,25 @@ fn stage_c_real_viewport_500_rows_scroll_drafts_logout_and_ui_release() {
             .iter()
             .filter(|file| file.index < 10)
             .all(|file| file.preview.size().width == 0));
+        // Eviction clears pixels in place, without changing card identity or its
+        // learned landscape aspect ratio. A square fallback would grow the list.
+        let range = app.get_chat_scroll_range();
+        let mut evicted = message;
+        let extras = evicted.extra_attachments.clone();
+        for row in 0..extras.row_count() {
+            let mut file = extras.row_data(row).unwrap();
+            file.preview = slint::Image::default();
+            extras.set_row_data(row, file);
+        }
+        evicted.attachment_preview = slint::Image::default();
+        app.get_chat_messages().set_row_data(0, evicted);
+        assert_eq!(retained(&app), 0);
+        draw(&window);
+        assert!(
+            (app.get_chat_scroll_range() - range).abs() < 1.0,
+            "eviction must retain learned attachment geometry: before={range}, after={}",
+            app.get_chat_scroll_range()
+        );
         app.set_chat_messages(ModelRc::new(VecModel::from(messages(500))));
         app.set_chat_media_revision(app.get_chat_media_revision() + 1);
         draw(&window);

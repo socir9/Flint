@@ -1,0 +1,22 @@
+[
+  {
+    "file": "screenshare/src/backend.rs",
+    "unchanged_base_hunks": 74,
+    "changed_hunks": []
+  },
+  {
+    "file": "screenshare/src/network/api.rs",
+    "unchanged_base_hunks": 23,
+    "changed_hunks": []
+  },
+  {
+    "file": "screenshare/src/network/realtime.rs",
+    "unchanged_base_hunks": 2,
+    "changed_hunks": []
+  },
+  {
+    "file": "screenshare/tests/backend-live.rs",
+    "unchanged_base_hunks": 16,
+    "changed_hunks": []
+  }
+]

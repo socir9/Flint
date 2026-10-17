@@ -171,6 +171,7 @@ struct Realtime {
     worker: JoinHandle<()>,
     events: mpsc::Receiver<Event>,
     _commands: mpsc::Sender<Value>,
+    _applied: tokio::sync::watch::Sender<u64>,
 }
 impl Drop for Realtime {
     fn drop(&mut self) {
@@ -183,12 +184,20 @@ impl Realtime {
         let cancel = CancellationToken::new();
         let (event_tx, events) = mpsc::channel(256);
         let (commands, command_rx) = mpsc::channel(16);
-        let worker = tokio::spawn(realtime::run(api, cancel.clone(), event_tx, command_rx));
+        let (applied, progress) = tokio::sync::watch::channel(0);
+        let worker = tokio::spawn(realtime::run(
+            api,
+            cancel.clone(),
+            event_tx,
+            command_rx,
+            progress,
+        ));
         Self {
             cancel,
             worker,
             events,
             _commands: commands,
+            _applied: applied,
         }
     }
     async fn ready(&mut self) -> TestResult {
@@ -207,6 +216,8 @@ impl Realtime {
         tokio::time::timeout(Duration::from_secs(20), async {
             while let Some(event) = self.events.recv().await {
                 if let Event::Envelope(_, envelope) = event {
+                    let sequence = envelope.sequence.max(*self._applied.borrow());
+                    self._applied.send_replace(sequence);
                     if envelope.kind == "message.created"
                         && (envelope.data["message"]["id"] == id.to_string()
                             || envelope.data["id"] == id.to_string())

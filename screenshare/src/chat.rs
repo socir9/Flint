@@ -1563,6 +1563,37 @@ fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AttachmentIntent {
+    Preload,
+    Preview,
+    Save,
+}
+
+// Keep automatic interest below explicit user actions, and register intent before
+// invoking the indexed fetch callback (which may complete synchronously).
+fn dispatch_attachment_preloads(
+    conversation: &str,
+    mut candidates: Vec<(i32, i32, usize)>,
+    attempted: &mut HashSet<(String, i32, usize)>,
+    intents: &RefCell<HashMap<(String, i32, i32), AttachmentIntent>>,
+    mut fetch: impl FnMut(i32, i32),
+) {
+    candidates.sort_by_key(|(priority, _, _)| *priority);
+    for (_, id, index) in candidates
+        .into_iter()
+        .filter(|(priority, _, _)| *priority < 2)
+        .take(4)
+    {
+        attempted.insert((conversation.to_owned(), id, index));
+        intents
+            .borrow_mut()
+            .entry((conversation.to_owned(), id, index as i32))
+            .or_insert(AttachmentIntent::Preload);
+        fetch(id, index as i32);
+    }
+}
+
 /// Retain this runtime while the app runs. Network workers may clone `events`
 /// and send updates from any thread. The timer publishes them on the UI thread.
 pub struct ChatRuntime {
@@ -2282,8 +2313,17 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             state.publish(&app);
         }
     });
-    // False means background preload; true means the user asked to open/play.
     let preview_requests = Rc::new(RefCell::new(HashMap::new()));
+    let saves = preview_requests.clone();
+    let weak = app.as_weak();
+    app.on_chat_save_attachment_requested(move |id, index| {
+        if let Some(app) = weak.upgrade() {
+            saves.borrow_mut().insert(
+                (app.get_chat_active_id().to_string(), id, index),
+                AttachmentIntent::Save,
+            );
+        }
+    });
     let previews = preview_requests.clone();
     let weak = app.as_weak();
     app.on_chat_preview_attachment_at(move |id, index| {
@@ -2307,9 +2347,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 app.invoke_chat_open_media(path);
                 return;
             }
-            previews
-                .borrow_mut()
-                .insert((app.get_chat_active_id().to_string(), id, index), true);
+            previews.borrow_mut().insert(
+                (app.get_chat_active_id().to_string(), id, index),
+                AttachmentIntent::Preview,
+            );
             app.invoke_chat_fetch_attachment_at(id, index);
         }
     });
@@ -2412,16 +2453,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         preview_requests
                             .borrow_mut()
                             .remove(&(conversation.clone(), *id, *index));
-                    if let Some(open) = intent {
-                        // Only an explicit click starts playback; preload never saves or plays.
-                        if open && conversation == &state.active {
-                            app.invoke_chat_preview_attachment_at(*id, *index);
+                    match intent {
+                        Some(AttachmentIntent::Preview) => {
+                            if conversation == &state.active {
+                                app.invoke_chat_preview_attachment_at(*id, *index);
+                            }
                         }
-                    } else if conversation == &state.active {
-                        app.invoke_chat_download_attachment_at(*id, *index);
-                    } else {
-                        state.status =
-                            "Attachment is ready. Return to its conversation to save it.".into();
+                        Some(AttachmentIntent::Preload) => {}
+                        Some(AttachmentIntent::Save) | None => {
+                            if conversation == &state.active {
+                                app.invoke_chat_download_attachment_at(*id, *index);
+                            } else {
+                                state.status =
+                                    "Attachment is ready. Return to its conversation to save it."
+                                        .into();
+                            }
+                        }
                     }
                 }
                 if let ChatEvent::CaptureFailed(error) = &event {
@@ -2547,15 +2594,13 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         }
                     }
                 }
-                requests.sort_by_key(|(priority, _, _)| *priority);
-                for (_, id, index) in requests.into_iter().take(4) {
-                    auto_previews.insert((state.active.clone(), id, index));
-                    preview_requests
-                        .borrow_mut()
-                        .entry((state.active.clone(), id, index as i32))
-                        .or_insert(false);
-                    app.invoke_chat_fetch_attachment_at(id, index as i32);
-                }
+                dispatch_attachment_preloads(
+                    &state.active,
+                    requests,
+                    &mut auto_previews,
+                    &preview_requests,
+                    |id, index| app.invoke_chat_fetch_attachment_at(id, index),
+                );
             }
             if app.get_call_active() {
                 if app.get_call_remote_sharing() && !app.get_call_sharing() {
@@ -2646,6 +2691,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         _audio: audio::setup(app),
     }
 }
+
+#[cfg(test)]
+#[path = "chat_preload_tests.rs"]
+mod preload_tests;
 
 #[cfg(test)]
 mod tests {

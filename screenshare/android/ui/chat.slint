@@ -15,7 +15,6 @@ export struct ChatAttachment {index:int,name:string,size:string,path:string,kind
 export struct ChatMessage {
     reply-label: string,
     receipt: string,
-    // Additional server metadata does not change the reference message layout.
     extra-attachments: [ChatAttachment],
     reactions: [ChatReaction],
     emoji-images: [EmojiEntry],
@@ -80,6 +79,61 @@ component ContactChip inherits Action {
     if root.contact.unread > 0: UnreadBadge { x: parent.width - self.width - 4px; y: 2px; count: root.contact.unread; }
 }
 
+component AttachmentCard inherits Rectangle {
+    in property <ChatAttachment> file;
+    in property <string> media-conversation;
+    in property <length> media-viewport-top;
+    in property <length> media-viewport-bottom;
+    in property <length> media-prefetch;
+    callback interest(int);
+    property <int> interest-priority: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
+    init => { root.interest(root.interest-priority); }
+    changed interest-priority => { root.interest(root.interest-priority); }
+    changed media-conversation => { root.interest(root.interest-priority); }
+    callback preview();
+    callback download();
+    callback open-media(string);
+    private property <float> ratio: 1;
+    changed file => {
+        if root.file.preview.height > 0 { root.ratio = root.file.preview.width / root.file.preview.height; }
+        root.interest(root.interest-priority);
+    }
+    height: content.height + (root.file.kind == "file" ? 0px : 44px);
+    content := Rectangle {
+        width: parent.width;
+        height: root.file.kind == "file" ? 60px : root.file.path == "" ? 44px : root.file.kind == "image" ? min(320px, self.width / root.ratio) : root.file.kind == "video" ? 198px : ChatAudio.path == root.file.path && ChatAudio.error != "" ? 142px : 106px;
+        border-radius: 8px; background: Theme.text.with-alpha(0.04);
+        if root.file.kind == "file" || root.file.path == "" || root.file.kind == "image": Action {
+            width: parent.width; height: parent.height;
+            label: (root.file.kind == "file" ? "Download " : root.file.path == "" ? "Load preview " : "Preview ") + root.file.name;
+            clicked => {
+                if root.file.kind == "file" { root.download(); }
+                else if root.file.path == "" { root.preview(); }
+                else { root.open-media(root.file.path); }
+            }
+            if root.file.kind == "image" && root.file.path != "": Image {
+                width: parent.width; height: parent.height; source: root.file.preview; image-fit: contain;
+            }
+            if root.file.kind != "image" || root.file.path == "": Text {
+                x: 10px; width: parent.width - 20px; height: parent.height;
+                text: (root.file.kind == "file" ? root.file.name + " · " + root.file.size : "Load preview · " + root.file.name);
+                color: Theme.text; font-size: 13px; overflow: elide; vertical-alignment: center;
+            }
+        }
+        if root.file.kind == "audio" && root.file.path != "": InlineAudio {
+            width: parent.width; path: root.file.path; filename: root.file.name;
+        }
+        if root.file.kind == "video" && root.file.path != "": InlineVideo {
+            width: parent.width; path: root.file.path; preview: root.file.preview;
+        }
+    }
+    if root.file.kind != "file": Action {
+        y: content.height; width: parent.width; height: 44px; label: "Download " + root.file.name;
+        Text { width: parent.width; height: parent.height; text: "Download · " + root.file.name; color: Theme.accent; font-size: 12px; overflow: elide; vertical-alignment: center; }
+        clicked => { root.download(); }
+    }
+}
+
 export component MessageRow inherits Rectangle {
     in property <string> media-conversation;
     in property <length> media-viewport-top;
@@ -99,6 +153,8 @@ export component MessageRow inherits Rectangle {
     callback open-media(string);
     callback preview-attachment(int);
     callback download-attachment(int);
+    callback preview-attachment-at(int, int);
+    callback download-attachment-at(int, int);
     private property <bool> align-right: CustomTheme.message-alignment == 2 || (CustomTheme.message-alignment == 1 && root.message.outgoing);
     private property <bool> plain-message: CustomTheme.borderless-messages && root.message.attachment == "";
     // Retain geometry when pixel ownership is evicted outside the viewport.
@@ -107,7 +163,7 @@ export component MessageRow inherits Rectangle {
     private property <length> picture-width: min(288px, min(max(1px, root.width - 116px), 320px * root.picture-ratio));
     private property <bool> compact-grouped: root.message.grouped && root.message.attachment == "";
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
-    height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.plain-message ? 2px : 6px) + (root.message.receipt != "" ? 18px : 0px);
+    height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + (root.plain-message ? 2px : 6px) + (root.message.receipt != "" ? 18px : 0px);
     measure := Text { color: Theme.text; visible: false; text: root.message.body; font-size: root.message.emoji-only ? 32px : 14px; font-family: "Flint Chat Emoji"; }
     if !root.compact-grouped: Avatar { x: root.align-right ? parent.width - 42px : 6px; y: 0px; width: 36px; height: 36px; image: root.avatar; initial: root.avatar-initial; }
 
@@ -130,7 +186,7 @@ export component MessageRow inherits Rectangle {
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
     if root.message.receipt != "": Text {
-        x: bubble.x; y: bubble.y + bubble.height + 3px; width: bubble.width; height: 15px; text: root.message.receipt;
+        x: bubble.x; y: bubble.y + bubble.height + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + 3px; width: bubble.width; height: 15px; text: root.message.receipt;
         color: Theme.muted; font-size: 10px; horizontal-alignment: root.align-right ? right : left;
     }
     bubble := Rectangle {
@@ -159,7 +215,7 @@ export component MessageRow inherits Rectangle {
             }
         }
         // The primary card has independent geometry even when a long message
-        // body fills the viewport above it. Stage-A adds extra rendered cards.
+        // body fills the viewport above it. Extra cards report their own geometry.
         if root.message.attachment != "": Rectangle {
             x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px;
             width: 0px; height: max(1px, parent.height - self.y);
@@ -186,8 +242,10 @@ export component MessageRow inherits Rectangle {
         if root.message.attachment != "" && root.message.attachment-kind != "audio" && root.message.attachment-kind != "video" && (root.message.attachment-kind == "file" || root.message.attachment-path != ""): Action {
             x: root.visual-media ? 6px : 12px; y: root.visual-media && root.message.body == "" ? 6px : body.y + body.height + 8px; width: root.visual-media ? min(parent.width - 12px, root.picture-width) : parent.width - 24px; height: root.visual-media ? self.width / root.picture-ratio : 50px;
             label: root.message.attachment-kind == "file" ? root.message.attachment : "Preview " + root.message.attachment;
-            enabled: root.message.attachment-kind != "file" && root.message.attachment-path != "";
-            clicked => { root.open-media(root.message.attachment-path); }
+            clicked => {
+                if root.message.attachment-kind == "file" { root.download-attachment(root.message.id); }
+                else { root.open-media(root.message.attachment-path); }
+            }
             border-radius: 8px; background: Theme.text.with-alpha(0.04);
             if root.message.attachment-kind == "image": Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height; background: transparent; clip: true; border-radius: 8px;
@@ -199,6 +257,22 @@ export component MessageRow inherits Rectangle {
             if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 23px; text: root.message.attachment-kind == "audio" ? "Play audio · " + root.message.attachment-size : root.message.attachment-size; color: Theme.muted; font-size: 11px; }
         }
         if root.message.edited: Text { x: 16px; y: parent.height - 19px; text: "edited"; color: Theme.muted; font-size: 10px; }
+    }
+    extras := VerticalLayout {
+        x: bubble.x; y: bubble.y + bubble.height + 8px; width: bubble.width;
+        height: self.preferred-height;
+        spacing: 6px;
+        for file in root.message.extra-attachments: AttachmentCard {
+            file: file;
+            media-conversation: root.media-conversation;
+            media-viewport-top: root.media-viewport-top;
+            media-viewport-bottom: root.media-viewport-bottom;
+            media-prefetch: root.media-prefetch;
+            interest(priority) => { root.attachment-interest(root.message.id,file.index,priority); }
+            preview => { root.preview-attachment-at(root.message.id, file.index); }
+            download => { root.download-attachment-at(root.message.id, file.index); }
+            open-media(path) => { root.open-media(path); }
+        }
     }
     options := PopupWindow {
         x: max(0px, root.width - self.width);
@@ -318,6 +392,8 @@ export component ChatPanel inherits Rectangle {
     callback open-media(string);
     callback preview-attachment(int);
     callback download-attachment(int);
+    callback preview-attachment-at(int, int);
+    callback download-attachment-at(int, int);
     callback cancel-edit();
     callback pick-attachment();
     callback pick-media();
@@ -416,6 +492,8 @@ export component ChatPanel inherits Rectangle {
                 open-media(path) => { root.open-media(path); }
                 preview-attachment(id) => { root.preview-attachment(id); }
                 download-attachment(id) => { root.download-attachment(id); }
+                preview-attachment-at(id, index) => { root.preview-attachment-at(id, index); }
+                download-attachment-at(id, index) => { root.download-attachment-at(id, index); }
             }
         }
     }

@@ -1,0 +1,157 @@
+{
+  "base": "36c8fce1c4addab0303dd6a673e93c1a1a858dc7",
+  "before": {
+    "accept_enqueue_to_http": {
+      "max_us": 142231,
+      "median_us": 84911,
+      "n": 20,
+      "p95_us": 89683
+    },
+    "burst_128_then_presence": {
+      "max_us": 195930,
+      "median_us": 164788,
+      "n": 20,
+      "p95_us": 180871
+    },
+    "commands": {
+      "enqueue_to_execution": {
+        "max_us": 86569,
+        "median_us": 83742,
+        "n": 60,
+        "p95_us": 85000
+      },
+      "max_active": 1,
+      "max_backlog": 2
+    },
+    "event_handler_apply": {
+      "max_us": 82802,
+      "median_us": 622,
+      "n": 2560,
+      "p95_us": 909
+    },
+    "fixture": "20 samples, 80 ms controlled stalls, loopback HTTP; not native app performance",
+    "read_state_gets": 2560,
+    "text_enqueue_to_http": {
+      "max_us": 142221,
+      "median_us": 84172,
+      "n": 20,
+      "p95_us": 86096
+    }
+  },
+  "after": {
+    "accept_enqueue_to_http": {
+      "max_us": 4366,
+      "median_us": 793,
+      "n": 20,
+      "p95_us": 1749
+    },
+    "burst_128_then_presence": {
+      "max_us": 13897,
+      "median_us": 10939,
+      "n": 20,
+      "p95_us": 12924
+    },
+    "commands": {
+      "enqueue_to_execution": {
+        "max_us": 526,
+        "median_us": 77,
+        "n": 60,
+        "p95_us": 303
+      },
+      "lane_order": [
+        "control",
+        "interactive",
+        "transfer",
+        "snapshot"
+      ],
+      "max_active": 3,
+      "max_active_backlog_admitted": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    "event_handler_apply": {
+      "max_us": 2632,
+      "median_us": 53,
+      "n": 2560,
+      "p95_us": 123
+    },
+    "fixture": "20 samples, 80 ms controlled stalls, loopback HTTP; not native app performance",
+    "read_state_gets": 20,
+    "text_enqueue_to_http": {
+      "max_us": 2676,
+      "median_us": 677,
+      "n": 20,
+      "p95_us": 1747
+    }
+  },
+  "overload_before": {
+    "accepted": 65,
+    "call_admitted": false,
+    "max_active": 1,
+    "max_backlog": 64,
+    "rejected": 935,
+    "submitted": 1000,
+    "text_admitted": false
+  },
+  "overload_after": {
+    "accepted": 16,
+    "lane_max_active_backlog_admitted": [
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        2,
+        15,
+        16
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "lane_order": [
+      "control",
+      "interactive",
+      "transfer",
+      "snapshot"
+    ],
+    "rejected": 984,
+    "submitted": 1000
+  },
+  "source_sha256": {
+    "screenshare/src/backend.rs": "33508c656b091d5d9cc37dbdf1f2a5aec6922b5d1145df1433ca7d0a8c776a1f",
+    "screenshare/src/backend/command_lanes.rs": "f5297a6d5fa0d7480f3b60f367d218c554a46a55052943cfe7a78294775d2f00",
+    "screenshare/src/backend/reconciliation.rs": "8ebea7d3ed07409a23558c9b35c474e35a0ba11e9e8da7e1a5fb58896e1929bb",
+    "screenshare/src/backend/stage_b_tests.rs": "da53336c79c35d10d525cd26ed8a3f8210d6b82014cca4772c86343d12938598",
+    "screenshare/src/network/api.rs": "f25528cd057a5fe5f5927eeefddd17df24ac098965f75f3ab8ca2e30cdcff2fa",
+    "screenshare/src/network/realtime.rs": "3246bfd62f93a01ee99114230abc99b7332d1d1d8d457263ae648206028c1e9e",
+    "screenshare/tests/backend-live.rs": "0fa35b50c064298160dea1f6974b35ce0b9b685c99a8d46aa62af8f5dc437905"
+  }
+}

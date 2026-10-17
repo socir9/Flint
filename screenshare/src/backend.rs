@@ -11,6 +11,7 @@ use screenshare::network::{
     vault::{SecretStore, SystemVault},
 };
 use serde_json::{json, Value};
+use slint::ComponentHandle;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -22,7 +23,28 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use slint::ComponentHandle;
+#[path = "backend/command_lanes.rs"]
+mod command_lanes;
+#[path = "backend/reconciliation.rs"]
+mod reconciliation;
+use reconciliation::Key as ReconcileKey;
+
+/// The last session worker may release the Hub on a Tokio thread. Shutdown must
+/// not block that thread (Runtime's ordinary Drop would panic there).
+pub struct WorkerRuntime(Option<tokio::runtime::Runtime>);
+impl std::ops::Deref for WorkerRuntime {
+    type Target = tokio::runtime::Runtime;
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().unwrap()
+    }
+}
+impl Drop for WorkerRuntime {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
 
 #[derive(Default)]
 struct Identities {
@@ -95,6 +117,7 @@ struct PendingSend {
     cancel: CancellationToken,
     epoch: u64,
     inflight: bool,
+    submitted: bool,
 }
 fn reserve_send(
     pending: &mut HashMap<Uuid, PendingSend>,
@@ -120,6 +143,9 @@ fn reserve_send(
             );
         }
         old.inflight = true;
+        if old.cancel.is_cancelled() {
+            old.cancel = CancellationToken::new();
+        }
         return Ok(old.clone());
     }
     let operation = PendingSend {
@@ -133,6 +159,7 @@ fn reserve_send(
         cancel: CancellationToken::new(),
         epoch,
         inflight: true,
+        submitted: false,
     };
     pending.insert(conversation, operation.clone());
     Ok(operation)
@@ -162,8 +189,11 @@ impl MessageRevisions {
     }
 }
 enum Command {
-    User(Box<Command>),
     Refresh,
+    DiscardUploads {
+        conversation: Uuid,
+        attempts: Vec<Arc<tokio::sync::Mutex<UploadAttempt>>>,
+    },
     AddFriend(FriendRequest),
     Send {
         reply: Option<Uuid>,
@@ -218,17 +248,26 @@ struct CallState {
 
 pub struct Hub {
     pub api: Arc<ApiClient>,
-    pub runtime: Arc<tokio::runtime::Runtime>,
+    control_api: ApiClient,
+    transfer_api: ApiClient,
+    reconciliation_api: ApiClient,
+    snapshot_api: ApiClient,
+    pub runtime: Arc<WorkerRuntime>,
     user: Mutex<Option<models::User>>,
     identities: Mutex<Identities>,
     events: Mutex<VecDeque<(u64, ChatEvent)>>,
-    commands: tokio::sync::mpsc::Sender<(u64, Command)>,
+    commands: std::sync::OnceLock<command_lanes::Lanes>,
+    session_stop: Mutex<CancellationToken>,
+    session_apply: Mutex<()>,
+    reconciliation: Mutex<reconciliation::State>,
+    reconciliation_wake: Arc<tokio::sync::Notify>,
     remember: Arc<AtomicBool>,
     realtime_stop: Mutex<Option<CancellationToken>>,
     realtime_commands: Mutex<Option<tokio::sync::mpsc::Sender<Value>>>,
     desired_presence: Mutex<&'static str>,
     logout_feedback: Mutex<Option<String>>,
     call: Mutex<Option<CallState>>,
+    call_revision: AtomicU64,
     call_sync_pending: AtomicBool,
     call_sync_at: Mutex<Instant>,
     files: Mutex<HashMap<Uuid, tempfile::NamedTempFile>>,
@@ -237,8 +276,11 @@ pub struct Hub {
     peers: Mutex<HashMap<Uuid, Uuid>>,
     usernames: Mutex<HashMap<Uuid, String>>,
     refresh_pending: AtomicBool,
+    refresh_revision: AtomicU64,
     pub profile: PathBuf,
-    work: AtomicUsize,
+    work: Arc<AtomicUsize>,
+    command_active: Arc<AtomicUsize>,
+    command_peak: AtomicUsize,
     generation: AtomicU64,
     authenticated_epoch: AtomicU64,
     rtc: Mutex<Option<Arc<screenshare::rtc::Rtc>>>,
@@ -276,27 +318,35 @@ impl Hub {
             remember: remember.clone(),
         });
         let api = Arc::new(ApiClient::new(endpoints, vault).map_err(|e| e.to_string())?);
-        let runtime = Arc::new(
+        let runtime = Arc::new(WorkerRuntime(Some(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(3)
                 .enable_all()
                 .build()
                 .map_err(|_| "Could not initialize network workers.")?,
-        );
-        let (commands, mut receiver) = tokio::sync::mpsc::channel::<(u64, Command)>(64);
+        )));
         let hub = Arc::new(Self {
+            control_api: api.with_request_limit(2),
+            transfer_api: api.with_request_limit(2),
+            reconciliation_api: api.with_request_limit(4),
+            snapshot_api: api.with_request_limit(1),
             api,
             runtime,
             user: Mutex::new(None),
             identities: Mutex::new(Identities::default()),
             events: Mutex::new(VecDeque::new()),
-            commands,
+            commands: std::sync::OnceLock::new(),
+            session_stop: Mutex::new(CancellationToken::new()),
+            session_apply: Mutex::new(()),
+            reconciliation: Mutex::new(Default::default()),
+            reconciliation_wake: Arc::new(tokio::sync::Notify::new()),
             remember,
             realtime_stop: Mutex::new(None),
             realtime_commands: Mutex::new(None),
             desired_presence: Mutex::new("online"),
             logout_feedback: Mutex::new(None),
             call: Mutex::new(None),
+            call_revision: AtomicU64::new(0),
             call_sync_pending: AtomicBool::new(false),
             call_sync_at: Mutex::new(Instant::now()),
             files: Mutex::new(HashMap::new()),
@@ -305,8 +355,11 @@ impl Hub {
             peers: Mutex::new(HashMap::new()),
             usernames: Mutex::new(HashMap::new()),
             refresh_pending: AtomicBool::new(false),
+            refresh_revision: AtomicU64::new(0),
             profile,
-            work: AtomicUsize::new(0),
+            work: Arc::new(AtomicUsize::new(0)),
+            command_active: Arc::new(AtomicUsize::new(0)),
+            command_peak: AtomicUsize::new(0),
             generation: AtomicU64::new(0),
             authenticated_epoch: AtomicU64::new(u64::MAX),
             rtc: Mutex::new(None),
@@ -326,114 +379,128 @@ impl Hub {
             profile_image_cancels: [Mutex::new(None), Mutex::new(None)],
             profile_image_write: tokio::sync::Mutex::new(()),
         });
-        let weak = Arc::downgrade(&hub);
-        hub.runtime.spawn(async move {
-            while let Some((epoch, command)) = receiver.recv().await {
-                let Some(hub) = weak.upgrade() else { break };
-                let (command, tracked) = match command {
-                    Command::User(command) => (*command, true),
-                    command => (command, false),
-                };
-                struct QueuedWork<'a>(Option<&'a AtomicUsize>);
-                impl Drop for QueuedWork<'_> {
-                    fn drop(&mut self) {
-                        if let Some(work) = self.0 {
-                            work.fetch_sub(1, Ordering::AcqRel);
-                        }
-                    }
+        hub.commands
+            .set(command_lanes::Lanes::start(&hub))
+            .ok()
+            .unwrap();
+        Hub::start_reconciliation(&hub);
+        Ok(hub)
+    }
+    async fn run_command(
+        self: &Arc<Self>,
+        epoch: u64,
+        generation: u64,
+        stop: CancellationToken,
+        command: Command,
+    ) {
+        let hub = self;
+        let failed_send = match &command {
+            Command::Send {
+                conversation,
+                body,
+                attachment,
+                nonce,
+                ..
+            } => Some((
+                conversation.to_string(),
+                body.clone(),
+                attachment.clone(),
+                *nonce,
+            )),
+            _ => None,
+        };
+        let failed_edit = match &command {
+            Command::Edit {
+                conversation,
+                id,
+                body,
+            } => Some((*conversation, *id, body.clone())),
+            _ => None,
+        };
+        let failed_capture = match &command {
+            Command::Video(Some(settings)) => Some(settings.request_cancel.clone()),
+            _ => None,
+        };
+        let failed_call = match &command {
+            Command::Call {
+                conversation,
+                call_id,
+                action,
+            } if matches!(*action, "start" | "accept") => Some((*conversation, *call_id)),
+            _ => None,
+        };
+        let result = tokio::select! { biased;
+            _ = stop.cancelled() => return,
+            result = hub.execute(epoch, command) => result,
+        };
+        if let Err(error) = result {
+            if stop.is_cancelled()
+                || hub.api.epoch() != epoch
+                || hub.generation.load(Ordering::Acquire) != generation
+            {
+                return;
+            }
+            if let Some((conversation, id)) = failed_call {
+                let mut allowed = hub.allowed_call.lock().unwrap();
+                if *allowed != Some(id) {
+                    return;
                 }
-                let _queued = QueuedWork(tracked.then_some(&hub.work));
-                if hub.api.epoch() != epoch {
-                    continue;
-                }
-                let failed_send = match &command {
-                    Command::Send {
-                        conversation,
-                        body,
-                        attachment,
-                        ..
-                    } => Some((conversation.to_string(), body.clone(), attachment.clone())),
-                    _ => None,
-                };
-                let failed_edit = match &command {
-                    Command::Edit {
-                        conversation,
-                        id,
-                        body,
-                    } => Some((*conversation, *id, body.clone())),
-                    _ => None,
-                };
-                let failed_capture = match &command {
-                    Command::Video(Some(settings)) => Some(settings.request_cancel.clone()),
-                    _ => None,
-                };
-                let failed_call = match &command {
-                    Command::Call {
-                        conversation,
-                        call_id,
-                        action,
-                    } if matches!(*action, "start" | "accept") => Some((*conversation, *call_id)),
-                    _ => None,
-                };
-                if let Err(error) = hub.execute(epoch, command).await {
-                    if hub.api.epoch() != epoch {
-                        continue;
-                    }
-                    if let Some((conversation, id)) = failed_call {
-                        let mut allowed = hub.allowed_call.lock().unwrap();
-                        if *allowed != Some(id) {
-                            continue;
-                        }
-                        *allowed = None;
-                        drop(allowed);
-                        hub.emit(
-                            epoch,
-                            ChatEvent::CallEnded {
-                                conversation: conversation.to_string(),
-                            },
-                        );
-                    }
-                    let event = if let Some((conversation, body, attachment)) = failed_send {
-                        if hub.api.epoch() == epoch {
-                            if let Ok(scope) = Uuid::parse_str(&conversation) {
-                                if let Some(pending) = hub.pending.lock().unwrap().get_mut(&scope) {
-                                    pending.inflight = false;
-                                }
+                *allowed = None;
+                drop(allowed);
+                hub.emit(
+                    epoch,
+                    ChatEvent::CallEnded {
+                        conversation: conversation.to_string(),
+                    },
+                );
+            }
+            let event = if let Some((conversation, body, attachment, nonce)) = failed_send {
+                if hub.api.epoch() == epoch {
+                    if let Ok(scope) = Uuid::parse_str(&conversation) {
+                        if let Some(pending) = hub.pending.lock().unwrap().get_mut(&scope) {
+                            if pending.nonce == nonce {
+                                pending.inflight = false;
                             }
                         }
-                        ChatEvent::SendFailed {
-                            conversation,
-                            body,
-                            attachment,
-                            error,
-                        }
-                    } else if let Some((conversation, server, body)) = failed_edit {
-                        let id = hub
-                            .identities
-                            .lock()
-                            .unwrap()
-                            .map(server, conversation)
-                            .unwrap_or_default();
-                        ChatEvent::EditFailed {
-                            conversation: conversation.to_string(),
-                            id,
-                            body,
-                            error,
-                        }
-                    } else if let Some(cancel) = failed_capture {
-                        if cancel.is_cancelled() {
-                            continue;
-                        }
-                        cancel.cancel();
-                        ChatEvent::CaptureFailed(error)
-                    } else {
-                        ChatEvent::Failure(error)
-                    };
-                    hub.emit(epoch, event);
+                    }
                 }
-            }
-        });
-        Ok(hub)
+                ChatEvent::SendFailed {
+                    conversation,
+                    body,
+                    attachment,
+                    error,
+                }
+            } else if let Some((conversation, server, body)) = failed_edit {
+                let id = hub
+                    .identities
+                    .lock()
+                    .unwrap()
+                    .map(server, conversation)
+                    .unwrap_or_default();
+                ChatEvent::EditFailed {
+                    conversation: conversation.to_string(),
+                    id,
+                    body,
+                    error,
+                }
+            } else if let Some(cancel) = failed_capture {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                cancel.cancel();
+                ChatEvent::CaptureFailed(error)
+            } else {
+                ChatEvent::Failure(error)
+            };
+            hub.emit(epoch, event);
+        }
+    }
+    fn account_apply(&self, epoch: u64) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        let guard = self.session_apply.lock().unwrap();
+        if self.api.epoch() != epoch || self.current_user().is_none() {
+            return Err("Account changed.".into());
+        }
+        Ok(guard)
     }
     pub fn current_user(&self) -> Option<models::User> {
         self.user.lock().ok()?.clone()
@@ -461,16 +528,18 @@ impl Hub {
         }
     }
     fn queue(&self, command: Command) -> Result<(), String> {
-        if self.current_user().is_none() {
-            return Err("Sign in before using this action.".into());
+        self.queue_at(
+            self.api.epoch(),
+            self.generation.load(Ordering::Acquire),
+            command,
+        )
+    }
+    fn queue_at(&self, epoch: u64, generation: u64, command: Command) -> Result<(), String> {
+        let _session = self.account_apply(epoch)?;
+        if self.generation.load(Ordering::Acquire) != generation {
+            return Err("Account changed.".into());
         }
-        self.work.fetch_add(1, Ordering::AcqRel);
-        self.commands
-            .try_send((self.api.epoch(), Command::User(Box::new(command))))
-            .map_err(|_| {
-                self.work.fetch_sub(1, Ordering::AcqRel);
-                "Network queue is busy. Try again shortly.".into()
-            })
+        self.commands.get().unwrap().send(self, epoch, command)
     }
     fn reconcile_call(self:&Arc<Self>) {
         let Some((id,conversation,ringing))=self.call.lock().unwrap().as_ref().filter(|c| c.state=="ringing" || c.state=="accepted").map(|c|(c.id,c.conversation,c.state=="ringing")) else{return};
@@ -479,16 +548,36 @@ impl Hub {
         *last=Instant::now();drop(last);
         let epoch=self.api.epoch();let hub=self.clone();
         self.runtime.spawn(async move {
-            let result=hub.api.scoped(epoch).get::<models::Page<models::DirectCall>>("media/direct-calls").await;
-            if let Ok(calls)=result {if let Some(call)=calls.items.into_iter().find(|c|c.call_id==id && c.conversation_id==conversation){hub.accept_call(epoch,call);}}
-            hub.call_sync_pending.store(false,Ordering::Release);
+            let revision = hub.call_revision.load(Ordering::Acquire);
+            let result = hub
+                .api
+                .scoped(epoch)
+                .get::<models::Page<models::DirectCall>>("media/direct-calls")
+                .await;
+            if let Ok(calls) = result {
+                if let Some(call) = calls
+                    .items
+                    .into_iter()
+                    .find(|c| c.call_id == id && c.conversation_id == conversation)
+                {
+                    hub.accept_call_snapshot(epoch, revision, vec![call]);
+                }
+            }
+            hub.call_sync_pending.store(false, Ordering::Release);
         });
     }
     fn request_refresh(&self, epoch: u64) {
+        self.refresh_revision.fetch_add(1, Ordering::AcqRel);
         if epoch != self.api.epoch() || self.refresh_pending.swap(true, Ordering::AcqRel) {
             return;
         }
-        if self.commands.try_send((epoch, Command::Refresh)).is_err() {
+        if self
+            .commands
+            .get()
+            .unwrap()
+            .send(self, epoch, Command::Refresh)
+            .is_err()
+        {
             self.refresh_pending.store(false, Ordering::Release);
         }
     }
@@ -697,43 +786,34 @@ impl Hub {
         {
             return Err("Wait for the active send before discarding it.".into());
         }
-        if let Some(operation) = pending.remove(&scope) {
-            let api = self.api.scoped(operation.epoch);
-            self.runtime.spawn(async move {
-                for attempt in std::iter::once(operation.upload).chain(operation.extra_uploads) {
-                    let _ = api.cancel_upload_attempt(&mut *attempt.lock().await).await;
-                }
-            });
+        if let Some(operation) = pending.get(&scope) {
+            let attempts = std::iter::once(operation.upload.clone())
+                .chain(operation.extra_uploads.clone())
+                .collect();
+            self.commands.get().unwrap().send(
+                self,
+                operation.epoch,
+                Command::DiscardUploads {
+                    conversation: scope,
+                    attempts,
+                },
+            )?;
+            pending.remove(&scope);
         }
         Ok(())
     }
     fn dispatch_end_call(self: &Arc<Self>, epoch: u64, conversation: Uuid, call_id: Uuid) {
-        let hub = self.clone();
-        self.work.fetch_add(1, Ordering::AcqRel);
-        self.runtime.spawn(async move {
-            struct Busy(Arc<Hub>);
-            impl Drop for Busy {
-                fn drop(&mut self) {
-                    self.0.work.fetch_sub(1, Ordering::AcqRel);
-                }
-            }
-            let _busy = Busy(hub.clone());
-            let api = hub.api.scoped(epoch);
-            let result = api
-                .mutate::<models::DirectCall>(
-                    Method::POST,
-                    &format!("media/direct-calls/{conversation}"),
-                    Some(json!({"call_id":call_id,"action":"end"})),
-                )
-                .await;
-            match result {
-                Ok(call) if hub.api.epoch() == epoch => hub.accept_call(epoch, call),
-                Err(error) if hub.api.epoch() == epoch && !matches!(error.status, 404 | 409) => {
-                    hub.emit(epoch, ChatEvent::Failure(error.to_string()))
-                }
-                _ => {}
-            }
-        });
+        if let Err(error) = self.commands.get().unwrap().send(
+            self,
+            epoch,
+            Command::Call {
+                conversation,
+                call_id,
+                action: "end",
+            },
+        ) {
+            self.emit(epoch, ChatEvent::Failure(error));
+        }
     }
     /// Fetch only the selected attachment, without occupying the command worker.
     pub fn request_download(self: &Arc<Self>, conversation: &str, id: i32) -> Result<(), String> {
@@ -862,8 +942,7 @@ impl Hub {
         Ok(())
     }
     pub fn pending_work(&self) -> bool {
-        self.work.load(Ordering::Acquire) > 0
-            || self.commands.capacity() < self.commands.max_capacity()
+        self.work.load(Ordering::Acquire) > 0 || self.reconciliation.lock().unwrap().has_work()
     }
     pub fn session_alive(&self) -> bool {
         self.current_user().is_some()
@@ -873,6 +952,14 @@ impl Hub {
         self.rtc.lock().unwrap().clone()
     }
     fn clear_local(&self) {
+        {
+            let mut stop = self.session_stop.lock().unwrap();
+            stop.cancel();
+            *stop = CancellationToken::new();
+        }
+        let mut reconciliation = self.reconciliation.lock().unwrap();
+        let _session = self.session_apply.lock().unwrap();
+        *reconciliation = Default::default();
         for index in 0..2 {
             self.profile_image_intents[index].fetch_add(1, Ordering::AcqRel);
             self.profile_image_pending[index].store(0, Ordering::Release);
@@ -924,9 +1011,16 @@ impl Hub {
         let (events, mut receiver) = tokio::sync::mpsc::channel(128);
         let (commands, command_receiver) = tokio::sync::mpsc::channel(32);
         *self.realtime_commands.lock().unwrap() = Some(commands.clone());
+        let (progress, applied) = tokio::sync::watch::channel(0);
+        self.reconciliation.lock().unwrap().progress = Some(progress);
         let api = Arc::new(self.api.scoped(epoch));
-        self.runtime
-            .spawn(realtime::run(api, stop.clone(), events, command_receiver));
+        self.runtime.spawn(realtime::run(
+            api,
+            stop.clone(),
+            events,
+            command_receiver,
+            applied,
+        ));
         let weak = Arc::downgrade(self);
         self.runtime.spawn(async move {
             let _keep_commands = commands;
@@ -939,13 +1033,16 @@ impl Hub {
                     realtime::Event::Envelope(_, envelope) => {
                         if let Err(error) = hub.remote_event(epoch, &envelope).await {
                             hub.emit(epoch, ChatEvent::Failure(error));
+                            hub.request_snapshot_for_event(epoch, envelope.sequence);
+                            hub.finish_remote_event(epoch, envelope.sequence);
                             hub.request_refresh(epoch);
                         }
                     }
-                    realtime::Event::Resync(_) => {
-                        hub.request_refresh(epoch);
+                    realtime::Event::Resync(_, cursor) => {
+                        hub.require_snapshot(epoch, cursor);
                     }
                     realtime::Event::State(_, state) if state == "connected" => {
+                        hub.retry_failed_reconciliation(epoch);
                         let status = *hub.desired_presence.lock().unwrap();
                         let _ = _keep_commands
                             .try_send(json!({"op":"presence.update","status":status}));
@@ -966,7 +1063,7 @@ impl Hub {
         });
     }
     async fn snapshot(self: &Arc<Self>, epoch: u64) -> Result<(), String> {
-        let api = self.api.scoped(epoch);
+        let api = self.snapshot_api.scoped(epoch);
         let start = self.revisions.lock().unwrap().revision;
         let user = self.current_user().ok_or("Sign in again.")?;
         let mut conversations: models::Page<models::Conversation> = api
@@ -981,8 +1078,12 @@ impl Hub {
             request_rows.push(Contact { id:item["id"].as_str().ok_or("Invalid request.")?.into(),name:format!("{} · {}",peer["username"].as_str().unwrap_or("User"),if incoming { "Incoming" } else { "Pending" }),presence:Presence::Unknown,avatar:0,avatar_path:None,unread:if incoming { 1 } else { 0 } });
         }
         self.emit(epoch, ChatEvent::FriendRequests(request_rows));
-        let calls: models::Page<models::DirectCall> = api.get("media/direct-calls").await.map_err(|e| e.to_string())?;
-        for call in calls.items { self.accept_call(epoch, call); }
+        let call_revision = self.call_revision.load(Ordering::Acquire);
+        let calls: models::Page<models::DirectCall> = api
+            .get("media/direct-calls")
+            .await
+            .map_err(|e| e.to_string())?;
+        self.accept_call_snapshot(epoch, call_revision, calls.items);
         let friends: Value = api.get("friends").await.map_err(|e| e.to_string())?;
         for friend in friends["items"].as_array().into_iter().flatten() {
             let peer: models::User = serde_json::from_value(friend["user"].clone())
@@ -1012,10 +1113,13 @@ impl Hub {
                 continue;
             };
             peers.insert(conversation.id, peer.id);
-            self.usernames
-                .lock()
-                .unwrap()
-                .insert(peer.id, peer.username.clone());
+            {
+                let _session = self.account_apply(epoch)?;
+                self.usernames
+                    .lock()
+                    .unwrap()
+                    .insert(peer.id, peer.username.clone());
+            }
             let avatar_path = if let Some(id) = peer.avatar_storage_id {
                 if let Some(file) = self.profile_files.lock().unwrap().get(&id) { Some(file.path().to_path_buf()) } else { None }
             } else { None };
@@ -1048,13 +1152,16 @@ impl Hub {
                 ))
                 .await
                 .map_err(|e| e.to_string())?;
-            self.history.lock().unwrap().insert(
-                conversation.id,
-                HistoryCursor {
-                    next: history.next_cursor.clone(),
-                    inflight: false,
-                },
-            );
+            {
+                let _session = self.account_apply(epoch)?;
+                self.history.lock().unwrap().insert(
+                    conversation.id,
+                    HistoryCursor {
+                        next: history.next_cursor.clone(),
+                        inflight: false,
+                    },
+                );
+            }
             for message in history.items.into_iter().rev() {
                 if message.is_deleted || message.deleted_at.is_some() {
                     // Canonical tombstones must also suppress old creation
@@ -1077,6 +1184,11 @@ impl Hub {
                 messages.push(self.message(epoch, message.clone())?);
                 history_remote.push(message);
             }
+            let ticket = self
+                .reconciliation
+                .lock()
+                .unwrap()
+                .unread_ticket(conversation.id);
             let read: Value = api
                 .get(&format!(
                     "direct-conversations/{}/read-state",
@@ -1084,10 +1196,31 @@ impl Hub {
                 ))
                 .await
                 .map_err(|e| e.to_string())?;
-            contacts.last_mut().unwrap().unread = read["unread_count"]
+            let unread = read["unread_count"]
                 .as_u64()
                 .and_then(|count| usize::try_from(count).ok())
                 .ok_or("Invalid unread response.")?;
+            let mut state = self.reconciliation.lock().unwrap();
+            if self.api.epoch() != epoch || self.current_user().is_none() {
+                return Err("Account changed.".into());
+            }
+            if state.unread_versions.get(&conversation.id) == Some(&ticket) {
+                state.unread.insert(conversation.id, unread);
+            }
+            contacts.last_mut().unwrap().unread =
+                state.unread.get(&conversation.id).copied().unwrap_or(0);
+        }
+        let unread_state = self.reconciliation.lock().unwrap();
+        let _session = self.session_apply.lock().unwrap();
+        if self.api.epoch() != epoch || self.current_user().is_none() {
+            return Err("Account changed.".into());
+        }
+        for contact in &mut contacts {
+            if let Ok(scope) = Uuid::parse_str(&contact.id) {
+                if let Some(unread) = unread_state.unread.get(&scope) {
+                    contact.unread = *unread;
+                }
+            }
         }
         let revisions = self.revisions.lock().unwrap();
         revisions.reconcile(start, &mut messages, &self.identities.lock().unwrap());
@@ -1118,6 +1251,10 @@ impl Hub {
         Ok(())
     }
     fn message(&self, epoch: u64, message: models::Message) -> Result<Message, String> {
+        let _session = self.session_apply.lock().unwrap();
+        self.message_locked(epoch, message)
+    }
+    fn message_locked(&self, epoch: u64, message: models::Message) -> Result<Message, String> {
         struct Busy<'a>(&'a AtomicUsize);
         impl Drop for Busy<'_> {
             fn drop(&mut self) {
@@ -1249,7 +1386,8 @@ impl Hub {
             .retain(|id, _| uploads.contains(id) || downloads.contains_key(id));
     }
     fn upsert_message(&self, epoch: u64, remote: models::Message) -> Result<(), String> {
-        if self.api.epoch() != epoch {
+        let _session = self.session_apply.lock().unwrap();
+        if self.api.epoch() != epoch || self.current_user().is_none() {
             return Err("Account changed.".into());
         }
         let mut revisions = self.revisions.lock().unwrap();
@@ -1274,7 +1412,7 @@ impl Hub {
         {
             return Ok(());
         }
-        let message = self.message(epoch, remote.clone())?;
+        let message = self.message_locked(epoch, remote.clone())?;
         self.remote_messages
             .lock()
             .unwrap()
@@ -1289,7 +1427,8 @@ impl Hub {
         id: Uuid,
         conversation: Option<Uuid>,
     ) -> Result<(), String> {
-        if self.api.epoch() != epoch {
+        let _session = self.session_apply.lock().unwrap();
+        if self.api.epoch() != epoch || self.current_user().is_none() {
             return Err("Account changed.".into());
         }
         let mut revisions = self.revisions.lock().unwrap();
@@ -1331,6 +1470,14 @@ impl Hub {
         if self.api.epoch() != epoch || self.current_user().is_none() {
             return Err("Account changed.".into());
         }
+        if self
+            .reconciliation
+            .lock()
+            .unwrap()
+            .is_replay(envelope.sequence)
+        {
+            return Ok(());
+        }
         match envelope.kind.as_str() {
             "message.created" | "message.updated" | "reaction.added" | "reaction.removed" => {
                 let value = envelope.data.get("message").unwrap_or(&envelope.data);
@@ -1349,13 +1496,17 @@ impl Hub {
                         .get(&id)
                         .is_some_and(|(_, message)| message.is_none())
                     {
+                        self.finish_remote_event(epoch, envelope.sequence);
                         return Ok(());
                     }
-                    self.api
-                        .scoped(epoch)
-                        .get(&format!("messages/{id}"))
-                        .await
-                        .map_err(|e| e.to_string())?
+                    self.request_reconciliation(
+                        epoch,
+                        ReconcileKey::Message(id),
+                        None,
+                        envelope.sequence,
+                    )?;
+                    self.finish_remote_event(epoch, envelope.sequence);
+                    return Ok(());
                 } else {
                     serde_json::from_value(value.clone())
                         .map_err(|_| "Invalid realtime message.")?
@@ -1371,12 +1522,17 @@ impl Hub {
                             .unwrap()
                             .contains_key(&message.id);
                     let scope = message.direct_conversation_id;
-                    self.upsert_message(epoch, message)?;
                     if incoming_new {
                         if let Some(scope) = scope {
-                            self.sync_unread(epoch, scope).await?;
+                            self.request_reconciliation(
+                                epoch,
+                                ReconcileKey::Unread(scope),
+                                None,
+                                envelope.sequence,
+                            )?;
                         }
                     }
+                    self.upsert_message(epoch, message)?;
                 }
             }
             "message.deleted" => {
@@ -1400,14 +1556,20 @@ impl Hub {
                                 .get(&id)
                                 .and_then(|ui| identities.by_ui.get(ui).map(|(_, scope)| *scope))
                         });
-                    self.delete_message(epoch, id, scope)?;
                     if let Some(scope) = scope {
-                        self.sync_unread(epoch, scope).await?;
+                        self.request_reconciliation(
+                            epoch,
+                            ReconcileKey::Unread(scope),
+                            None,
+                            envelope.sequence,
+                        )?;
                     } else {
                         // This event has no scope in realtime v1. A message
                         // outside the loaded page can still change unread.
+                        self.request_snapshot_for_event(epoch, envelope.sequence);
                         self.request_refresh(epoch);
                     }
+                    self.delete_message(epoch, id, scope)?;
                 }
             }
             "typing.started" | "typing.stopped" => {
@@ -1446,47 +1608,21 @@ impl Hub {
                 if let (Some(scope), Some(user), Some(last)) = (scope, user, last) {
                     if self.peers.lock().unwrap().get(&scope) == Some(&user) {
                         let known = self.remote_messages.lock().unwrap().get(&last).cloned();
-                        let target = match known {
-                            Some(message) => message,
-                            None => self
-                                .api
-                                .scoped(epoch)
-                                .get::<models::Message>(&format!("messages/{last}"))
-                                .await
-                                .map_err(|e| e.to_string())?,
-                        };
-                        if target.direct_conversation_id == Some(scope) && self.api.epoch() == epoch
-                        {
-                            self.peer_read
-                                .lock()
-                                .unwrap()
-                                .entry(scope)
-                                .and_modify(|old| *old = (*old).max(target.created_at))
-                                .or_insert(target.created_at);
-                            let own = self.current_user().map(|u| u.id);
-                            let identities = self.identities.lock().unwrap();
-                            let remote = self.remote_messages.lock().unwrap();
-                            let message_ids = remote
-                                .values()
-                                .filter(|m| {
-                                    m.direct_conversation_id == Some(scope)
-                                        && m.author_id == own
-                                        && m.created_at <= target.created_at
-                                })
-                                .filter_map(|m| identities.by_server.get(&m.id).copied())
-                                .collect();
-                            self.emit(
+                        if let Some(target) = known {
+                            self.apply_peer_read(epoch, scope, target);
+                        } else {
+                            self.request_reconciliation(
                                 epoch,
-                                ChatEvent::MessagesRead {
-                                    conversation: scope.to_string(),
-                                    message_ids,
-                                },
-                            );
+                                ReconcileKey::PeerRead(scope),
+                                Some(last),
+                                envelope.sequence,
+                            )?;
                         }
                     }
                 }
             }
             "presence.changed" => {
+                let _session = self.account_apply(epoch)?;
                 if let Some(id) = envelope.data["user_id"]
                     .as_str()
                     .and_then(|s| Uuid::parse_str(s).ok())
@@ -1523,7 +1659,12 @@ impl Hub {
                     .and_then(|scope| scope.strip_prefix("d:"))
                     .and_then(|scope| Uuid::parse_str(scope).ok())
                 {
-                    self.sync_unread(epoch, scope).await?;
+                    self.request_reconciliation(
+                        epoch,
+                        ReconcileKey::Unread(scope),
+                        None,
+                        envelope.sequence,
+                    )?;
                 }
             }
             "call.state_changed" => {
@@ -1539,36 +1680,36 @@ impl Hub {
             | "conversation.created"
             | "conversation.updated"
             | "user.profile_updated" => {
+                self.request_snapshot_for_event(epoch, envelope.sequence);
                 self.request_refresh(epoch);
             }
             _ => {}
         }
-        Ok(())
-    }
-    async fn sync_unread(&self, epoch: u64, conversation: Uuid) -> Result<(), String> {
-        let read: Value = self
-            .api
-            .scoped(epoch)
-            .get(&format!("direct-conversations/{conversation}/read-state"))
-            .await
-            .map_err(|e| e.to_string())?;
-        let unread = read["unread_count"]
-            .as_u64()
-            .and_then(|count| usize::try_from(count).ok())
-            .ok_or("Invalid unread response.")?;
-        self.emit(
-            epoch,
-            ChatEvent::UnreadChanged {
-                contact_id: conversation.to_string(),
-                unread,
-            },
-        );
+        self.finish_remote_event(epoch, envelope.sequence);
         Ok(())
     }
     fn accept_call(self: &Arc<Self>, epoch: u64, call: models::DirectCall) {
+        let _session = self.session_apply.lock().unwrap();
+        self.accept_call_locked(epoch, call);
+    }
+    fn accept_call_snapshot(
+        self: &Arc<Self>,
+        epoch: u64,
+        revision: u64,
+        calls: Vec<models::DirectCall>,
+    ) {
+        let _session = self.session_apply.lock().unwrap();
+        if self.call_revision.load(Ordering::Acquire) == revision {
+            for call in calls {
+                self.accept_call_locked(epoch, call);
+            }
+        }
+    }
+    fn accept_call_locked(self: &Arc<Self>, epoch: u64, call: models::DirectCall) {
         if self.api.epoch() != epoch || self.current_user().is_none() {
             return;
         }
+        self.call_revision.fetch_add(1, Ordering::AcqRel);
         let incoming = call.state == "ringing"
             && call.expires_at > chrono::Utc::now()
             && self.current_user().is_some_and(|u| u.id != call.caller_id);
@@ -1791,7 +1932,15 @@ impl Hub {
         }
     }
     async fn execute(self: &Arc<Self>, epoch: u64, command: Command) -> Result<(), String> {
-        let api = self.api.scoped(epoch);
+        let api = match &command {
+            Command::Call { .. } | Command::Video(_) => &self.control_api,
+            Command::Send {
+                attachment, extra, ..
+            } if attachment.is_some() || !extra.is_empty() => &self.transfer_api,
+            Command::DiscardUploads { .. } => &self.transfer_api,
+            _ => &self.api,
+        }
+        .scoped(epoch);
         struct Busy<'a>(&'a AtomicUsize);
         impl Drop for Busy<'_> {
             fn drop(&mut self) {
@@ -1801,10 +1950,25 @@ impl Hub {
         self.work.fetch_add(1, Ordering::AcqRel);
         let _busy = Busy(&self.work);
         match command {
-            Command::User(_) => return Err("Invalid nested command.".into()),
+            Command::DiscardUploads { attempts, .. } => {
+                for attempt in attempts {
+                    let _ = api.cancel_upload_attempt(&mut *attempt.lock().await).await;
+                }
+            }
             Command::Refresh => {
-                self.refresh_pending.store(false, Ordering::Release);
-                self.snapshot(epoch).await?;
+                let revision = self.refresh_revision.load(Ordering::Acquire);
+                let result = self.snapshot(epoch).await;
+                if self.api.epoch() == epoch {
+                    self.refresh_pending.store(false, Ordering::Release);
+                    if result.is_ok() {
+                        if self.refresh_revision.load(Ordering::Acquire) == revision {
+                            self.snapshot_completed(epoch);
+                        } else {
+                            self.request_refresh(epoch);
+                        }
+                    }
+                }
+                result?;
             }
             Command::Send {
                 reply,
@@ -1906,8 +2070,14 @@ impl Hub {
                 // Register the remote message before promoting its verified
                 // files, so snapshot pruning cannot mistake them for orphans.
                 self.upsert_message(epoch, message.clone())?;
-                if self.api.epoch() == epoch && !previews.is_empty() {
-                    self.files.lock().unwrap().extend(previews);
+                if !previews.is_empty() {
+                    {
+                        let _session = self.session_apply.lock().unwrap();
+                        if self.api.epoch() != epoch || self.current_user().is_none() {
+                            return Err("Account changed.".into());
+                        }
+                        self.files.lock().unwrap().extend(previews);
+                    }
                     self.upsert_message(epoch, message)?;
                 }
                 if self.api.epoch() == epoch {
@@ -1943,6 +2113,10 @@ impl Hub {
                 self.delete_message(epoch, id, Some(conversation))?;
             }
             Command::Read { conversation, id } => {
+                self.reconciliation
+                    .lock()
+                    .unwrap()
+                    .unread_ticket(conversation);
                 let result = api
                     .mutate::<Value>(
                         Method::PUT,
@@ -1952,7 +2126,7 @@ impl Hub {
                     .await;
                 // Restore the canonical counter on failure and include any new
                 // messages that arrived after the requested read cursor.
-                self.sync_unread(epoch, conversation).await?;
+                self.request_reconciliation(epoch, ReconcileKey::Unread(conversation), None, 0)?;
                 result.map_err(|e| e.to_string())?;
             }
             Command::AddFriend(request) => {
@@ -2114,7 +2288,8 @@ impl Hub {
                     .mutate(Method::PATCH, "users/me", Some(patch))
                     .await
                     .map_err(|e| e.to_string())?;
-                if self.api.epoch() == epoch {
+                let _session = self.session_apply.lock().unwrap();
+                if self.api.epoch() == epoch && self.current_user().is_some() {
                     *self.user.lock().unwrap() = Some(user);
                 }
             }
@@ -2132,6 +2307,7 @@ impl Hub {
         Ok(())
     }
     pub fn shutdown(&self) {
+        self.session_stop.lock().unwrap().cancel();
         if let Some(stop) = self.realtime_stop.lock().unwrap().take() {
             stop.cancel();
         }
@@ -2267,8 +2443,15 @@ impl ChatAdapter {
     }
 }
 impl ChatBackend for ChatAdapter {
-    fn respond_friend(&mut self, id:&str, accept:bool) -> Result<(),String> {
-        self.hub.queue(Command::RespondFriend { id:Uuid::parse_str(id).map_err(|_|"Invalid request.")?, accept })
+    fn respond_friend(&mut self, id: &str, accept: bool) -> Result<(), String> {
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::RespondFriend {
+                id: Uuid::parse_str(id).map_err(|_| "Invalid request.")?,
+                accept,
+            },
+        )
     }
     fn view_profile(&mut self, contact: &str, request: i32) -> Result<(), String> {
         self.hub.view_profile(contact, request)
@@ -2551,6 +2734,10 @@ impl ChatBackend for ChatAdapter {
             Some(files.remove(0))
         };
         {
+            let _session = self.hub.account_apply(self.epoch)?;
+            if self.generation != self.hub.generation.load(Ordering::Acquire) {
+                return Err("Account changed.".into());
+            }
             let mut pending = self.hub.pending.lock().unwrap();
             if let Some(old) = pending.get(&scope) {
                 if old.extra != files || old.reply != reply {
@@ -2559,13 +2746,7 @@ impl ChatBackend for ChatAdapter {
                     );
                 }
             }
-            let mut operation = reserve_send(
-                &mut pending,
-                self.hub.api.epoch(),
-                scope,
-                body,
-                first.clone(),
-            )?;
+            let mut operation = reserve_send(&mut pending, self.epoch, scope, body, first.clone())?;
             operation.inflight = false;
             operation.reply = reply;
             operation.extra = files;
@@ -2769,12 +2950,16 @@ impl ChatBackend for ChatAdapter {
             .lock()
             .unwrap()
             .server(id, conversation)?;
-        self.hub.queue(Command::Reaction {
-            conversation,
-            id,
-            emoji: emoji.into(),
-            remove,
-        })
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Reaction {
+                conversation,
+                id,
+                emoji: emoji.into(),
+                remove,
+            },
+        )
     }
     fn contacts(&self) -> Vec<Contact> {
         self.contacts.clone()
@@ -2799,17 +2984,23 @@ impl ChatBackend for ChatAdapter {
             .find(|m| m.conversation == conversation)
         {
             if let Ok(scope) = Uuid::parse_str(conversation) {
-                if let Ok(id) = self
+                // Release identities before session admission (session_apply
+                // precedes identities in state-application lock order).
+                let server = self
                     .hub
                     .identities
                     .lock()
                     .unwrap()
-                    .server(message.id, scope)
-                {
-                    match self.hub.queue(Command::Read {
-                        conversation: scope,
-                        id,
-                    }) {
+                    .server(message.id, scope);
+                if let Ok(id) = server {
+                    match self.hub.queue_at(
+                        self.epoch,
+                        self.generation,
+                        Command::Read {
+                            conversation: scope,
+                            id,
+                        },
+                    ) {
                         Ok(()) => {
                             if let Some(contact) =
                                 self.contacts.iter_mut().find(|c| c.id == conversation)
@@ -2890,7 +3081,8 @@ impl ChatBackend for ChatAdapter {
         self.add_friend(FriendRequest::Username(name.into()))
     }
     fn add_friend(&mut self, request: FriendRequest) -> Result<String, String> {
-        self.hub.queue(Command::AddFriend(request))?;
+        self.hub
+            .queue_at(self.epoch, self.generation, Command::AddFriend(request))?;
         Ok(String::new())
     }
     fn send(
@@ -2903,7 +3095,11 @@ impl ChatBackend for ChatAdapter {
             return Err("Write a message or attach a file.".into());
         }
         let conversation = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
-        let epoch = self.hub.api.epoch();
+        let epoch = self.epoch;
+        let _session = self.hub.account_apply(epoch)?;
+        if self.generation != self.hub.generation.load(Ordering::Acquire) {
+            return Err("Account changed.".into());
+        }
         let operation = reserve_send(
             &mut self.hub.pending.lock().unwrap(),
             epoch,
@@ -2911,20 +3107,29 @@ impl ChatBackend for ChatAdapter {
             body,
             attachment,
         )?;
-        let result = self.hub.queue(Command::Send {
-            reply: operation.reply,
-            conversation,
-            body: operation.body,
-            attachment: operation.attachment,
-            nonce: operation.nonce,
-            upload: operation.upload,
-            extra: operation.extra,
-            extra_uploads: operation.extra_uploads,
-            cancel: operation.cancel,
-        });
-        if result.is_err() {
-            if let Some(pending) = self.hub.pending.lock().unwrap().get_mut(&conversation) {
-                pending.inflight = false;
+        let result = self.hub.commands.get().unwrap().send(
+            &self.hub,
+            epoch,
+            Command::Send {
+                reply: operation.reply,
+                conversation,
+                body: operation.body,
+                attachment: operation.attachment,
+                nonce: operation.nonce,
+                upload: operation.upload,
+                extra: operation.extra,
+                extra_uploads: operation.extra_uploads,
+                cancel: operation.cancel,
+            },
+        );
+        let mut pending = self.hub.pending.lock().unwrap();
+        if let Some(operation) = pending.get_mut(&conversation) {
+            if result.is_ok() {
+                operation.submitted = true;
+            } else if operation.submitted {
+                operation.inflight = false;
+            } else {
+                pending.remove(&conversation);
             }
         }
         result
@@ -2970,11 +3175,15 @@ impl ChatBackend for ChatAdapter {
             .lock()
             .unwrap()
             .server(id, conversation)?;
-        self.hub.queue(Command::Edit {
-            conversation,
-            id,
-            body: body.into(),
-        })
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Edit {
+                conversation,
+                id,
+                body: body.into(),
+            },
+        )
     }
     fn delete(&mut self, conversation: &str, id: i32) -> Result<(), String> {
         let conversation = Uuid::parse_str(conversation).map_err(|_| "Invalid conversation.")?;
@@ -2991,7 +3200,11 @@ impl ChatBackend for ChatAdapter {
             .lock()
             .unwrap()
             .server(id, conversation)?;
-        self.hub.queue(Command::Delete { conversation, id })
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Delete { conversation, id },
+        )
     }
     fn start_call(&mut self, contact: &str) -> Result<(), String> {
         let conversation = Uuid::parse_str(contact).map_err(|_| "Invalid call contact.")?;
@@ -3005,11 +3218,15 @@ impl ChatBackend for ChatAdapter {
             .map(|c| (c.id, "accept"))
             .unwrap_or((Uuid::new_v4(), "start"));
         *self.hub.allowed_call.lock().unwrap() = Some(call_id);
-        let result = self.hub.queue(Command::Call {
-            conversation,
-            call_id,
-            action,
-        });
+        let result = self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Call {
+                conversation,
+                call_id,
+                action,
+            },
+        );
         if result.is_err() {
             *self.hub.allowed_call.lock().unwrap() = None;
         }
@@ -3026,11 +3243,15 @@ impl ChatBackend for ChatAdapter {
         if accept {
             *self.hub.allowed_call.lock().unwrap() = Some(call_id);
         }
-        let result = self.hub.queue(Command::Call {
-            conversation,
-            call_id,
-            action: if accept { "accept" } else { "decline" },
-        });
+        let result = self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Call {
+                conversation,
+                call_id,
+                action: if accept { "accept" } else { "decline" },
+            },
+        );
         if result.is_err() && accept {
             *self.hub.allowed_call.lock().unwrap() = None;
         }
@@ -3076,8 +3297,10 @@ impl ChatBackend for ChatAdapter {
             .filter(|rtc| rtc.connected.load(Ordering::Acquire))
             .ok_or("Wait for the media connection before starting capture.")?;
         let (request_cancel, request_id) = rtc.capture_request();
-        self.hub
-            .queue(Command::Video(Some(screenshare::rtc::VideoSettings {
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Video(Some(screenshare::rtc::VideoSettings {
                 #[cfg(feature = "synthetic-media-tests")]
                 synthetic: false,
                 device: settings.monitor,
@@ -3121,8 +3344,10 @@ impl ChatBackend for ChatAdapter {
             .filter(|rtc| rtc.connected.load(Ordering::Acquire))
             .ok_or("Wait for the media connection before starting capture.")?;
         let (request_cancel, request_id) = rtc.capture_request();
-        self.hub.queue(Command::Video(settings.map(|settings| {
-            screenshare::rtc::VideoSettings {
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::Video(settings.map(|settings| screenshare::rtc::VideoSettings {
                 #[cfg(feature = "synthetic-media-tests")]
                 synthetic: false,
                 device: settings.device,
@@ -3135,8 +3360,8 @@ impl ChatBackend for ChatAdapter {
                 audio_bitrate_bps: 128_000,
                 request_cancel,
                 request_id,
-            }
-        })))
+            })),
+        )
     }
     fn local_screen_preview(&self, _contact: &str) -> Option<slint::Image> {
         self.hub
@@ -3209,6 +3434,12 @@ fn commit_audio_settings(
     *current=requested;
     Ok(())
 }
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "backend/android_attachment_tests.rs"]
+mod android_attachment_tests;
+#[cfg(test)]
+#[path = "backend/stage_b_tests.rs"]
+mod stage_b_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3228,10 +3459,10 @@ mod tests {
         }).unwrap();
         assert_eq!(attempts,2);assert_eq!(active.microphone,"owned-yeti");
     }
-    fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
+    pub(super) fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
         serde_json::from_value(json!({"id":server,"author_id":Uuid::nil(),"direct_conversation_id":scope,"channel_id":null,"content":content,"reply_to_id":null,"created_at":"2026-10-10T12:00:00Z"})).unwrap()
     }
-    fn fixture_hub(profile: PathBuf, api: &str) -> Arc<Hub> {
+    pub(super) fn fixture_hub(profile: PathBuf, api: &str) -> Arc<Hub> {
         let hub = Hub::with_vault(
             profile,
             Endpoints::new(api, true).unwrap(),
@@ -3617,6 +3848,10 @@ mod tests {
                 data: json!({"message_id":id,"content":"edited by peer","edited_at":"2026-10-10T12:01:00Z"}),
             };
             hub.remote_event(0, &event).await.unwrap();
+            // Compact events now reconcile off the ordered realtime pump.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while hub.pending_work() { tokio::task::yield_now().await; }
+            }).await.unwrap();
             assert_eq!(hub.remote_messages.lock().unwrap()[&id].content.as_deref(), Some("edited by peer"));
             hub.delete_message(0, id, Some(scope)).unwrap();
             hub.remote_event(0, &event).await.unwrap();
@@ -3740,7 +3975,7 @@ mod tests {
             hub.message(0, fixture_message(scope, Uuid::new_v4(), "unread"))
                 .unwrap(),
         );
-        let reserved = hub.runtime.block_on(hub.commands.reserve_many(64)).unwrap();
+        let reserved = hub.commands.get().unwrap().reserve_interactive();
         adapter.mark_read(&scope.to_string());
         assert_eq!(adapter.contacts()[0].unread, 1);
         assert!(adapter

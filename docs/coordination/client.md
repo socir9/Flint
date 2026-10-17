@@ -310,3 +310,38 @@ C does not claim to fix OC-07. No backend, external API, release or deployment.
 separate 331 Rust cases (after rerunning two corrected observer suites), 13 Android
 headless cases, synthetic measurements, retained intermediate failures and native
 Windows/Android NOT RUN. Default ignored fixtures remain unchanged.
+
+## 2026-10-16 — etap B: OC-03 i OC-12
+
+Baza `integration` 36c8fce; PR #219 nadal otwarty, bez jego zmian. Shared Hub
+Windows/Linux/Android ma bounded control/interactive/transfer/snapshot lanes,
+serializację kluczy, rezerwowane pule HTTP, session cancellation i descriptor epoch.
+Reconciliation scala unread/compact/peer-read z freshness tickets (4 workery,
+512 intents). Transport ACK używa applied cursor i zależności canonical,
+z barierą snapshot/nowszy unread oraz replay od bezpiecznego kursora. Nonce,
+weryfikacja plików i jedna nierozstrzygnięta wysyłka na rozmowę zachowane.
+Zmiana wewnętrznej sygnatury realtime::run: dodatkowy watch applied cursor;
+HTTP/realtime schema bez zmian. Backend, wersja i C–F nietknięte.
+
+Linux Docker: 322 testy workspace PASS, 17 domyślnie ignored; po lock review
+104 testy aplikacji ponownie PASS, osobno 2 PCM PASS, Clippy exit 0 z istniejącymi
+ostrzeżeniami. Nowe pliki fmt PASS; globalny fmt FAIL również na bazie, residual
+scan nie wykazuje nowych hunks. Windows i natywny Android NOT RUN. Harness 20 prób:
+accept call mediana 84,911 → 0,793 ms, tekst 84,172 → 0,677 ms; 128 wiadomości
+128 → 1 GET read-state. To nie pomiary natywnej aplikacji.
+[Raport, pełne Test Evidence, benchmarki i instrukcje natywne](../../screenshare/docs/COMMAND_CONCURRENCY_STAGE_B.md).
+
+## 2026-10-16 — etap A: załączniki Androida (OC-04, OC-07)
+
+Baza integration `36c8fce`, po scalonym PR #218. Mobilny zapis pliku bez lokalnej
+ścieżki uruchamia istniejące authenticated download, a jawna intencja save
+przetrwa trwający preview/preload. UI Androida renderuje wszystkie załączniki
+z indeksowanymi callbackami i poprawną wysokością. Wewnętrzny callback
+`chat-save-attachment-requested` jest zadeklarowany w obu AppWindow; kontrakty
+HTTP/realtime, backend i wersja pozostają bez zmian. OC-01/OC-02 tylko w regresjach.
+
+307 testów Rust PASS (17 domyślnie ignored), 2 testy rzeczywistego mobilnego UI
+na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcowy
+Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
+NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
+[Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).
