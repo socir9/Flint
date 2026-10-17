@@ -201,3 +201,9 @@ async fn input_gain_command_never_unmutes_and_clamps_invalid_values() {
         );
     });
 }
+
+slint::include_modules!();
+#[path = "support/capture_thumbnail.rs"]
+mod capture_thumbnail;
+#[path = "../src/thumbnail_ui.rs"]
+mod thumbnail_ui;

@@ -33,6 +33,8 @@ pub mod media;
 #[cfg(target_os = "android")]
 #[path = "../android/src/mobile_media.rs"]
 pub mod media;
+#[path = "thumbnail_ui.rs"]
+pub mod thumbnail_ui;
 pub use capture_settings::CaptureSettings;
 #[path = "chat/conversation.rs"]
 mod conversation;
@@ -1270,6 +1272,7 @@ impl ChatController {
         Ok(())
     }
     fn publish(&self, app: &AppWindow) {
+        app.set_chat_media_revision(app.get_chat_media_revision().wrapping_add(1));
         let same_conversation = app.get_chat_active_id().as_str() == self.active;
         let current_messages = app.get_chat_messages();
         let previous_messages: HashMap<_, _> = if same_conversation {
@@ -1580,11 +1583,35 @@ fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AttachmentIntent {
     Preload,
     Preview,
     Save,
+}
+
+// Keep automatic interest below explicit user actions, and register intent before
+// invoking the indexed fetch callback (which may complete synchronously).
+fn dispatch_attachment_preloads(
+    conversation: &str,
+    mut candidates: Vec<(i32, i32, usize)>,
+    attempted: &mut HashSet<(String, i32, usize)>,
+    intents: &RefCell<HashMap<(String, i32, i32), AttachmentIntent>>,
+    mut fetch: impl FnMut(i32, i32),
+) {
+    candidates.sort_by_key(|(priority, _, _)| *priority);
+    for (_, id, index) in candidates
+        .into_iter()
+        .filter(|(priority, _, _)| *priority < 2)
+        .take(4)
+    {
+        attempted.insert((conversation.to_owned(), id, index));
+        intents
+            .borrow_mut()
+            .entry((conversation.to_owned(), id, index as i32))
+            .or_insert(AttachmentIntent::Preload);
+        fetch(id, index as i32);
+    }
 }
 
 /// Retain this runtime while the app runs. Network workers may clone `events`
@@ -2368,6 +2395,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     });
     let mut auto_previews = std::collections::HashSet::new();
     let mut preview_conversation = String::new();
+    let mut preload_revision = (-1, -1, -1, -1);
     let (events, receiver) = std::sync::mpsc::channel();
     let weak = app.as_weak();
     let mut invitation_deadline = None;
@@ -2556,29 +2584,56 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             {
                 state.publish(&app);
             }
-            if app.get_page() == 1 {
-                for message in state.visible_messages() {
+            let media_revision = (
+                app.get_page(),
+                app.get_chat_media_revision(),
+                app.get_chat_media_viewport_revision(),
+                app.get_chat_media_epoch(),
+            );
+            if app.get_page() == 1 && preload_revision != media_revision {
+                preload_revision = media_revision;
+                let model = app.get_chat_messages();
+                let mut messages: Vec<_> = model
+                    .iter()
+                    .filter(|message| app.invoke_chat_media_priority(message.id) < 2)
+                    .collect();
+                messages.sort_by_key(|message| app.invoke_chat_media_priority(message.id));
+                let interested: HashSet<_> = messages.iter().map(|message| message.id).collect();
+                auto_previews.retain(|(_, id, _)| interested.contains(id));
+                let mut requests = Vec::new();
+                for message in messages {
                     for (index, file) in state
                         .backend
                         .attachments(&state.active, message.id)
                         .iter()
                         .enumerate()
                     {
-                        if file.path.as_os_str().is_empty()
+                        let priority =
+                            app.invoke_chat_media_attachment_priority(message.id, index as i32);
+                        if priority < 2
+                            && file.path.as_os_str().is_empty()
                             && file.preview_kind() != "file"
-                            && file.bytes <= if file.preview_kind() == "image" { 32 * 1024 * 1024 }
-                                else if cfg!(target_os = "android") && file.preview_kind() == "video" { 32 * 1024 * 1024 }
-                                else { 8 * 1024 * 1024 }
-                            && auto_previews.insert((state.active.clone(), message.id, index))
+                            && file.bytes
+                                <= if file.preview_kind() == "image"
+                                    || cfg!(target_os = "android") && file.preview_kind() == "video"
+                                {
+                                    32 * 1024 * 1024
+                                } else {
+                                    8 * 1024 * 1024
+                                }
+                            && !auto_previews.contains(&(state.active.clone(), message.id, index))
                         {
-                            preview_requests
-                                .borrow_mut()
-                                .entry((state.active.clone(), message.id, index as i32))
-                                .or_insert(AttachmentIntent::Preload);
-                            app.invoke_chat_fetch_attachment_at(message.id, index as i32);
+                            requests.push((priority, message.id, index));
                         }
                     }
                 }
+                dispatch_attachment_preloads(
+                    &state.active,
+                    requests,
+                    &mut auto_previews,
+                    &preview_requests,
+                    |id, index| app.invoke_chat_fetch_attachment_at(id, index),
+                );
             }
             if app.get_call_active() {
                 if app.get_call_remote_sharing() && !app.get_call_sharing() {
@@ -2689,6 +2744,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         _audio: audio::setup(app),
     }
 }
+
+#[cfg(test)]
+#[path = "chat_preload_tests.rs"]
+mod preload_tests;
 
 #[cfg(test)]
 mod tests {

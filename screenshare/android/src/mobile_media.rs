@@ -1,38 +1,47 @@
 //! Native Android media playback and cached Slint frames. Decoder work runs on
 //! one worker; bounded frame delivery avoids accumulating obsolete video frames.
 use crate::{native, AppWindow, ChatAudio};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-    sync::mpsc,
-    time::Duration,
-};
+use slint::{ComponentHandle, Model};
+use std::{path::Path, sync::mpsc, time::Duration};
 
-pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
+pub fn kind(path: &Path) -> &'static str {
+    screenshare::media_types::path(path)
+}
 fn native_image(path: &str, preview: bool) -> Result<slint::Image, String> {
     let info: serde_json::Value = serde_json::from_str(&native::request("imageInfo", path)?)
         .map_err(|_| "Original image dimensions unavailable.")?;
-    let width = info["width"].as_u64().filter(|value| (1..=16384).contains(value))
+    let width = info["width"]
+        .as_u64()
+        .filter(|value| (1..=16384).contains(value))
         .ok_or("Original image width unavailable.")?;
-    let height = info["height"].as_u64().filter(|value| (1..=16384).contains(value))
+    let height = info["height"]
+        .as_u64()
+        .filter(|value| (1..=16384).contains(value))
         .ok_or("Original image height unavailable.")?;
-    if width * height > 64 * 1024 * 1024 { return Err("Image exceeds the supported decoding budget.".into()); }
-    let scale = if preview { (720.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
-    native::frame(path, 0, (width as f64 * scale).round().max(1.0) as u32,
-        (height as f64 * scale).round().max(1.0) as u32)
+    if width * height > 64 * 1024 * 1024 {
+        return Err("Image exceeds the supported decoding budget.".into());
+    }
+    let scale = if preview {
+        (640.0 / width.max(height) as f64).min(1.0)
+    } else {
+        1.0
+    };
+    native::frame(
+        path,
+        0,
+        (width as f64 * scale).round().max(1.0) as u32,
+        (height as f64 * scale).round().max(1.0) as u32,
+    )
 }
 
 enum Command {
     Open(String, u64, f32),
-    Thumbnail(String),
     Stop,
     Shutdown,
 }
 enum Event {
     State(u64, String),
     Frame(u64, u32, u32, Vec<u8>),
-    Thumbnail(String, u32, u32, Vec<u8>),
 }
 // Image is UI-thread-owned. Workers transfer RGBA bytes rather than Slint handles.
 fn pixels(image: slint::Image) -> Vec<u8> {
@@ -41,11 +50,9 @@ fn pixels(image: slint::Image) -> Vec<u8> {
         .map(|p| p.as_bytes().to_vec())
         .unwrap_or_default()
 }
-fn image(bytes: &[u8], width: u32, height: u32) -> slint::Image {
-    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(bytes, width, height))
-}
 pub struct Runtime {
     _timer: slint::Timer,
+    _thumbnails: crate::chat::thumbnail_ui::Runtime,
     commands: mpsc::Sender<Command>,
 }
 impl Drop for Runtime {
@@ -71,27 +78,22 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             serde_json::json!({"error":error}).to_string(),
                         ));
                     }
-                    let info=native::request("mediaInfo",&path).ok().and_then(|v|serde_json::from_str::<serde_json::Value>(&v).ok());
-                    let dimensions=info.and_then(|v|Some((v["width"].as_u64()? as u32,v["height"].as_u64()? as u32)));
-                    if kind(Path::new(&path))=="video" {
-                        if let Some((width,height))=dimensions.filter(|(w,h)| *w>0 && *h>0 && (*w as u64)*(*h as u64)<=64*1024*1024) { active=Some((path,generation,width,height)); }
-                        else { let _=events.try_send(Event::State(generation,serde_json::json!({"error":"Original video dimensions unavailable."}).to_string())); }
-                    } else {active=Some((path,generation,0,0));}
-                }
-                Ok(Command::Thumbnail(path)) => {
-                    if kind(Path::new(&path)) == "image" {
-                        if let Ok(original) = screenshare::media_types::original_image(Path::new(&path)) {
-                            let preview = image::DynamicImage::ImageRgba8(original)
-                                .resize(720, 720, image::imageops::FilterType::Triangle)
-                                .into_rgba8();
-                            let _ = events.send(Event::Thumbnail(path, preview.width(), preview.height(), preview.into_raw()));
-                        } else if let Ok(frame) = native_image(&path, true) {
-                            // Native AVIF/HEIF decoding retains orientation and aspect ratio.
-                            let size = frame.size();
-                            let _ = events.send(Event::Thumbnail(path, size.width, size.height, pixels(frame)));
+                    let info = native::request("mediaInfo", &path)
+                        .ok()
+                        .and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok());
+                    let dimensions = info.and_then(|v| {
+                        Some((v["width"].as_u64()? as u32, v["height"].as_u64()? as u32))
+                    });
+                    if kind(Path::new(&path)) == "video" {
+                        if let Some((width, height)) = dimensions.filter(|(w, h)| {
+                            *w > 0 && *h > 0 && (*w as u64) * (*h as u64) <= 64 * 1024 * 1024
+                        }) {
+                            active = Some((path, generation, width, height));
+                        } else {
+                            let _=events.try_send(Event::State(generation,serde_json::json!({"error":"Original video dimensions unavailable."}).to_string()));
                         }
-                    } else if let Ok(frame) = native::frame(&path, 0, 480, 270) {
-                        let _ = events.send(Event::Thumbnail(path, 480, 270, pixels(frame)));
+                    } else {
+                        active = Some((path, generation, 0, 0));
                     }
                 }
                 Ok(Command::Stop) => {
@@ -111,10 +113,18 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         && !json["nativeVideo"].as_bool().unwrap_or(false)
                         && json["playing"].as_bool().unwrap_or(false)
                     {
-                        if let Ok(frame) =
-                            native::frame(path, json["position"].as_i64().unwrap_or(0), *width, *height)
-                        {
-                            let _ = events.try_send(Event::Frame(*generation, *width, *height, pixels(frame)));
+                        if let Ok(frame) = native::frame(
+                            path,
+                            json["position"].as_i64().unwrap_or(0),
+                            *width,
+                            *height,
+                        ) {
+                            let _ = events.try_send(Event::Frame(
+                                *generation,
+                                *width,
+                                *height,
+                                pixels(frame),
+                            ));
                         }
                     }
                     let _ = events.try_send(Event::State(*generation, state));
@@ -148,13 +158,20 @@ pub fn setup(app: &AppWindow) -> Runtime {
         app.set_mobile_drawer_open(false);
         if media_kind == "image" {
             match screenshare::media_types::original_image(Path::new(path.as_str()))
-                .map(|pixels|slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(pixels.as_raw(),pixels.width(),pixels.height())))
-                .or_else(|_| native_image(path.as_str(), false)) {
+                .map(|pixels| {
+                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
+                        pixels.as_raw(),
+                        pixels.width(),
+                        pixels.height(),
+                    ))
+                })
+                .or_else(|_| native_image(path.as_str(), false))
+            {
                 Ok(frame) => {
                     app.set_media_frame(frame);
                     app.set_media_kind("image".into());
                     app.set_media_zoom(1.0);
-        app.set_media_open(true);
+                    app.set_media_open(true);
                     app.global::<ChatAudio>().set_path(path);
                 }
                 Err(error) => app.set_chat_status(error.to_string().into()),
@@ -270,34 +287,24 @@ pub fn setup(app: &AppWindow) -> Runtime {
             app.invoke_media_volume_edited();
         }
     });
+    let thumbnails = crate::chat::thumbnail_ui::setup(app, thumbnail);
     let weak = app.as_weak();
-    let sender = commands.clone();
-    let mut requested = HashSet::new();
-    let mut previews = HashMap::new();
+    let mut ownership_key = None;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(160),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let visible: HashSet<String> = app
-                .get_chat_messages()
-                .iter()
-                .flat_map(|m| {
-                    let mut paths = vec![m.attachment_path.to_string()];
-                    paths.extend(m.extra_attachments.iter().map(|a| a.path.to_string()));
-                    paths
-                })
-                .filter(|p| !p.is_empty())
-                .collect();
-            requested.retain(|p| visible.contains(p));
-            previews.retain(|p, _| visible.contains(p));
             for event in results.try_iter() {
                 match event {
                     Event::State(id, state) if id == generation.get() && app.get_media_open() => {
                         let data: serde_json::Value =
                             serde_json::from_str(&state).unwrap_or_default();
-                        if data["closed"].as_bool().unwrap_or(false) {crate::media_state::reset(&app);continue;}
+                        if data["closed"].as_bool().unwrap_or(false) {
+                            crate::media_state::reset(&app);
+                            continue;
+                        }
                         app.set_media_error(data["error"].as_str().unwrap_or("").into());
                         app.set_media_loading(data["loading"].as_bool().unwrap_or(false));
                         app.set_media_playing(data["playing"].as_bool().unwrap_or(false));
@@ -321,71 +328,24 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             && app.get_media_open()
                             && bytes.len() == width as usize * height as usize * 4 =>
                     {
-                        app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&bytes,width,height)))
-                    }
-                    Event::Thumbnail(path, width, height, bytes)
-                        if visible.contains(&path) && width > 0 && height > 0
-                            && bytes.len() == width as usize * height as usize * 4 =>
-                    {
-                        previews.insert(path, image(&bytes, width, height));
+                        app.set_media_frame(slint::Image::from_rgba8(
+                            slint::SharedPixelBuffer::clone_from_slice(&bytes, width, height),
+                        ))
                     }
                     _ => {}
                 }
             }
-            let model = app.get_chat_messages();
-            let mut replacements = Vec::new();
-            for (index, mut message) in model.iter().enumerate() {
-                let mut changed = false;
-                if !message.attachment_path.is_empty()
-                    && matches!(message.attachment_kind.as_str(), "image" | "video")
-                {
-                    if let Some(preview) = previews.get(message.attachment_path.as_str()) {
-                        if message.attachment_preview != *preview {
-                            message.attachment_preview = preview.clone();
-                            changed = true;
-                        }
-                    } else if requested.insert(message.attachment_path.to_string()) {
-                        let _ = sender.send(Command::Thumbnail(message.attachment_path.to_string()));
-                    }
-                }
-                let mut extras: Vec<_> = message.extra_attachments.iter().collect();
-                let mut extras_changed = false;
-                for attachment in &mut extras {
-                    if attachment.path.is_empty() || !matches!(attachment.kind.as_str(), "image" | "video") {
-                        continue;
-                    }
-                    if let Some(preview) = previews.get(attachment.path.as_str()) {
-                        if attachment.preview != *preview {
-                            attachment.preview = preview.clone();
-                            extras_changed = true;
-                        }
-                    } else if requested.insert(attachment.path.to_string()) {
-                        let _ = sender.send(Command::Thumbnail(attachment.path.to_string()));
-                    }
-                }
-                if extras_changed {
-                    message.extra_attachments = ModelRc::new(VecModel::from(extras));
-                    changed = true;
-                }
-                if changed { replacements.push((index, message)); }
-            }
-            if !replacements.is_empty() {
-                if let Some(rows) = model
-                    .as_any()
-                    .downcast_ref::<VecModel<crate::ChatMessage>>()
-                {
-                    for (index, message) in replacements {
-                        rows.set_row_data(index, message);
-                    }
-                } else {
-                    let mut messages: Vec<_> = model.iter().collect();
-                    for (index, message) in replacements {
-                        messages[index] = message;
-                    }
-                    app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
-                }
-            }
+            let key = (
+                app.get_chat_media_revision(),
+                app.get_page(),
+                app.get_chat_media_epoch(),
+                app.get_chat_active_id(),
+                generation.get(),
+            );
+            let ownership_changed = ownership_key.as_ref() != Some(&key);
+            ownership_key = Some(key);
             if app.get_media_open()
+                && ownership_changed
                 && (app.get_page() != 1
                     || !app.get_chat_messages().iter().any(|m| {
                         m.attachment_path == app.global::<ChatAudio>().get_path()
@@ -409,10 +369,73 @@ pub fn setup(app: &AppWindow) -> Runtime {
     );
     Runtime {
         _timer: timer,
+        _thumbnails: thumbnails,
         commands,
     }
 }
 fn time(seconds: f32) -> String {
     let value = seconds.max(0.0) as u64;
     format!("{:02}:{:02}", value / 60, value % 60)
+}
+
+fn thumbnail(
+    path: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<screenshare::thumbnail::Frame, String> {
+    use std::sync::atomic::Ordering;
+    if cancel.load(Ordering::Acquire) {
+        return Err("cancelled".into());
+    }
+    let frame = native_thumbnail(path).or_else(|error| {
+        if kind(path) != "image" || cancel.load(Ordering::Acquire) {
+            return Err(error);
+        }
+        // Keep the existing Rust codec fallback for Android versions whose
+        // native ImageDecoder does not support a format, with finite scratch.
+        let pixels = screenshare::media_types::thumbnail_image(
+            path,
+            screenshare::thumbnail::ANDROID_SCRATCH,
+        )?;
+        Ok(screenshare::thumbnail::Frame {
+            width: pixels.width(),
+            height: pixels.height(),
+            bytes: pixels.into_raw(),
+        })
+    })?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("cancelled".into());
+    }
+    Ok(frame)
+}
+fn native_thumbnail(path: &Path) -> Result<screenshare::thumbnail::Frame, String> {
+    let is_image = kind(path) == "image";
+    let (width, height) = if is_image {
+        let info: serde_json::Value =
+            serde_json::from_str(&native::request("imageInfo", &path.to_string_lossy())?)
+                .map_err(|e| e.to_string())?;
+        let width = info["width"]
+            .as_u64()
+            .filter(|n| (1..=16384).contains(n))
+            .ok_or("Invalid width")?;
+        let height = info["height"]
+            .as_u64()
+            .filter(|n| (1..=16384).contains(n))
+            .ok_or("Invalid height")?;
+        if width * height > 64 * 1024 * 1024 {
+            return Err("Image exceeds decoder budget".into());
+        }
+        let scale = (640.0 / width.max(height) as f64).min(1.0);
+        (
+            (width as f64 * scale).round().max(1.0) as u32,
+            (height as f64 * scale).round().max(1.0) as u32,
+        )
+    } else {
+        (480, 270)
+    };
+    let bytes = native::thumbnail_pixels(&path.to_string_lossy(), width, height, is_image)?;
+    Ok(screenshare::thumbnail::Frame {
+        width,
+        height,
+        bytes,
+    })
 }

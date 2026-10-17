@@ -1,0 +1,33 @@
+{
+  "base": "36c8fce1c4addab0303dd6a673e93c1a1a858dc7",
+  "authority": "local working-tree snapshot, not CI authentication",
+  "sha256": {
+    "screenshare/android/platform/app/src/main/java/dev/flint/FlintActivity.java": "9b2021e8b4ecc77aff6a3cd67884bb867a8eab490676a4d04a84fa638f2d5750",
+    "screenshare/android/preview/Cargo.lock": "78c989082630f2dfb1b1583677af555553fa9ba3d733ff2f5083bdfe0bfb2ea7",
+    "screenshare/android/preview/Cargo.toml": "82630733296ec3430be103a7722b73d2c384e24425319ef6cbf9c98386977d9c",
+    "screenshare/android/preview/tests/thumbnail_adapter.rs": "88e60e168d79ca9d9e69e0b88bb02e24cda03333c62d2f5da156469b9d4ed3e6",
+    "screenshare/android/preview/tests/thumbnail_viewport.rs": "19563e189b10d47d6e93865509fb369d749c25cac4d00e148bcd031ed58b5741",
+    "screenshare/android/src/lib.rs": "6fb0639cf5463f6e25e596b8a8ab4f8f79b9eaa75fa4f400987601d2f6087cb4",
+    "screenshare/android/src/mobile_media.rs": "d3055977190e8d692019476746ea8f53f67b3f6f59ed803cf1cc2d217d8d9da0",
+    "screenshare/android/src/native.rs": "c0f54cc0f8232e0423824c81bae7ebe2c2a1bd62cbb3d0b4b0a0e5f73ff4e4de",
+    "screenshare/android/ui/app.slint": "a3519c332e04df6b7e195ceb5b16676f21459135841b8d3e15ad0a191c57afeb",
+    "screenshare/android/ui/chat.slint": "d479781867be2c7398b171573397442e3ecaeccba9abe061ff0b9cdbd4276836",
+    "screenshare/src/chat.rs": "fb57f7235e1f4ff9f56aa6b4cfecedebc56ffef89ede71c4f77be33cccb98651",
+    "screenshare/src/lib.rs": "ecf9d1ccbbbf0f53ac9316be83669892dd906555471d2f213f22cf2cce6ac050",
+    "screenshare/src/login.rs": "7c25930ecd5b6a532861eaf8534764174f4c534dbadbf7b81ee45faeef85e3e0",
+    "screenshare/src/media.rs": "7aa9d40df1f7bef81d763ef25cdb2a048ab452c8f4db11f94c72d6e9f75a5e2c",
+    "screenshare/src/media_loader.rs": "7769a1067c0f69edb1e574901efc71aa9b32894841bc5c25094bb3752fee9f85",
+    "screenshare/src/media_memory_tests.rs": "6c7119054da9d7c1983a3548e929504a0e74d0c60dd9f772ffd79563fc0b31c6",
+    "screenshare/src/media_types.rs": "1e10a0d73f3f6d3a4a3eb1de9516e5d9eb023bde86551a07fe55115da43cc0fe",
+    "screenshare/src/process.rs": "cd01a83bf35c3438fa90a09bb26907926aa9022602b6e7f49f8cf7c8994d0193",
+    "screenshare/src/sound_settings.rs": "e2a0c7b24bff17512d60dc2f3f3ea8f5206ef2687951e9f7993fef38ab99753f",
+    "screenshare/src/thumbnail.rs": "697a705549d7ff757873c34d58521712ab59e125edb7356650cd3976995d89ce",
+    "screenshare/src/thumbnail_tests.rs": "3d07c7a5316d5ff80d25878d9e01aa02db315c4274307f6de742a4a998a013ea",
+    "screenshare/src/thumbnail_ui.rs": "5704a89e6bed18d340f9368f73bc0ea46f386c721bd2dc1784cb8f26a1a68365",
+    "screenshare/tests/support/thumbnail_viewport.rs": "8c40ac1e421f527fe72932861f78b7bc89deee624961e601cc677cddb9708fb3",
+    "screenshare/tests/thumbnail_measure.rs": "e4ec1f715b6403d3b919cca137d843f319b08e3b597c621506fad69a3ef73c67",
+    "screenshare/tests/thumbnail_viewport.rs": "becc509315d1c866963898e725b45f3c80b9a95dc359d0884eed6ffa204a5c25",
+    "screenshare/ui/app.slint": "84c14b3bc2f829e4695716a830883866550b85d0c7a46899da812358a52385d8",
+    "screenshare/ui/chat.slint": "ecd5baa96157fd6f3c001ea733aa285c09a8874e754d0c8216c8024063f1283b"
+  }
+}

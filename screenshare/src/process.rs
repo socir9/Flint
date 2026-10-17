@@ -1,4 +1,65 @@
 //! Resolve bundled vendor media tools and keep background workers windowless.
+/// Short-lived preview only: never use this deadline for sustained playback.
+/// File-backed output avoids a reader thread stuck on an inherited pipe. The
+/// child guard kills and reaps on every error, cancellation and unwind.
+pub fn run_preview(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+    cancel: &std::sync::atomic::AtomicBool,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
+    use std::{
+        io::{Read, Seek, SeekFrom},
+        process::Stdio,
+        sync::atomic::Ordering,
+        time::{Duration, Instant},
+    };
+    if cancel.load(Ordering::Acquire) {
+        return Err("Preview cancelled".into());
+    }
+    let mut output = tempfile::tempfile().map_err(|e| e.to_string())?;
+    command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(output.try_clone().map_err(|e| e.to_string())?);
+    struct Reap(std::process::Child);
+    impl Drop for Reap {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = Reap(command.spawn().map_err(|e| e.to_string())?);
+    let deadline = Instant::now() + timeout;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Preview cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("Preview timed out".into());
+        }
+        if output.metadata().map_err(|e| e.to_string())?.len() > limit as u64 {
+            return Err("Preview output exceeds memory limit".into());
+        }
+        if let Some(status) = child.0.try_wait().map_err(|e| e.to_string())? {
+            if !status.success() {
+                return Err("Preview failed".into());
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    output.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    output
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > limit {
+        return Err("Preview output exceeds memory limit".into());
+    }
+    Ok(bytes)
+}
 /// An attachment can contain a playlist even when its filename says MP4.
 /// Local preview/playback must never follow network URLs embedded in that file.
 pub fn local_media_command(name: &str) -> std::process::Command {
@@ -32,6 +93,148 @@ pub fn command(name: &str) -> std::process::Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stage_c_cancel_kills_and_reaps_without_pipe_readers() {
+        use std::{
+            sync::{
+                atomic::{AtomicBool, Ordering},
+                Arc,
+            },
+            time::{Duration, Instant},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        let file = pidfile.clone();
+        let task = std::thread::spawn(move || {
+            let mut cmd = std::process::Command::new("python3");
+            cmd.args([
+                "-c",
+                "import os,sys,time;open(sys.argv[1],'w').write(str(os.getpid()));time.sleep(30)",
+            ])
+            .arg(file);
+            run_preview(&mut cmd, Duration::from_secs(5), &trigger, 4096)
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(&pidfile) {
+                if text.trim().parse::<u32>().is_ok() {
+                    break text;
+                }
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let start = Instant::now();
+        cancel.store(true, Ordering::Release);
+        assert!(task.join().unwrap().unwrap_err().contains("cancelled"));
+        assert!(start.elapsed() < Duration::from_millis(300));
+        assert!(
+            !std::path::Path::new("/proc").join(pid.trim()).exists(),
+            "child survived or was not reaped"
+        );
+    }
+
+    #[test]
+    fn stage_c_output_limit_and_precancel() {
+        use std::{sync::atomic::AtomicBool, time::Duration};
+        let mut cmd = command("ffmpeg");
+        cmd.args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=128x128",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ]);
+        assert!(run_preview(
+            &mut cmd,
+            Duration::from_secs(3),
+            &AtomicBool::new(false),
+            16
+        )
+        .unwrap_err()
+        .contains("limit"));
+        let mut absent = std::process::Command::new("this-command-must-never-start");
+        assert!(run_preview(
+            &mut absent,
+            Duration::from_secs(1),
+            &AtomicBool::new(true),
+            16
+        )
+        .unwrap_err()
+        .contains("cancelled"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stage_c_fifo_deadline_and_next_file() {
+        use std::{
+            io::Write,
+            sync::{atomic::AtomicBool, Arc},
+            time::{Duration, Instant},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("blocked.mp4");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        let playlist = dir.path().join("fixture.mpd");
+        std::fs::write(&playlist, format!(r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" minBufferTime="PT1S" mediaPresentationDuration="PT1S"><Period duration="PT1S"><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}</BaseURL><SegmentBase indexRange="0-100"><Initialization range="0-100"/></SegmentBase></Representation></AdaptationSet></Period></MPD>"#, fifo.display())).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        // Nonblocking rescue writer bounds the RED reproduction too; never leaves a child.
+        let rescue = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            use std::os::unix::fs::OpenOptionsExt;
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(fifo)
+            {
+                let _ = file.write_all(b"invalid local fixture");
+            }
+        });
+        let started = Instant::now();
+        let mut cmd = local_media_command("ffprobe");
+        cmd.args(["-v", "error"]).arg(&playlist);
+        let result = run_preview(&mut cmd, Duration::from_millis(100), &cancel, 4096);
+        let elapsed = started.elapsed();
+        rescue.join().unwrap();
+        assert!(result.is_err());
+        assert!(
+            elapsed < Duration::from_millis(300),
+            "blocked for {elapsed:?}"
+        );
+        let mut valid = command("ffmpeg");
+        valid.args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=16x16",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ]);
+        assert!(
+            !run_preview(&mut valid, Duration::from_secs(3), &cancel, 4096)
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[test]
     fn local_media_enforces_explicit_protocol_policy_for_playlists() {
