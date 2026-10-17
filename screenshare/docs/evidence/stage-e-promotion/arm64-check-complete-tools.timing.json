@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:41:38.584479+00:00",
+  "finished": "2026-10-17T17:45:53.241484+00:00",
+  "child_wall_seconds": 254.64301,
+  "cache_wait_seconds": 8e-06,
+  "exit_code": 0,
+  "receipt": "arm64-check-complete-tools.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

@@ -1,0 +1,162 @@
+{
+  "started": "2026-10-17T17:16:25.535743+00:00",
+  "finished": "2026-10-17T18:22:33.111246+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 3967.575503,
+  "command_seconds_sum": 7235.978173,
+  "measured_wall_seconds": 3874.650749,
+  "unmeasured_wall_seconds": 92.924754,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "rust-workspace",
+      "seconds": 1861.427424,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-preview",
+      "seconds": 1121.541896,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-linux",
+      "seconds": 623.643145,
+      "result": "PASS"
+    },
+    {
+      "name": "arm64-check",
+      "seconds": 558.497512,
+      "result": "FAIL"
+    },
+    {
+      "name": "jni-link",
+      "seconds": 428.86836,
+      "result": "PASS"
+    },
+    {
+      "name": "arm64-check-ndk",
+      "seconds": 418.970552,
+      "result": "FAIL"
+    },
+    {
+      "name": "gradle-jvm-final",
+      "seconds": 382.844155,
+      "result": "PASS"
+    },
+    {
+      "name": "gradle-jvm-jdk17",
+      "seconds": 334.234197,
+      "result": "FAIL"
+    },
+    {
+      "name": "gradle-apk-final",
+      "seconds": 320.5313,
+      "result": "PASS"
+    },
+    {
+      "name": "ack-full-app",
+      "seconds": 267.583669,
+      "result": "PASS"
+    },
+    {
+      "name": "arm64-check-complete-tools",
+      "seconds": 254.64301,
+      "result": "PASS"
+    },
+    {
+      "name": "gradle-jvm",
+      "seconds": 176.398318,
+      "result": "FAIL"
+    },
+    {
+      "name": "gradle-jvm-transport-final",
+      "seconds": 142.218184,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-android",
+      "seconds": 135.28251,
+      "result": "PASS"
+    },
+    {
+      "name": "ack-300",
+      "seconds": 118.80527,
+      "result": "PASS"
+    },
+    {
+      "name": "global-rustfmt",
+      "seconds": 31.81243,
+      "result": "FAIL"
+    },
+    {
+      "name": "scoped-rustfmt-host",
+      "seconds": 28.592816,
+      "result": "PASS"
+    },
+    {
+      "name": "apk-audit",
+      "seconds": 6.290045,
+      "result": "PASS"
+    },
+    {
+      "name": "isolated-sidebar-ui",
+      "seconds": 5.751257,
+      "result": "PASS"
+    },
+    {
+      "name": "synthetic-pcm-explicit",
+      "seconds": 3.767669,
+      "result": "PASS"
+    },
+    {
+      "name": "compiled-jni-final",
+      "seconds": 3.197309,
+      "result": "PASS"
+    },
+    {
+      "name": "compiled-jni-descriptors",
+      "seconds": 3.080788,
+      "result": "PASS"
+    },
+    {
+      "name": "scope-review",
+      "seconds": 2.203917,
+      "result": "PASS"
+    },
+    {
+      "name": "isolated-video-clock",
+      "seconds": 1.811522,
+      "result": "FAIL"
+    },
+    {
+      "name": "video-clock-ffmpeg7",
+      "seconds": 1.42957,
+      "result": "FAIL"
+    },
+    {
+      "name": "reduced-load-video-clock",
+      "seconds": 0.770505,
+      "result": "PASS"
+    },
+    {
+      "name": "scope-regression-origin",
+      "seconds": 0.767402,
+      "result": "PASS"
+    },
+    {
+      "name": "frozen-sources",
+      "seconds": 0.524208,
+      "result": "PASS"
+    },
+    {
+      "name": "final-source",
+      "seconds": 0.315952,
+      "result": "PASS"
+    },
+    {
+      "name": "scoped-rustfmt",
+      "seconds": 0.173281,
+      "result": "FAIL"
+    }
+  ]
+}

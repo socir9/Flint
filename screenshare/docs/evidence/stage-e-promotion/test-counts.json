@@ -1,0 +1,129 @@
+{
+  "android-preview": {
+    "suites": [
+      {
+        "result": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "result": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "result": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "result": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "result": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "result": "ok",
+        "passed": 9,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "result": "ok",
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "passed": 16,
+    "failed": 0,
+    "ignored": 0
+  },
+  "ack-full-app": {
+    "suites": [
+      {
+        "result": "ok",
+        "passed": 118,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "passed": 118,
+    "failed": 0,
+    "ignored": 0
+  },
+  "isolated-video-clock": {
+    "suites": [
+      {
+        "result": "FAILED",
+        "passed": 0,
+        "failed": 1,
+        "ignored": 0
+      }
+    ],
+    "passed": 0,
+    "failed": 1,
+    "ignored": 0
+  },
+  "isolated-sidebar-ui": {
+    "suites": [
+      {
+        "result": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0
+  },
+  "video-clock-ffmpeg7": {
+    "suites": [
+      {
+        "result": "FAILED",
+        "passed": 0,
+        "failed": 1,
+        "ignored": 0
+      }
+    ],
+    "passed": 0,
+    "failed": 1,
+    "ignored": 0
+  },
+  "synthetic-pcm-explicit": {
+    "suites": [
+      {
+        "result": "ok",
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0
+  },
+  "reduced-load-video-clock": {
+    "suites": [
+      {
+        "result": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0
+  }
+}

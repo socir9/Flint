@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:24:20.211183+00:00",
+  "finished": "2026-10-17T17:24:48.815419+00:00",
+  "child_wall_seconds": 28.592816,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "scoped-rustfmt-host.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

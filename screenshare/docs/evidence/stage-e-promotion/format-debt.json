@@ -1,0 +1,74 @@
+[
+  {
+    "file": "screenshare/android/src/mobile.rs",
+    "base_hunks": {
+      "b6f9173": 4,
+      "3ed6c6d": 4
+    },
+    "current_hunks": 4,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/android/src/native.rs",
+    "base_hunks": {
+      "b6f9173": 0,
+      "3ed6c6d": 9
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/android/src/rtc.rs",
+    "base_hunks": {
+      "b6f9173": 0,
+      "3ed6c6d": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/src/backend.rs",
+    "base_hunks": {
+      "b6f9173": 72,
+      "3ed6c6d": 72
+    },
+    "current_hunks": 72,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/src/chat.rs",
+    "base_hunks": {
+      "b6f9173": 40,
+      "3ed6c6d": 41
+    },
+    "current_hunks": 40,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/src/login.rs",
+    "base_hunks": {
+      "b6f9173": 1,
+      "3ed6c6d": 1
+    },
+    "current_hunks": 1,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/tests/android_microphone_state.rs",
+    "base_hunks": {
+      "b6f9173": 0,
+      "3ed6c6d": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/tests/support/capture_thumbnail.rs",
+    "base_hunks": {
+      "b6f9173": 0,
+      "3ed6c6d": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  }
+]
