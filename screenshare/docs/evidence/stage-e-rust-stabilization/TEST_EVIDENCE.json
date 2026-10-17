@@ -823,6 +823,54 @@
       "source": "self-reported",
       "artifact": "none",
       "reason": "No execution receipt for this platform in the selected evidence directory."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions Headless ubuntu-24.04",
+      "environment": "GitHub hosted runner not allocated; zero job steps",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-rust-stabilization/github-ci.json",
+      "reason": "The job was not started because an Actions budget is preventing further use.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39070573643"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions Headless windows-2022",
+      "environment": "GitHub hosted runner not allocated; zero job steps",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-rust-stabilization/github-ci.json",
+      "reason": "The job was not started because an Actions budget is preventing further use.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39070573643"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions evidence-format",
+      "environment": "GitHub hosted runner not allocated; zero job steps",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-rust-stabilization/github-ci.json",
+      "reason": "The job was not started because an Actions budget is preventing further use.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39070628468"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions compose-validation",
+      "environment": "GitHub hosted runner not allocated; zero job steps",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-rust-stabilization/github-ci.json",
+      "reason": "The job was not started because an Actions budget is preventing further use.",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39070573640"
     }
   ],
   "limitations": [
@@ -833,6 +881,7 @@
     "Android preview/JVM not rerun: only desktop sidebar production code and desktop test fixtures changed; Android source/build/ABI is unchanged.",
     "The first E workspace attempt has truncated stdout and exit101; its cause is UNKNOWN and it is excluded from cause attribution. A complete E rerun is retained.",
     "The initial E/FFmpeg7 low/high batch overlapped the focused NSS build; clean serialized repetitions are used in the comparison table.",
-    "Hosted CI is not established by these local receipts. No merge, release, deployment, CI configuration change, or F integration was performed."
+    "Hosted CI is not established by these local receipts. No merge, release, deployment, CI configuration change, or F integration was performed.",
+    "Post-publication Actions checks are FAIL because budget prevents runner allocation; no hosted test process ran. See github-ci.json. Local Rust GREEN is not hosted CI GREEN."
   ]
 }

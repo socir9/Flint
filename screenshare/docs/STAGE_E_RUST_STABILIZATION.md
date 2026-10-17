@@ -112,12 +112,22 @@ Zmiana produkcyjna usuwa wyłącznie zbędne powiększanie małych rastrów. Wi�
 - 17 default ignored pozostaje niewykonane, z nazwami i powodami w [wynikach](evidence/stage-e-rust-stabilization/results-summary.json). Nie wliczono ich do PASS. Hosted CI nie jest potwierdzone tymi lokalnymi receipts; przed publikacją NOT RUN, aktualny stan należy czytać w Checks PR.
 - Zachowano setup FAIL Clang 19→wymagany 21 oraz NSS, a także błąd powłoki pomocniczego runnera po zakończonej serii (zmieniono aktywny plik; składnię sprawdzono, dane prób i receipts zachowane). Pierwszy E run ma ucięty stdout, exit 101 i przyczynę **UNKNOWN**; nie przypisujemy jej produktowi ani nie deklarujemy jej rozwiązania. Pełny rerun E i końcowy kandydat mają kompletne logi.
 
+## GitHub Actions po publikacji — BLOCKED
+
+Na opublikowanym HEAD dokumentacji `bc798cff2aef9a4d54896539b6c327004e7b1a53` Actions oznaczyło joby jako FAIL **przed przydzieleniem runnera**; lista steps jest pusta. Adnotacja wszystkich zablokowanych jobów brzmi:
+
+> The job was not started because an Actions budget is preventing further use.
+
+Dotyczy to [Linux i Windows headless](https://github.com/socir9/OrbitChat/actions/runs/39070573643), [compose](https://github.com/socir9/OrbitChat/actions/runs/39070573640) oraz [evidence-format](https://github.com/socir9/OrbitChat/actions/runs/39070628468). To stan **CI FAIL / wykonanie testów NOT RUN**, nie nieudany proces testowy Rust. Pełny odczyt API i adnotacje: [github-ci.json](evidence/stage-e-rust-stabilization/github-ci.json). Lokalny walidator struktury opisu PR wykonał się z exit 0.
+
+Lokalna bramka kandydata pozostaje GREEN; **hosted CI nie jest GREEN**. Nie zmieniono workflowów ani budżetu Actions. Archiwum raw-evidence.zip jest zamkniętym snapshotem lokalnej walidacji sprzed publikacji; ten późniejszy stan CI zapisano osobno. Kolejny commit zmienia tylko dokumentację, bez zmiany testowanego kodu. Aktualny stan jest na [Checks #226](https://github.com/socir9/OrbitChat/pull/226/checks).
+
 ## Decyzje
 
 1. **Czy Rust C+D+E+#225 jest GREEN?** Tak dla sprawdzonego kandydata z osobną stabilizacją `de74f6d`: pełny workspace exit 0 i zero niewyjaśnionych FAIL w końcowej bramce. Czysty E+#225 też miał pojedynczy exit 0, lecz jego stary Sidebar nadal ma odtwarzalny FAIL pod silniejszym load.
 2. **Czy wideo i Sidebar są stabilne?** Wszystkie wykonane powtórzenia poprawionego kodu są PASS na opisanym Linux/FFmpeg 5.1.9/7.1.5, także przy czterech workerach CPU. To ograniczona, zmierzona seria, nie gwarancja wszystkich platform i obciążeń.
 3. **Czy istnieje potwierdzona regresja produkcyjna E?** Nie wykazano takiej regresji. Potwierdzono starszą nieefektywność produkcyjnego dekodera Sidebar (kod obecny od `71bd0a701d245f932cf81935090a8b9c603dcf3d`) oraz dwa problemy synchronizacji fixture.
-4. **Czy rozpocząć promocję #224?** Nie dla obecnych zdalnych HEAD-ów. Najpierw należy uwzględnić niezależne #225 i tę stabilizację w docelowej integracji. #223 pozostaje OPEN/DRAFT; F nie rozpoczęto.
+4. **Czy rozpocząć promocję #224?** Nie dla obecnych zdalnych HEAD-ów. Najpierw należy uwzględnić niezależne #225 i tę stabilizację w docelowej integracji oraz uzyskać wykonanie wymaganych checks po odblokowaniu budżetu Actions. #223 pozostaje OPEN/DRAFT; F nie rozpoczęto.
 
 ## Test Evidence
 
