@@ -1,0 +1,14 @@
+{
+  "apk_sha256": "eea541b03cbe8628fa2488aa3e538a5d8963f8f3a70aea540929a3558d7c4b4f",
+  "jni_sha256": "4450753a2e6d7047fc85548c8761a7ae35d50f12c7f55a397e081fd80bf8d7c1",
+  "elf_machine": "AArch64",
+  "load_alignments": [
+    16384,
+    16384,
+    16384,
+    16384
+  ],
+  "independently_stripped_current_jni_matches_apk": true,
+  "unstripped_current_jni_sha256": "ddd1abfba38ce62ea2063b173baf32b49f8727e61ba5bd4be23703ca62b1b40c",
+  "unsigned_dev_JNI_build_only": true
+}

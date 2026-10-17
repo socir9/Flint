@@ -101,7 +101,8 @@ impl Rtc {
             cancel: cancel.clone(),
             muted: AtomicBool::new(!microphone),
             requested_muted: AtomicBool::new(!microphone),
-            requires_user_action: AtomicBool::new(false),
+            // A muted startup is not consent to a later timer-driven unmute.
+            requires_user_action: AtomicBool::new(!microphone),
             privacy_epoch: AtomicU64::new(0),
             mute_request: AtomicU64::new(0),
             handled_mute_failure: AtomicU64::new(0),

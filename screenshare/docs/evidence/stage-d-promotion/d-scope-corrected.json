@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-d/verify-scope.py\"]",
+  "started": "2026-10-17T16:35:52.547875+00:00",
+  "finished": "2026-10-17T16:35:52.663174+00:00",
+  "duration_seconds": 0.114821,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 212589,
+    "nr_periods_delta": 2,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

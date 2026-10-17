@@ -158,6 +158,28 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         check(current.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone publication failed" }
     }
 
+    /** Final startup admission; no suspended ACK/publication may restore revoked intent. */
+    internal suspend fun completeStartup(current: Room, owner: String, epoch: Long,
+        microphone: Boolean, transport: Long, intent: Long) {
+        fun owns() = room === current && id == owner && epoch == connectionEpoch.get()
+        fun unchanged() = transport == transportEpoch.get() && intent == microphoneIntent.get()
+        activity.requireForeground(owner)
+        if (!owns()) return
+        var enabled = microphone && unchanged() && !microphoneRequiresUserAction
+        applyMicrophone(current, enabled)
+        if (!owns()) return
+        if (enabled && !unchanged()) {
+            enabled = false
+            applyMicrophone(current, false)
+            if (!owns()) return
+        }
+        microphoneWanted = enabled; microphoneGain.muted = !enabled
+        activity.microphoneChanged(owner, enabled)
+        // A reconnect that interrupted startup must finish through Reconnected,
+        // rather than being reported ready by this older startup completion.
+        if (transport == transportEpoch.get()) connected = true
+    }
+
     private fun refreshPreview(current: Room) {
         val source = if (screenOwner != 0L) Track.Source.SCREEN_SHARE else Track.Source.CAMERA
         val track = current.localParticipant.getTrackPublication(source)?.track as? VideoTrack
@@ -284,7 +306,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val commandId = data.getString("id")
         if (action == "rtcConnect") {
             activity.callStarting(commandId)
-            connected = false; microphoneRequiresUserAction = false
+            connected = false
+            val microphone = data.optBoolean("microphone", false)
+            microphoneRequiresUserAction = !microphone
+            val startingTransport = transportEpoch.get()
             microphoneGain.muted = true; microphoneWanted = false
             (room?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
             val epoch = connectionEpoch.incrementAndGet()
@@ -296,7 +321,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     captures = CaptureFence(); microphoneGain = MicrophoneGain()
                     id = commandId; error = ""
                 }
-                val microphone = data.optBoolean("microphone", true)
+                val startingIntent = microphoneIntent.get()
                 if (!ensureMicrophonePermission()) {
                     if (epoch == connectionEpoch.get()) { close(); id = commandId; error = "Microphone permission was denied or timed out." }
                     return@launch
@@ -357,17 +382,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     val input = data.optString("device").ifEmpty { selectedInputId }
                     if (input.isNotEmpty()) selectedInputId = input
                     applyInputDevice(next, input)
-                    activity.requireForeground(commandId)
-                    if (room !== next || epoch != connectionEpoch.get()) return@launch
-                    applyMicrophone(next, microphone)
-                    if (room !== next || id != commandId || epoch != connectionEpoch.get()) {
-                        next.disconnect()
-                        return@launch
-                    }
-                    microphoneGain.muted = !microphone
-                    microphoneRequiresUserAction = false
-                    activity.microphoneChanged(commandId, microphone)
-                    connected = true
+                    completeStartup(next, commandId, epoch, microphone, startingTransport, startingIntent)
                 } catch (_: Exception) {
                     synchronized(this@RealtimeBridge) {
                         if (room === next && id == commandId && epoch == connectionEpoch.get()) {

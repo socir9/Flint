@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--check\", \"screenshare/src/chat_preload_tests.rs\", \"screenshare/tests/support/thumbnail_viewport.rs\", \"/workspace/OrbitChat/work/promote-c/helper.rs\"]",
+  "started": "2026-10-17T15:51:16.190616+00:00",
+  "finished": "2026-10-17T15:51:16.225533+00:00",
+  "duration_seconds": 0.034465,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 67523,
+    "nr_periods_delta": 0,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

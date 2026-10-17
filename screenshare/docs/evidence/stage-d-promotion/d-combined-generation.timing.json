@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T16:34:12.480507+00:00",
+  "finished": "2026-10-17T16:35:58.931209+00:00",
+  "child_wall_seconds": 106.441472,
+  "cache_wait_seconds": 7e-06,
+  "exit_code": 0,
+  "receipt": "d-combined-generation.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
