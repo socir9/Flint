@@ -72,26 +72,30 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
     std::fs::write(directory.path().join("incoming-call-size.txt"), "125").unwrap();
     let _sidebar = sidebar_image::setup(&app, preferences.clone());
     let _appearance = appearance::setup(&app, directory.path().to_owned());
-    let wait = |ready: &dyn Fn() -> bool| {
+    let wait = |checkpoint: &str, ready: &dyn Fn() -> bool| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while !ready() {
             assert!(
                 std::time::Instant::now() < deadline,
-                "async UI result timed out"
+                "async UI result timed out at {checkpoint}; has_picture={}, incoming_size={}, sidebar_status={}, theme_status={}", app.global::<SidebarImage>().get_has_picture(), app.get_incoming_size_percent(), app.global::<SidebarImage>().get_status(), app.get_theme_status()
             );
             slint::platform::update_timers_and_animations();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     };
-    wait(&|| {
-        app.global::<SidebarImage>().get_has_picture() && app.get_incoming_size_percent() == 125.
-    });
+    wait(
+        "load sidebar artwork and incoming-call preferences",
+        &|| {
+            app.global::<SidebarImage>().get_has_picture()
+                && app.get_incoming_size_percent() == 125.
+        },
+    );
     assert_eq!(app.global::<SidebarImage>().get_size(), 120.);
     app.global::<SidebarImage>().invoke_remove();
     app.global::<CustomTheme>().set_borderless_messages(true);
     app.global::<CustomTheme>().set_message_alignment(2);
     app.global::<CustomTheme>().invoke_message_style_changed();
-    wait(&|| {
+    wait("persist sidebar removal and message style", &|| {
         std::fs::read_to_string(&preferences)
             .ok()
             .is_some_and(|s| s.contains("\"enabled\":false"))
@@ -159,6 +163,19 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
                 ..Default::default()
             },
         ])));
+        app.set_chat_draft("".into());
+        click(&app, width as f32 / 2. + 60., height as f32 - 50.);
+        for event in [
+            WindowEvent::KeyPressed { text: "a".into() },
+            WindowEvent::KeyReleased { text: "a".into() },
+        ] {
+            app.window().dispatch_event(event);
+        }
+        assert_eq!(
+            app.get_chat_draft(),
+            "a",
+            "the actual composer must receive keyboard input"
+        );
         app.set_chat_reply_label("Peer: original".into());
         app.set_chat_typing_name("Peer".into());
         for alignment in 0..3 {
