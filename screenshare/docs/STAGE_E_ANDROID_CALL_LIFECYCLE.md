@@ -1,6 +1,6 @@
 # Etap E — OC-06: rozmowa i mikrofon Android w tle
 
-Status: implementacja gotowa do przeglądu; akceptacja na urządzeniu **NOT RUN**.
+Status: implementacja w [draft PR #223](https://github.com/socir9/OrbitChat/pull/223), gotowa do przeglądu; akceptacja na urządzeniu **NOT RUN**.
 Nie wykonano merge, wdrożenia, podpisania wydania ani publikacji.
 
 ## Zależności i przyczyna
@@ -117,7 +117,10 @@ Receipty pochodzą z lokalnych procesów; nie są dowodem GitHub Actions.
 | Rust bin — równolegle | **FAIL: 101 PASS / 1 FAIL** — test zegara wideo; ponowny test izolowany PASS |
 | Rust bin — serial | **FAIL: 101 PASS / 1 FAIL** — snapshot ACK z B |
 | Snapshot ACK — izolacja E i baza D | **FAIL** w obu: `controlled fixture did not reach its checkpoint: Elapsed(())` |
+| Hosted GitHub Actions | **BLOCKED**: budżet; 4 joby nie wystartowały, status GitHub failure |
 | Windows / fizyczny Android / runtime CPU i RSS | **NOT RUN** |
+
+GitHub [ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/39029717672), [Integration](https://github.com/socir9/OrbitChat/actions/runs/39029717671) i [Evidence](https://github.com/socir9/OrbitChat/actions/runs/39029717669) zgłosił: `The job was not started because an Actions budget is preventing further use.` Nie zmieniano CI.
 
 Nie naprawiano synchronizacji B w tym PR. Porażka snapshot ACK występuje także
 na czystym archiwum HEAD D, bez zmian E; nie ogłaszamy całej regresji jako GREEN.
@@ -351,25 +354,26 @@ F: poza zakresem; nie realizowano ani nie weryfikowano w tej pracy.
       "result": "NOT RUN",
       "source": "self-reported",
       "artifact": "none",
-      "reason": "This workspace is Linux; no Windows process was executed."
+      "reason": "No local Windows runner; hosted Windows job also did not start because Actions budget blocked it."
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "infrastructure",
       "command": "GitHub Actions PR checks",
-      "environment": "Hosted CI",
+      "environment": "GitHub Actions, PR #223",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "PR checks pending creation",
-      "reason": "No hosted CI success is claimed; status checked after PR creation."
+      "artifact": "screenshare/docs/stage-e-evidence/ci-status.json",
+      "reason": "BLOCKED by Actions budget; all four jobs did not start. GitHub conclusion failure is not a failing executed test. See captured annotation and job URLs."
     }
   ],
   "limitations": [
     "Physical Android 9–16, real RTP/locked screen, OEM/Doze, system permissions, notification IPC and device CPU/RSS/latency NOT RUN.",
     "Two broad Rust binary attempts have FAIL outcomes; the persistent snapshot ACK failure also occurs on unchanged Stage D.",
     "Unsigned verification APK contains dev-profile Rust JNI with 16 KB segment alignment; no release/signing/deployment.",
-    "Changed Rust hunks formatted; existing full-file formatting differences are preserved. CI has not established PASS."
+    "Changed Rust hunks formatted; existing full-file formatting differences are preserved. CI has not established PASS.",
+    "Hosted CI BLOCKED by Actions budget: no execution, no CI PASS claimed."
   ]
 }
 ```
