@@ -1,11 +1,11 @@
 {
   "started": "2026-10-17T13:54:57.712299+00:00",
-  "finished": "2026-10-17T14:42:19.022439+00:00",
+  "finished": "2026-10-17T14:48:25.590611+00:00",
   "boundary_basis": "explicit task boundaries",
-  "wall_seconds": 2841.31014,
+  "wall_seconds": 3207.878312,
   "command_seconds_sum": 2155.289605,
   "measured_wall_seconds": 1917.822343,
-  "unmeasured_wall_seconds": 923.487797,
+  "unmeasured_wall_seconds": 1290.055969,
   "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
   "slowest": [
     {

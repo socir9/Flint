@@ -195,11 +195,11 @@
       "kind": "automated",
       "area": "integration",
       "command": "NOT RUN — GitHub Actions for this PR",
-      "environment": "Hosted Actions; status to be linked after PR creation",
+      "environment": "GitHub Actions for PR #224, code b256ef64fc5295f771ec10414ba6311582e169b2",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "PR checks after creation",
-      "reason": "No hosted execution is claimed before the PR is created."
+      "artifact": "screenshare/docs/evidence/stage-f/github-actions.json",
+      "reason": "BLOCKED/NOT RUN: all four jobs have no steps and annotation: The job was not started because an Actions budget is preventing further use."
     }
   ],
   "limitations": [

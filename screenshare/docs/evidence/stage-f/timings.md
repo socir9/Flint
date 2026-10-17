@@ -1,6 +1,6 @@
 # Recorded task timings
 
-Window (explicit task boundaries): 2841.310s; measured command coverage: 1917.822s; outside measurements: 923.488s.
+Window (explicit task boundaries): 3207.878s; measured command coverage: 1917.822s; outside measurements: 1290.056s.
 
 Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.
 
@@ -61,7 +61,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-arm64-configured.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-arm64-configured.json",
       "reason": "Process exited 101; retained, including failures preceding fixes."
     },
     {
@@ -72,7 +72,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-arm64-final.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-arm64-final.json"
     },
     {
       "platform": "Linux",
@@ -92,7 +92,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-arm64-sdk.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-arm64-sdk.json"
     },
     {
       "platform": "Linux",
@@ -102,7 +102,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-arm64-tools.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-arm64-tools.json",
       "reason": "Process exited 101; retained, including failures preceding fixes."
     },
     {
@@ -113,7 +113,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-arm64.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-arm64.json",
       "reason": "Process exited 101; retained, including failures preceding fixes."
     },
     {
@@ -124,7 +124,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-bootstrap.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-bootstrap.json"
     },
     {
       "platform": "Linux",
@@ -144,7 +144,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-preview-green.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-preview-green.json"
     },
     {
       "platform": "Linux",
@@ -154,7 +154,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/android-rust-target.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/android-rust-target.json"
     },
     {
       "platform": "Linux",
@@ -227,7 +227,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/fmt-new.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/fmt-new.json"
     },
     {
       "platform": "Linux",
@@ -237,7 +237,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/gradle-compilation.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/gradle-compilation.json",
       "reason": "Process exited 1; retained, including failures preceding fixes."
     },
     {
@@ -248,7 +248,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/gradle-final.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/gradle-final.json"
     },
     {
       "platform": "Linux",
@@ -258,7 +258,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/gradle-green.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/gradle-green.json"
     },
     {
       "platform": "Linux",
@@ -299,7 +299,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/java-final-corrected.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/java-final-corrected.json"
     },
     {
       "platform": "Linux",
@@ -309,7 +309,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/java-final.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/java-final.json",
       "reason": "Process exited 2; retained, including failures preceding fixes."
     },
     {
@@ -320,7 +320,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/java-green.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/java-green.json"
     },
     {
       "platform": "Linux",
@@ -340,7 +340,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/java-ownership-final.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/java-ownership-final.json"
     },
     {
       "platform": "Linux",
@@ -361,7 +361,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/picker-owner-red.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/picker-owner-red.json"
     },
     {
       "platform": "Linux",
@@ -371,7 +371,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/rust-all-tests.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/rust-all-tests.json"
     },
     {
       "platform": "Linux",
@@ -392,7 +392,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/snapshot-ack-control.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/snapshot-ack-control.json"
     },
     {
       "platform": "Linux",
@@ -412,7 +412,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/upload-green.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/upload-green.json"
     },
     {
       "platform": "Linux",
@@ -433,7 +433,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/upload-red.json"
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/upload-red.json"
     },
     {
       "platform": "Linux",
@@ -443,7 +443,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/upload-regression-red.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/upload-regression-red.json",
       "reason": "Process exited 101; retained, including failures preceding fixes."
     },
     {
@@ -454,7 +454,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/workspace-corrected.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/workspace-corrected.json",
       "reason": "Process exited -2; retained, including failures preceding fixes."
     },
     {
@@ -465,7 +465,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "environment": "Local process receipt; CI authority is separate",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "screenshare/docs/evidence/stage-f/workspace.json",
+      "artifact": "screenshare/docs/evidence/stage-f/raw-evidence.zip::receipts/workspace.json",
       "reason": "Process exited 101; retained, including failures preceding fixes."
     },
     {

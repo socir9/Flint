@@ -1,6 +1,6 @@
 # Etap F — upload, własność importów i Android Back
 
-Raport po polsku. Baza: `integration` **14a5b5a46886976b5ee0e4697225d6ee0758ccfb**. Osobna gałąź `fix/stage-f-upload-import-back`. PR: PENDING. Bez merge, wydania, deploymentu, zmian backendu i kontraktów HTTP/realtime.
+Raport po polsku. Baza: `integration` **14a5b5a46886976b5ee0e4697225d6ee0758ccfb**. Osobna gałąź `fix/stage-f-upload-import-back`. PR: [#224](https://github.com/socir9/OrbitChat/pull/224). Bez merge, wydania, deploymentu, zmian backendu i kontraktów HTTP/realtime.
 
 | ID | Priorytet | Status | Testy | PR | Pozostałe ryzyko |
 |---|---|---|---|---|---|
@@ -124,6 +124,18 @@ Statusy poprzednich etapów pochodzą z ich PR/raportów; nie oznaczają ponowne
 | OC-15 | F, zaimplementowany | Real mobile Slint render/properties; review/integracja i hardware/gesture oczekują |
 
 Zaimplementowane i scalone są etapy prywatności, A i B. C/D/E oraz F mają kod i testy, lecz oczekują review/integracji; C ma konflikt, E jest draft na D. Testy natywne pozostają osobną bramką dla funkcji platformowych. Pełna zielona regresja jest **zablokowana przez snapshot ACK**, którego naprawę należy wykonać w oddzielnym PR.
+
+## GitHub Actions i wersja sprawdzonego kodu
+
+Kod: `b256ef64fc5295f771ec10414ba6311582e169b2`; końcowy snapshot plików źródłowych pozostaje taki sam po uzupełnieniu dokumentacji. PR #224 jest OPEN do integration; nie wykonano merge.
+
+Dla tego kodu cztery joby mają `steps: []` oraz adnotację **The job was not started because an Actions budget is preventing further use.** Oznacza to **BLOCKED / NOT RUN**, choć GitHub pokazuje conclusion FAILURE. Nie jest to wykonany test ani PASS/FAIL produktu:
+
+- [Integration / compose-validation](https://github.com/socir9/OrbitChat/actions/runs/39042157742).
+- [Test evidence / evidence-format](https://github.com/socir9/OrbitChat/actions/runs/39042157743).
+- [ScreenShare Linux i Windows](https://github.com/socir9/OrbitChat/actions/runs/39042157746).
+
+[Stan jobów, SHA i adnotacje](evidence/stage-f/github-actions.json). Struktura lokalnego Test Evidence została osobno zweryfikowana przez repozytoryjny validator; nie ustanawia to autorytetu CI. Historyczne receipts i timingi są w [raw-evidence.zip](evidence/stage-f/raw-evidence.zip), pod `receipts/`; indeks archiwum podaje SHA256. Nowe pliki `.json` w katalogu dowodów to wybrane bezpośrednie odwołania końcowego raportu.
 
 ## Test Evidence
 
@@ -325,11 +337,11 @@ Zaimplementowane i scalone są etapy prywatności, A i B. C/D/E oraz F mają kod
       "kind": "automated",
       "area": "integration",
       "command": "NOT RUN — GitHub Actions for this PR",
-      "environment": "Hosted Actions; status to be linked after PR creation",
+      "environment": "GitHub Actions for PR #224, code b256ef64fc5295f771ec10414ba6311582e169b2",
       "result": "NOT RUN",
       "source": "self-reported",
-      "artifact": "PR checks after creation",
-      "reason": "No hosted execution is claimed before the PR is created."
+      "artifact": "screenshare/docs/evidence/stage-f/github-actions.json",
+      "reason": "BLOCKED/NOT RUN: all four jobs have no steps and annotation: The job was not started because an Actions budget is preventing further use."
     }
   ],
   "limitations": [

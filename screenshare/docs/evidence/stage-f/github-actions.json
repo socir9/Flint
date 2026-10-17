@@ -1,0 +1,76 @@
+{
+  "observed_pr": "https://github.com/socir9/OrbitChat/pull/224",
+  "observed_head": "b256ef64fc5295f771ec10414ba6311582e169b2",
+  "runs": [
+    {
+      "id": 39042157742,
+      "name": "Integration",
+      "head_sha": "b256ef64fc5295f771ec10414ba6311582e169b2",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39042157742",
+      "jobs": [
+        {
+          "id": 117423652082,
+          "name": "compose-validation",
+          "status": "completed",
+          "conclusion": "failure",
+          "steps": [],
+          "failure_annotations": [
+            "The job was not started because an Actions budget is preventing further use."
+          ]
+        }
+      ]
+    },
+    {
+      "id": 39042157743,
+      "name": "Test evidence structure",
+      "head_sha": "b256ef64fc5295f771ec10414ba6311582e169b2",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39042157743",
+      "jobs": [
+        {
+          "id": 117423651971,
+          "name": "evidence-format",
+          "status": "completed",
+          "conclusion": "failure",
+          "steps": [],
+          "failure_annotations": [
+            "The job was not started because an Actions budget is preventing further use."
+          ]
+        }
+      ]
+    },
+    {
+      "id": 39042157746,
+      "name": "ScreenShare",
+      "head_sha": "b256ef64fc5295f771ec10414ba6311582e169b2",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39042157746",
+      "jobs": [
+        {
+          "id": 117423652053,
+          "name": "Headless ubuntu-24.04",
+          "status": "completed",
+          "conclusion": "failure",
+          "steps": [],
+          "failure_annotations": [
+            "The job was not started because an Actions budget is preventing further use."
+          ]
+        },
+        {
+          "id": 117423652244,
+          "name": "Headless windows-2022",
+          "status": "completed",
+          "conclusion": "failure",
+          "steps": [],
+          "failure_annotations": [
+            "The job was not started because an Actions budget is preventing further use."
+          ]
+        }
+      ]
+    }
+  ]
+}
