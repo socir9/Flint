@@ -290,3 +290,19 @@ User authorized merge to `integration` and requested no GitHub CI. Follow-up fix
 2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.
 
 2026-10-15: Linux Niri/Hyprland Settings now lists active monitors and Both; direct output capture starts without a portal picker. Separate call voice and screen audio players apply live percentage faders. No server/signaling contract change. Headless branch-compatibility and packaging evidence: screenshare/docs/FLINT_DIRECT_CAPTURE_PUSH_EVIDENCE.md. Live capture and playback remain unverified.
+
+
+## 2026-10-16 — etap A: załączniki Androida (OC-04, OC-07)
+
+Baza integration `36c8fce`, po scalonym PR #218. Mobilny zapis pliku bez lokalnej
+ścieżki uruchamia istniejące authenticated download, a jawna intencja save
+przetrwa trwający preview/preload. UI Androida renderuje wszystkie załączniki
+z indeksowanymi callbackami i poprawną wysokością. Wewnętrzny callback
+`chat-save-attachment-requested` jest zadeklarowany w obu AppWindow; kontrakty
+HTTP/realtime, backend i wersja pozostają bez zmian. OC-01/OC-02 tylko w regresjach.
+
+307 testów Rust PASS (17 domyślnie ignored), 2 testy rzeczywistego mobilnego UI
+na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcowy
+Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
+NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
+[Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).

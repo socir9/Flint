@@ -3209,6 +3209,9 @@ fn commit_audio_settings(
     *current=requested;
     Ok(())
 }
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "backend/android_attachment_tests.rs"]
+mod android_attachment_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3228,10 +3231,10 @@ mod tests {
         }).unwrap();
         assert_eq!(attempts,2);assert_eq!(active.microphone,"owned-yeti");
     }
-    fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
+    pub(super) fn fixture_message(scope: Uuid, server: Uuid, content: &str) -> models::Message {
         serde_json::from_value(json!({"id":server,"author_id":Uuid::nil(),"direct_conversation_id":scope,"channel_id":null,"content":content,"reply_to_id":null,"created_at":"2026-10-10T12:00:00Z"})).unwrap()
     }
-    fn fixture_hub(profile: PathBuf, api: &str) -> Arc<Hub> {
+    pub(super) fn fixture_hub(profile: PathBuf, api: &str) -> Arc<Hub> {
         let hub = Hub::with_vault(
             profile,
             Endpoints::new(api, true).unwrap(),

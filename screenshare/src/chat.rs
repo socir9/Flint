@@ -1560,6 +1560,13 @@ fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum AttachmentIntent {
+    Preload,
+    Preview,
+    Save,
+}
+
 /// Retain this runtime while the app runs. Network workers may clone `events`
 /// and send updates from any thread. The timer publishes them on the UI thread.
 pub struct ChatRuntime {
@@ -2279,8 +2286,17 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             state.publish(&app);
         }
     });
-    // False means background preload; true means the user asked to open/play.
     let preview_requests = Rc::new(RefCell::new(HashMap::new()));
+    let saves = preview_requests.clone();
+    let weak = app.as_weak();
+    app.on_chat_save_attachment_requested(move |id, index| {
+        if let Some(app) = weak.upgrade() {
+            saves.borrow_mut().insert(
+                (app.get_chat_active_id().to_string(), id, index),
+                AttachmentIntent::Save,
+            );
+        }
+    });
     let previews = preview_requests.clone();
     let weak = app.as_weak();
     app.on_chat_preview_attachment_at(move |id, index| {
@@ -2304,9 +2320,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 app.invoke_chat_open_media(path);
                 return;
             }
-            previews
-                .borrow_mut()
-                .insert((app.get_chat_active_id().to_string(), id, index), true);
+            previews.borrow_mut().insert(
+                (app.get_chat_active_id().to_string(), id, index),
+                AttachmentIntent::Preview,
+            );
             app.invoke_chat_fetch_attachment_at(id, index);
         }
     });
@@ -2408,16 +2425,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         preview_requests
                             .borrow_mut()
                             .remove(&(conversation.clone(), *id, *index));
-                    if let Some(open) = intent {
-                        // Only an explicit click starts playback; preload never saves or plays.
-                        if open && conversation == &state.active {
-                            app.invoke_chat_preview_attachment_at(*id, *index);
+                    match intent {
+                        Some(AttachmentIntent::Preview) => {
+                            if conversation == &state.active {
+                                app.invoke_chat_preview_attachment_at(*id, *index);
+                            }
                         }
-                    } else if conversation == &state.active {
-                        app.invoke_chat_download_attachment_at(*id, *index);
-                    } else {
-                        state.status =
-                            "Attachment is ready. Return to its conversation to save it.".into();
+                        Some(AttachmentIntent::Preload) => {}
+                        Some(AttachmentIntent::Save) | None => {
+                            if conversation == &state.active {
+                                app.invoke_chat_download_attachment_at(*id, *index);
+                            } else {
+                                state.status =
+                                    "Attachment is ready. Return to its conversation to save it."
+                                        .into();
+                            }
+                        }
                     }
                 }
                 if let ChatEvent::CaptureFailed(error) = &event {
@@ -2518,7 +2541,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                             preview_requests
                                 .borrow_mut()
                                 .entry((state.active.clone(), message.id, index as i32))
-                                .or_insert(false);
+                                .or_insert(AttachmentIntent::Preload);
                             app.invoke_chat_fetch_attachment_at(message.id, index as i32);
                         }
                     }
