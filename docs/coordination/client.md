@@ -310,3 +310,18 @@ scan nie wykazuje nowych hunks. Windows i natywny Android NOT RUN. Harness 20 pr
 accept call mediana 84,911 → 0,793 ms, tekst 84,172 → 0,677 ms; 128 wiadomości
 128 → 1 GET read-state. To nie pomiary natywnej aplikacji.
 [Raport, pełne Test Evidence, benchmarki i instrukcje natywne](../../screenshare/docs/COMMAND_CONCURRENCY_STAGE_B.md).
+
+## 2026-10-16 — etap A: załączniki Androida (OC-04, OC-07)
+
+Baza integration `36c8fce`, po scalonym PR #218. Mobilny zapis pliku bez lokalnej
+ścieżki uruchamia istniejące authenticated download, a jawna intencja save
+przetrwa trwający preview/preload. UI Androida renderuje wszystkie załączniki
+z indeksowanymi callbackami i poprawną wysokością. Wewnętrzny callback
+`chat-save-attachment-requested` jest zadeklarowany w obu AppWindow; kontrakty
+HTTP/realtime, backend i wersja pozostają bez zmian. OC-01/OC-02 tylko w regresjach.
+
+307 testów Rust PASS (17 domyślnie ignored), 2 testy rzeczywistego mobilnego UI
+na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcowy
+Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
+NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
+[Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).
