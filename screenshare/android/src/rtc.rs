@@ -59,6 +59,8 @@ pub struct Rtc {
     cancel: CancellationToken,
     muted: AtomicBool,
     requested_muted: AtomicBool,
+    requires_user_action: AtomicBool,
+    privacy_epoch: AtomicU64,
     mute_request: AtomicU64,
     handled_mute_failure: AtomicU64,
     mute_error: Mutex<Option<String>>,
@@ -99,6 +101,8 @@ impl Rtc {
             cancel: cancel.clone(),
             muted: AtomicBool::new(!microphone),
             requested_muted: AtomicBool::new(!microphone),
+            requires_user_action: AtomicBool::new(false),
+            privacy_epoch: AtomicU64::new(0),
             mute_request: AtomicU64::new(0),
             handled_mute_failure: AtomicU64::new(0),
             mute_error: Mutex::new(None),
@@ -153,6 +157,14 @@ impl Rtc {
             if let Some(enabled) = state["microphoneEnabled"].as_bool() {
                 self.muted.store(!enabled, Ordering::Release);
             }
+        }
+        let privacy_epoch = state["microphonePrivacyEpoch"].as_u64().unwrap_or(1);
+        if state["microphoneRequiresUserAction"].as_bool() == Some(true)
+            && self.privacy_epoch.swap(privacy_epoch, Ordering::AcqRel) != privacy_epoch
+        {
+            self.requires_user_action.store(true, Ordering::Release);
+            self.muted.store(true, Ordering::Release);
+            self.requested_muted.store(true, Ordering::Release);
         }
         let failed_request = state["microphoneFailureRequest"].as_u64().unwrap_or(0);
         if failed_request > 0
@@ -264,7 +276,24 @@ impl Rtc {
     pub fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Acquire)
     }
+    pub fn belongs_to(&self, id: &str) -> bool {
+        self.id == id
+    }
+    pub fn microphone_requires_user_action(&self) -> bool {
+        self.requires_user_action.load(Ordering::Acquire)
+    }
+    pub fn set_muted_explicit(&self, muted: bool) -> Result<(), String> {
+        let forced = self.requires_user_action.swap(false, Ordering::AcqRel);
+        let result = self.set_muted(muted);
+        if result.is_err() && forced {
+            self.requires_user_action.store(true, Ordering::Release);
+        }
+        result
+    }
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
+        if !muted && self.microphone_requires_user_action() {
+            return Ok(());
+        }
         if let Some(error) = self.mute_error.lock().unwrap().take() {
             return Err(error);
         }

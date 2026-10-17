@@ -1,0 +1,157 @@
+{
+  "started": "2026-10-17T11:12:40.066632+00:00",
+  "finished": "2026-10-17T11:41:51.189272+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 1751.12264,
+  "command_seconds_sum": 1518.750399,
+  "measured_wall_seconds": 863.029226,
+  "unmeasured_wall_seconds": 888.093414,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "android-native-build",
+      "seconds": 197.03869,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-regressions",
+      "seconds": 153.285535,
+      "result": "FAIL"
+    },
+    {
+      "name": "baseline-d-snapshot",
+      "seconds": 85.126144,
+      "result": "FAIL"
+    },
+    {
+      "name": "gradle-apk",
+      "seconds": 84.810972,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-chat-final",
+      "seconds": 71.925635,
+      "result": "PASS"
+    },
+    {
+      "name": "android-unit-validated",
+      "seconds": 70.435024,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-clippy",
+      "seconds": 68.609787,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-microphone",
+      "seconds": 65.586406,
+      "result": "PASS"
+    },
+    {
+      "name": "android-final-build-tests",
+      "seconds": 61.125647,
+      "result": "PASS"
+    },
+    {
+      "name": "android-unit-green-2",
+      "seconds": 56.610836,
+      "result": "PASS"
+    },
+    {
+      "name": "android-unit-final",
+      "seconds": 55.189563,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-jvm-instrumentation",
+      "seconds": 54.88183,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-native-final",
+      "seconds": 52.669816,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-binary-serial",
+      "seconds": 51.371977,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-native-16k",
+      "seconds": 48.866023,
+      "result": "PASS"
+    },
+    {
+      "name": "arm64-check-2",
+      "seconds": 47.229467,
+      "result": "PASS"
+    },
+    {
+      "name": "android-release-verification",
+      "seconds": 47.079874,
+      "result": "PASS"
+    },
+    {
+      "name": "desktop-clippy",
+      "seconds": 46.176704,
+      "result": "PASS"
+    },
+    {
+      "name": "android-jvm-green",
+      "seconds": 45.572515,
+      "result": "PASS"
+    },
+    {
+      "name": "android-clippy-final",
+      "seconds": 31.627359,
+      "result": "PASS"
+    },
+    {
+      "name": "android-permission-regression",
+      "seconds": 30.974029,
+      "result": "PASS"
+    },
+    {
+      "name": "background-microphone-red",
+      "seconds": 28.971464,
+      "result": "FAIL"
+    },
+    {
+      "name": "desktop-clippy-final",
+      "seconds": 27.773869,
+      "result": "PASS"
+    },
+    {
+      "name": "android-unit-green",
+      "seconds": 24.105089,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-failed-checks-retry",
+      "seconds": 6.067864,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-integration",
+      "seconds": 3.201569,
+      "result": "PASS"
+    },
+    {
+      "name": "apk-integration",
+      "seconds": 1.367984,
+      "result": "PASS"
+    },
+    {
+      "name": "apk-integration-final",
+      "seconds": 1.068032,
+      "result": "PASS"
+    },
+    {
+      "name": "arm64-check",
+      "seconds": 0.000695,
+      "result": "FAIL"
+    }
+  ]
+}

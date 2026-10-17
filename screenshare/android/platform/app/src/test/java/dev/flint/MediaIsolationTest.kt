@@ -23,7 +23,7 @@ class MediaIsolationTest {
     @After fun resetDispatcher() { Dispatchers.resetMain() }
 
     private inner class Fixture(scope: TestScope) {
-        val activity=mock(FlintActivity::class.java)
+        val activity=mock(RtcHost::class.java)
         val room=mock(Room::class.java,RETURNS_DEEP_STUBS)
         val participant=mock(LocalParticipant::class.java)
         val module=mock(livekit.org.webrtc.audio.JavaAudioDeviceModule::class.java)
@@ -138,7 +138,7 @@ class MediaIsolationTest {
         f.start("screen",3);f.consent(3);oldStop();advanceUntilIdle()
         assertTrue(f.screenPublished)
         f.stop("screen",2);assertTrue(f.screenPublished)
-        f.bridge.destroy();f.consent(3);assertEquals("{}",f.bridge.request("rtcState","fixture"))
+        f.bridge.destroy();f.consent(3);assertFalse(f.state().getBoolean("connected"));assertFalse(f.state().getBoolean("microphoneEnabled"))
     }
     @Test fun deniedProjectionFailsWithoutPublishingOrMutingMicrophone()=runTest {
         val f=Fixture(this);f.publications();f.mute(false)
@@ -191,7 +191,7 @@ class MediaIsolationTest {
         verify(f.participant,never()).getOrCreateDefaultAudioTrack()
         f.bridge.request("rtcClose","fixture")
         f.bridge.microphonePermissionResult();f.consent(1)
-        assertEquals("{}",f.bridge.request("rtcState","fixture"))
+        assertFalse(f.state().getBoolean("connected"));assertFalse(f.state().getBoolean("microphoneEnabled"))
     }
     @Test fun suspendedCameraCompletionCleansOnlyItsOwnerBeforeTheNewStart()=runTest {
         val f=Fixture(this);f.publications()
@@ -289,6 +289,52 @@ class MediaIsolationTest {
         assertEquals("failed",f.state().getJSONObject("camera").getString("phase"))
         f.start("camera",2);assertTrue(f.cameraPublished)
         f.stop("camera",2);assertFalse(f.cameraPublished);f.bridge.destroy()
+    }
+
+    @Test fun deniedForegroundServiceMustPreventMicrophonePublication()=runTest {
+        val f=Fixture(this);f.publications()
+        doThrow(SecurityException("microphone foreground service denied")).`when`(f.activity).requireForeground(anyString())
+        f.mute(false)
+        assertFalse("Microphone capture requires an acknowledged foreground service",f.microphonePublished)
+        f.bridge.destroy()
+    }
+
+    @Test fun delayedServiceAcknowledgementAfterEndCannotStartMicrophone()=runTest {
+        val f=Fixture(this); f.publications()
+        var completion:kotlin.coroutines.Continuation<Unit>?=null
+        doAnswer {
+            @Suppress("UNCHECKED_CAST")
+            completion=it.rawArguments.last() as kotlin.coroutines.Continuation<Unit>
+            kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+        }.`when`(f.activity).requireForeground(anyString())
+        f.mute(false); assertNotNull(completion); assertFalse(f.microphonePublished)
+        f.bridge.request("rtcClose", "fixture")
+        completion!!.resumeWith(Result.success(Unit)); advanceUntilIdle()
+        assertFalse(f.microphonePublished)
+        assertEquals("Call ended.", f.state().getString("error"))
+        verify(f.module, never()).setAudioRecordEnabled(true)
+        f.bridge.destroy()
+    }
+    @Test fun reconnectZerosActualOutgoingAudioUntilAnExplicitUnmute()=runTest {
+        val f=Fixture(this); f.publications(); f.gain(25); f.mute(false)
+        assertEquals(4000,f.sample()); f.bridge.reconnecting(); assertEquals(0,f.sample())
+        f.bridge.reconnected(); assertEquals(0,f.sample())
+        assertTrue(f.state().getBoolean("microphoneRequiresUserAction"))
+        f.mute(false,2); assertEquals(4000,f.sample())
+        assertFalse(f.state().getBoolean("microphoneRequiresUserAction")); f.bridge.destroy()
+    }
+
+    @Test fun deniedRecordAudioNeverStartsForegroundOrPublishesMicrophone()=runTest {
+        val f=Fixture(this); f.publications()
+        `when`(f.activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO))
+            .thenReturn(android.content.pm.PackageManager.PERMISSION_DENIED)
+        f.mute(false)
+        f.bridge.microphonePermissionResult(); advanceUntilIdle()
+        assertFalse(f.microphonePublished)
+        assertEquals(1L,f.state().getLong("microphoneFailureRequest"))
+        verify(f.activity,never()).requireForeground(anyString())
+        verify(f.module,never()).setAudioRecordEnabled(true)
+        f.bridge.destroy()
     }
 
 }

@@ -15,6 +15,7 @@ mod native {
     pub struct Boundary {
         pub enabled: bool,
         pub failure: u64,
+        pub requires_user_action: bool,
         pub commands: Vec<Value>,
     }
     thread_local! { pub static STATE: RefCell<Boundary> = RefCell::new(Boundary::default()); }
@@ -23,6 +24,7 @@ mod native {
             let mut state = state.borrow_mut();
             match action {
                 "rtcState" => Ok(json!({"connected":true,"remoteVideo":false,
+                    "microphoneRequiresUserAction":state.requires_user_action,
                     "microphoneEnabled":state.enabled,"microphoneFailureRequest":state.failure,
                     "error":if state.failure>0 {"Microphone permission was denied."} else {""}})
                 .to_string()),
@@ -200,4 +202,43 @@ async fn input_gain_command_never_unmutes_and_clamps_invalid_values() {
             vec![0.0, 25.0, 50.0, 100.0, 0.0]
         );
     });
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn reconnect_cannot_replay_ui_unmute_without_a_new_user_action() {
+    let rtc = connect().await;
+    rtc.set_muted(false).unwrap();
+    native::STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.enabled = false;
+        s.requires_user_action = true;
+    });
+    rtc.poll();
+    assert!(rtc.is_muted());
+    rtc.set_muted(false).unwrap();
+    native::STATE.with(|s| assert_eq!(s.borrow().commands.len(), 1));
+    rtc.set_muted_explicit(false).unwrap();
+    // A delayed snapshot of the same forced-mute epoch must not cancel this click.
+    rtc.poll();
+    assert!(!rtc.microphone_requires_user_action());
+    native::STATE.with(|s| assert_eq!(s.borrow().commands.len(), 2));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn notification_uses_connection_identity_not_a_reused_ui_or_account_id() {
+    let first = connect().await;
+    first.cancel();
+    let old_id = native::STATE.with(|s| {
+        s.borrow()
+            .commands
+            .iter()
+            .find(|c| c["action"] == "rtcClose")
+            .unwrap()["payload"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let second = connect().await;
+    assert!(first.belongs_to(&old_id));
+    assert!(!second.belongs_to(&old_id));
 }

@@ -1,6 +1,5 @@
 package dev.flint
 
-import android.content.Intent
 import android.os.Build
 import io.livekit.android.audio.ScreenAudioCapturer
 import io.livekit.android.room.Room
@@ -12,7 +11,7 @@ import io.livekit.android.room.track.Track
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
 /** Android's ADM supplies one input mix. Keep its microphone gate independent of screen audio. */
-internal class StreamAudio(private val activity: FlintActivity, private val room: Room, private val microphoneGain: MicrophoneGain) {
+internal class StreamAudio(private val activity: RtcHost, private val room: Room, private val microphoneGain: MicrophoneGain, private val callId: String) {
     private var capturer: ScreenAudioCapturer? = null
     @Volatile private var track: LocalAudioTrack? = null
     private val captured = java.util.concurrent.atomic.AtomicLong(0)
@@ -27,7 +26,7 @@ internal class StreamAudio(private val activity: FlintActivity, private val room
 
     suspend fun start(video: VideoTrack, microphone: Boolean, bitrate: Int) {
         check(Build.VERSION.SDK_INT >= 29) { "Application audio requires Android 10 or newer." }
-        activity.startForegroundService(Intent(activity, ScreenAudioService::class.java))
+        activity.requireForeground(callId)
         try {
             // One publication avoids sending the same SDK input mix twice.
             check(room.localParticipant.setMicrophoneEnabled(false))
@@ -69,6 +68,5 @@ internal class StreamAudio(private val activity: FlintActivity, private val room
         track?.let { room.localParticipant.unpublishTrack(it, true) }; track = null
         capturer?.releaseAudioResources(); capturer = null
         module.setAudioRecordEnabled(false)
-        activity.stopService(Intent(activity, ScreenAudioService::class.java))
     }
 }

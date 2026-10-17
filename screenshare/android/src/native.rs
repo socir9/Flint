@@ -15,6 +15,42 @@ struct Activity {
     object: Mutex<Option<GlobalRef>>,
 }
 static ACTIVITY: OnceLock<Activity> = OnceLock::new();
+// Only the application-context owner is retained across Activity destruction.
+static SERVICES: OnceLock<Activity> = OnceLock::new();
+
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_CallSession_nativeSetSession(
+    env: JNIEnv,
+    _: JClass,
+    object: JObject,
+) {
+    if let (Ok(vm), Ok(object)) = (env.get_java_vm(), env.new_global_ref(object)) {
+        let _ = SERVICES.set(Activity {
+            vm,
+            object: Mutex::new(Some(object)),
+        });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_CallSession_nativeEndCall(
+    mut env: JNIEnv,
+    _: JClass,
+    id: JString,
+) {
+    if let Ok(id) = env.get_string(&id) {
+        crate::mobile::end_call(&String::from(id));
+    }
+}
+
+fn owner(process_owned: bool) -> Result<&'static Activity, String> {
+    (if process_owned {
+        SERVICES.get()
+    } else {
+        ACTIVITY.get()
+    })
+    .ok_or_else(|| "Android service owner is not ready.".into())
+}
 
 #[no_mangle]
 pub extern "system" fn Java_dev_flint_FlintActivity_nativeSetActivity(
@@ -35,7 +71,13 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeSetActivity(
 }
 
 pub fn request(action: &str, payload: &str) -> Result<String, String> {
-    let activity = ACTIVITY.get().ok_or("Android activity is not ready.")?;
+    let activity = owner(
+        action.starts_with("rtc")
+            || matches!(
+                action,
+                "audioRoute" | "files" | "sessionRead" | "sessionWrite" | "sessionClear"
+            ),
+    )?;
     let object = activity
         .object
         .lock()
@@ -101,7 +143,7 @@ pub fn frame_pixels(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, String> {
-    let activity = ACTIVITY.get().ok_or("Android activity is not ready.")?;
+    let activity = owner(matches!(path, "rtc" | "rtcLocal"))?;
     let object = activity
         .object
         .lock()

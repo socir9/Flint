@@ -948,6 +948,47 @@ impl Hub {
         self.current_user().is_some()
             && self.authenticated_epoch.load(Ordering::Acquire) == self.api.epoch()
     }
+    #[cfg(target_os = "android")]
+    pub fn end_android_call(self: &Arc<Self>, media_id: &str) {
+        let _guard = self.session_apply.lock().unwrap();
+        let mut slot = self.rtc.lock().unwrap();
+        if !self.session_alive() || !slot.as_ref().is_some_and(|rtc| rtc.belongs_to(media_id)) {
+            return;
+        }
+        if let Some(rtc) = slot.take() {
+            rtc.cancel();
+        }
+        drop(slot);
+        self.allowed_call.lock().unwrap().take();
+        if let Some(stop) = self.media_join.lock().unwrap().take() {
+            stop.cancel();
+        }
+        if let Some(call) = self.call.lock().unwrap().take() {
+            self.emit(
+                self.api.epoch(),
+                ChatEvent::CallEnded {
+                    conversation: call.conversation.to_string(),
+                },
+            );
+            self.dispatch_end_call(self.api.epoch(), call.conversation, call.id);
+        }
+    }
+    #[cfg(target_os = "android")]
+    fn resumed_call(&self) -> Option<(String, bool, bool)> {
+        let call = self.call.lock().unwrap();
+        let call = call.as_ref()?;
+        if *self.allowed_call.lock().unwrap() != Some(call.id) || !self.session_alive() {
+            return None;
+        }
+        self.rtc().map(|rtc| {
+            rtc.poll();
+            (
+                call.conversation.to_string(),
+                rtc.is_muted(),
+                rtc.connected.load(Ordering::Acquire),
+            )
+        })
+    }
     pub fn rtc(&self) -> Option<Arc<screenshare::rtc::Rtc>> {
         self.rtc.lock().unwrap().clone()
     }
@@ -2339,7 +2380,13 @@ impl LoginBackend for AuthAdapter {
         Ok(Some("flint-session-v1".into()))
     }
     fn restore_without_marker(&self) -> bool { true }
+    fn retained_session(&self) -> bool {
+        cfg!(target_os = "android") && self.0.session_alive() && self.0.current_user().is_some()
+    }
     fn restore_on_startup(&self, _: &str, _: Option<&str>) -> Result<bool, String> {
+        if self.retained_session() {
+            return Ok(true);
+        }
         self.0.clear_local();
         let restored = self.0.runtime.block_on(self.0.api.restore_with_retry());
         match restored {
@@ -2442,6 +2489,11 @@ impl ChatAdapter {
     }
 }
 impl ChatBackend for ChatAdapter {
+    #[cfg(target_os = "android")]
+    fn resumed_call(&self) -> Option<(String, bool, bool)> {
+        self.hub.resumed_call()
+    }
+
     fn respond_friend(&mut self, id: &str, accept: bool) -> Result<(), String> {
         self.hub.queue_at(
             self.epoch,

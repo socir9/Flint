@@ -20,6 +20,28 @@ public final class DeviceChecks extends InstrumentationTestCase {
             return (FlintActivity)activity;
         } finally { getInstrumentation().removeMonitor(monitor); }
     }
+    public void testCallServiceHasMicrophoneTypeAndNoExternalEntryPoint() throws Exception {
+        Context context=getInstrumentation().getTargetContext();
+        android.content.pm.ServiceInfo info=context.getPackageManager().getServiceInfo(
+            new android.content.ComponentName(context,CallForegroundService.class),0);
+        assertFalse(info.exported);
+        if(android.os.Build.VERSION.SDK_INT>=29)
+            assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,info.getForegroundServiceType());
+    }
+    public void testActivityRecreationReusesOwnerWithoutStartingMedia() throws Exception {
+        FlintActivity first=startFlintActivity();
+        CallSession session=CallSession.get(first);
+        assertFalse("Run on an idle test account",session.getBridge().isConnected());
+        android.app.Instrumentation.ActivityMonitor monitor=getInstrumentation().addMonitor(FlintActivity.class.getName(),null,false);
+        try {
+            getInstrumentation().runOnMainSync(first::recreate);
+            android.app.Activity next=monitor.waitForActivityWithTimeout(10000);
+            assertNotNull(next);
+            assertSame(session,CallSession.get(next));
+            assertFalse(session.getBridge().isConnected());
+            assertFalse(session.state().getBoolean("foregroundServiceRunning"));
+        } finally { getInstrumentation().removeMonitor(monitor); }
+    }
     public void testNativeOriginalImageRetainsDimensionsAndPixels() throws Exception {
         Context context=getInstrumentation().getTargetContext();
         File file=new File(context.getCacheDir(),"native-original-image.png");
