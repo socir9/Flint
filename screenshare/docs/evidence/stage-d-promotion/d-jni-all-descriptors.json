@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-d/verify-jni.py\"]",
+  "started": "2026-10-17T16:49:45.441115+00:00",
+  "finished": "2026-10-17T16:49:45.807272+00:00",
+  "duration_seconds": 0.365714,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 727502,
+    "nr_periods_delta": 4,
+    "nr_throttled_delta": 3,
+    "throttled_usec_delta": 137992
+  }
+}

@@ -371,3 +371,21 @@ separate while E introduces process CallSession and F introduces static import o
 keep explicit mute alongside F Back. Exact order: #222 D, then #223 E, then #224 F.
 [Polish report, SHA/diff manifest, receipts and platform limits](../../screenshare/docs/STAGE_C_PROMOTION.md).
 No PR merge, deployment, release, version or CI change.
+
+
+## 2026-10-17 — PR #222: tested C+D promotion
+
+Code merge `9eab971` preserves D `d05a559`/`2de1980` and current C `75d95d3`.
+PR222 is prepared as a stacked child of C while PR221 remains open. Source owners,
+confirmed capture phases, camera/screen generation fencing and outgoing PCM gain
+coexist with C viewport/cache, indexed actions and sorted preload ≤4 preserving
+Preview/Save. New actual scheduler/UI + Android adapter regression covers blocked
+decode, camera toggles and late results before/after reconnect/thumbnail epoch.
+Local full Rust359 PASS (17 default ignored), mobile Slint16 PASS, JVM24 PASS,
+ARM64 check/dev JNI link/unsigned APK and Clippy Linux/Android PASS. Global fmt
+retains inherited debt; scoped comparison finds zero new debt. Temporary C+D+#225
+app118 PASS and ACK standard/load/overlap100 each (300/300) PASS; fixture stays out
+of D. No E/F sources or branch updates, no PR merge/release/deployment/version/CI
+change. E must preserve C thumbnail JNI methods while moving RTC to process owner;
+F later preserves E ownership and explicit mute alongside import lifetime/Back.
+[Polish report, exact SHA, ABI, receipts and native/CI limits](../../screenshare/docs/STAGE_D_PROMOTION.md).
