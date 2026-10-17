@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::{
     Message, client::IntoClientRequest, http::HeaderValue, protocol::WebSocketConfig,
 };
@@ -116,12 +116,12 @@ impl Sequencer {
 pub enum Event {
     State(u64, String),
     Envelope(u64, Envelope),
-    Resync(u64),
+    Resync(u64, Option<u64>),
 }
 impl Event {
     pub fn epoch(&self) -> u64 {
         match self {
-            Self::State(epoch, _) | Self::Envelope(epoch, _) | Self::Resync(epoch) => *epoch,
+            Self::State(epoch, _) | Self::Envelope(epoch, _) | Self::Resync(epoch, _) => *epoch,
         }
     }
 }
@@ -163,12 +163,16 @@ pub async fn run(
     cancel: CancellationToken,
     events: mpsc::Sender<Event>,
     mut commands: mpsc::Receiver<Value>,
+    mut applied: watch::Receiver<u64>,
 ) {
     let epoch = api.epoch();
     let mut sequencer = Sequencer::default();
     let mut attempt = 0u32;
     let mut renew = false;
     while !cancel.is_cancelled() && api.epoch() == epoch {
+        // A received event is not necessarily applied. Replay from the committed
+        // application cursor after transport loss, including pending REST work.
+        sequencer.reset(*applied.borrow());
         if !emit(
             &events,
             Event::State(
@@ -264,12 +268,21 @@ pub async fn run(
                         _ = heartbeat.tick() => {
                             if !send(&mut socket, Message::Text(json!({"op":"heartbeat","request_id":Uuid::new_v4()}).to_string().into()), &cancel).await { break; }
                         },
+                        result = applied.changed() => {
+                            if result.is_err() { return; }
+                            let sequence = *applied.borrow_and_update();
+                            // A canonical resync may commit the server's baseline
+                            // past this socket's received cursor.
+                            if sequence > sequencer.cursor() { sequencer.reset(sequence); }
+                            if sequence > 0 && !send(&mut socket, Message::Text(json!({"op":"ack","sequence":sequence,"request_id":Uuid::new_v4()}).to_string().into()), &cancel).await { break; }
+                        },
                         command = commands.recv() => {
                             let Some(mut value) = command else { return; };
                             value["request_id"] = Uuid::new_v4().to_string().into();
                             if !send(&mut socket, Message::Text(value.to_string().into()), &cancel).await { break; }
                         },
-                        frame = socket.next() => {
+                        // Bound uncommitted envelopes as well as the event channel.
+                        frame = socket.next(), if sequencer.cursor().saturating_sub(*applied.borrow()) < 512 => {
                             match frame {
                                 Some(Ok(Message::Text(text))) => {
                                     let Ok(event) = serde_json::from_str::<Envelope>(&text) else { continue; };
@@ -277,8 +290,8 @@ pub async fn run(
                                     if decision == Decision::Invalid { continue; }
                                     watchdog.as_mut().reset(tokio::time::Instant::now() + silence);
                                     if event.kind == "connection.resync_required" {
-                                        if let Some(current) = event.data.get("current_sequence").and_then(Value::as_u64) { sequencer.reset(current); }
-                                        if !emit(&events, Event::Resync(epoch), &cancel).await { return; }
+                                        let current = event.data.get("current_sequence").and_then(Value::as_u64);
+                                        if !emit(&events, Event::Resync(epoch, current), &cancel).await { return; }
                                         break;
                                     }
                                     match decision {
@@ -292,12 +305,10 @@ pub async fn run(
                                                 watchdog.as_mut().reset(tokio::time::Instant::now() + silence);
                                                 if !emit(&events, Event::State(epoch, "connected".into()), &cancel).await { return; }
                                             }
-                                            let durable = event.sequence > 0;
                                             if !emit(&events, Event::Envelope(epoch, event), &cancel).await { return; }
-                                            if durable && !send(&mut socket, Message::Text(json!({"op":"ack","sequence":sequencer.cursor(),"request_id":Uuid::new_v4()}).to_string().into()), &cancel).await { break; }
                                         },
                                         Decision::Gap { .. } => {
-                                            if !emit(&events, Event::Resync(epoch), &cancel).await { return; }
+                                            if !emit(&events, Event::Resync(epoch, None), &cancel).await { return; }
                                             break;
                                         },
                                         Decision::Duplicate | Decision::Invalid => {},

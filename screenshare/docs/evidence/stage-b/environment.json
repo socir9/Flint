@@ -1,0 +1,11 @@
+{
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "architecture": "x86_64",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "uid": 1000,
+  "gid": 1000,
+  "lookup_uid": 1000,
+  "target_cache": "/workspace/orbitchat-cloud/cache/target",
+  "image": "orbitchat-stage-b-native:checks",
+  "image_change": "only UID/GID 1000 account; original native image and mounted workspace/toolchain/cache reused"
+}
