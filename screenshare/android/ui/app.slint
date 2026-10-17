@@ -127,6 +127,7 @@ export component AppWindow inherits Window {
     in property <bool> call-remote-sharing: false;
     in property <string> call-screen-error;
     in-out property <bool> call-muted: false;
+    in-out property <string> call-capture-status: "";
     in-out property <bool> call-camera: false;
     in-out property <bool> call-sharing: false;
     in property <string> calling-feedback;
@@ -370,7 +371,7 @@ export component AppWindow inherits Window {
             camera-toggled => { root.call-camera-toggled(); }
             local-preview: root.call-local-preview; preview-status: root.call-local-preview-status;
             developer-options: root.developer-options; diagnostics: root.call-stream-diagnostics; share-summary: root.call-share-summary;
-            feedback: root.calling-feedback;
+            feedback: root.call-capture-status == "" ? root.calling-feedback : root.call-capture-status + (root.calling-feedback == "" ? "" : "\n" + root.calling-feedback);
             fullscreen: root.call-fullscreen; fullscreen-toggled => { root.call-fullscreen-toggled(); }
             volumes-open <=> root.call-volumes-open;
             screen-volume <=> root.call-screen-volume; voice-volume <=> root.call-voice-volume;
@@ -566,7 +567,7 @@ export component AppWindow inherits Window {
                         current-index <=> root.audio-bitrate-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         selected(index) => { root.audio-settings-changed(); }
                     }
-                    SettingsVolume { x: 0px; y: 3174px; width: parent.width; title: "Input volume"; description: "Adjust your microphone level."; icon: @image-url("icons/microphone.svg");
+                    SettingsVolume { x: 0px; y: 3174px; width: parent.width; title: "Input volume"; description: "Microphone level sent in calls. 0% is silent."; icon: @image-url("icons/microphone.svg");
                         value <=> root.audio-input-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
                     }
                     SettingsVolume { x: 0px; y: 3318px; width: parent.width; title: "Output volume"; description: "Adjust the volume of incoming call audio."; icon: @image-url("icons/audio.svg");

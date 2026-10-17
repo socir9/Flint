@@ -325,3 +325,13 @@ na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcow
 Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
 NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
 [Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).
+
+## 2026-10-17 — Android media lifecycle, Stage D
+
+OC-08/09/10: source-specific camera/screen generations span Rust/JNI/Kotlin,
+immutable consent tickets, bounded serialized controls and confirmed UI states.
+Microphone gain changes outgoing PCM before playback mixing and remains independent
+of mute. SDK-owned room/track boundaries, consent, codec policy and existing screen
+audio are preserved. No backend, contracts, version, deployment or OC-06 change.
+See [Stage D implementation and Test Evidence](../../screenshare/docs/ANDROID_MEDIA_STAGE_D.md).
+Physical Android/RTP and Windows acceptance remain NOT RUN; PR221 is not included.

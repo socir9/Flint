@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T10:28:25.674353+00:00",
+  "finished": "2026-10-17T10:28:28.261511+00:00",
+  "child_wall_seconds": 2.585899,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 1,
+  "receipt": "kotlin-isolation-red-sdk35.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

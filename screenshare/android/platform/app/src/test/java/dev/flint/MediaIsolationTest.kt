@@ -1,0 +1,294 @@
+package dev.flint
+
+import android.app.Activity
+import android.content.Intent
+import io.livekit.android.audio.AudioBufferCallback
+import io.livekit.android.room.Room
+import io.livekit.android.room.participant.*
+import io.livekit.android.room.track.*
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.*
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Test
+import org.junit.Assert.*
+import org.mockito.Mockito.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** Production bridge + actual SDK callback types. Publications/receiver are simulated, never physical media. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class MediaIsolationTest {
+    @After fun resetDispatcher() { Dispatchers.resetMain() }
+
+    private inner class Fixture(scope: TestScope) {
+        val activity=mock(FlintActivity::class.java)
+        val room=mock(Room::class.java,RETURNS_DEEP_STUBS)
+        val participant=mock(LocalParticipant::class.java)
+        val module=mock(livekit.org.webrtc.audio.JavaAudioDeviceModule::class.java)
+        val microphone=mock(LocalAudioTrack::class.java)
+        val bridge: RealtimeBridge
+        var cameraPublished=false
+        var screenPublished=false
+        var microphonePublished=false
+        var outgoing: AudioBufferCallback?=null
+        val projectionStops=mutableListOf<()->Unit>()
+
+        init {
+            Dispatchers.setMain(UnconfinedTestDispatcher(scope.testScheduler))
+            `when`(room.localParticipant).thenReturn(participant)
+            `when`(room.lkObjects.audioDeviceModule).thenReturn(module)
+            val peer=mock(RemoteParticipant::class.java)
+            `when`(peer.attributes).thenReturn(mapOf("orbitchat_video_receive_codecs" to "h264"))
+            `when`(room.remoteParticipants).thenReturn(mapOf(Participant.Identity("receiver") to peer))
+            `when`(activity.requestRtcShare(anyString(),anyLong())).thenReturn(true)
+            bridge=RealtimeBridge(activity) { listOf("h264") }
+            for ((field,value) in listOf("room" to room,"id" to "fixture","connected" to true)) {
+                bridge.javaClass.getDeclaredField(field).also { it.isAccessible=true }.set(bridge,value)
+            }
+            doAnswer { outgoing=it.getArgument(0);null }.`when`(microphone).setAudioBufferCallback(any())
+        }
+        suspend fun publications() {
+            val camera=mock(LocalTrackPublication::class.java)
+            val screen=mock(LocalTrackPublication::class.java)
+            `when`(camera.track).thenReturn(mock(LocalVideoTrack::class.java))
+            `when`(screen.track).thenReturn(mock(VideoTrack::class.java))
+            `when`(participant.getTrackPublication(any(Track.Source::class.java) ?: Track.Source.CAMERA)).thenAnswer {
+                when(it.getArgument<Track.Source>(0)) {
+                    Track.Source.CAMERA -> if(cameraPublished) camera else null
+                    Track.Source.SCREEN_SHARE -> if(screenPublished) screen else null
+                    else -> null
+                }
+            }
+            `when`(participant.isCameraEnabled).thenAnswer { cameraPublished }
+            `when`(participant.isMicrophoneEnabled).thenAnswer { microphonePublished }
+            `when`(participant.getOrCreateDefaultAudioTrack()).thenReturn(microphone)
+            `when`(participant.setCameraEnabled(anyBoolean())).thenAnswer { cameraPublished=it.getArgument(0);true }
+            `when`(participant.setMicrophoneEnabled(anyBoolean())).thenAnswer { microphonePublished=it.getArgument(0);true }
+            `when`(participant.setScreenShareEnabled(anyBoolean(),any())).thenAnswer {
+                screenPublished=it.getArgument(0)
+                it.getArgument<ScreenCaptureParams?>(1)?.onStop?.let { stop -> projectionStops.add(stop) }
+                true
+            }
+        }
+        fun request(source:String,generation:Long) {
+            bridge.request("rtcCaptureRequest","""{"id":"fixture","source":"$source","generation":$generation}""")
+        }
+        fun start(source:String,generation:Long) {
+            request(source,generation)
+            bridge.request("rtcVideo","""{"id":"fixture","camera":${source=="camera"},"generation":$generation,"device":"","resolution":"640x480","fps":30,"bitrate":1000000,"codec":"h264","captureAudio":false}""")
+        }
+        fun consent(generation:Long,result:Int=Activity.RESULT_OK) {
+            bridge.screenResult("fixture",generation,result,if(result==Activity.RESULT_OK) mock(Intent::class.java) else null)
+        }
+        fun stop(source:String,generation:Long) {
+            bridge.request("rtcVideoStop","""{"id":"fixture","source":"$source","generation":$generation}""")
+        }
+        fun mute(muted:Boolean,request:Long=1) {
+            bridge.request("rtcMute","""{"id":"fixture","muted":$muted,"muteRequest":$request}""")
+        }
+        fun gain(percent:Int) { bridge.request("rtcInputGain","""{"id":"fixture","percent":$percent}""") }
+        fun state()=JSONObject(bridge.request("rtcState","fixture"))
+        fun sample():Int {
+            val buffer=ByteBuffer.allocateDirect(2).order(ByteOrder.nativeOrder()).putShort(0,16000)
+            requireNotNull(outgoing).onBuffer(buffer,2,1,48000,2,0)
+            return buffer.getShort(0).toInt()
+        }
+    }
+    @Test fun inputGainCommandReachesNativeAudioControl()=runTest {
+        val f=Fixture(this);f.publications();f.gain(25)
+        assertEquals(25.0,f.state().getDouble("inputGainPercent"),0.0)
+        f.bridge.destroy()
+    }
+    @Test fun cameraStopDoesNotDisableScreenPublication()=runTest {
+        val f=Fixture(this);f.publications()
+        f.start("screen",1);f.consent(1);f.start("camera",2);f.stop("camera",2)
+        advanceUntilIdle()
+        assertTrue(f.screenPublished);assertFalse(f.cameraPublished)
+        assertEquals("active",f.state().getJSONObject("screen").getString("phase"))
+        verify(f.participant,never()).setMicrophoneEnabled(anyBoolean())
+        f.bridge.destroy()
+    }
+    @Test fun screenStopLeavesCameraAndVoicePublishedAndMutedStateSurvivesCameraStop()=runTest {
+        val f=Fixture(this);f.publications();f.mute(false)
+        f.start("camera",1);f.start("screen",2);f.consent(2);f.stop("screen",2)
+        assertTrue(f.cameraPublished);assertTrue(f.microphonePublished);assertFalse(f.screenPublished)
+        f.stop("camera",1);assertTrue(f.microphonePublished)
+        f.mute(true,2);f.start("camera",3);f.stop("camera",3)
+        assertFalse(f.microphonePublished);assertTrue(f.state().getBoolean("connected"))
+        f.bridge.destroy()
+    }
+    @Test fun outgoingSdkCallbackCarriesGainAcrossMuteRouteAndCaptureChanges()=runTest {
+        val f=Fixture(this);f.publications();f.gain(25);f.mute(false)
+        assertEquals(4000,f.sample())
+        f.start("camera",1);f.stop("camera",1);assertEquals(4000,f.sample())
+        f.mute(true,2);f.gain(100);assertEquals(0,f.sample())
+        f.mute(false,3);assertEquals(16000,f.sample())
+        f.gain(0);f.mute(true,4);f.mute(false,5);assertEquals(0,f.sample())
+        f.start("screen",2);f.consent(2);f.stop("screen",2);assertEquals(0,f.sample())
+        f.bridge.destroy();assertEquals(0,f.sample())
+    }
+    @Test fun delayedPermissionAndProjectionStopCannotStartOrStopANewerScreen()=runTest {
+        val f=Fixture(this);f.publications()
+        f.start("screen",1);f.stop("screen",1);f.start("screen",2)
+        f.consent(1);assertFalse(f.screenPublished)
+        f.consent(2);assertTrue(f.screenPublished)
+        val oldStop=f.projectionStops.last()
+        f.start("screen",3);f.consent(3);oldStop();advanceUntilIdle()
+        assertTrue(f.screenPublished)
+        f.stop("screen",2);assertTrue(f.screenPublished)
+        f.bridge.destroy();f.consent(3);assertEquals("{}",f.bridge.request("rtcState","fixture"))
+    }
+    @Test fun deniedProjectionFailsWithoutPublishingOrMutingMicrophone()=runTest {
+        val f=Fixture(this);f.publications();f.mute(false)
+        f.start("screen",1);assertEquals("starting",f.state().getJSONObject("screen").getString("phase"))
+        f.consent(1,Activity.RESULT_CANCELED)
+        assertFalse(f.screenPublished);assertTrue(f.microphonePublished)
+        assertEquals("failed",f.state().getJSONObject("screen").getString("phase"))
+        f.bridge.destroy()
+    }
+    @Test fun screenAudioOwnerSurvivesCameraStop()=runTest {
+        val f=Fixture(this);f.publications()
+        val audio=mock(StreamAudio::class.java)
+        `when`(audio.active).thenReturn(true)
+        f.bridge.javaClass.getDeclaredField("streamAudio").also {it.isAccessible=true}.set(f.bridge,audio)
+        f.request("camera",1);f.stop("camera",1)
+        verify(audio,never()).close();assertTrue(f.state().getBoolean("screenAudioActive"))
+        f.bridge.destroy();verify(audio).close()
+    }
+    @Test fun oneHundredStartsAndStopsLeaveNoActiveCaptureAndRejectOldCallbacks()=runTest {
+        val f=Fixture(this);f.publications()
+        val before=System.nanoTime()
+        repeat(100) { index ->
+            val generation=(index+1).toLong()
+            f.start("camera",generation);assertTrue(f.cameraPublished)
+            f.stop("camera",generation);assertFalse(f.cameraPublished)
+            if(index>0) f.stop("camera",generation-1)
+        }
+        assertFalse(f.screenPublished);assertFalse(f.microphonePublished)
+        assertEquals("idle",f.state().getJSONObject("camera").getString("phase"))
+        println("STRESS synthetic=true camera_cycles=100 stale_rejected=${f.state().getLong("staleCaptureCallbacks")} elapsed_ns=${System.nanoTime()-before} unnecessary_screen_stops=0")
+        verify(f.participant,never()).setScreenShareEnabled(anyBoolean(),any())
+        f.bridge.destroy();verify(f.room).release();verify(f.room).disconnect()
+    }
+    @Test fun deniedCameraPermissionLeavesVoiceAndScreenUntouched()=runTest {
+        val f=Fixture(this);f.publications();f.mute(false)
+        f.start("screen",1);f.consent(1)
+        `when`(f.activity.checkSelfPermission(android.Manifest.permission.CAMERA)).thenReturn(android.content.pm.PackageManager.PERMISSION_DENIED)
+        f.start("camera",2)
+        assertFalse(f.cameraPublished);assertTrue(f.screenPublished);assertTrue(f.microphonePublished)
+        assertEquals("failed",f.state().getJSONObject("camera").getString("phase"))
+        f.bridge.destroy()
+    }
+    @Test fun permissionResultAfterMuteOrCloseCannotStartMicrophone()=runTest {
+        val f=Fixture(this);f.publications()
+        `when`(f.activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)).thenReturn(android.content.pm.PackageManager.PERMISSION_DENIED)
+        f.mute(false);f.mute(true,2)
+        `when`(f.activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)).thenReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
+        f.bridge.microphonePermissionResult();advanceUntilIdle()
+        assertFalse(f.microphonePublished)
+        verify(f.participant,never()).getOrCreateDefaultAudioTrack()
+        f.bridge.request("rtcClose","fixture")
+        f.bridge.microphonePermissionResult();f.consent(1)
+        assertEquals("{}",f.bridge.request("rtcState","fixture"))
+    }
+    @Test fun suspendedCameraCompletionCleansOnlyItsOwnerBeforeTheNewStart()=runTest {
+        val f=Fixture(this);f.publications()
+        var completion:kotlin.coroutines.Continuation<Boolean>?=null
+        var first=true
+        `when`(f.participant.setCameraEnabled(true)).thenAnswer {
+            if(first) {
+                first=false
+                @Suppress("UNCHECKED_CAST")
+                completion=it.rawArguments.last() as kotlin.coroutines.Continuation<Boolean>
+                kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+            } else { f.cameraPublished=true;true }
+        }
+        f.cameraPublished=false
+        f.start("camera",1);assertNotNull(completion)
+        f.stop("camera",1);f.start("camera",2)
+        assertEquals("starting",f.state().getJSONObject("camera").getString("phase"))
+        f.cameraPublished=true
+        completion!!.resumeWith(Result.success(true));advanceUntilIdle()
+        assertTrue(f.cameraPublished)
+        assertEquals(2L,f.state().getJSONObject("camera").getLong("generation"))
+        assertEquals("active",f.state().getJSONObject("camera").getString("phase"))
+        f.stop("camera",1);assertTrue(f.cameraPublished)
+        f.bridge.destroy()
+    }
+    @Test fun oneHundredScreenCyclesLeaveNoPublicationAndKeepRemoteAudio()=runTest {
+        val f=Fixture(this);f.publications()
+        f.bridge.javaClass.getDeclaredField("remoteAudioTracks").also {it.isAccessible=true}.set(f.bridge,2)
+        val before=System.nanoTime()
+        repeat(100) { index ->
+            val generation=(index+1).toLong()
+            f.start("screen",generation);f.consent(generation);assertTrue(f.screenPublished)
+            f.stop("screen",generation);assertFalse(f.screenPublished)
+        }
+        assertFalse(f.cameraPublished);assertEquals(2,f.state().getInt("remoteAudioTracks"))
+        println("STRESS synthetic=true screen_cycles=100 elapsed_ns=${System.nanoTime()-before} active_publications_after_stop=0")
+        f.bridge.destroy()
+    }
+
+    @Test fun remoteScreenRemainsRenderedWhenCameraIsAddedAndRemoved()=runTest {
+        val f=Fixture(this);f.publications()
+        val screen=mock(VideoTrack::class.java);val camera=mock(VideoTrack::class.java)
+        f.bridge.remoteVideoSubscribed(screen,Track.Source.SCREEN_SHARE)
+        f.bridge.remoteVideoSubscribed(camera,Track.Source.CAMERA)
+        f.bridge.remoteVideoUnsubscribed(camera)
+        assertTrue(f.state().getBoolean("remoteVideo"))
+        verify(screen,times(1)).addRenderer(any(livekit.org.webrtc.VideoSink::class.java) ?: livekit.org.webrtc.VideoSink {})
+        verify(screen,never()).removeRenderer(any(livekit.org.webrtc.VideoSink::class.java) ?: livekit.org.webrtc.VideoSink {})
+        f.bridge.remoteVideoSubscribed(camera,Track.Source.CAMERA)
+        f.bridge.remoteVideoUnsubscribed(screen)
+        verify(camera,times(1)).addRenderer(any(livekit.org.webrtc.VideoSink::class.java) ?: livekit.org.webrtc.VideoSink {})
+        f.bridge.destroy();verify(camera,times(1)).removeRenderer(any(livekit.org.webrtc.VideoSink::class.java) ?: livekit.org.webrtc.VideoSink {})
+    }
+
+    @Test fun reconnectRejectsPendingScreenConsentButAllowsStopOfAnActiveSource()=runTest {
+        val f=Fixture(this);f.publications();f.start("camera",1)
+        f.start("screen",2);f.bridge.reconnecting()
+        f.consent(2);assertFalse(f.screenPublished)
+        f.stop("camera",1);assertFalse(f.cameraPublished)
+        f.bridge.reconnected();f.start("screen",3);f.consent(3)
+        assertTrue(f.screenPublished)
+        f.bridge.destroy()
+    }
+
+    @Test fun hundredsOfPendingTogglesConflateBehindOneSuspendedPublication()=runTest {
+        val f=Fixture(this);f.publications()
+        var completion:kotlin.coroutines.Continuation<Boolean>?=null
+        var first=true
+        `when`(f.participant.setCameraEnabled(true)).thenAnswer {
+            if(first) {
+                first=false
+                @Suppress("UNCHECKED_CAST")
+                completion=it.rawArguments.last() as kotlin.coroutines.Continuation<Boolean>
+                kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+            } else { f.cameraPublished=true;true }
+        }
+        f.cameraPublished=false;f.start("camera",1)
+        for (generation in 2L..100) { f.stop("camera",generation-1);f.start("camera",generation) }
+        f.stop("camera",100)
+        f.cameraPublished=true;completion!!.resumeWith(Result.success(true));advanceUntilIdle()
+        assertFalse(f.cameraPublished)
+        assertEquals("idle",f.state().getJSONObject("camera").getString("phase"))
+        // At most the first suspended start executes; all intermediate intents are superseded.
+        verify(f.participant,times(1)).setCameraEnabled(true)
+        f.bridge.destroy()
+    }
+
+    @Test fun sdkCancellationDoesNotKillTheReusableSourceController()=runTest {
+        val f=Fixture(this);f.publications();var first=true
+        `when`(f.participant.setCameraEnabled(true)).thenAnswer {
+            if(first) { first=false;throw kotlinx.coroutines.CancellationException("SDK cancelled publication") }
+            f.cameraPublished=true;true
+        }
+        f.cameraPublished=false;f.start("camera",1)
+        assertEquals("failed",f.state().getJSONObject("camera").getString("phase"))
+        f.start("camera",2);assertTrue(f.cameraPublished)
+        f.stop("camera",2);assertFalse(f.cameraPublished);f.bridge.destroy()
+    }
+
+}

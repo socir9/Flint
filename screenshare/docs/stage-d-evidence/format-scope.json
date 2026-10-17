@@ -1,0 +1,14 @@
+[
+  {
+    "file": "screenshare/src/backend.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 72,
+    "base_unformatted_hunks": 74
+  },
+  {
+    "file": "screenshare/src/chat.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 41,
+    "base_unformatted_hunks": 41
+  }
+]

@@ -1,0 +1,192 @@
+{
+  "started": "2026-10-17T10:23:31.531677+00:00",
+  "finished": "2026-10-17T10:50:04.946433+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 1593.414756,
+  "command_seconds_sum": 1502.690992,
+  "measured_wall_seconds": 1096.169634,
+  "unmeasured_wall_seconds": 497.245122,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "rust-capture-red-online",
+      "seconds": 232.234391,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-shared-ui",
+      "seconds": 138.946401,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-rust-check",
+      "seconds": 130.149063,
+      "result": "FAIL"
+    },
+    {
+      "name": "clippy-desktop",
+      "seconds": 116.414269,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-verified",
+      "seconds": 90.83873,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-races-and-gradle",
+      "seconds": 72.804947,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-isolation-red-trust",
+      "seconds": 62.280397,
+      "result": "FAIL"
+    },
+    {
+      "name": "kotlin-isolation-red",
+      "seconds": 62.251261,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-boundary-and-ui",
+      "seconds": 54.019497,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-pcm-lifecycle",
+      "seconds": 49.571613,
+      "result": "FAIL"
+    },
+    {
+      "name": "kotlin-pcm-lifecycle-fixed",
+      "seconds": 44.941053,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-android",
+      "seconds": 44.506644,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-verified",
+      "seconds": 43.881421,
+      "result": "PASS"
+    },
+    {
+      "name": "android-rust-check-jdk",
+      "seconds": 38.12662,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-bounded-controls",
+      "seconds": 36.385314,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-controller-cancellation",
+      "seconds": 34.388205,
+      "result": "FAIL"
+    },
+    {
+      "name": "kotlin-complete",
+      "seconds": 33.710017,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-final",
+      "seconds": 31.622768,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-android-final",
+      "seconds": 31.070853,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-isolation-green",
+      "seconds": 28.598384,
+      "result": "PASS"
+    },
+    {
+      "name": "android-rust-check-curl",
+      "seconds": 22.17944,
+      "result": "FAIL"
+    },
+    {
+      "name": "clippy-desktop-final",
+      "seconds": 19.943862,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-gain-red",
+      "seconds": 19.148549,
+      "result": "FAIL"
+    },
+    {
+      "name": "kotlin-isolation-red-run",
+      "seconds": 16.175712,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-capture-red-run",
+      "seconds": 11.292003,
+      "result": "FAIL"
+    },
+    {
+      "name": "kotlin-isolation-red-jdk17",
+      "seconds": 11.2907,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-capture-green",
+      "seconds": 10.028351,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-container-curl-root",
+      "seconds": 5.019566,
+      "result": "FAIL"
+    },
+    {
+      "name": "format-shared-rust",
+      "seconds": 3.80879,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-boundary-final",
+      "seconds": 2.626394,
+      "result": "PASS"
+    },
+    {
+      "name": "kotlin-isolation-red-sdk35",
+      "seconds": 2.585899,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-rust-check-ndk",
+      "seconds": 1.092878,
+      "result": "FAIL"
+    },
+    {
+      "name": "rustfmt-shared-full",
+      "seconds": 0.415205,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-container-curl",
+      "seconds": 0.174567,
+      "result": "FAIL"
+    },
+    {
+      "name": "rustfmt-focused",
+      "seconds": 0.166399,
+      "result": "PASS"
+    },
+    {
+      "name": "rust-capture-red",
+      "seconds": 0.000829,
+      "result": "FAIL"
+    }
+  ]
+}

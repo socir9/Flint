@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\"]",
+  "started": "2026-10-17T10:26:22.569868+00:00",
+  "finished": "2026-10-17T10:27:24.821594+00:00",
+  "duration_seconds": 62.251261,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 240444130,
+    "nr_periods_delta": 623,
+    "nr_throttled_delta": 535,
+    "throttled_usec_delta": 46860622
+  }
+}

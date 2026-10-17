@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"exec\", \"-e\", \"CARGO_TARGET_DIR=/workspace/OrbitChat/work/stage-d/android-target\", \"-e\", \"ANDROID_HOME=/workspace/OrbitChat/work/stage-d/sdk\", \"-e\", \"ANDROID_NDK=/workspace/OrbitChat/work/stage-d/sdk/ndk/27.2.12479018\", \"-e\", \"ANDROID_NDK_HOME=/workspace/OrbitChat/work/stage-d/sdk/ndk/27.2.12479018\", \"-e\", \"CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/workspace/OrbitChat/work/stage-d/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang\", \"-e\", \"CC_aarch64_linux_android=/workspace/OrbitChat/work/stage-d/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang\", \"-e\", \"AR_aarch64_linux_android=/workspace/OrbitChat/work/stage-d/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar\", \"orbitchat-stage-d-rust\", \"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\", \"--timings\"]",
+  "started": "2026-10-17T10:40:17.027731+00:00",
+  "finished": "2026-10-17T10:40:18.121182+00:00",
+  "duration_seconds": 1.092878,
+  "exitCode": 101,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 4354245,
+    "nr_periods_delta": 11,
+    "nr_throttled_delta": 11,
+    "throttled_usec_delta": 891039
+  }
+}
