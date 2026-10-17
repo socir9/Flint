@@ -103,9 +103,11 @@ Raport Cargo timing potwierdza 6m04s kompilacji w profilu test, głównie powtar
 
 ## Gotowość D–F i PR
 
+GitHub Actions dla kodu `16f2163`: **NOT RUN — budżet**. GitHub pokazuje FAILURE, ale adnotacje wszystkich czterech jobów mówią: `The job was not started because an Actions budget is preventing further use.` [Windows/Linux](https://github.com/socir9/OrbitChat/actions/runs/39022858267), [Integration](https://github.com/socir9/OrbitChat/actions/runs/39022858239), [evidence-format](https://github.com/socir9/OrbitChat/actions/runs/39022858289). Potwierdzono brak startu, a nie błąd produktu ani PASS. Szczegóły w [obserwacjach API](evidence/stage-c/github-actions.json).
+
 Etapy D–F można rozpocząć jako niezależne prace implementacyjne. C wymaga przeglądu oraz natywnej akceptacji platformowej; po scaleniu A/B konieczna jest integracja i odpowiednie powtórzenie regresji. Brak automatycznego merge, wydania i deploymentu.
 
-PR zostanie powiązany po utworzeniu. Przed publikacją ponownie potwierdzono: #219 i #220 OPEN; integration nadal `36c8fce1c4addab0303dd6a673e93c1a1a858dc7`.
+PR: [#221 — bounded thumbnail memory and safe media decoders](https://github.com/socir9/OrbitChat/pull/221). Kod: `16f216376f06eb2182089e40060ef2858c21e6a7`. Przed publikacją ponownie potwierdzono: #219 i #220 OPEN; integration nadal `36c8fce1c4addab0303dd6a673e93c1a1a858dc7`.
 
 ## Test Evidence
 
@@ -618,6 +620,64 @@ Wpisy SELF-REPORTED. Polecenia, wyniki, czasy i manifesty pochodzą z `headless-
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/evidence/stage-c/raw-check-artifacts.zip — c-pr-structure.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / ScreenShare / Headless windows-2022",
+      "environment": "GitHub Actions dla kodu 16f2163; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c/github-actions.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39022858267/job/117367972699",
+      "reason": "The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / ScreenShare / Headless ubuntu-24.04",
+      "environment": "GitHub Actions dla kodu 16f2163; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c/github-actions.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39022858267/job/117367972824",
+      "reason": "The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "GitHub Actions / Test evidence structure / evidence-format",
+      "environment": "GitHub Actions dla kodu 16f2163; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c/github-actions.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39022858289/job/117367972555",
+      "reason": "The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "GitHub Actions / Integration / compose-validation",
+      "environment": "GitHub Actions dla kodu 16f2163; żaden krok nie wystartował",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c/github-actions.json",
+      "ci": "https://github.com/socir9/OrbitChat/actions/runs/39022858239/job/117367972303",
+      "reason": "The job was not started because an Actions budget is preventing further use."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"node\", \".github/scripts/test-evidence.mjs\", \"validate\", \"work/stage-c/pr-event.json\"]",
+      "environment": "Lokalny Linux, walidator struktury zaktualizowanego opisu PR",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c/raw-check-artifacts.zip — c-pr-ci-structure.json"
     }
   ],
   "limitations": [
@@ -627,7 +687,8 @@ Wpisy SELF-REPORTED. Polecenia, wyniki, czasy i manifesty pochodzą z `headless-
     "Pełny fmt FAIL także na bazie. Nowe/zmienione moduły mediów i testy rustfmt PASS.",
     "RSS i latencje dotyczą opisanych harnessów; pełne RSS/idle CPU aplikacji z backendem NOT RUN.",
     "PR #219/#220 nadal OPEN; Android extra cards wymagają podłączenia geometrii po scaleniu A.",
-    "Kod JNI/Java, HEIF/AVIF na urządzeniu i natywny Windows NOT RUN. Natywnego kodeka/Rust decode nie można przerwać w dowolnej instrukcji."
+    "Kod JNI/Java, HEIF/AVIF na urządzeniu i natywny Windows NOT RUN. Natywnego kodeka/Rust decode nie można przerwać w dowolnej instrukcji.",
+    "Potwierdzono cztery adnotacje GitHub Actions: joby nie wystartowały z powodu budżetu; status FAILURE nie jest wykonanym testem produktu."
   ]
 }
 ```

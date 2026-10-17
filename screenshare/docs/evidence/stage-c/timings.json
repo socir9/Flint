@@ -1,11 +1,11 @@
 {
   "started": "2026-10-17T08:54:59.669587+00:00",
-  "finished": "2026-10-17T09:52:58.904854+00:00",
+  "finished": "2026-10-17T09:56:24.852972+00:00",
   "boundary_basis": "explicit task boundaries",
-  "wall_seconds": 3479.235267,
-  "command_seconds_sum": 3150.21617,
-  "measured_wall_seconds": 2861.789113,
-  "unmeasured_wall_seconds": 617.446154,
+  "wall_seconds": 3685.183385,
+  "command_seconds_sum": 3150.280322,
+  "measured_wall_seconds": 2861.853265,
+  "unmeasured_wall_seconds": 823.33012,
   "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
   "slowest": [
     {
@@ -196,6 +196,11 @@
     {
       "name": "c-pr-structure",
       "seconds": 0.114284,
+      "result": "PASS"
+    },
+    {
+      "name": "c-pr-ci-structure",
+      "seconds": 0.064152,
       "result": "PASS"
     },
     {

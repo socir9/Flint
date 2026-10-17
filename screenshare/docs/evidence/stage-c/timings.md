@@ -1,6 +1,6 @@
 # Recorded task timings
 
-Window (explicit task boundaries): 3479.235s; measured command coverage: 2861.789s; outside measurements: 617.446s.
+Window (explicit task boundaries): 3685.183s; measured command coverage: 2861.853s; outside measurements: 823.330s.
 
 Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.
 
@@ -44,6 +44,7 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
 | c-format-changed | 0.116 | PASS |
 | c-format-confirmed | 0.115 | PASS |
 | c-pr-structure | 0.114 | PASS |
+| c-pr-ci-structure | 0.064 | PASS |
 | c-format-hunks | 0.033 | FAIL |
 | c-format-new-final | 0.032 | PASS |
 
@@ -363,6 +364,16 @@ Unmeasured time includes analysis, editing, transfers and unrecorded operations;
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/evidence/stage-c/raw-check-artifacts.zip — c-observer-suites-green.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"node\", \".github/scripts/test-evidence.mjs\", \"validate\", \"work/stage-c/pr-event.json\"]",
+      "environment": "Local process receipt; CI authority is separate",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c/raw-check-artifacts.zip — c-pr-ci-structure.json"
     },
     {
       "platform": "Linux",
