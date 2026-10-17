@@ -1,0 +1,3195 @@
+{
+  "notes": [
+    "Pipe-frame counts are complete RGBA reads observed by the real player worker, not speculative internal FFmpeg prefetched frames.",
+    "Send/drop counts are ordered diagnostic log observations before the final test checkpoint.",
+    "Worker and player elapsed clocks have distinct origins; field names preserve that distinction."
+  ],
+  "video": [
+    {
+      "log": "runs/cd-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 270,
+      "player_spawn_ms": 14,
+      "first_complete_pipe_frame_worker_ms": 279,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 528,
+      "clock_start": 0.10389159,
+      "clock_end": 0.5145317,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 578
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 283,
+      "player_spawn_ms": 2,
+      "first_complete_pipe_frame_worker_ms": 285,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 528,
+      "clock_start": 0.10350316,
+      "clock_end": 0.52617735,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 572
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 296,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 300,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 512,
+      "clock_start": 0.10010838,
+      "clock_end": 0.5025791,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 557
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 291,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 364,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 570,
+      "clock_start": 0.10384965,
+      "clock_end": 0.55873734,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 581
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 290,
+      "player_spawn_ms": 10,
+      "first_complete_pipe_frame_worker_ms": 199,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 13,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 13,
+      "accepted_before_final_log": 13,
+      "observation_player_ms": 590,
+      "clock_start": 0.100140795,
+      "clock_end": 0.57996845,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 606
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 186,
+      "player_spawn_ms": 8,
+      "first_complete_pipe_frame_worker_ms": 285,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 511,
+      "clock_start": 0.10009269,
+      "clock_end": 0.50263244,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 520
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 197,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 173,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 4,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 472,
+      "clock_start": 0.10011185,
+      "clock_end": 0.4632041,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 486
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 292,
+      "player_spawn_ms": 234,
+      "first_complete_pipe_frame_worker_ms": 385,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 780,
+      "clock_start": 0.14518024,
+      "clock_end": 0.5458198,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 792
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 1068,
+      "player_spawn_ms": 10,
+      "first_complete_pipe_frame_worker_ms": 272,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 517,
+      "clock_start": 0.10010223,
+      "clock_end": 0.5069084,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 534
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 182,
+      "player_spawn_ms": 10,
+      "first_complete_pipe_frame_worker_ms": 195,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 494,
+      "clock_start": 0.1035482,
+      "clock_end": 0.48436624,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 504
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 188,
+      "player_spawn_ms": 12,
+      "first_complete_pipe_frame_worker_ms": 361,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 5,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 5,
+      "accepted_before_final_log": 5,
+      "observation_player_ms": 520,
+      "clock_start": 0.10008045,
+      "clock_end": 0.5081492,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 529
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 151,
+      "player_spawn_ms": 7,
+      "first_complete_pipe_frame_worker_ms": 227,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 498,
+      "clock_start": 0.10010679,
+      "clock_end": 0.4910191,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 508
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 125,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 248,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 470,
+      "clock_start": 0.10021605,
+      "clock_end": 0.46134236,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 478
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 122,
+      "player_spawn_ms": 5,
+      "first_complete_pipe_frame_worker_ms": 252,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 542,
+      "clock_start": 0.10390649,
+      "clock_end": 0.5373557,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 550
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 111,
+      "player_spawn_ms": 5,
+      "first_complete_pipe_frame_worker_ms": 224,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 498,
+      "clock_start": 0.1000936,
+      "clock_end": 0.49312377,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 507
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-006.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 143,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 293,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 524,
+      "clock_start": 0.10364176,
+      "clock_end": 0.5157918,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 541
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-007.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 823,
+      "player_spawn_ms": 15,
+      "first_complete_pipe_frame_worker_ms": 251,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 501,
+      "clock_start": 0.100238845,
+      "clock_end": 0.48553804,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 508
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-008.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 178,
+      "player_spawn_ms": 44,
+      "first_complete_pipe_frame_worker_ms": 325,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 581,
+      "clock_start": 0.103902526,
+      "clock_end": 0.5370166,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 590
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-009.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 169,
+      "player_spawn_ms": 52,
+      "first_complete_pipe_frame_worker_ms": 332,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 590,
+      "clock_start": 0.103899054,
+      "clock_end": 0.53810644,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 598
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-010.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 160,
+      "player_spawn_ms": 47,
+      "first_complete_pipe_frame_worker_ms": 144,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 511,
+      "clock_start": 0.1039046,
+      "clock_end": 0.4646073,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 529
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 200,
+      "player_spawn_ms": 1,
+      "first_complete_pipe_frame_worker_ms": 101,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 466,
+      "clock_start": 0.105077714,
+      "clock_end": 0.46586117,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 473
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 85,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 116,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 3,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 472,
+      "clock_start": 0.110318445,
+      "clock_end": 0.47187522,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 480
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 81,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 107,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 464,
+      "clock_start": 0.10232918,
+      "clock_end": 0.46385846,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 470
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 78,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 93,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 461,
+      "clock_start": 0.10008771,
+      "clock_end": 0.4610593,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 468
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 85,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 120,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 13,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 13,
+      "accepted_before_final_log": 13,
+      "observation_player_ms": 471,
+      "clock_start": 0.10975363,
+      "clock_end": 0.47116017,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 479
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 333,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 263,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 493,
+      "clock_start": 0.1000949,
+      "clock_end": 0.48425663,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 505
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 303,
+      "player_spawn_ms": 15,
+      "first_complete_pipe_frame_worker_ms": 337,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 603,
+      "clock_start": 0.10789405,
+      "clock_end": 0.5879339,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 609
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 298,
+      "player_spawn_ms": 327,
+      "first_complete_pipe_frame_worker_ms": 363,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 908,
+      "clock_start": 0.103572875,
+      "clock_end": 0.5801904,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 918
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 591,
+      "player_spawn_ms": 17,
+      "first_complete_pipe_frame_worker_ms": 327,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 601,
+      "clock_start": 0.10013066,
+      "clock_end": 0.5839799,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 609
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 299,
+      "player_spawn_ms": 50,
+      "first_complete_pipe_frame_worker_ms": 409,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 555,
+      "clock_start": 0.10010318,
+      "clock_end": 0.50537395,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 561
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 175,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 268,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 539,
+      "clock_start": 0.14217405,
+      "clock_end": 0.5283459,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 545
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 151,
+      "player_spawn_ms": 7,
+      "first_complete_pipe_frame_worker_ms": 336,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 536,
+      "clock_start": 0.10362138,
+      "clock_end": 0.52887684,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 541
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 172,
+      "player_spawn_ms": 7,
+      "first_complete_pipe_frame_worker_ms": 361,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 9,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 530,
+      "clock_start": 0.103665605,
+      "clock_end": 0.52258205,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 539
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 170,
+      "player_spawn_ms": 8,
+      "first_complete_pipe_frame_worker_ms": 369,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 559,
+      "clock_start": 0.103563026,
+      "clock_end": 0.5506803,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 568
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 152,
+      "player_spawn_ms": 8,
+      "first_complete_pipe_frame_worker_ms": 517,
+      "pipe_reads_before_final_log": 20,
+      "queue_sends_before_final_log": 4,
+      "queue_drops_before_final_log": 15,
+      "received_before_final_log": 4,
+      "accepted_before_final_log": 4,
+      "observation_player_ms": 699,
+      "clock_start": 0.1036422,
+      "clock_end": 0.6908671,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 831
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": true,
+      "generated_frames": 90,
+      "fixture_generation_ms": 181,
+      "player_spawn_ms": 14,
+      "first_complete_pipe_frame_worker_ms": null,
+      "pipe_reads_before_final_log": 0,
+      "queue_sends_before_final_log": 0,
+      "queue_drops_before_final_log": 0,
+      "received_before_final_log": 0,
+      "accepted_before_final_log": 0,
+      "observation_player_ms": 509,
+      "clock_start": 0.10008959,
+      "clock_end": 0.49576092,
+      "reaped_processes": 3,
+      "playback_stopped_ms": null
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 397,
+      "player_spawn_ms": 13,
+      "first_complete_pipe_frame_worker_ms": 320,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 9,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 568,
+      "clock_start": 0.103907235,
+      "clock_end": 0.5553254,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 576
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 150,
+      "player_spawn_ms": 3,
+      "first_complete_pipe_frame_worker_ms": 243,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 538,
+      "clock_start": 0.10016456,
+      "clock_end": 0.5351563,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 544
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 166,
+      "player_spawn_ms": 45,
+      "first_complete_pipe_frame_worker_ms": 246,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 510,
+      "clock_start": 0.10013906,
+      "clock_end": 0.4652403,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 516
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 158,
+      "player_spawn_ms": 45,
+      "first_complete_pipe_frame_worker_ms": 254,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 550,
+      "clock_start": 0.107884586,
+      "clock_end": 0.5048928,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 556
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-006.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 180,
+      "player_spawn_ms": 14,
+      "first_complete_pipe_frame_worker_ms": 202,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 4,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 530,
+      "clock_start": 0.103895344,
+      "clock_end": 0.51615936,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 537
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-007.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 160,
+      "player_spawn_ms": 47,
+      "first_complete_pipe_frame_worker_ms": 192,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 544,
+      "clock_start": 0.100098014,
+      "clock_end": 0.49732006,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 550
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-008.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 140,
+      "player_spawn_ms": 8,
+      "first_complete_pipe_frame_worker_ms": 280,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 493,
+      "clock_start": 0.10379149,
+      "clock_end": 0.484487,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 499
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-009.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 145,
+      "player_spawn_ms": 14,
+      "first_complete_pipe_frame_worker_ms": 190,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 4,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 487,
+      "clock_start": 0.100096874,
+      "clock_end": 0.47285226,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 493
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-010.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 180,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 277,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 494,
+      "clock_start": 0.103914894,
+      "clock_end": 0.48271212,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 504
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 104,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 102,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 462,
+      "clock_start": 0.10011736,
+      "clock_end": 0.46164596,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 467
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 83,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 98,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 465,
+      "clock_start": 0.10373268,
+      "clock_end": 0.4651376,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 471
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 84,
+      "player_spawn_ms": 4,
+      "first_complete_pipe_frame_worker_ms": 118,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 465,
+      "clock_start": 0.10011235,
+      "clock_end": 0.46085876,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 470
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 92,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 148,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 2,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 466,
+      "clock_start": 0.104483105,
+      "clock_end": 0.4651932,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 475
+    },
+    {
+      "log": "runs/cd-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 193,
+      "player_spawn_ms": 0,
+      "first_complete_pipe_frame_worker_ms": 123,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 3,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 484,
+      "clock_start": 0.122209795,
+      "clock_end": 0.48316285,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 493
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": true,
+      "generated_frames": 90,
+      "fixture_generation_ms": 575,
+      "player_spawn_ms": 4,
+      "first_complete_pipe_frame_worker_ms": 559,
+      "pipe_reads_before_final_log": 0,
+      "queue_sends_before_final_log": 0,
+      "queue_drops_before_final_log": 0,
+      "received_before_final_log": 0,
+      "accepted_before_final_log": 0,
+      "observation_player_ms": 510,
+      "clock_start": 0.10008931,
+      "clock_end": 0.5052002,
+      "reaped_processes": 3,
+      "playback_stopped_ms": null
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 281,
+      "player_spawn_ms": 15,
+      "first_complete_pipe_frame_worker_ms": 380,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 567,
+      "clock_start": 0.10009199,
+      "clock_end": 0.552059,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 585
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 288,
+      "player_spawn_ms": 17,
+      "first_complete_pipe_frame_worker_ms": 400,
+      "pipe_reads_before_final_log": 21,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 12,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 656,
+      "clock_start": 0.10021722,
+      "clock_end": 0.6388104,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 712
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 403,
+      "player_spawn_ms": 25,
+      "first_complete_pipe_frame_worker_ms": 408,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 585,
+      "clock_start": 0.100092046,
+      "clock_end": 0.5598056,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 613
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 410,
+      "player_spawn_ms": 5,
+      "first_complete_pipe_frame_worker_ms": 488,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 4,
+      "queue_drops_before_final_log": 13,
+      "received_before_final_log": 5,
+      "accepted_before_final_log": 5,
+      "observation_player_ms": 596,
+      "clock_start": 0.10198187,
+      "clock_end": 0.5912396,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 627
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 302,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 387,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 4,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 4,
+      "accepted_before_final_log": 4,
+      "observation_player_ms": 511,
+      "clock_start": 0.10011806,
+      "clock_end": 0.5001966,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 519
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 294,
+      "player_spawn_ms": 7,
+      "first_complete_pipe_frame_worker_ms": 311,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 566,
+      "clock_start": 0.10025933,
+      "clock_end": 0.55921465,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 579
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 276,
+      "player_spawn_ms": 12,
+      "first_complete_pipe_frame_worker_ms": 274,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 560,
+      "clock_start": 0.103925325,
+      "clock_end": 0.547964,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 582
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 290,
+      "player_spawn_ms": 5,
+      "first_complete_pipe_frame_worker_ms": 287,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 551,
+      "clock_start": 0.100109406,
+      "clock_end": 0.5463292,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 569
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 384,
+      "player_spawn_ms": 5,
+      "first_complete_pipe_frame_worker_ms": 212,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 523,
+      "clock_start": 0.10406208,
+      "clock_end": 0.5183025,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 532
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 390,
+      "player_spawn_ms": 15,
+      "first_complete_pipe_frame_worker_ms": 191,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 522,
+      "clock_start": 0.100107566,
+      "clock_end": 0.5064941,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 566
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 404,
+      "player_spawn_ms": 7,
+      "first_complete_pipe_frame_worker_ms": 289,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 550,
+      "clock_start": 0.10081619,
+      "clock_end": 0.5431235,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 569
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": true,
+      "generated_frames": 90,
+      "fixture_generation_ms": 395,
+      "player_spawn_ms": 7,
+      "first_complete_pipe_frame_worker_ms": 460,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 3,
+      "queue_drops_before_final_log": 12,
+      "received_before_final_log": 3,
+      "accepted_before_final_log": 3,
+      "observation_player_ms": 488,
+      "clock_start": 0.10516137,
+      "clock_end": 0.48135942,
+      "reaped_processes": 3,
+      "playback_stopped_ms": null
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 286,
+      "player_spawn_ms": 48,
+      "first_complete_pipe_frame_worker_ms": 299,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 647,
+      "clock_start": 0.10202976,
+      "clock_end": 0.5993793,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 661
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 285,
+      "player_spawn_ms": 2,
+      "first_complete_pipe_frame_worker_ms": 278,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 546,
+      "clock_start": 0.10010744,
+      "clock_end": 0.5436637,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 567
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-006.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 376,
+      "player_spawn_ms": 8,
+      "first_complete_pipe_frame_worker_ms": 392,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 4,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 4,
+      "accepted_before_final_log": 4,
+      "observation_player_ms": 508,
+      "clock_start": 0.10867984,
+      "clock_end": 0.50008106,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 526
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-007.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 364,
+      "player_spawn_ms": 15,
+      "first_complete_pipe_frame_worker_ms": 424,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 4,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 4,
+      "accepted_before_final_log": 4,
+      "observation_player_ms": 502,
+      "clock_start": 0.10371966,
+      "clock_end": 0.48697433,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 526
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-008.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 405,
+      "player_spawn_ms": 18,
+      "first_complete_pipe_frame_worker_ms": 416,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 5,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 5,
+      "accepted_before_final_log": 5,
+      "observation_player_ms": 509,
+      "clock_start": 0.100089975,
+      "clock_end": 0.49136215,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 528
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-009.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 302,
+      "player_spawn_ms": 23,
+      "first_complete_pipe_frame_worker_ms": 291,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 532,
+      "clock_start": 0.10385122,
+      "clock_end": 0.50838333,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 586
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-010.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 427,
+      "player_spawn_ms": 13,
+      "first_complete_pipe_frame_worker_ms": 285,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 606,
+      "clock_start": 0.103695184,
+      "clock_end": 0.59329206,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 627
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 204,
+      "player_spawn_ms": 12,
+      "first_complete_pipe_frame_worker_ms": 389,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 564,
+      "clock_start": 0.10011374,
+      "clock_end": 0.55240566,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 579
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 186,
+      "player_spawn_ms": 3,
+      "first_complete_pipe_frame_worker_ms": 282,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 509,
+      "clock_start": 0.1001192,
+      "clock_end": 0.50552154,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 520
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 181,
+      "player_spawn_ms": 3,
+      "first_complete_pipe_frame_worker_ms": 281,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 480,
+      "clock_start": 0.10011615,
+      "clock_end": 0.47627985,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 489
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 153,
+      "player_spawn_ms": 12,
+      "first_complete_pipe_frame_worker_ms": 284,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 473,
+      "clock_start": 0.10011791,
+      "clock_end": 0.46086657,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 481
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff5-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 184,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 197,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 4,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 471,
+      "clock_start": 0.10011099,
+      "clock_end": 0.46169463,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 482
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": true,
+      "generated_frames": 90,
+      "fixture_generation_ms": 612,
+      "player_spawn_ms": 49,
+      "first_complete_pipe_frame_worker_ms": null,
+      "pipe_reads_before_final_log": 0,
+      "queue_sends_before_final_log": 0,
+      "queue_drops_before_final_log": 0,
+      "received_before_final_log": 0,
+      "accepted_before_final_log": 0,
+      "observation_player_ms": 570,
+      "clock_start": 0.10145335,
+      "clock_end": 0.5203374,
+      "reaped_processes": 3,
+      "playback_stopped_ms": null
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": true,
+      "generated_frames": 90,
+      "fixture_generation_ms": 483,
+      "player_spawn_ms": 19,
+      "first_complete_pipe_frame_worker_ms": null,
+      "pipe_reads_before_final_log": 0,
+      "queue_sends_before_final_log": 0,
+      "queue_drops_before_final_log": 0,
+      "received_before_final_log": 0,
+      "accepted_before_final_log": 0,
+      "observation_player_ms": 583,
+      "clock_start": 0.10010042,
+      "clock_end": 0.56393003,
+      "reaped_processes": 3,
+      "playback_stopped_ms": null
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 384,
+      "player_spawn_ms": 17,
+      "first_complete_pipe_frame_worker_ms": 404,
+      "pipe_reads_before_final_log": 21,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 677,
+      "clock_start": 0.10389537,
+      "clock_end": 0.6599472,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 705
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 486,
+      "player_spawn_ms": 59,
+      "first_complete_pipe_frame_worker_ms": 403,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 12,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 643,
+      "clock_start": 0.10010852,
+      "clock_end": 0.5838671,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 659
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 510,
+      "player_spawn_ms": 9,
+      "first_complete_pipe_frame_worker_ms": 394,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 593,
+      "clock_start": 0.103647046,
+      "clock_end": 0.5836712,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 602
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 313,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 307,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 522,
+      "clock_start": 0.100107014,
+      "clock_end": 0.51063585,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 565
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 327,
+      "player_spawn_ms": 16,
+      "first_complete_pipe_frame_worker_ms": 416,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 5,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 5,
+      "accepted_before_final_log": 5,
+      "observation_player_ms": 495,
+      "clock_start": 0.100110255,
+      "clock_end": 0.47869942,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 510
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 378,
+      "player_spawn_ms": 12,
+      "first_complete_pipe_frame_worker_ms": 356,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 568,
+      "clock_start": 0.10373662,
+      "clock_end": 0.5558013,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 591
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 376,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 368,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 9,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 539,
+      "clock_start": 0.10010254,
+      "clock_end": 0.5285303,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 583
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 325,
+      "player_spawn_ms": 47,
+      "first_complete_pipe_frame_worker_ms": 248,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 641,
+      "clock_start": 0.10390846,
+      "clock_end": 0.5938025,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 659
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 245,
+      "player_spawn_ms": 54,
+      "first_complete_pipe_frame_worker_ms": 410,
+      "pipe_reads_before_final_log": 19,
+      "queue_sends_before_final_log": 7,
+      "queue_drops_before_final_log": 11,
+      "received_before_final_log": 7,
+      "accepted_before_final_log": 7,
+      "observation_player_ms": 638,
+      "clock_start": 0.10388042,
+      "clock_end": 0.5839234,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 658
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 381,
+      "player_spawn_ms": 11,
+      "first_complete_pipe_frame_worker_ms": 410,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 525,
+      "clock_start": 0.10375939,
+      "clock_end": 0.5138516,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 568
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 429,
+      "player_spawn_ms": 21,
+      "first_complete_pipe_frame_worker_ms": 376,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 534,
+      "clock_start": 0.10011477,
+      "clock_end": 0.512876,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 576
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 379,
+      "player_spawn_ms": 16,
+      "first_complete_pipe_frame_worker_ms": 421,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 6,
+      "queue_drops_before_final_log": 9,
+      "received_before_final_log": 6,
+      "accepted_before_final_log": 6,
+      "observation_player_ms": 511,
+      "clock_start": 0.10008668,
+      "clock_end": 0.49536732,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 521
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 372,
+      "player_spawn_ms": 41,
+      "first_complete_pipe_frame_worker_ms": 332,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 8,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 561,
+      "clock_start": 0.10398201,
+      "clock_end": 0.52003676,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 575
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-006.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 370,
+      "player_spawn_ms": 15,
+      "first_complete_pipe_frame_worker_ms": 228,
+      "pipe_reads_before_final_log": 17,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 523,
+      "clock_start": 0.10156133,
+      "clock_end": 0.50793684,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 531
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-007.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 284,
+      "player_spawn_ms": 10,
+      "first_complete_pipe_frame_worker_ms": 215,
+      "pipe_reads_before_final_log": 18,
+      "queue_sends_before_final_log": 11,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 11,
+      "accepted_before_final_log": 11,
+      "observation_player_ms": 558,
+      "clock_start": 0.10358595,
+      "clock_end": 0.54780036,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 603
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-008.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 270,
+      "player_spawn_ms": 41,
+      "first_complete_pipe_frame_worker_ms": 250,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 540,
+      "clock_start": 0.10183332,
+      "clock_end": 0.4989252,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 552
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-009.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 372,
+      "player_spawn_ms": 12,
+      "first_complete_pipe_frame_worker_ms": 196,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 512,
+      "clock_start": 0.100088686,
+      "clock_end": 0.5000338,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 525
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-010.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 390,
+      "player_spawn_ms": 43,
+      "first_complete_pipe_frame_worker_ms": 401,
+      "pipe_reads_before_final_log": 15,
+      "queue_sends_before_final_log": 4,
+      "queue_drops_before_final_log": 10,
+      "received_before_final_log": 4,
+      "accepted_before_final_log": 4,
+      "observation_player_ms": 543,
+      "clock_start": 0.10008848,
+      "clock_end": 0.49998844,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 560
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 192,
+      "player_spawn_ms": 3,
+      "first_complete_pipe_frame_worker_ms": 284,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 495,
+      "clock_start": 0.103539325,
+      "clock_end": 0.49207774,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 503
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 140,
+      "player_spawn_ms": 2,
+      "first_complete_pipe_frame_worker_ms": 228,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 10,
+      "queue_drops_before_final_log": 5,
+      "received_before_final_log": 10,
+      "accepted_before_final_log": 10,
+      "observation_player_ms": 498,
+      "clock_start": 0.10010312,
+      "clock_end": 0.4954363,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 502
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 204,
+      "player_spawn_ms": 8,
+      "first_complete_pipe_frame_worker_ms": 276,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 9,
+      "queue_drops_before_final_log": 6,
+      "received_before_final_log": 9,
+      "accepted_before_final_log": 9,
+      "observation_player_ms": 488,
+      "clock_start": 0.100095,
+      "clock_end": 0.48014808,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 493
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 160,
+      "player_spawn_ms": 10,
+      "first_complete_pipe_frame_worker_ms": 288,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 8,
+      "queue_drops_before_final_log": 7,
+      "received_before_final_log": 8,
+      "accepted_before_final_log": 8,
+      "observation_player_ms": 509,
+      "clock_start": 0.10010736,
+      "clock_end": 0.4992185,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 515
+    },
+    {
+      "log": "runs/e-diagnostic-video-ff7-low/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-005.log",
+      "failed_count_assertion": false,
+      "generated_frames": 90,
+      "fixture_generation_ms": 135,
+      "player_spawn_ms": 16,
+      "first_complete_pipe_frame_worker_ms": 233,
+      "pipe_reads_before_final_log": 16,
+      "queue_sends_before_final_log": 12,
+      "queue_drops_before_final_log": 3,
+      "received_before_final_log": 12,
+      "accepted_before_final_log": 12,
+      "observation_player_ms": 493,
+      "clock_start": 0.1001033,
+      "clock_end": 0.47697312,
+      "reaped_processes": 3,
+      "playback_stopped_ms": 499
+    }
+  ],
+  "ui": [
+    {
+      "log": "runs/cd-diagnostic-ui-heavy4/FULL_HARNESS-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 202,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 203
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 5899
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-heavy4/FULL_HARNESS-002.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 121,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 122
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 3540
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-heavy4/FULL_HARNESS-003.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 117,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 117
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 3580
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-high/FULL_HARNESS-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 99,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 100
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 3233
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-high/FULL_HARNESS-002.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 101,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 102
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2555
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-high/FULL_HARNESS-003.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 144,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 145
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2772
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-high/FULL_HARNESS-004.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 99,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 100
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2503
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-high/FULL_HARNESS-005.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 105,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 107
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2590
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 652,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 653
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-002.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 104,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 105
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-003.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 101,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 102
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [],
+      "renders": []
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-low/FULL_HARNESS-001.log",
+      "timeout": [],
+      "shown_ms": 46,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 47
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1270
+        }
+      ],
+      "preferences_verified_ms": 1534,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1232
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1135
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 129
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 65
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 65
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 83
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 61
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 61
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 87
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 95
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 49
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 45
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 55
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 42
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 44
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 63
+        }
+      ]
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-low/FULL_HARNESS-002.log",
+      "timeout": [],
+      "shown_ms": 82,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 84
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1367
+        }
+      ],
+      "preferences_verified_ms": 1630,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1228
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1173
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 120
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 60
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 62
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 77
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 59
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 57
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 84
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 90
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 44
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 45
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 53
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 42
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 41
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 62
+        }
+      ]
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-low/FULL_HARNESS-003.log",
+      "timeout": [],
+      "shown_ms": 93,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 93
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1389
+        }
+      ],
+      "preferences_verified_ms": 1653,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1538
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1194
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 123
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 70
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 63
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 78
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 60
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 59
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 86
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 103
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 45
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 45
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 53
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 43
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 42
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 67
+        }
+      ]
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-low/FULL_HARNESS-004.log",
+      "timeout": [],
+      "shown_ms": 47,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 48
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1275
+        }
+      ],
+      "preferences_verified_ms": 1539,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1226
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1136
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 126
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 65
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 63
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 84
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 59
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 59
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 84
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 95
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 71
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 46
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 56
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 43
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 41
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 66
+        }
+      ]
+    },
+    {
+      "log": "runs/cd-diagnostic-ui-low/FULL_HARNESS-005.log",
+      "timeout": [],
+      "shown_ms": 53,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 54
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1287
+        }
+      ],
+      "preferences_verified_ms": 1551,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1193
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1134
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 124
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 66
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 65
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 76
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 66
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 60
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 85
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 94
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 45
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 45
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 60
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 42
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 46
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 119
+        }
+      ]
+    },
+    {
+      "log": "runs/e-diagnostic-ui-heavy4/FULL_HARNESS-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 303,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 312
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 7208
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-heavy4/FULL_HARNESS-002.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 187,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 188
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 4947
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-heavy4/FULL_HARNESS-003.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 297,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 298
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 5362
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-high/FULL_HARNESS-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 195,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 196
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 5030
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-high/FULL_HARNESS-002.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 194,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 199
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 5008
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-high/FULL_HARNESS-003.log",
+      "timeout": [],
+      "shown_ms": 50,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 83
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1943
+        }
+      ],
+      "preferences_verified_ms": 2246,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 4079
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1750
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 390
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 196
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 192
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 229
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 197
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 187
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 269
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 293
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 127
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 163
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 184
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 119
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 117
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 199
+        }
+      ]
+    },
+    {
+      "log": "runs/e-diagnostic-ui-high/FULL_HARNESS-004.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 98,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 99
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2602
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-high/FULL_HARNESS-005.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 196,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 196
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2616
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 197,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 202
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-002.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 124,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 124
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-003.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 209,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 210
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-low/FULL_HARNESS-001.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 108,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 109
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2376
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-low/FULL_HARNESS-002.log",
+      "timeout": [],
+      "shown_ms": 46,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 49
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1913
+        }
+      ],
+      "preferences_verified_ms": 2178,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2151
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1718
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 265
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 111
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 110
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 170
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 108
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 108
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 143
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 192
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 91
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 91
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 104
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 83
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 86
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 108
+        }
+      ]
+    },
+    {
+      "log": "runs/e-diagnostic-ui-low/FULL_HARNESS-003.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 91,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 92
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2420
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-low/FULL_HARNESS-004.log",
+      "timeout": [
+        "load-sidebar-and-incoming-size; has_picture=false, incoming_size=125, sidebar_status=, theme_status="
+      ],
+      "shown_ms": 93,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 93
+        }
+      ],
+      "preferences_verified_ms": null,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 2261
+        }
+      ],
+      "renders": []
+    },
+    {
+      "log": "runs/e-diagnostic-ui-low/FULL_HARNESS-005.log",
+      "timeout": [],
+      "shown_ms": 76,
+      "wait_starts": [
+        {
+          "checkpoint": "load-sidebar-and-incoming-size",
+          "elapsed_ms": 81
+        },
+        {
+          "checkpoint": "persist-sidebar-and-message-style",
+          "elapsed_ms": 1896
+        }
+      ],
+      "preferences_verified_ms": 2159,
+      "resizes": [
+        {
+          "before": [
+            30,
+            60
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1697
+        },
+        {
+          "before": [
+            20,
+            40
+          ],
+          "after": [
+            1024,
+            2048
+          ],
+          "duration_ms": 1692
+        }
+      ],
+      "renders": [
+        {
+          "name": "settings-1100-dark",
+          "duration_ms": 189
+        },
+        {
+          "name": "settings-1100-light",
+          "duration_ms": 88
+        },
+        {
+          "name": "sidebar-controls-1100",
+          "duration_ms": 93
+        },
+        {
+          "name": "chat-1100-0",
+          "duration_ms": 144
+        },
+        {
+          "name": "chat-1100-1",
+          "duration_ms": 90
+        },
+        {
+          "name": "chat-1100-2",
+          "duration_ms": 93
+        },
+        {
+          "name": "incoming-1100",
+          "duration_ms": 119
+        },
+        {
+          "name": "settings-720-dark",
+          "duration_ms": 125
+        },
+        {
+          "name": "settings-720-light",
+          "duration_ms": 75
+        },
+        {
+          "name": "sidebar-controls-720",
+          "duration_ms": 75
+        },
+        {
+          "name": "chat-720-0",
+          "duration_ms": 84
+        },
+        {
+          "name": "chat-720-1",
+          "duration_ms": 42
+        },
+        {
+          "name": "chat-720-2",
+          "duration_ms": 73
+        },
+        {
+          "name": "incoming-720",
+          "duration_ms": 94
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "fix_code_commit": "3e7b8b6a6a8ed0a76709372b8b24b82d1f937a17",
+  "combined_code_commit": "de74f6d61598544b8946ed322078827acdd805d0",
+  "combined_source_changes": [
+    "screenshare/src/backend/stage_b_tests.rs",
+    "screenshare/src/media.rs",
+    "screenshare/src/sidebar_image.rs",
+    "screenshare/tests/gui_zip_ui.rs"
+  ],
+  "production_playback_outside_test": "byte-identical to E",
+  "snapshot_ack_fixture": "byte-identical to #225",
+  "unchanged_baselines": "C+D and E clean at requested SHAs",
+  "original_assertions": "retained; frame and decoder liveness checks strengthened",
+  "ui_timeout_seconds": 2,
+  "new_ignored_tests": 0,
+  "protected_scope": "No Android, F, server, contracts, infra, CI, release or deployment changes",
+  "fix_sources_sha256": {
+    "screenshare/src/media.rs": "fd35a6d5f123ac6a0820693e2c674f0815c0970cda88151afb1053821d22f08d",
+    "screenshare/src/sidebar_image.rs": "d5e1bd7a43c2ba19894fbd392e970907105ccf643c11b861e42c65917ffa8712",
+    "screenshare/tests/gui_zip_ui.rs": "7d3eef7e86690ce8faa17dfceb368f1c1d260dc930c1cf54098465812ff96839"
+  },
+  "combined_history": [
+    "de74f6d61598544b8946ed322078827acdd805d0 075e8caa2a306fe72c722b70b5616f5bb64567bd fix(client): synchronize video regression and avoid sidebar upscaling",
+    "075e8caa2a306fe72c722b70b5616f5bb64567bd 45046378d9da5e51437687849e9b53fc6f786b8d fix(realtime): stabilize snapshot ACK fixture synchronization",
+    "45046378d9da5e51437687849e9b53fc6f786b8d 7bca805f402fa3075c21b3c8a0e0ae74caaa98c7 docs(android): record stage E promotion and validation",
+    "7bca805f402fa3075c21b3c8a0e0ae74caaa98c7 3ed6c6d57cfc7adfef223f71c006095c2e7e2e9a b6f9173071344f98f5fb322e3668e5e1f877f8fe fix(android): integrate C+D with background call lifecycle"
+  ]
+}
