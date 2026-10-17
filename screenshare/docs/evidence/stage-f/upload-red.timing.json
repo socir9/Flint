@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T13:56:48.015606+00:00",
+  "finished": "2026-10-17T13:58:34.668273+00:00",
+  "child_wall_seconds": 106.6517,
+  "cache_wait_seconds": 8e-06,
+  "exit_code": 0,
+  "receipt": "upload-red.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

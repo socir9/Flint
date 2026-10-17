@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"bash\", \"screenshare/android/scripts/test-import-ownership.sh\"]",
+  "started": "2026-10-17T14:25:19.700921+00:00",
+  "finished": "2026-10-17T14:25:21.620137+00:00",
+  "duration_seconds": 1.918738,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 3842771,
+    "nr_periods_delta": 19,
+    "nr_throttled_delta": 19,
+    "throttled_usec_delta": 1396699
+  }
+}

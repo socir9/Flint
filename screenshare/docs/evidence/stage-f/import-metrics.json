@@ -1,0 +1,9 @@
+{
+  "bytes": 134217728,
+  "import_ns": 240579265,
+  "cleanup_ns": 6322220,
+  "freed_bytes": 134217939,
+  "heap_max": 33554432,
+  "process_peak_kib": 45556,
+  "environment": "Linux/JDK17; synthetic 128 MiB stream; not Android device; one sample"
+}

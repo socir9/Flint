@@ -13,6 +13,7 @@ use std::{
 struct Activity {
     vm: JavaVM,
     object: Mutex<Option<GlobalRef>>,
+    import_class: GlobalRef,
 }
 static ACTIVITY: OnceLock<Activity> = OnceLock::new();
 
@@ -22,13 +23,19 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeSetActivity(
     _: JClass,
     object: JObject,
 ) {
-    if let (Ok(vm), Ok(object)) = (env.get_java_vm(), env.new_global_ref(object)) {
+    let class = env
+        .get_object_class(&object)
+        .and_then(|class| env.new_global_ref(class));
+    if let (Ok(vm), Ok(object), Ok(import_class)) =
+        (env.get_java_vm(), env.new_global_ref(object), class)
+    {
         if let Some(activity) = ACTIVITY.get() {
             *activity.object.lock().unwrap() = Some(object);
         } else {
             let _ = ACTIVITY.set(Activity {
                 vm,
                 object: Mutex::new(Some(object)),
+                import_class,
             });
         }
     }
@@ -36,28 +43,45 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeSetActivity(
 
 pub fn request(action: &str, payload: &str) -> Result<String, String> {
     let activity = ACTIVITY.get().ok_or("Android activity is not ready.")?;
-    let object = activity
-        .object
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or("Android activity closed.")?;
+    let import_action = action.starts_with("import");
+    let object = activity.object.lock().unwrap().clone();
+    if !import_action && object.is_none() {
+        return Err("Android activity closed.".into());
+    }
     let mut env = activity
         .vm
         .attach_current_thread()
         .map_err(|e| e.to_string())?;
     // The native UI thread remains attached: JNI locals otherwise retain each
     // returned String/byte[] until process exit, including every video frame.
-    let text: String = env.with_local_frame(16, |env| {
-        let action = JObject::from(env.new_string(action)?);
-        let payload = JObject::from(env.new_string(payload)?);
-        let result = env.call_method(object.as_obj(), "request",
-            "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-            &[JValue::Object(&action), JValue::Object(&payload)])?.l()?;
-        let result = JString::from(result);
-        let text: String = env.get_string(&result)?.into();
-        Ok::<_, jni::errors::Error>(text)
-    }).map_err(|error| { let _ = env.exception_clear(); error.to_string() })?;
+    let text: String = env
+        .with_local_frame(16, |env| {
+            let action = JObject::from(env.new_string(action)?);
+            let payload = JObject::from(env.new_string(payload)?);
+            let arguments = [JValue::Object(&action), JValue::Object(&payload)];
+            let signature = "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;";
+            let result = if import_action {
+                // A class reference does not retain an Activity. Leases must still
+                // release after onDestroy and during Activity recreation.
+                let class: &JClass = activity.import_class.as_obj().into();
+                env.call_static_method(class, "importRequest", signature, &arguments)?
+            } else {
+                env.call_method(
+                    object.as_ref().unwrap().as_obj(),
+                    "request",
+                    signature,
+                    &arguments,
+                )?
+            }
+            .l()?;
+            let result = JString::from(result);
+            let text: String = env.get_string(&result)?.into();
+            Ok::<_, jni::errors::Error>(text)
+        })
+        .map_err(|error| {
+            let _ = env.exception_clear();
+            error.to_string()
+        })?;
     if let Some(error) = text.strip_prefix("ERROR:") {
         Err(error.into())
     } else {

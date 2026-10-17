@@ -283,6 +283,8 @@ impl Fixture {
             std::fs::write(&path, vec![17u8; 32768]).unwrap();
         }
         Attachment {
+            #[cfg(target_os = "android")]
+            import_lease: None,
             path,
             name: "owned.bin".into(),
             bytes: 32768,

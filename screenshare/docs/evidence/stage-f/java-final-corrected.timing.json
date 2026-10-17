@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T14:06:29.791871+00:00",
+  "finished": "2026-10-17T14:06:32.321358+00:00",
+  "child_wall_seconds": 2.528611,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "java-final-corrected.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

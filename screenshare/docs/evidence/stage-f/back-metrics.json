@@ -1,0 +1,6 @@
+{
+  "handler_ns_p50": 1462,
+  "handler_ns_p95": 1473,
+  "samples": 200,
+  "environment": "Linux headless Slint; not hardware/gesture/frame presentation timing"
+}

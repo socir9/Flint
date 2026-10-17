@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"work/stage-f/check-baseline-format.py\"]",
+  "started": "2026-10-17T14:24:12.241125+00:00",
+  "finished": "2026-10-17T14:24:12.807419+00:00",
+  "duration_seconds": 0.565858,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 1159001,
+    "nr_periods_delta": 6,
+    "nr_throttled_delta": 1,
+    "throttled_usec_delta": 1112
+  }
+}

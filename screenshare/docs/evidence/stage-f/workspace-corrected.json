@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-17T14:09:55.113772+00:00",
+  "finished": "2026-10-17T14:21:37.299517+00:00",
+  "duration_seconds": 702.178117,
+  "exitCode": -2,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "max 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 673585357,
+    "nr_periods_delta": 0,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

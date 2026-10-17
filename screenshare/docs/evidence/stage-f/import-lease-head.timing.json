@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T14:42:03.644294+00:00",
+  "finished": "2026-10-17T14:42:04.213459+00:00",
+  "child_wall_seconds": 0.568229,
+  "cache_wait_seconds": 7e-06,
+  "exit_code": 0,
+  "receipt": "import-lease-head.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

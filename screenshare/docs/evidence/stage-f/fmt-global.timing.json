@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T14:23:49.364663+00:00",
+  "finished": "2026-10-17T14:23:51.541944+00:00",
+  "child_wall_seconds": 2.17609,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 1,
+  "receipt": "fmt-global.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

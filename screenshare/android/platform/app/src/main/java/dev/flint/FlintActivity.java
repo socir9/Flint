@@ -43,6 +43,15 @@ public class FlintActivity extends NativeActivity {
     private volatile boolean rtcPreviewVisible;
     public boolean isRtcPreviewVisible() { return rtcPreviewVisible; }
     private SessionStore sessions;
+    private static ImportStore imports;
+    private static final java.util.concurrent.ExecutorService importCleanup = java.util.concurrent.Executors.newSingleThreadExecutor(r->new Thread(r,"flint-import-cleanup"));
+    private volatile boolean pickerClosed;
+    private ImportStore.Session pendingImportSession;
+    private static volatile String importError="";
+    private static void cleanImports() {
+        if(imports==null)return;
+        importCleanup.execute(()->{ try { imports.cleanup(); } catch(IOException error) { importError="Import cleanup failed: "+error.getMessage(); } });
+    }
     private AndroidUpdater updater;
     private String rtcShareId;
     private long rtcShareGeneration;
@@ -51,6 +60,12 @@ public class FlintActivity extends NativeActivity {
     @Override public void onCreate(Bundle state) {
         System.loadLibrary("flint_android");
         sessions=new SessionStore(this);
+        synchronized(FlintActivity.class) {
+            if(imports==null) {
+                try { final File privateFiles=getFilesDir().getCanonicalFile(); imports=new ImportStore(privateFiles.toPath(),(a,b,c,d)->ImportOwners.owner(privateFiles,a,b,c,d)); cleanImports(); }
+                catch(IOException error) { lastError="Private import storage unavailable: "+error.getMessage(); }
+            }
+        }
         updater=new AndroidUpdater(this);
         rtc=new RealtimeBridge(this);
         nativeSetActivity(this);
@@ -67,7 +82,10 @@ public class FlintActivity extends NativeActivity {
     @Override protected void onDestroy() {
         stopMicrophone(); stopSound(); stopMedia();
         if(notificationSound!=null) { notificationSound.release(); notificationSound=null; }
-        if(pendingTicket!=null) results.put(pendingTicket,"ERROR:File selection cancelled because the activity closed.");
+        pickerClosed=true;
+        for(String value:results.values()) { try { imports.abandon(value); } catch(IOException error) { lastError=error.getMessage(); } }
+        cleanImports();
+        if(pendingTicket!=null) finishPicker(pendingTicket,"ERROR:File selection cancelled because the activity closed.");
         synchronized(decoders) { for(MediaMetadataRetriever decoder:decoders.values()) { try { decoder.release(); } catch(Exception ignored){} } decoders.clear(); }
         rtc.destroy();
         nativeClearActivity(this);
@@ -76,6 +94,20 @@ public class FlintActivity extends NativeActivity {
     private void ui(Runnable action) { runOnUiThread(() -> { try { action.run(); } catch(Exception error) { lastError=error.getMessage()==null?error.toString():error.getMessage(); } }); }
     private static float gain(double value) { return (float)Math.max(0,Math.min(1,value/100)); }
 
+    public static String importRequest(String action,String payload) {
+        try {
+            if(imports==null) throw new IOException("Private import storage unavailable.");
+            switch(action) {
+                case "importRoot": return imports.rootPath();
+                case "importAccount": imports.account(payload); cleanImports(); return "OK";
+                case "importClaim": imports.claim(payload); return "OK";
+                case "importRelease": importCleanup.execute(()->{try {imports.release(payload);imports.cleanup();}catch(IOException error){importError="Import cleanup failed: "+error.getMessage();}}); return "OK";
+                case "importCleanup": cleanImports(); return "OK";
+                case "importStats": { ImportStore.Stats stats=imports.cleanup(); return new JSONObject().put("files",stats.files).put("bytes",stats.bytes).put("orphan_files",stats.orphans).put("orphan_bytes",stats.orphanBytes).put("freed_bytes",stats.freedBytes).put("cleanup_ns",stats.cleanupNanos).toString(); }
+                default: return "ERROR:Unknown import action.";
+            }
+        } catch(Exception error) { return "ERROR:"+error; }
+    }
     public String request(String action,String payload) {
         try {
             if(action.startsWith("rtc"))return rtc.request(action,payload);
@@ -110,7 +142,7 @@ public class FlintActivity extends NativeActivity {
                     int bottom=Math.max(0,location[1]+content.getHeight()-safe.bottom);
                     return new JSONObject().put("left",left/density).put("top",top/density).put("right",right/density).put("bottom",bottom/density).toString();
                 }
-                case "files": return getFilesDir().getAbsolutePath();
+                case "files": return getFilesDir().getCanonicalPath();
                 case "clock": return new SimpleDateFormat("hh:mm a",Locale.ROOT).format(new Date());
                 case "formatTime": return new SimpleDateFormat("hh:mm a",Locale.ROOT).format(new Date(Long.parseLong(payload)));
                 case "result": { String value=results.get(payload); if(value==null||value.equals("PENDING"))return "PENDING"; results.remove(payload); return value; }
@@ -137,7 +169,7 @@ public class FlintActivity extends NativeActivity {
                 case "mediaInfo": { MediaMetadataRetriever r=new MediaMetadataRetriever(); try { r.setDataSource(payload); int w=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)); int h=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)); String rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION); if("90".equals(rotation)||"270".equals(rotation)){int swap=w;w=h;h=swap;} return new JSONObject().put("width",w).put("height",h).toString(); }finally{r.release();} }
                 case "mediaState": if(originalVideo!=null)return originalVideo.state().toString(); return new JSONObject().put("loading",mediaLoading).put("playing",mediaPlaying).put("position",mediaPosition).put("duration",mediaDuration).put("error",mediaError).toString();
                 case "fullscreen": ui(()->getWindow().getDecorView().setSystemUiVisibility(payload.equals("on")?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)); return "OK";
-                case "lastError": {String value=lastError;lastError="";return value;}
+                case "lastError": {String value=lastError.isEmpty()?importError:lastError;lastError="";importError="";return value;}
                 case "background": ui(()->moveTaskToBack(true)); return "OK";
                 case "shutdown": ui(()->{stopMicrophone();stopSound();stopMedia();stopService(new Intent(this,CaptureService.class));}); return "OK";
                 default: return "ERROR:Unknown native request: "+action;
@@ -165,8 +197,9 @@ public class FlintActivity extends NativeActivity {
         startActivityForResult(consent,73);
     }
     private synchronized String picker(String mime,String source,String name) {
+        if(imports==null)return "ERROR:Private import storage unavailable. Check free space and restart Flint.";
         if(pendingTicket!=null)return "ERROR:A file picker is already open.";
-        String ticket=UUID.randomUUID().toString(); pendingTicket=ticket; pendingSavePath=source; results.put(ticket,"PENDING");
+        String ticket=UUID.randomUUID().toString(); pendingTicket=ticket; pendingSavePath=source;pendingImportSession=imports.session();pickerClosed=false; results.put(ticket,"PENDING");
         ui(()->{
             try { Intent intent;
                 if(source==null && "image/video".equals(mime)) {
@@ -178,7 +211,10 @@ public class FlintActivity extends NativeActivity {
         });
         return ticket;
     }
-    private synchronized void finishPicker(String ticket,String result){results.put(ticket,result);if(ticket.equals(pendingTicket)){pendingTicket=null;pendingSavePath=null;}}
+    private synchronized void finishPicker(String ticket,String result){
+        if(ticket.equals(pendingTicket)){results.put(ticket,result);pendingTicket=null;pendingSavePath=null;pendingImportSession=null;}
+        else { try { imports.abandon(result); } catch(IOException error) { lastError=error.getMessage(); } cleanImports(); }
+    }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
         if(code==73){rtc.screenResult(rtcShareId,rtcShareGeneration,result,data);return;}
@@ -190,6 +226,7 @@ public class FlintActivity extends NativeActivity {
         }
         if(code!=70&&code!=71)return;
         final String ticket=pendingTicket, source=pendingSavePath;
+        final ImportStore.Session importSession=pendingImportSession;
         if(ticket==null)return;
         if(result!=RESULT_OK||data==null||data.getData()==null){finishPicker(ticket,"");return;}
         Uri uri=data.getData();
@@ -199,13 +236,12 @@ public class FlintActivity extends NativeActivity {
                 else{
                     String name="attachment";
                     try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);}
-                    name=name==null?"attachment":name.replace('/','_').replace('\\','_'); if(name.equals(".")||name.equals("..")||name.isEmpty())name="attachment";
-                    File folder=new File(getFilesDir(),"imports/"+UUID.randomUUID()); if(!folder.mkdirs())throw new IOException("Could not create import directory.");
-                    File file=new File(folder,name);
-                    try(InputStream input=getContentResolver().openInputStream(uri);OutputStream output=new FileOutputStream(file)){if(input==null)throw new IOException("Source unavailable.");copy(input,output);}
-                    finishPicker(ticket,file.getAbsolutePath());
+                    java.nio.file.Path file=imports.copy(importSession,name,()->getContentResolver().openInputStream(uri),()->pickerClosed);
+                    finishPicker(ticket,file.toString());
                 }
-            }catch(Exception error){finishPicker(ticket,"ERROR:"+error);}
+            }catch(Exception error){finishPicker(ticket,"ERROR:"+(error instanceof SecurityException
+                ?"Cannot read the selected file. Allow file access and choose it again."
+                :error.getMessage()==null?"Could not copy the selected file; check access permissions and free storage.":error.getMessage()));}
         },"flint-import").start();
     }
     private static void copy(InputStream input,OutputStream output)throws IOException{byte[] buffer=new byte[65536];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);}

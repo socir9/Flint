@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T14:32:26.469238+00:00",
+  "finished": "2026-10-17T14:32:27.085641+00:00",
+  "child_wall_seconds": 0.615467,
+  "cache_wait_seconds": 8e-06,
+  "exit_code": 0,
+  "receipt": "picker-owner-red.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

@@ -325,3 +325,18 @@ na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcow
 Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
 NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
 [Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).
+
+## 2026-10-17 — etap F: OC-11/13/15
+
+Osobna gałąź od integration 14a5b5a, bez niescalonych C/D/E. Deadline complete
+już poprawny; dodano testy rzeczywistego HTTP i uzgadnianie niepewnego POST przez
+GET. Android Attachment ma współdzielony lease prywatnego importu; trwały journal
+resume jest osobnym właścicielem. Statyczne JNI import* działa także bez Activity;
+reset sesji niszczy callback/receiver pickera. Back respektuje stos warstw i zamyka
+Friend requests. Kontrakty HTTP/realtime i wersja bez zmian. Zachować te lifetime
+przy integracji FGS/Room z E i dekoderów z C/D.
+
+ARM64, Gradle/JUnit i Clippy Linux/Android PASS; końcowa regresja Rust: 326 PASS,
+1 FAIL snapshot ACK z B, 16 ignored. Wcześniejszy test kontrolny PASS, problem
+intermittent nie jest naprawiony w F. Windows i natywny Android NOT RUN.
+[Raport i Test Evidence](../../screenshare/docs/STAGE_F_UPLOAD_IMPORT_BACK.md).

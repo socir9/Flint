@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T14:21:54.158954+00:00",
+  "finished": "2026-10-17T14:24:40.485849+00:00",
+  "child_wall_seconds": 166.324017,
+  "cache_wait_seconds": 8e-06,
+  "exit_code": 0,
+  "receipt": "rust-all-tests.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

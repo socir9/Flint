@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"work/stage-f/bootstrap-android.py\"]",
+  "started": "2026-10-17T14:10:17.782967+00:00",
+  "finished": "2026-10-17T14:10:42.341512+00:00",
+  "duration_seconds": 24.558076,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 37923487,
+    "nr_periods_delta": 245,
+    "nr_throttled_delta": 36,
+    "throttled_usec_delta": 635896
+  }
+}

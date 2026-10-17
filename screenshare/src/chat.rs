@@ -100,6 +100,8 @@ pub struct Contact {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attachment {
+    #[cfg(target_os = "android")]
+    pub import_lease: Option<std::sync::Arc<crate::import_lease::ImportLease>>,
     pub path: PathBuf,
     pub name: String,
     pub bytes: u64,
@@ -107,6 +109,15 @@ pub struct Attachment {
 }
 impl Attachment {
     pub fn from_path(path: PathBuf) -> Result<Self, String> {
+        #[cfg(target_os = "android")]
+        let import_lease = {
+            let imports = crate::import_lease::root()?;
+            if path.starts_with(&imports) {
+                Some(crate::import_lease::ImportLease::claim(&path)?)
+            } else {
+                None
+            }
+        };
         let metadata = std::fs::metadata(&path).map_err(|_| "That file is no longer available.")?;
         if !metadata.is_file() {
             return Err("Choose a file, rather than a folder.".into());
@@ -117,6 +128,8 @@ impl Attachment {
             .to_string_lossy()
             .into_owned();
         Ok(Self {
+            #[cfg(target_os = "android")]
+            import_lease,
             path,
             name,
             bytes: metadata.len(),
@@ -909,6 +922,7 @@ pub struct ChatController {
     picker_busy: bool,
     status: String,
     picker_timer: slint::Timer,
+    picker_generation: u64,
     viewing: bool,
     follow_incoming: bool,
     hidden_messages: HashSet<(String, i32)>,
@@ -951,6 +965,7 @@ impl ChatController {
             picker_busy: false,
             status: String::new(),
             picker_timer: slint::Timer::default(),
+            picker_generation: 0,
             viewing: false,
             follow_incoming: true,
             hidden_messages: HashSet::new(),
@@ -1168,7 +1183,10 @@ impl ChatController {
                 return Ok(());
             }
             ChatEvent::Reset => {
-                self.picker_timer.stop();
+                self.picker_generation = self.picker_generation.wrapping_add(1);
+                // stop() retains its callback, including an undelivered picker
+                // result. Drop the timer to release that old-session source.
+                self.picker_timer = slint::Timer::default();
                 self.picker_busy = false;
                 self.active.clear();
                 self.drafts.clear();
@@ -2175,87 +2193,111 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             });
             let weak = app.as_weak();
             let state_weak = Rc::downgrade(&shared);
-            shared.borrow().picker_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
-                let Ok(files) = receiver.try_recv() else { return };
-                let Some(shared) = state_weak.upgrade() else { return };
-                let mut s = shared.borrow_mut();
-                s.picker_timer.stop();
-                s.picker_busy = false;
-                let Some(app) = weak.upgrade() else { return };
-                if app.get_login_visible() { return; }
-                s.status = match files.and_then(|files| s.stage_dropped(&conversation, files)) {
-                    Ok(()) => "Files attached. Press Send when ready.".into(),
-                    Err(error) => error,
-                };
-                s.publish(&app);
-                app.set_chat_focus_revision(app.get_chat_focus_revision().wrapping_add(1));
-            });
-            true
-        });
-    }
-    let media_modes: &[bool] = if cfg!(target_os = "android") { &[false, true] } else { &[false] };
-    for &media_only in media_modes {
-    let weak = app.as_weak();
-    let shared = state.clone();
-    let handler = move || {
-        let Some(app) = weak.upgrade() else { return };
-        let mut s = shared.borrow_mut();
-        if s.picker_busy || s.draft().editing.is_some() {
-            return;
-        }
-        s.picker_busy = true;
-        s.status = if media_only { "Choose a photo or video…" } else { "Choose a file…" }.into();
-        let conversation = s.active.clone();
-        s.publish(&app);
-        drop(s);
-        let weak = app.as_weak();
-        let shared = shared.clone();
-        // Keep Rc on the UI thread; only the picker result and conversation ID cross threads.
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send((conversation, choose_attachment(media_only)));
-        });
-        let state_weak = Rc::downgrade(&shared);
-        shared.borrow().picker_timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(50),
-            move || {
-                if let Ok((conversation, result)) = receiver.try_recv() {
+            shared.borrow().picker_timer.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_millis(50),
+                move || {
+                    let Ok(files) = receiver.try_recv() else {
+                        return;
+                    };
                     let Some(shared) = state_weak.upgrade() else {
                         return;
                     };
                     let mut s = shared.borrow_mut();
                     s.picker_timer.stop();
                     s.picker_busy = false;
-                    if let Some(app) = weak.upgrade() {
-                        s.status.clear();
-                        match result {
-                            Ok(Some(a)) => {
-                                let draft = s.drafts.entry(conversation).or_default();
-                                if let Some((_, previous_attachment)) = draft.previous.as_mut() {
-                                    *previous_attachment = Some(a);
-                                } else {
-                                    // The supplied composer owns one attachment: choosing
-                                    // another replaces it rather than sending hidden extras.
-                                    draft.attachment = Some(a);
-                                    draft.extra.clear();
-                                }
-                            }
-                            Ok(None) => {}
-                            Err(e) => s.status = e,
-                        }
-                        s.publish(&app);
+                    let Some(app) = weak.upgrade() else { return };
+                    if app.get_login_visible() {
+                        return;
                     }
-                }
-            },
-        );
-    };
-    if media_only {
-        #[cfg(target_os = "android")]
-        app.on_chat_pick_media(handler);
-    } else {
-        app.on_chat_pick_attachment(handler);
+                    s.status = match files.and_then(|files| s.stage_dropped(&conversation, files)) {
+                        Ok(()) => "Files attached. Press Send when ready.".into(),
+                        Err(error) => error,
+                    };
+                    s.publish(&app);
+                    app.set_chat_focus_revision(app.get_chat_focus_revision().wrapping_add(1));
+                },
+            );
+            true
+        });
     }
+    let media_modes: &[bool] = if cfg!(target_os = "android") {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &media_only in media_modes {
+        let weak = app.as_weak();
+        let shared = state.clone();
+        let handler = move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = shared.borrow_mut();
+            if s.picker_busy || s.draft().editing.is_some() {
+                return;
+            }
+            s.picker_busy = true;
+            s.status = if media_only {
+                "Choose a photo or video…"
+            } else {
+                "Choose a file…"
+            }
+            .into();
+            let conversation = s.active.clone();
+            let picker_epoch = s.picker_generation;
+            s.publish(&app);
+            drop(s);
+            let weak = app.as_weak();
+            let shared = shared.clone();
+            // Keep Rc on the UI thread; only the picker result and conversation ID cross threads.
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send((conversation, choose_attachment(media_only)));
+            });
+            let state_weak = Rc::downgrade(&shared);
+            shared.borrow().picker_timer.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_millis(50),
+                move || {
+                    if let Ok((conversation, result)) = receiver.try_recv() {
+                        let Some(shared) = state_weak.upgrade() else {
+                            return;
+                        };
+                        let mut s = shared.borrow_mut();
+                        s.picker_timer.stop();
+                        s.picker_busy = false;
+                        if let Some(app) = weak.upgrade() {
+                            if app.get_login_visible() || s.picker_generation != picker_epoch {
+                                return;
+                            }
+                            s.status.clear();
+                            match result {
+                                Ok(Some(a)) => {
+                                    let draft = s.drafts.entry(conversation).or_default();
+                                    if let Some((_, previous_attachment)) = draft.previous.as_mut()
+                                    {
+                                        *previous_attachment = Some(a);
+                                    } else {
+                                        // The supplied composer owns one attachment: choosing
+                                        // another replaces it rather than sending hidden extras.
+                                        draft.attachment = Some(a);
+                                        draft.extra.clear();
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(e) => s.status = e,
+                            }
+                            s.publish(&app);
+                        }
+                    }
+                },
+            );
+        };
+        if media_only {
+            #[cfg(target_os = "android")]
+            app.on_chat_pick_media(handler);
+        } else {
+            app.on_chat_pick_attachment(handler);
+        }
     }
     let cancel_state = state.clone();
     let cancel_app = app.as_weak();
@@ -2645,6 +2687,38 @@ mod tests {
         controller.viewing = true;
         controller
     }
+    #[test]
+    fn session_reset_drops_undelivered_picker_sources() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let mut state = controller();
+        let source = std::sync::Arc::new(());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        sender.send(source.clone()).unwrap();
+        state.picker_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(3600),
+            move || {
+                let _ = receiver.try_recv();
+            },
+        );
+        assert_eq!(std::sync::Arc::strong_count(&source), 2);
+        state.receive(ChatEvent::Reset).unwrap();
+        assert_eq!(
+            std::sync::Arc::strong_count(&source),
+            1,
+            "session reset retained a queued picker source"
+        );
+    }
     #[cfg(not(target_os = "android"))]
     #[test]
     fn file_drop_callback_stages_multiple_files_and_rejects_logged_out_or_settings_drops() {
@@ -2719,6 +2793,8 @@ mod tests {
             ("notes.txt", "file"),
         ] {
             let file = Attachment {
+                #[cfg(target_os = "android")]
+                import_lease: None,
                 path: PathBuf::new(),
                 name: name.into(),
                 bytes: 42,
@@ -2729,8 +2805,15 @@ mod tests {
     }
     #[test]
     fn social_legacy_photo_mime_is_used_before_the_cache_file_exists() {
-        let file = Attachment { path: PathBuf::new(), name: "old-upload.bin".into(), bytes: 12*1024*1024, mime: "image/jpeg".into() };
-        assert_eq!(file.preview_kind(),"image");
+        let file = Attachment {
+            #[cfg(target_os = "android")]
+            import_lease: None,
+            path: PathBuf::new(),
+            name: "old-upload.bin".into(),
+            bytes: 12 * 1024 * 1024,
+            mime: "image/jpeg".into(),
+        };
+        assert_eq!(file.preview_kind(), "image");
         assert!(!file.path.is_file());
     }
     #[test]

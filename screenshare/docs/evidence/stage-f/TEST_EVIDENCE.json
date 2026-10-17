@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/rust-final.json",
+      "reason": "326 PASS, 1 FAIL, 16 ignored. Existing Stage B snapshot ACK fixture timed out: controlled fixture did not reach its checkpoint: Elapsed(()). Earlier full run and isolated control passed; failure retained, not repaired in F."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/android-arm64-head.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--lib\", \"--bins\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/clippy-linux.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/clippy-android.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"work/stage-f/toolchains/gradle-8.11.1/bin/gradle\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--console=plain\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:compileReleaseJavaWithJavac\", \":app:compileReleaseKotlin\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/gradle-lifetime-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"bash\", \"screenshare/android/scripts/test-import-ownership.sh\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/java-memory-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--test\", \"back_navigation\", \"--test\", \"import_leases\", \"--test\", \"native_boundary\", \"--\", \"--test-threads=1\", \"--nocapture\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/android-preview-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--test\", \"import_leases\", \"--\", \"--test-threads=1\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/import-lease-head.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-b576a9ddb276bd90\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"--exact\", \"--test-threads=1\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/snapshot-ack-exact.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"--check\", \"screenshare/android/src/import_lease.rs\", \"screenshare/android/src/mobile_back.rs\", \"screenshare/src/network/upload_completion_tests.rs\", \"screenshare/android/preview/tests/back_navigation.rs\", \"screenshare/android/preview/tests/import_leases.rs\", \"screenshare/android/preview/tests/native_boundary.rs\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/fmt-final-new.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"fmt\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--all\", \"--\", \"--check\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/fmt-global.json",
+      "reason": "Inherited whole-workspace formatting differences; selected unchanged integration files also fail. New modules pass formatting."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/stage-f/check-baseline-format.py\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/fmt-baseline.json",
+      "reason": "Expected baseline debt: seven selected, unchanged integration files fail rustfmt."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"network::api::upload_completion_tests\", \"--\", \"--test-threads=1\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/upload-red-controlled.json",
+      "reason": "Expected RED: uncertain completion repeats POST; cancellation retry produced two completion calls."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"work/stage-f/legacy-import-red.py\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/import-baseline-red.json",
+      "reason": "Expected RED: production baseline copy algorithm leaves 70000 bytes after a partial read failure."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--test\", \"back_navigation\", \"--\", \"--nocapture\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/back-red.json",
+      "reason": "Expected RED against the original production handler: requests dialog remains open."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"chat::tests::session_reset_drops_undelivered_picker_sources\", \"--\", \"--exact\", \"--test-threads=1\"]",
+      "environment": "Linux cloud; Docker Rust 1.98 test/dev; Android SDK35/NDK27/JDK17 for Android compilation; headless fixtures, no device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-f/picker-owner-red-actual.json",
+      "reason": "Expected RED: stopped timer retains its callback/queued source after session reset (two references instead of one)."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN — cargo test --manifest-path screenshare/Cargo.toml --workspace --lib --bins --tests --no-fail-fast",
+      "environment": "No Windows runner available",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "Only Linux cloud is attached; cross-platform source checks do not prove Windows runtime behavior."
+    },
+    {
+      "platform": "Other",
+      "kind": "manual",
+      "area": "visual",
+      "command": "NOT RUN — Android device: SAF import/cancel/revoke/no-space/restart/resume/account switch; hardware Back and system gesture across dialogs/call/login/main",
+      "environment": "Android device/emulator unavailable; no USB bus or /dev/kvm",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none — not run",
+      "reason": "SDK/NDK/Gradle/JVM and software-rendered Slint checks are not native device acceptance."
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "NOT RUN — GitHub Actions for this PR",
+      "environment": "Hosted Actions; status to be linked after PR creation",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "PR checks after creation",
+      "reason": "No hosted execution is claimed before the PR is created."
+    }
+  ],
+  "limitations": [
+    "All PR/report entries are self-reported. Local receipts are not GitHub machine-evidence authority.",
+    "Final Rust sweep FAIL from the existing intermittent snapshot ACK fixture; no test was removed or disabled.",
+    "Sixteen default ignored Rust tests remain ignored; no real production API or host capture was used.",
+    "Native Android hardware/gesture/SAF/provider/RTP/whole-app RSS and Windows are NOT RUN.",
+    "JVM and headless Slint timings are synthetic Linux measurements, not Android device measurements.",
+    "Early zero-case invocations are not counted as coverage; intermediate build/configuration/formatter failures and interrupted broad example compilation are retained in the raw archive."
+  ]
+}
