@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T16:10:31.356560+00:00",
+  "finished": "2026-10-17T16:12:31.345187+00:00",
+  "child_wall_seconds": 119.987688,
+  "cache_wait_seconds": 7e-06,
+  "exit_code": 0,
+  "receipt": "c-with-225-main.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

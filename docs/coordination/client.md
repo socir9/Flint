@@ -345,3 +345,19 @@ na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcow
 Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
 NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
 [Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).
+
+
+## 2026-10-17 — PR #221: promotion A+C from the tested trial
+
+Merge `8e8f288` preserves original C `16f2163`/`13a8b91` and integration `14a5b5a`.
+A+C keeps sorted/bounded four-request preload with explicit Preview/Save intent,
+indexed actions, per-extra-card Android geometry/prefetch and retained aspect ratio.
+Real desktop/Android Slint covers 40 cards, >30 indices, eviction and 100/500 images.
+Local Rust: 354 PASS / 0 FAIL / 17 default ignored; Android preview 15 PASS;
+ARM64 check and Linux/Android Clippy PASS. Gradle compiles Java/Kotlin; JUnit
+NO-SOURCE. Local C+#225 app suite: 118 PASS; its fixture is not in C's PR scope.
+D/E/F branches are untouched. Future JNI must keep C thumbnailImage/thumbnailVideo
+separate while E introduces process CallSession and F introduces static import ownership;
+keep explicit mute alongside F Back. Exact order: #222 D, then #223 E, then #224 F.
+[Polish report, SHA/diff manifest, receipts and platform limits](../../screenshare/docs/STAGE_C_PROMOTION.md).
+No PR merge, deployment, release, version or CI change.

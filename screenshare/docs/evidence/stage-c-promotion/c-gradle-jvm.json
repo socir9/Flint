@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"/workspace/OrbitChat/work/stage-f/toolchains/gradle-8.11.1/bin/gradle\", \"-p\", \"screenshare/android/platform\", \":app:compileReleaseJavaWithJavac\", \":app:testReleaseUnitTest\", \"--no-daemon\", \"--max-workers=2\", \"--console=plain\"]",
+  "started": "2026-10-17T15:49:47.926595+00:00",
+  "finished": "2026-10-17T15:50:28.214901+00:00",
+  "duration_seconds": 40.287829,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 80181222,
+    "nr_periods_delta": 403,
+    "nr_throttled_delta": 398,
+    "throttled_usec_delta": 34386276
+  }
+}
