@@ -89,7 +89,9 @@ component AttachmentCard inherits Rectangle {
     in property <bool> compact;
     callback open();
     callback download();
-    private property <float> picture-ratio: root.preview.width > 0 && root.preview.height > 0 ? root.preview.width / root.preview.height : 1;
+    out property <float> picture-ratio: 1;
+    changed preview => { if root.preview.height > 0 { root.picture-ratio = root.preview.width / root.preview.height; } }
+    init => { if root.preview.height > 0 { root.picture-ratio = root.preview.width / root.preview.height; } }
     horizontal-stretch: 0;
     height: root.compact ? 132px : root.kind == "video" ? 252px : root.kind == "image" ? min(320px, self.width / root.picture-ratio) : root.kind == "audio" ? (ChatAudio.path == root.path && ChatAudio.error != "" ? 142px : 106px) : 54px;
     background: Theme.background; border-radius: 8px; clip: true;
@@ -123,6 +125,11 @@ component AttachmentCard inherits Rectangle {
 }
 
 export component MessageRow inherits Rectangle {
+    in property <string> media-conversation;
+    in property <length> media-viewport-top;
+    in property <length> media-viewport-bottom;
+    in property <length> media-prefetch;
+    callback attachment-interest(int,int,int);
     in property <ChatMessage> message;
     in property <image> avatar;
     in property <bool> avatar-has-picture: true;
@@ -140,7 +147,9 @@ export component MessageRow inherits Rectangle {
     callback download-attachment(int);
     private property <bool> align-right: CustomTheme.message-alignment == 2 || (CustomTheme.message-alignment == 1 && root.message.outgoing);
     private property <bool> plain-message: CustomTheme.borderless-messages && root.message.attachment == "";
-    private property <float> picture-ratio: root.message.attachment-preview.width > 0 && root.message.attachment-preview.height > 0 ? root.message.attachment-preview.width / root.message.attachment-preview.height : 1;
+    // Retain geometry when pixel ownership is evicted outside the viewport.
+    private property <float> picture-ratio: 1;
+    changed message => { if root.message.attachment-preview.height > 0 { root.picture-ratio = root.message.attachment-preview.width / root.message.attachment-preview.height; } }
     private property <length> picture-width: min(288px, min(max(1px, root.width - 116px), 320px * root.picture-ratio));
     private property <bool> compact-grouped: root.message.grouped && root.message.attachment == "";
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
@@ -201,6 +210,11 @@ export component MessageRow inherits Rectangle {
         attachment-list := VerticalLayout {
             x: 6px; y: body.y + body.height + 8px; width: parent.width - 12px; spacing: 6px;
             if root.message.attachment != "": AttachmentCard {
+                property <string> interest-conversation: root.media-conversation;
+                changed interest-conversation => { root.attachment-interest(root.message.id,0,self.interest); }
+                property <int> interest: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
+                init => { root.attachment-interest(root.message.id,0,self.interest); }
+                changed interest => { root.attachment-interest(root.message.id,0,self.interest); }
                 width: root.message.attachment-kind == "image" ? min(parent.width, root.picture-width) : parent.width;
                 filename: root.message.attachment; size-label: root.message.attachment-size;
                 path: root.message.attachment-path; kind: root.message.attachment-kind; preview: root.message.attachment-preview;
@@ -208,7 +222,12 @@ export component MessageRow inherits Rectangle {
                 download => { root.download-attachment-at(root.message.id, 0); }
             }
             for file in root.message.extra-attachments: AttachmentCard {
-                width: file.kind == "image" ? min(parent.width, min(288px, 320px * (file.preview.width / max(1, file.preview.height)))) : parent.width;
+                property <string> interest-conversation: root.media-conversation;
+                changed interest-conversation => { root.attachment-interest(root.message.id,file.index,self.interest); }
+                property <int> interest: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
+                init => { root.attachment-interest(root.message.id,file.index,self.interest); }
+                changed interest => { root.attachment-interest(root.message.id,file.index,self.interest); }
+                width: file.kind == "image" ? min(parent.width, min(288px, 320px * self.picture-ratio)) : parent.width;
                 filename: file.name; size-label: file.size; path: file.path; kind: file.kind; preview: file.preview;
                 open => { if file.path == "" { root.preview-attachment-at(root.message.id, file.index); } else { root.open-media(file.path); } }
                 download => { root.download-attachment-at(root.message.id, file.index); }
@@ -283,6 +302,8 @@ export component MessageRow inherits Rectangle {
 export struct FileDropRegion { enabled: bool, x: length, y: length, width: length, height: length }
 
 export component ChatPanel inherits Rectangle {
+    callback media-interest(string,int,int);
+    callback media-attachment-interest(string,int,int,int);
     callback file-drop-region-changed(FileDropRegion);
     out property <FileDropRegion> file-drop-region: {
         enabled: drop-target.enabled,
@@ -409,6 +430,18 @@ export component ChatPanel inherits Rectangle {
         message-list := VerticalLayout {
             width: parent.width; spacing: 8px; padding-bottom: 12px;
             for message in root.messages: MessageRow {
+                // Geometry is in content coordinates; include half a screen of
+                // prefetch on either side, never the complete loaded history.
+                media-conversation: root.active-id;
+                changed media-conversation => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                property <int> media-priority: self.y + self.height >= -history.content-y && self.y <= -history.content-y + history.height ? 0 : self.y + self.height >= -history.content-y - history.height / 2 && self.y <= -history.content-y + history.height * 1.5 ? 1 : 2;
+                init => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                changed media-priority => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                changed message => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                media-viewport-top: history.absolute-position.y;
+                media-viewport-bottom: history.absolute-position.y + history.height;
+                media-prefetch: history.height / 2;
+                attachment-interest(id,index,priority) => { root.media-attachment-interest(root.active-id,id,index,priority); }
                 message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
                 reply(id) => { root.reply-message(id); composer.focus(); }
                 edit(id) => { root.edit-message(id); composer.focus(); }

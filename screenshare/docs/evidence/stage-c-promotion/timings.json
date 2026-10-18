@@ -1,0 +1,87 @@
+{
+  "started": "2026-10-17T15:47:54.309559+00:00",
+  "finished": "2026-10-17T16:12:35.922867+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 1481.613308,
+  "command_seconds_sum": 1337.707222,
+  "measured_wall_seconds": 1296.792174,
+  "unmeasured_wall_seconds": 184.821134,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "c-rust-workspace",
+      "seconds": 565.90582,
+      "result": "PASS"
+    },
+    {
+      "name": "c-android-preview",
+      "seconds": 296.645642,
+      "result": "PASS"
+    },
+    {
+      "name": "c-clippy-linux",
+      "seconds": 192.970127,
+      "result": "PASS"
+    },
+    {
+      "name": "c-with-225-main",
+      "seconds": 119.987688,
+      "result": "PASS"
+    },
+    {
+      "name": "c-preload-regressions",
+      "seconds": 74.801132,
+      "result": "PASS"
+    },
+    {
+      "name": "c-gradle-jvm",
+      "seconds": 40.287829,
+      "result": "PASS"
+    },
+    {
+      "name": "c-clippy-android",
+      "seconds": 23.783978,
+      "result": "PASS"
+    },
+    {
+      "name": "c-arm64-check",
+      "seconds": 22.633577,
+      "result": "PASS"
+    },
+    {
+      "name": "c-jni-descriptors",
+      "seconds": 0.315365,
+      "result": "PASS"
+    },
+    {
+      "name": "c-source-scope",
+      "seconds": 0.115115,
+      "result": "PASS"
+    },
+    {
+      "name": "c-source-final",
+      "seconds": 0.114146,
+      "result": "PASS"
+    },
+    {
+      "name": "c-source-after-checks",
+      "seconds": 0.06421,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-new",
+      "seconds": 0.034465,
+      "result": "PASS"
+    },
+    {
+      "name": "c-format-preload-fragment",
+      "seconds": 0.032264,
+      "result": "FAIL"
+    },
+    {
+      "name": "c-format-preload-context",
+      "seconds": 0.015864,
+      "result": "PASS"
+    }
+  ]
+}

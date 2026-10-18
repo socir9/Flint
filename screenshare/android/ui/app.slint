@@ -194,6 +194,13 @@ export component AppWindow inherits Window {
     out property <length> settings-scroll-range: max(0px, settings-content-height - safe-area.height + 56px);
     in property <[ChatContact]> chat-contacts;
     in property <int> chat-unread-count;
+    in-out property <int> chat-media-revision;
+    in-out property <int> chat-media-viewport-revision;
+    in-out property <int> chat-media-epoch;
+    callback chat-media-interest(string, int, int);
+    callback chat-media-attachment-interest(string,int,int,int);
+    callback chat-media-attachment-priority(int,int) -> int;
+    callback chat-media-priority(int) -> int;
     in property <[ChatMessage]> chat-messages;
     in property <string> chat-active-id;
     in property <string> chat-active-name;
@@ -379,7 +386,9 @@ export component AppWindow inherits Window {
         }
         if root.page == 1: ChatPanel {
             width: parent.width; height: parent.height;
-            contacts: root.chat-contacts; messages: root.chat-messages; emoji-open <=> root.mobile-emoji-open;
+            contacts: root.chat-contacts; messages: root.chat-messages;
+            media-interest(conversation,id,priority) => { root.chat-media-interest(conversation,id,priority); }
+            media-attachment-interest(conversation,id,index,priority) => { root.chat-media-attachment-interest(conversation,id,index,priority); } emoji-open <=> root.mobile-emoji-open;
             active-id: root.chat-active-id; active-name: root.chat-active-name; active-avatar: root.chat-active-avatar; self-avatar: root.profile-small-picture; self-name: root.profile-preview-name;
             reply-label: root.chat-reply-label; typing-name: root.chat-typing-name;
             self-initial: root.profile-initial;

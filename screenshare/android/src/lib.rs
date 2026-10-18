@@ -43,3 +43,6 @@ fn android_main(app: slint::android::AndroidApp) {
         diagnostics::record("mobile_ui_failed", &[]);
     }
 }
+
+#[path = "../../src/thumbnail.rs"]
+pub mod thumbnail;

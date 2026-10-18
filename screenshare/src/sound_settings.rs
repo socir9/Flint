@@ -4,7 +4,10 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use std::process::Command;
 use std::{
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -17,9 +20,25 @@ pub fn selected(preferences: &Preferences, index: usize) -> Option<PathBuf> {
         .clone()
         .filter(|path| path.is_file())
 }
+#[derive(Default)]
+struct Validation {
+    cancelled: AtomicBool,
+    active: AtomicBool,
+}
 pub struct Runtime {
+    validation: Arc<Validation>,
     pub preferences: Preferences,
     _timer: slint::Timer,
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.validation.cancelled.store(true, Ordering::Release);
+        // A system file picker may remain open; no probe can start after cancel.
+        // An already running probe must be reaped before application teardown.
+        while self.validation.active.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
 }
 const KEYS: [&str; 3] = ["notification", "ringtone", "busy"];
 const DEFAULT_NAMES: [&str; 3] = ["notification-sound.mp3", "ring.mp3", "busy.mp3"];
@@ -71,11 +90,24 @@ fn publish(app: &AppWindow, preferences: &Preferences) {
             .collect::<Vec<_>>(),
     )));
 }
+#[cfg(test)]
 fn validate(path: &Path) -> Result<(), String> {
+    validate_with_cancel(path, &Validation::default())
+}
+fn validate_with_cancel(path: &Path, validation: &Validation) -> Result<(), String> {
+    validation.active.store(true, Ordering::Release);
+    struct Finish<'a>(&'a AtomicBool);
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    let _finish = Finish(&validation.active);
     if !path.is_file() {
         return Err("That sound file is no longer available.".into());
     }
-    let output = crate::process::command("ffprobe")
+    let mut command = crate::process::local_media_command("ffprobe");
+    command
         .args([
             "-v",
             "error",
@@ -86,16 +118,20 @@ fn validate(path: &Path) -> Result<(), String> {
             "-of",
             "csv=p=0",
         ])
-        .arg(path)
-        .output()
-        .map_err(|_| "FFmpeg is required to check sound files.")?;
-    if output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "audio" {
+        .arg(path);
+    let bytes = crate::process::run_preview(
+        &mut command,
+        Duration::from_secs(5),
+        &validation.cancelled,
+        64 * 1024,
+    )?;
+    if String::from_utf8_lossy(&bytes).trim() == "audio" {
         Ok(())
     } else {
         Err("Choose a valid audio file, such as MP3, WAV, OGG or FLAC.".into())
     }
 }
-fn choose() -> Result<Option<PathBuf>, String> {
+fn choose(validation: &Validation) -> Result<Option<PathBuf>, String> {
     #[cfg(windows)]
     {
         if let Some(path) = rfd::FileDialog::new()
@@ -106,7 +142,7 @@ fn choose() -> Result<Option<PathBuf>, String> {
             )
             .pick_file()
         {
-            validate(&path)?;
+            validate_with_cancel(&path, validation)?;
             return Ok(Some(path));
         }
         return Ok(None);
@@ -146,11 +182,13 @@ fn choose() -> Result<Option<PathBuf>, String> {
         );
         let path =
             std::fs::canonicalize(path).map_err(|_| "That sound file is no longer available.")?;
-        validate(&path)?;
+        validate_with_cancel(&path, validation)?;
         Ok(Some(path))
     }
 }
 pub fn setup(app: &AppWindow, path: PathBuf) -> Runtime {
+    let validation = Arc::new(Validation::default());
+    let probe = validation.clone();
     let preferences = Arc::new(Mutex::new(load(&path)));
     publish(app, &preferences);
     let (sender, receiver) = mpsc::channel();
@@ -163,8 +201,9 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Runtime {
         app.set_sound_picking(true);
         app.set_sound_status("".into());
         let sender = sender.clone();
+        let validation = probe.clone();
         std::thread::spawn(move || {
-            let _ = sender.send((index as usize, choose()));
+            let _ = sender.send((index as usize, choose(&validation)));
         });
     });
     let values = preferences.clone();
@@ -216,6 +255,7 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Runtime {
         },
     );
     Runtime {
+        validation,
         preferences,
         _timer: timer,
     }
