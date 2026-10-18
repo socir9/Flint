@@ -982,6 +982,7 @@ mod tests {
     fn repair_volume_adjustment_keeps_video_process_and_clock_running() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("with-audio.mkv");
+        let fixture_started = Instant::now();
         let status = crate::process::command("ffmpeg")
             .args([
                 "-v",
@@ -1006,6 +1007,33 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+        let generated_in = fixture_started.elapsed();
+        let mut probe = crate::process::local_media_command("ffprobe");
+        probe
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&path);
+        let generated = crate::process::run_preview(
+            &mut probe,
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+            1024,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(generated).unwrap().trim(), "90");
+        eprintln!(
+            "fixture: 90 generated frames in {} ms",
+            generated_in.as_millis()
+        );
         let (sender, receiver) = mpsc::sync_channel(3);
         let mut player = Player {
             loader: Rc::new(loader::Loader::new(sender.clone())),
@@ -1025,25 +1053,63 @@ mod tests {
             video: None,
             sender,
         };
+        let playback_started = Instant::now();
         player.play(100.0).unwrap();
         let id = player.video.as_ref().unwrap().id();
         let generation = player.generation;
-        std::thread::sleep(Duration::from_millis(100));
+        let accept_frame = |deadline: Instant, checkpoint: &str| {
+            let event = receiver
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|error| panic!("{checkpoint}: no decoded frame: {error}"));
+            match event {
+                Event::Frame(frame_generation, frame) => {
+                    assert_eq!(frame_generation, generation, "stale decoder frame");
+                    assert_eq!(frame.len(), 64 * 64 * 4, "incomplete RGBA frame");
+                }
+                _ => panic!("{checkpoint}: unexpected metadata event"),
+            }
+        };
+        // Process creation is not decoder readiness. Begin the gain exercise
+        // only after a complete frame crosses the real FFmpeg pipe and queue.
+        accept_frame(Instant::now() + Duration::from_secs(3), "decoder startup");
+        eprintln!(
+            "playback: first accepted frame after {} ms",
+            playback_started.elapsed().as_millis()
+        );
         let start = player.position();
         let mut count = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
         for gain in [80, 40, 0, 100, 30, 70] {
             player.gain.store(gain, Ordering::Release);
-            std::thread::sleep(Duration::from_millis(60));
-            count += receiver.try_iter().count();
+            let changed_at = player.position();
+            // Require BOTH decoded-frame progress and clock progress after
+            // every gain change, rather than sleeping through a cold startup.
+            loop {
+                accept_frame(deadline, "video progress after gain change");
+                count += 1;
+                if player.position() > changed_at + 0.06 {
+                    break;
+                }
+            }
+            assert_eq!(player.video.as_ref().unwrap().id(), id);
+            assert_eq!(player.generation, generation);
         }
         assert!(
             player.audio.as_mut().unwrap().try_wait().unwrap().is_none(),
             "Audio sink must remain running"
         );
+        assert!(
+            player.video.as_mut().unwrap().try_wait().unwrap().is_none(),
+            "Video decoder must remain running"
+        );
         assert_eq!(player.video.as_ref().unwrap().id(), id);
         assert_eq!(player.generation, generation);
         assert!(player.position() > start + 0.25);
         assert!(count > 3);
+        eprintln!(
+            "playback: {count} accepted gain-phase frames; clock {start:.3} -> {:.3}",
+            player.position()
+        );
         player.stop();
     }
     #[test]

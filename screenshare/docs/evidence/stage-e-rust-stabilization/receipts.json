@@ -1,0 +1,1582 @@
+{
+  "cd-ack-standard": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff7/main-tests\", \"10\", \"low\", \"/workspace/work/stage-e/runs/cd-ack-standard\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\"]",
+    "started": "2026-10-17T18:59:40.225805+00:00",
+    "finished": "2026-10-17T19:00:12.010124+00:00",
+    "duration_seconds": 31.780395,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 32309411,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-build": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--features\", \"synthetic-media-tests\", \"--test\", \"emoji-rendering\", \"--test\", \"gui_zip_ui\", \"--no-run\"]",
+    "started": "2026-10-17T20:50:50.987697+00:00",
+    "finished": "2026-10-17T20:52:42.098188+00:00",
+    "duration_seconds": 111.105146,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 182576858,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-ui-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests\", \"3\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-ui-heavy4\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:52:45.970255+00:00",
+    "finished": "2026-10-17T20:53:19.379073+00:00",
+    "duration_seconds": 33.408302,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 63408999,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-ui-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-ui-high\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:54:23.793203+00:00",
+    "finished": "2026-10-17T20:54:48.383658+00:00",
+    "duration_seconds": 24.588631,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 48220515,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-ui-isolated-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests\", \"3\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-ui-isolated-high\", \"sidebar_input_settings_and_message_shapes_use_the_actual_ui\"]",
+    "started": "2026-10-17T20:52:45.327298+00:00",
+    "finished": "2026-10-17T20:52:55.825485+00:00",
+    "duration_seconds": 10.497174,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 17023509,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-ui-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/cd-diagnostic-ui-low\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:54:03.377672+00:00",
+    "finished": "2026-10-17T20:54:23.737792+00:00",
+    "duration_seconds": 20.359158,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 18851042,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff5-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff5-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:53:39.592056+00:00",
+    "finished": "2026-10-17T20:53:57.533654+00:00",
+    "duration_seconds": 17.941112,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 31715636,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff5-high-extra": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff5-high-extra\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:53:33.076177+00:00",
+    "finished": "2026-10-17T20:53:51.989224+00:00",
+    "duration_seconds": 18.912286,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 33505637,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff5-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff5-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:53:42.928820+00:00",
+    "finished": "2026-10-17T20:54:03.332400+00:00",
+    "duration_seconds": 20.403088,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 40287960,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:53:24.436340+00:00",
+    "finished": "2026-10-17T20:53:42.854460+00:00",
+    "duration_seconds": 18.417682,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 32421225,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff7-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff7-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:53:19.433977+00:00",
+    "finished": "2026-10-17T20:53:39.534156+00:00",
+    "duration_seconds": 20.099564,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 39984911,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff7-high-extra": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff7-high-extra\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:52:55.912591+00:00",
+    "finished": "2026-10-17T20:53:33.027255+00:00",
+    "duration_seconds": 37.114066,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 73928773,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff7-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff7-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:52:48.910700+00:00",
+    "finished": "2026-10-17T20:53:24.163621+00:00",
+    "duration_seconds": 35.252312,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 70279993,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-diagnostic-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/cd-diagnostic-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:52:44.319844+00:00",
+    "finished": "2026-10-17T20:52:48.780334+00:00",
+    "duration_seconds": 4.460023,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 3547016,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-ui-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-ui-high\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T18:59:14.485763+00:00",
+    "finished": "2026-10-17T18:59:40.085696+00:00",
+    "duration_seconds": 25.59894,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 51019374,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-ui-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff7/gui-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/cd-ui-low\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T18:58:54.493224+00:00",
+    "finished": "2026-10-17T18:59:14.287569+00:00",
+    "duration_seconds": 19.793713,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 18313738,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-video-ff5-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-video-ff5-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T18:58:50.296592+00:00",
+    "finished": "2026-10-17T18:58:54.327702+00:00",
+    "duration_seconds": 4.030394,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 7958294,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/cd-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T18:58:46.954662+00:00",
+    "finished": "2026-10-17T18:58:50.144457+00:00",
+    "duration_seconds": 3.188568,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 2281299,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-video-ff7-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/cd-video-ff7-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T18:58:43.237811+00:00",
+    "finished": "2026-10-17T18:58:46.838351+00:00",
+    "duration_seconds": 3.600083,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 7067494,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/cd/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/cd-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T18:58:39.976802+00:00",
+    "finished": "2026-10-17T18:58:43.081608+00:00",
+    "duration_seconds": 3.104312,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 2422113,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-workspace-clang21": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T18:47:03.852176+00:00",
+    "finished": "2026-10-17T18:58:33.424488+00:00",
+    "duration_seconds": 689.56676,
+    "exitCode": 101,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 1033743351,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "cd-workspace": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T18:44:32.008698+00:00",
+    "finished": "2026-10-17T18:46:00.183885+00:00",
+    "duration_seconds": 88.174617,
+    "exitCode": 101,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 146551033,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-ack-standard": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff7/main-tests\", \"10\", \"low\", \"/workspace/work/stage-e/runs/e-ack-ack-standard\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\"]",
+    "started": "2026-10-17T20:50:49.875087+00:00",
+    "finished": "2026-10-17T20:50:50.945078+00:00",
+    "duration_seconds": 1.06946,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 1229098,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-standard": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/main-tests\", \"10\", \"low\", \"/workspace/work/stage-e/runs/e-ack-standard\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\"]",
+    "started": "2026-10-17T20:39:23.775848+00:00",
+    "finished": "2026-10-17T20:40:09.828362+00:00",
+    "duration_seconds": 46.05182,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 46429497,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-ui-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests\", \"3\", \"high\", \"/workspace/work/stage-e/runs/e-ack-ui-heavy4\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:59:56.922024+00:00",
+    "finished": "2026-10-17T21:00:48.435608+00:00",
+    "duration_seconds": 51.50972,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 102790075,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-ui-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-ack-ui-high\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:50:22.142920+00:00",
+    "finished": "2026-10-17T20:50:49.833643+00:00",
+    "duration_seconds": 27.690219,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 55076836,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-ui-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-ack-ui-low\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:50:03.370143+00:00",
+    "finished": "2026-10-17T20:50:22.100306+00:00",
+    "duration_seconds": 18.729518,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 17217801,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-video-ff5-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-ack-video-ff5-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:50:00.068959+00:00",
+    "finished": "2026-10-17T20:50:03.330447+00:00",
+    "duration_seconds": 3.26101,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 6288989,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-ack-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:49:56.975440+00:00",
+    "finished": "2026-10-17T20:50:00.026812+00:00",
+    "duration_seconds": 3.05089,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 1996938,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-video-ff7-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-ack-video-ff7-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:49:53.431937+00:00",
+    "finished": "2026-10-17T20:49:56.931907+00:00",
+    "duration_seconds": 3.499332,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 6927422,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-ack/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-ack-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:49:50.437423+00:00",
+    "finished": "2026-10-17T20:49:53.385714+00:00",
+    "duration_seconds": 2.947328,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 2132439,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ack-workspace": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T20:40:09.872273+00:00",
+    "finished": "2026-10-17T20:49:47.342636+00:00",
+    "duration_seconds": 577.464482,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 859547131,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-build": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--features\", \"synthetic-media-tests\", \"--test\", \"emoji-rendering\", \"--test\", \"gui_zip_ui\", \"--no-run\"]",
+    "started": "2026-10-17T20:56:54.335971+00:00",
+    "finished": "2026-10-17T20:58:23.780182+00:00",
+    "duration_seconds": 89.440271,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 158129576,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-ui-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests\", \"3\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-ui-heavy4\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:58:26.422739+00:00",
+    "finished": "2026-10-17T20:58:58.375553+00:00",
+    "duration_seconds": 31.952204,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 63823704,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-ui-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-ui-high\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T21:01:27.336393+00:00",
+    "finished": "2026-10-17T21:02:23.586526+00:00",
+    "duration_seconds": 56.249434,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 111983905,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-ui-isolated-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests\", \"3\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-ui-isolated-high\", \"sidebar_input_settings_and_message_shapes_use_the_actual_ui\"]",
+    "started": "2026-10-17T20:58:26.829332+00:00",
+    "finished": "2026-10-17T20:59:05.130436+00:00",
+    "duration_seconds": 38.300642,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 76544611,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-ui-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-diagnostic-ui-low\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T21:00:24.090150+00:00",
+    "finished": "2026-10-17T21:01:27.237516+00:00",
+    "duration_seconds": 63.146827,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 126173275,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff5-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff5-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:27.677859+00:00",
+    "finished": "2026-10-17T20:59:56.780461+00:00",
+    "duration_seconds": 29.099474,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 58119228,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff5-high-extra": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff5-high-extra\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:40.081428+00:00",
+    "finished": "2026-10-17T21:00:09.534696+00:00",
+    "duration_seconds": 29.448733,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 58793735,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff5-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff5-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:49.612393+00:00",
+    "finished": "2026-10-17T21:00:23.874366+00:00",
+    "duration_seconds": 34.222613,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 68258253,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:20.080377+00:00",
+    "finished": "2026-10-17T20:59:49.435664+00:00",
+    "duration_seconds": 29.353997,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 58603032,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff7-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff7-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:58:58.486183+00:00",
+    "finished": "2026-10-17T20:59:27.536282+00:00",
+    "duration_seconds": 29.049405,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 57837825,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff7-high-extra": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff7-high-extra\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:05.280386+00:00",
+    "finished": "2026-10-17T20:59:39.930980+00:00",
+    "duration_seconds": 34.649894,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 68960350,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff7-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff7-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:58:33.876317+00:00",
+    "finished": "2026-10-17T20:59:19.734600+00:00",
+    "duration_seconds": 45.857713,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 91467378,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-diagnostic-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-diagnostic-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:58:25.593936+00:00",
+    "finished": "2026-10-17T20:58:33.635958+00:00",
+    "duration_seconds": 8.041473,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 16103733,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ui-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-ui-high\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:39:01.086282+00:00",
+    "finished": "2026-10-17T20:39:23.734058+00:00",
+    "duration_seconds": 22.647275,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 45155911,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-ui-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/gui-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-ui-low\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T20:38:42.420452+00:00",
+    "finished": "2026-10-17T20:39:01.044359+00:00",
+    "duration_seconds": 18.623378,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 17137992,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-video-ff5-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-video-ff5-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:38:38.932059+00:00",
+    "finished": "2026-10-17T20:38:42.378289+00:00",
+    "duration_seconds": 3.445676,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 6862094,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:38:35.694364+00:00",
+    "finished": "2026-10-17T20:38:38.890367+00:00",
+    "duration_seconds": 3.195527,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 2992718,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-video-ff7-high-clean": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-video-ff7-high-clean\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:52:45.393047+00:00",
+    "finished": "2026-10-17T20:52:59.481477+00:00",
+    "duration_seconds": 14.087807,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 24180907,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-video-ff7-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/e-video-ff7-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:38:31.288809+00:00",
+    "finished": "2026-10-17T20:38:35.632243+00:00",
+    "duration_seconds": 4.342702,
+    "exitCode": 1,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 8507788,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-video-ff7-low-clean": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-video-ff7-low-clean\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:50:57.051256+00:00",
+    "finished": "2026-10-17T20:52:45.302639+00:00",
+    "duration_seconds": 108.245373,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 176515597,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/e/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/e-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:38:27.399875+00:00",
+    "finished": "2026-10-17T20:38:31.085696+00:00",
+    "duration_seconds": 3.685205,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 7334871,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-workspace-nss": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T20:33:58.031185+00:00",
+    "finished": "2026-10-17T20:38:22.192427+00:00",
+    "duration_seconds": 264.15544,
+    "exitCode": 101,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 232781497,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "e-workspace": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T19:00:12.204266+00:00",
+    "finished": "2026-10-17T19:10:28.954451+00:00",
+    "duration_seconds": 616.744725,
+    "exitCode": 101,
+    "result": "FAIL",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 924898321,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-ack-300": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/final/ff7/main-tests\", \"100\", \"low\", \"/workspace/work/stage-e/runs/final-ack-300\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"backend::stage_b_tests::stage_b_snapshot_ack_with_runtime_load\", \"backend::stage_b_tests::stage_b_snapshot_ack_with_overlapping_refresh\"]",
+    "started": "2026-10-17T21:14:51.693428+00:00",
+    "finished": "2026-10-17T21:15:35.668536+00:00",
+    "duration_seconds": 43.974478,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 70669627,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-clippy": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\"]",
+    "started": "2026-10-17T20:58:16.125322+00:00",
+    "finished": "2026-10-17T21:05:33.232080+00:00",
+    "duration_seconds": 437.101647,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 868474545,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-source-identity": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/verify-identities.py\"]",
+    "started": "2026-10-17T21:15:41.112581+00:00",
+    "finished": "2026-10-17T21:16:09.593823+00:00",
+    "duration_seconds": 28.477066,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 47230442,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-ui-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/final/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/final-ui-heavy4\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T21:16:52.925769+00:00",
+    "finished": "2026-10-17T21:17:25.634847+00:00",
+    "duration_seconds": 32.708205,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 64853746,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-ui-isolated": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"/workspace/work/stage-e/binaries/final/ff7/gui-tests\", \"sidebar_input_settings_and_message_shapes_use_the_actual_ui\", \"--exact\", \"--test-threads=1\", \"--nocapture\"]",
+    "started": "2026-10-17T21:17:25.684389+00:00",
+    "finished": "2026-10-17T21:17:31.048302+00:00",
+    "duration_seconds": 5.360581,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 4982035,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-video-ff5-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/final/ff5/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/final-video-ff5-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T21:16:35.120955+00:00",
+    "finished": "2026-10-17T21:16:52.740105+00:00",
+    "duration_seconds": 17.617762,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 35055468,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/final/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/final-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T21:16:31.488732+00:00",
+    "finished": "2026-10-17T21:16:35.078737+00:00",
+    "duration_seconds": 3.589508,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 2413992,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-video-ff7-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/final/ff7/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/final-video-ff7-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T21:16:05.294906+00:00",
+    "finished": "2026-10-17T21:16:31.429094+00:00",
+    "duration_seconds": 26.132371,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 47906099,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/final/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/final-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T21:15:35.820952+00:00",
+    "finished": "2026-10-17T21:16:05.115566+00:00",
+    "duration_seconds": 29.289451,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 52302853,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "final-workspace": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T21:02:48.399049+00:00",
+    "finished": "2026-10-17T21:14:45.450084+00:00",
+    "duration_seconds": 717.045594,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 1149399951,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-focused-targets": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--features\", \"synthetic-media-tests\", \"--test\", \"emoji-rendering\", \"--test\", \"gui_zip_ui\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+    "started": "2026-10-17T20:54:48.424557+00:00",
+    "finished": "2026-10-17T20:56:54.331003+00:00",
+    "duration_seconds": 125.900851,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 189358893,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-ui-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/fix-ui-heavy4\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T21:15:02.292066+00:00",
+    "finished": "2026-10-17T21:15:59.442162+00:00",
+    "duration_seconds": 57.14498,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 96804513,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-ui-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff7/gui-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/fix-ui-high\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T21:01:01.530145+00:00",
+    "finished": "2026-10-17T21:01:49.325996+00:00",
+    "duration_seconds": 47.795382,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 95380975,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-ui-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff7/gui-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/fix-ui-low\", \"FULL_HARNESS\"]",
+    "started": "2026-10-17T21:00:18.280314+00:00",
+    "finished": "2026-10-17T21:01:01.435474+00:00",
+    "duration_seconds": 43.154357,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 86284377,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-video-ff5-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff5/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/fix-video-ff5-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T21:02:48.478473+00:00",
+    "finished": "2026-10-17T21:15:02.230804+00:00",
+    "duration_seconds": 733.747775,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 1182711160,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-video-ff5-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff5/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/fix-video-ff5-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:45.177515+00:00",
+    "finished": "2026-10-17T21:00:18.038927+00:00",
+    "duration_seconds": 32.857458,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 65545698,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-video-ff5-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff5/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/fix-video-ff5-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:59:13.626430+00:00",
+    "finished": "2026-10-17T20:59:45.039121+00:00",
+    "duration_seconds": 31.41165,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 62670187,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-video-ff7-heavy4": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"env\", \"FLINT_REGRESSION_LOAD_WORKERS=4\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff7/emoji-tests\", \"10\", \"high\", \"/workspace/work/stage-e/runs/fix-video-ff7-heavy4\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T21:01:49.680465+00:00",
+    "finished": "2026-10-17T21:02:48.327385+00:00",
+    "duration_seconds": 58.645447,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 116754737,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-video-ff7-high": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff7/emoji-tests\", \"5\", \"high\", \"/workspace/work/stage-e/runs/fix-video-ff7-high\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:58:29.738812+00:00",
+    "finished": "2026-10-17T20:59:13.438935+00:00",
+    "duration_seconds": 43.69945,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 87106715,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "fix-video-ff7-low": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"python3\", \"/workspace/work/stage-e/repeat-cases.py\", \"/workspace/work/stage-e/binaries/fix/ff7/emoji-tests\", \"5\", \"low\", \"/workspace/work/stage-e/runs/fix-video-ff7-low\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\"]",
+    "started": "2026-10-17T20:56:56.122293+00:00",
+    "finished": "2026-10-17T20:58:29.543492+00:00",
+    "duration_seconds": 93.413153,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 166967259,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "scoped-rustfmt": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"--check\", \"screenshare/src/media.rs\", \"screenshare/src/sidebar_image.rs\", \"screenshare/tests/gui_zip_ui.rs\"]",
+    "started": "2026-10-17T20:58:15.994148+00:00",
+    "finished": "2026-10-17T20:58:16.124939+00:00",
+    "duration_seconds": 0.130283,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "200000 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 287542,
+      "nr_periods_delta": 1,
+      "nr_throttled_delta": 1,
+      "throttled_usec_delta": 87411
+    }
+  },
+  "sidebar-resize-contention": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"/workspace/work/stage-e/resize-probe\"]",
+    "started": "2026-10-17T18:48:18.981743+00:00",
+    "finished": "2026-10-17T18:48:25.325342+00:00",
+    "duration_seconds": 6.342964,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 4260195,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  },
+  "source-history-review": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"python3\", \"/workspace/work/stage-e/review.py\"]",
+    "started": "2026-10-17T21:02:07.084994+00:00",
+    "finished": "2026-10-17T21:02:07.376798+00:00",
+    "duration_seconds": 0.291271,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "200000 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 577088,
+      "nr_periods_delta": 3,
+      "nr_throttled_delta": 3,
+      "throttled_usec_delta": 296985
+    }
+  },
+  "updater-nss-focused": {
+    "version": 2,
+    "source": "local-process",
+    "platform": "linux",
+    "architecture": "x86_64",
+    "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"orbitchat-update\", \"--lib\", \"process::tests::authenticated_account_group_rejects_caller_supplied_privileges\", \"--\", \"--exact\", \"--nocapture\"]",
+    "started": "2026-10-17T20:38:22.285477+00:00",
+    "finished": "2026-10-17T20:38:36.634500+00:00",
+    "duration_seconds": 14.344943,
+    "exitCode": 0,
+    "result": "PASS",
+    "container_cpu": {
+      "limit": "max 100000",
+      "scope": "whole cgroup, may include other processes",
+      "usage_usec_delta": 27384733,
+      "nr_periods_delta": 0,
+      "nr_throttled_delta": 0,
+      "throttled_usec_delta": 0
+    }
+  }
+}
