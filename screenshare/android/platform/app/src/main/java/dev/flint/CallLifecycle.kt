@@ -1,6 +1,8 @@
 package dev.flint
 
-/** All admission and notification actions carry the unguessable native connection id. */
+/** All admission and notification actions carry the unguessable native connection id.
+ * CallSession's ownership lock covers composite transitions with pending ACK/FGS.
+ * This leaf monitor never calls back into CallSession or RealtimeBridge. */
 internal class CallLifecycle {
     enum class Phase { Idle, Starting, Active, BackgroundActive, Stopping }
     enum class Transport { Disconnected, Connected, Reconnecting }
